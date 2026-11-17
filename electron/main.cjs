@@ -23,6 +23,12 @@ const { spawn } = require('child_process')
 const isDev = process.env.EMULSION_DEV === '1'
 const DEV_URL = process.env.EMULSION_DEV_URL || 'http://127.0.0.1:5173'
 
+// Windows 任务栏 / Alt-Tab / 悬浮提示里显示的应用名与分组标识。
+// 不显式设置时，运行时可能沿用 Electron 默认名，且窗口标题会被页面 <title> 覆盖，
+// 导致任务栏显示成旧名字。这里统一锁定为产品名 Emulsion。
+app.setName('Emulsion')
+if (process.platform === 'win32') app.setAppUserModelId('gallery.mo.emulsion')
+
 // 打包后（electron-builder）资源在 resources/ 下；开发时在后端同级目录。
 function sidecarExecutable() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'backend', 'emulsion-backend.exe')
@@ -41,6 +47,8 @@ function assetPath(name) {
 const REQUEST_CLOSE_ID = 4269026070
 // FNV-1a-32("main.App.SavePlatformCapturedFile")：Electron 网页采集把下载好的文件交给 Go 入库。
 const SAVE_CAPTURED_FILE_ID = 4106869635
+// FNV-1a-32("main.App.RegisterPlatformChildPage")：为新标签页（window.open / target=_blank）登记子页签。
+const REGISTER_CHILD_PAGE_ID = 2768320992
 
 // 生产固定端口：保证页面 origin 稳定（否则每次随机端口 = 新 origin = localStorage 全丢，
 // 引导「已进入」状态、偏好、缓存等跨启动就留不住）。dev 用另一个固定端口给 vite 代理。
@@ -61,6 +69,8 @@ const secondaryWindows = new Map()
 let nativePopup = null
 /** Electron 网页采集开关：开启后，内嵌 webview 右键媒体会弹出「采集」菜单。 */
 let captureEnabledInMain = false
+/** webview guest 的 webContents.id → 账号根键（平台#账号ID），用于 new-tab 归组。 */
+const webviewAccounts = new Map()
 /** @type {import('child_process').ChildProcess | null} */
 let sidecar = null
 let sidecarPort = 0
@@ -674,6 +684,13 @@ function createMainWindow() {
     },
   })
 
+  // 页面里的 <title> 会覆盖窗口标题（任务栏、Alt-Tab、悬浮提示都读它）。
+  // 锁定为应用名，避免 document.title 变化把任务栏名字改回去。
+  mainWindow.on('page-title-updated', (event) => {
+    event.preventDefault()
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('Emulsion')
+  })
+
   mainWindow.webContents.insertCSS(`
     .window-drag-region { -webkit-app-region: drag; }
     .window-no-drag { -webkit-app-region: no-drag; }
@@ -847,6 +864,15 @@ ipcMain.handle('emulsion:capture:set-enabled', (_e, enabled) => {
   return true
 })
 
+// 渲染层在 webview dom-ready 后登记它的 webContents.id → 账号根键，供 new-tab 归组。
+ipcMain.on('emulsion:pane:register', (_e, payload) => {
+  try {
+    const id = payload && payload.webContentsId
+    const accountKey = String((payload && payload.accountKey) || '')
+    if (id != null && accountKey) webviewAccounts.set(Number(id), accountKey)
+  } catch {}
+})
+
 function suggestCaptureFilename(rawUrl, contentType) {
   let base = '素材'
   try {
@@ -1009,9 +1035,30 @@ function handleWebviewContextMenu(contents, params) {
 
 app.on('web-contents-created', (_event, contents) => {
   try {
-    if (contents.getType() === 'webview') {
-      contents.on('context-menu', (_evt, params) => handleWebviewContextMenu(contents, params))
-    }
+    if (contents.getType() !== 'webview') return
+    contents.on('context-menu', (_evt, params) => handleWebviewContextMenu(contents, params))
+    contents.on('destroyed', () => webviewAccounts.delete(contents.id))
+    // window.open / target=_blank：不弹无主原生窗口，改为在应用内开一个新页签。
+    contents.setWindowOpenHandler(({ url }) => {
+      const accountKey = webviewAccounts.get(contents.id) || ''
+      if (accountKey && /^https?:/i.test(url)) {
+        rpcCall(REGISTER_CHILD_PAGE_ID, [accountKey, url])
+          .then((page) => {
+            if (page && page.key && mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.webContents.send('emulsion:pane:open-tab', { page })
+            }
+          })
+          .catch((e) => console.error('[pane] open child page failed', e))
+        return { action: 'deny' }
+      }
+      // 没登记账号（极少见）：外部浏览器打开，避免留下无主窗口。
+      if (/^https?:/i.test(url)) {
+        try {
+          void shell.openExternal(url)
+        } catch {}
+      }
+      return { action: 'deny' }
+    })
   } catch {}
 })
 

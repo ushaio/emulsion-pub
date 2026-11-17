@@ -3,7 +3,10 @@ package main
 import (
 	"errors"
 	"fmt"
+	neturl "net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -46,8 +49,31 @@ func (a *App) AttachPlatformWebView(platform string, x int, y int, w int, h int,
 	return err
 }
 
-func (a *App) configurePlatformPages() {
-	if a.wails == nil {
+// RegisterPlatformChildPage 在某个账号下新建一个「子页签」（网页里 window.open / target=_blank
+// 打开的新标签）。Electron 模式下网页在 <webview> 里，原生窗口不存在，所以这里只登记页签元数据，
+// 真正的渲染由前端按 Key 再挂一个 <webview>；AccountKey/ParentKey 都指向账号根，前端据此把子页签
+// 挂在账号下面。返回新 Page（含 key/url）供主进程转给渲染层立即选中。
+func (a *App) RegisterPlatformChildPage(accountKey string, url string) (platformweb.Page, error) {
+	accountKey = strings.TrimSpace(accountKey)
+	url = strings.TrimSpace(url)
+	if accountKey == "" {
+		return platformweb.Page{}, errors.New("缺少账号")
+	}
+	if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+		return platformweb.Page{}, errors.New("仅支持 http(s) 新标签页")
+	}
+	key := accountKey + "/page-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	// 初始标题用域名（网页真正标题由前端在 page-title-updated 时兜底显示 URL）。
+	title := url
+	if u, e := neturl.Parse(url); e == nil && u.Host != "" {
+		title = u.Host
+	}
+	page := platformweb.Page{Key: key, AccountKey: accountKey, ParentKey: accountKey, Title: title, URL: url, Ready: true}
+	electronPaneSet(key, page)
+	return page, nil
+}
+
+func (a *App) configurePlatformPages() {	if a.wails == nil {
 		return
 	}
 	a.configurePlatformCapture()

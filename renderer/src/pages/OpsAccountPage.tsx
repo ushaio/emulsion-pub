@@ -402,6 +402,28 @@ export function OpsAccountPage() {
     return () => { disposed = true; off(); window.clearInterval(timer) }
   }, [selectAfterPageClosed])
 
+  // 内嵌 webview 里 window.open / target=_blank 打开的新标签：主进程已让 Go 登记子页签，
+  // 这里刷新列表并切到该页签（子页签会挂在账号下、按 accountKey/page-* 渲染新的 webview）。
+  useEffect(() => {
+    const bridge = (window as unknown as { __EMULSION__?: { pane?: { onOpenNewTab?: (cb: (p: { page?: { key: string; accountKey: string } }) => void) => () => void } } }).__EMULSION__
+    if (!bridge?.pane?.onOpenNewTab) return
+    const off = bridge.pane.onOpenNewTab((payload) => {
+      const page = payload?.page
+      if (!page?.key) return
+      void ListPlatformWebPages()
+        .then((pages) => usePlatformWebViews.getState().setPages(pages ?? []))
+        .catch(() => undefined)
+      const accountKey = String(page.accountKey || '')
+      const sep = accountKey.indexOf('#')
+      if (sep > 0) {
+        setSelectedPlatform(accountKey.slice(0, sep))
+        setSelectedAccountId(accountKey.slice(sep + 1))
+      }
+      setSelectedPageKey(page.key)
+    })
+    return off
+  }, [])
+
   useEffect(() => {
     void load()
   }, [load])
@@ -956,7 +978,7 @@ export function OpsAccountPage() {
                         className="min-w-0 flex-1 justify-start gap-1.5 px-2 py-1.5 text-label font-normal"
                         onClick={() => { setSelectedPlatform(account.platform ?? 'other'); setSelectedAccountId(account.id); setSelectedPageKey(page.key) }}>
                         <PanelTop size={14} aria-hidden />
-                        <span className="min-w-0 truncate">{page.title}</span>
+                        <span className="min-w-0 truncate">{page.title || page.url}</span>
                       </Button>
                       <Button type="button" variant="ghost" size="icon-xs"
                         aria-label={isZh ? `关闭页签 ${page.title}` : `Close tab ${page.title}`}

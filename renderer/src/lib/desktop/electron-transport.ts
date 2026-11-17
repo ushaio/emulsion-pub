@@ -31,6 +31,11 @@ type EmulsionBridge = {
   capture?: {
     setEnabled: (enabled: boolean) => Promise<unknown>
   }
+  /** 内嵌平台页：new-tab 归组登记 + 接收开新标签页通知。 */
+  pane?: {
+    registerGuest: (webContentsId: number, accountKey: string) => void
+    onOpenNewTab: (cb: (payload: { page?: { key: string; accountKey: string; url: string } }) => void) => () => void
+  }
 }
 
 declare global {

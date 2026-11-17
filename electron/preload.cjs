@@ -50,4 +50,20 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
   capture: {
     setEnabled: (enabled) => ipcRenderer.invoke('emulsion:capture:set-enabled', enabled),
   },
+  /** 内嵌平台页：登记 webview guest（供 new-tab 归组）与接收「开新标签页」通知。 */
+  pane: {
+    registerGuest: (webContentsId, accountKey) =>
+      ipcRenderer.send('emulsion:pane:register', { webContentsId, accountKey }),
+    onOpenNewTab: (cb) => {
+      const handler = (_e, payload) => {
+        try {
+          cb(payload)
+        } catch (err) {
+          console.error('[emulsion] open-new-tab handler failed', err)
+        }
+      }
+      ipcRenderer.on('emulsion:pane:open-tab', handler)
+      return () => ipcRenderer.removeListener('emulsion:pane:open-tab', handler)
+    },
+  },
 })

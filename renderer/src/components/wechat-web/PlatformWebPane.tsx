@@ -28,19 +28,35 @@ interface PlatformWebPaneProps {
 }
 
 export function PlatformWebPane({ instanceKey, url, active = true }: PlatformWebPaneProps) {
+  // 子页签（平台#账号/page-*）由 Go 的 RegisterPlatformChildPage 登记；不能再 Attach，
+  // 否则 electronPaneAttach 会把它的 URL 覆盖成平台首页。
+  const isChildPage = instanceKey.includes('/page-')
+
   // 记账：让 Go 侧维护「已打开网页」列表与登录检测；原生表面由 main.cjs no-op 掉。
   useEffect(() => {
     if (!instanceKey) return
-    void AttachPlatformWebView(instanceKey, 0, 0, 0, 0, 1).catch(() => undefined)
+    if (!isChildPage) {
+      void AttachPlatformWebView(instanceKey, 0, 0, 0, 0, 1).catch(() => undefined)
+    }
     return () => {
       registerWebview(instanceKey, null)
-      void DetachPlatformWebView(instanceKey).catch(() => undefined)
+      if (!isChildPage) void DetachPlatformWebView(instanceKey).catch(() => undefined)
     }
-  }, [instanceKey])
+  }, [instanceKey, isChildPage])
 
   const setRef = useCallback(
     (el: WebviewElement | null) => {
       registerWebview(instanceKey, el)
+      if (!el) return
+      // dom-ready 后登记 webContents.id → 账号根键，主进程据此把 window.open 的新标签归到账号下。
+      const register = () => {
+        try {
+          const id = el.getWebContentsId ? el.getWebContentsId() : undefined
+          const bridge = (window as unknown as { __EMULSION__?: { pane?: { registerGuest?: (id: number, key: string) => void } } }).__EMULSION__
+          if (id != null && bridge?.pane?.registerGuest) bridge.pane.registerGuest(id, instanceKey.split('/')[0])
+        } catch {}
+      }
+      el.addEventListener('dom-ready', register, { once: true })
     },
     [instanceKey],
   )
