@@ -194,14 +194,7 @@ function startCallbackServer() {
           else if (req.url.startsWith('/platform-pane-visible')) paneVisible(body)
           else if (req.url.startsWith('/platform-pane-close')) paneClose(String(body.key || ''))
           else if (req.url.startsWith('/platform-pane-nav')) {
-            const e = platformPanes.get(String(body.key || ''))
-            if (e) {
-              try {
-                if (body.action === 'back') e.view.webContents.navigationHistory.goBack()
-                else if (body.action === 'forward') e.view.webContents.navigationHistory.goForward()
-                else e.view.webContents.reload()
-              } catch {}
-            }
+            // webview 模式下导航由渲染层直接调 <webview> 元素方法，主进程无需处理。
           }
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end('{"ok":true}')
@@ -257,85 +250,22 @@ function startCallbackServer() {
 /** 平台网页窗口：外部站点 + 每个 key 独立持久分区（登录态跨启动保留）。 */
 const platformWindows = new Map()
 
-// ── 内嵌平台 pane（WebContentsView，盖在主窗口内容区上，替代 WebView2 子窗口）──
-/** key → { view: WebContentsView, added: boolean } */
-const platformPanes = new Map()
-
+// ── 内嵌平台 pane ──
+// 现在用 DOM 里的 <webview partition=...> 渲染（见 renderer/src/components/wechat-web/PlatformWebPane.tsx）：
+// 网页回到 DOM 层，应用自己的下拉/弹窗/Popover/Toast 才能浮在它上面。
+// 主进程不再创建 WebContentsView 原生表面；下面同名函数保留成 no-op，因为 Go 侧仍会调用
+// Attach/Bounds/Visible/Close 做「已打开网页」列表与登录检测的登记。若将来要回退
+// WebContentsView 方案，把本段恢复成创建 view 的实现即可。
 function paneAttach(spec) {
-  if (!mainWindow || mainWindow.isDestroyed()) return
-  const key = String(spec.key || '')
-  const url = String(spec.url || '')
-  if (!key) return
-  let entry = platformPanes.get(key)
-  if (!entry) {
-    const view = new WebContentsView({
-      webPreferences: {
-        // 与登录窗口同一分区：内嵌 pane 复用该账号的登录态
-        partition: `persist:platform-${key}`,
-        contextIsolation: true,
-        nodeIntegration: false,
-        sandbox: true,
-      },
-    })
-    entry = { view, added: false }
-    platformPanes.set(key, entry)
-    if (url) view.webContents.loadURL(url)
-    console.log(`[pane] created key=${key} url=${url}`)
-    if (process.env.EMULSION_CAPTURE_PANE) {
-      view.webContents.once('did-finish-load', () => {
-        setTimeout(async () => {
-          try {
-            const img = await view.webContents.capturePage()
-            require('fs').writeFileSync(process.env.EMULSION_CAPTURE_PANE, img.toPNG())
-            console.log('[pane] captured', process.env.EMULSION_CAPTURE_PANE)
-          } catch (e) {
-            console.error('[pane] capture failed', e)
-          }
-        }, 8000)
-      })
-    }
-  }
-  if (!entry.added) {
-    mainWindow.contentView.addChildView(entry.view)
-    entry.added = true
-  }
-  entry.view.setBounds({ x: spec.x | 0, y: spec.y | 0, width: Math.max(1, spec.w | 0), height: Math.max(1, spec.h | 0) })
-  console.log(`[pane] attach key=${key} ${spec.x},${spec.y},${spec.w},${spec.h}`)
+  console.log(`[pane] webview-mode: attach key=${String(spec && spec.key)} (no native surface)`)
 }
 
-function paneBounds(spec) {
-  const entry = platformPanes.get(String(spec.key || ''))
-  if (entry && entry.added) {
-    entry.view.setBounds({ x: spec.x | 0, y: spec.y | 0, width: Math.max(1, spec.w | 0), height: Math.max(1, spec.h | 0) })
-  }
-}
+function paneBounds() {}
 
-function paneVisible(spec) {
-  const key = String(spec.key || '')
-  const entry = platformPanes.get(key)
-  if (!entry || !mainWindow || mainWindow.isDestroyed()) return
-  if (spec.visible) {
-    if (!entry.added) {
-      mainWindow.contentView.addChildView(entry.view)
-      entry.added = true
-    }
-  } else if (entry.added) {
-    mainWindow.contentView.removeChildView(entry.view)
-    entry.added = false
-  }
-}
+function paneVisible() {}
 
 function paneClose(key) {
-  const entry = platformPanes.get(key)
-  if (!entry) return
-  try {
-    if (entry.added && mainWindow && !mainWindow.isDestroyed()) mainWindow.contentView.removeChildView(entry.view)
-  } catch {}
-  try {
-    entry.view.webContents.close()
-  } catch {}
-  platformPanes.delete(key)
-  console.log(`[pane] closed key=${key}`)
+  console.log(`[pane] webview-mode: close key=${String(key)}`)
 }
 function openPlatformWindow(spec) {
   const key = String(spec.key || `platform:${spec.platform || 'unknown'}`)
@@ -721,6 +651,8 @@ function createMainWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      // 平台内嵌 pane 用 DOM 里的 <webview partition>（见 PlatformWebPane）。
+      webviewTag: true,
     },
   })
 
@@ -728,6 +660,29 @@ function createMainWindow() {
     .window-drag-region { -webkit-app-region: drag; }
     .window-no-drag { -webkit-app-region: no-drag; }
   `)
+
+  // <webview> 安全加固：只允许我们自己的持久分区（persist:platform-*）+ http(s) 地址，
+  // 并强制关掉 node/preload —— 否则内嵌的第三方页面就能拿到不该有的能力。
+  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    const partition = String((params && params.partition) || '')
+    const src = String((params && params.src) || '')
+    let ok = partition.startsWith('persist:platform-')
+    try {
+      const u = new URL(src)
+      ok = ok && (u.protocol === 'https:' || u.protocol === 'http:')
+    } catch {
+      ok = false
+    }
+    if (!ok) {
+      console.warn('[webview] blocked attach', partition, src)
+      event.preventDefault()
+      return
+    }
+    delete webPreferences.preload
+    webPreferences.nodeIntegration = false
+    webPreferences.contextIsolation = true
+    webPreferences.sandbox = true
+  })
 
   mainWindow.once('ready-to-show', () => mainWindow && mainWindow.show())
 

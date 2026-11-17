@@ -297,6 +297,21 @@ export function OpsAccountPage() {
   const webInstanceKey = childPage?.key ?? accountWebKey
   const selectedWebKeyRef = useRef(webInstanceKey)
   selectedWebKeyRef.current = webInstanceKey
+
+  // 多页签堆叠：所有已打开账号/子页都保持挂载（<webview>），只有当前页签可见；切回来不丢状态。
+  const urlForPaneKey = useCallback((key: string) => {
+    const page = webPages.find((p) => p.key === key)
+    if (page?.url) return page.url
+    const base = key.includes('#') ? key.slice(0, key.indexOf('#')) : key
+    return PLATFORM_WEB_URL[base] ?? ''
+  }, [webPages])
+
+  const paneKeys = useMemo(() => {
+    const set = new Set<string>()
+    for (const k of openWebKeys) set.add(k)
+    if (webInstanceKey) set.add(webInstanceKey)
+    return [...set].filter((k) => Boolean(urlForPaneKey(k)))
+  }, [openWebKeys, webInstanceKey, urlForPaneKey])
   const openedAccounts = openWebKeys.filter((key) => !key.includes('/page-')).flatMap((key) => {
     const account = accounts.find((item) => `${item.platform ?? 'other'}#${item.id}` === key)
     return account ? [{ key, account }] : []
@@ -1027,7 +1042,16 @@ export function OpsAccountPage() {
                 />,
                 platformToolbarSlot,
               )}
-              <PlatformWebPane instanceKey={webInstanceKey} />
+              <div className="relative min-h-0 flex-1">
+                {paneKeys.map((key) => (
+                  <PlatformWebPane
+                    key={key}
+                    instanceKey={key}
+                    url={urlForPaneKey(key)}
+                    active={key === webInstanceKey}
+                  />
+                ))}
+              </div>
             </>
           ) : (
             <>

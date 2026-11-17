@@ -24,6 +24,7 @@ import { captureTaskTerminal, usePlatformCapture } from '@/store/platform-captur
 import { usePreferences } from '@/store/preferences'
 import { cn } from '@/lib/utils'
 import { PlatformWebNav, PlatformWebState } from '@/../bindings/mo-gallery-desktop/app'
+import { getWebview } from '@/lib/desktop/webview-registry'
 
 type NavAction = 'back' | 'forward' | 'reload'
 
@@ -50,6 +51,19 @@ export function PlatformWebToolbar({ instanceKey, leading, trailing }: PlatformW
   const [navBusy, setNavBusy] = useState(false)
 
   const refresh = useCallback(async () => {
+    // 优先直接读 <webview> 元素：地址/前进后退都是实时值（旧 WebContentsView 的
+    // PlatformWebState 在 Electron 里拿不到 canBack/canForward）。元素还没就绪时回退 Go。
+    const el = getWebview(instanceKey)
+    if (el) {
+      try {
+        setUrl(el.getURL() || '')
+        setCanBack(el.canGoBack())
+        setCanForward(el.canGoForward())
+        return
+      } catch {
+        // 元素尚未 dom-ready：忽略，下个 tick 再读。
+      }
+    }
     try {
       const state = await PlatformWebState(instanceKey)
       if (state) {
@@ -74,7 +88,14 @@ export function PlatformWebToolbar({ instanceKey, leading, trailing }: PlatformW
   const nav = async (action: NavAction) => {
     setNavBusy(true)
     try {
-      await PlatformWebNav(instanceKey, action)
+      const el = getWebview(instanceKey)
+      if (el) {
+        if (action === 'back') el.goBack()
+        else if (action === 'forward') el.goForward()
+        else el.reload()
+      } else {
+        await PlatformWebNav(instanceKey, action)
+      }
     } catch {
       // 导航失败由状态轮询反映，不额外弹错。
     } finally {

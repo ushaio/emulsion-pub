@@ -29,7 +29,6 @@ import {
   useUserMenuPopover,
 } from './UserPreferencesMenu'
 import { OpenMenuWindow } from '@/../bindings/mo-gallery-desktop/app'
-import { anchorFromElement, nativePopupAvailable, openNativePopup } from '@/lib/desktop/native-popup'
 import { Button } from '@/components/ui/button'
 import {
   AlertDialog,
@@ -217,28 +216,12 @@ export function Sidebar() {
   }
 
   // 两个浮窗都从侧栏底部向上展开，同时打开会叠在一起：任一打开时关掉另一个。
-  // 头像浮窗在有原生弹层时走**独立原生窗口**（压在内嵌平台网页之上、不被 WebContentsView
-  // 盖住）；浏览器预览没有桥接时回退为原来的 DOM 浮窗。
+  // <webview> 让网页回到 DOM 里，DOM 浮层（含这个浮窗）天然浮在网页之上，因此这里用回
+  // 普通 DOM 浮窗即可，不再需要把浮层做成独立原生窗口。
   const toggleUserMenu = useCallback(() => {
-    setQuotaOpen(false)
-    if (!nativePopupAvailable()) {
-      userMenu.toggle()
-      return
-    }
-    if (userMenu.open) return
-    const el = userMenu.rootRef.current
-    const anchor = el
-      ? anchorFromElement(el)
-      : { x: window.screenX, y: window.screenY, width: 0, height: 0 }
     userMenu.toggle()
-    void openNativePopup({
-      kind: 'panel',
-      componentId: 'user-preferences',
-      anchor,
-      placement: sidebarCollapsed ? 'right-end' : 'top-start',
-      width: 272,
-    }).finally(() => userMenu.close())
-  }, [userMenu, sidebarCollapsed])
+    setQuotaOpen(false)
+  }, [userMenu.toggle])
 
   const handleQuotaOpenChange = useCallback((next: boolean) => {
     setQuotaOpen(next)
@@ -371,7 +354,7 @@ export function Sidebar() {
         ref={userMenu.rootRef}
         className={`relative py-3 ${sidebarCollapsed ? 'px-1.5' : 'px-2'}`}
       >
-        {!nativePopupAvailable() && userMenu.open && (
+        {userMenu.open && (
           <UserPreferencesPanel
             onClose={userMenu.close}
             className={`absolute z-30 mb-2 ${
