@@ -1,0 +1,154 @@
+import { create } from 'zustand'
+import { Events } from '@wailsio/runtime'
+
+import {
+  CancelPlatformLogin,
+  GetPlatformLoginState,
+  StartPlatformLogin,
+} from '@/../bindings/mo-gallery-desktop/app'
+import type { platformLoginSnapshot } from '@/../bindings/mo-gallery-desktop/models'
+
+/**
+ * 「绑定新账号」登录流程的唯一状态源（全应用单实例）。
+ *
+ * 为什么需要它：登录以前只有「打开一个原生窗口，然后各入口自己猜结果」——
+ * 社媒平台页听 `ops:accounts-changed`，文章创作的发布矩阵每 2.5s 拉一次账号列表。
+ * 谁都拿不到失败 / 取消 / 超时，也没法把「成功后是哪个账号」回传给发起方。
+ *
+ * 现在 Go 侧把一次登录做成了会话（`StartPlatformLogin` / `GetPlatformLoginState` /
+ * `CancelPlatformLogin` + `ops:platform-login` 事件），这里把它包成一个**可 await 的
+ * 单例流程**：任何页面调 `start(platform)` 就弹出同一个登录弹窗，成功 resolve 出账号。
+ * 弹窗本体只渲染一次（`DesktopWindowFrame`），所以多个入口共用，不会各开一个。
+ */
+
+/** 与 Go 侧 `platformLoginSnapshot.state` 对齐；后四个是终态。 */
+export type PlatformLoginState =
+  | 'pending'
+  | 'scanning'
+  | 'success'
+  | 'failed'
+  | 'canceled'
+  | 'timeout'
+
+const TERMINAL_STATES: ReadonlySet<string> = new Set(['success', 'failed', 'canceled', 'timeout'])
+
+export function isTerminalLoginState(state: string | undefined | null): boolean {
+  return Boolean(state && TERMINAL_STATES.has(state))
+}
+
+/**
+ * 登录未成功的原因。调用方靠 `state` 区分「用户自己取消」与真失败——
+ * 取消（含手动关掉登录窗口）不该再弹一条错误 toast。
+ */
+export class PlatformLoginError extends Error {
+  readonly state: string
+
+  constructor(state: string, message: string) {
+    super(message)
+    this.name = 'PlatformLoginError'
+    this.state = state
+  }
+}
+
+/** 用户主动取消 / 关窗导致的结束：调用方应静默处理。 */
+export function isSilentLoginFailure(cause: unknown): boolean {
+  return cause instanceof PlatformLoginError && cause.state === 'canceled'
+}
+
+interface PlatformLoginStore {
+  /** 当前登录会话；null = 没有弹窗。终态快照会保留一瞬，直到 `dismiss` 收尾。 */
+  session: platformLoginSnapshot | null
+  /** 发起一次登录：成功 resolve 新账号，失败 / 取消 / 超时 reject。 */
+  start: (platform: string) => Promise<platformLoginSnapshot>
+  /** 用户关掉弹窗（× / 取消 / Esc）。 */
+  cancel: () => Promise<void>
+  /** 兜底：拉一次权威状态（事件漏收或刚打开时用）。 */
+  sync: () => Promise<void>
+  /** 清掉会话（弹窗关闭动画之后）。 */
+  dismiss: () => void
+}
+
+/** 正在等 `start()` 结果的调用方。同一时刻只允许一个登录，所以只存一份。 */
+let waiter: {
+  resolve: (snapshot: platformLoginSnapshot) => void
+  reject: (cause: Error) => void
+} | null = null
+
+let unsubscribe: (() => void) | null = null
+
+/** 把新快照写回 store，并在终态时结算等待方。 */
+function settle(snapshot: platformLoginSnapshot): void {
+  const current = usePlatformLogin.getState().session
+  // 只认当前会话：上一轮迟到的终态事件不能把新一轮登录标成结束。
+  if (!current || current.sessionId !== snapshot.sessionId) return
+  usePlatformLogin.setState({ session: snapshot })
+  if (!isTerminalLoginState(snapshot.state)) return
+
+  const pending = waiter
+  waiter = null
+  if (!pending) return
+  if (snapshot.state === 'success') {
+    pending.resolve(snapshot)
+    return
+  }
+  pending.reject(new PlatformLoginError(snapshot.state, snapshot.message || '登录未完成'))
+}
+
+function ensureEventSubscription(): void {
+  if (unsubscribe) return
+  unsubscribe = Events.On('ops:platform-login', (event) => {
+    const snapshot = event.data as platformLoginSnapshot | undefined
+    if (!snapshot?.sessionId) return
+    settle(snapshot)
+  })
+}
+
+export const usePlatformLogin = create<PlatformLoginStore>((set, get) => ({
+  session: null,
+
+  start: async (platform) => {
+    const active = get().session
+    if (active && !isTerminalLoginState(active.state)) {
+      throw new Error('已有平台登录在进行中，请先完成或关闭当前弹窗')
+    }
+    ensureEventSubscription()
+    // 上一轮的等待方在开新一轮时已无意义（它自己的会话早已结束）。
+    waiter = null
+    const snapshot = await StartPlatformLogin(platform)
+    set({ session: snapshot })
+    return new Promise<platformLoginSnapshot>((resolve, reject) => {
+      waiter = { resolve, reject }
+      // 极短路径：Go 侧可能已经写成终态（例如窗口没开起来）。
+      if (isTerminalLoginState(snapshot.state)) settle(snapshot)
+    })
+  },
+
+  cancel: async () => {
+    const session = get().session
+    if (!session || isTerminalLoginState(session.state)) return
+    try {
+      await CancelPlatformLogin(session.sessionId)
+    } catch {
+      // 会话已过期 / 已被回收：本地直接收尾，别让用户卡在弹窗里。
+      settle({ ...session, state: 'canceled', message: '已取消登录' })
+    }
+  },
+
+  sync: async () => {
+    const session = get().session
+    if (!session || isTerminalLoginState(session.state)) return
+    try {
+      settle(await GetPlatformLoginState(session.sessionId))
+    } catch {
+      // 会话被回收（进程重启 / 超出注册表上限）：按取消收尾。
+      settle({ ...session, state: 'canceled', message: '登录会话已失效，请重试' })
+    }
+  },
+
+  dismiss: () => {
+    const session = get().session
+    if (session && !isTerminalLoginState(session.state)) return
+    waiter = null
+    set({ session: null })
+  },
+}))

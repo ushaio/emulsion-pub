@@ -1,0 +1,1527 @@
+/**
+ * 运营账号 —— 内容运营要发布/互动到的**社媒平台账号清单**。
+ *
+ * 这里不是「设置 · 账户」的另一份实现：那边管凭据与站点身份（站点连接、Linux DO、
+ * 微信公众号授权），回答「我是谁、能不能用这个站点」；这一页是运营的**投放对象**，
+ * 回答「这篇内容要发到哪几个号」。同一个公众号会同时出现在两处，但语义不同——那边
+ * 管授权，这边管清单。
+ *
+ * 页面不写标题与说明：菜单项已经把它叫什么说清楚了，正文直接是清单。这是刻意的减法，
+ * 上一个版本用三张说明卡（身份 / 额度 / 这一页管什么）把一页纸填满，实际要做的只是
+ * 「加一个号、改一个号、删一个号」。
+ *
+ * 两种录入方式来自数据本身：`manual` 是手填，`oauth` 表示这条记录来自平台授权。
+ * 桌面端**不持有任何平台登录态**——凭据属于服务端与平台，这里只记「绑定过它」这件事。
+ *
+ * 「怎么接」由平台自己声明（Go 侧 `opsPlatforms` 的 `authKind` / `authHint`），界面照单显示，
+ * 不在前端再写一份平台知识：微信系是**服务端后台授权**（凭据在站点后台录入），
+ * 微博 / B站 / 抖音 / Instagram / Threads / X 是**开放平台 OAuth**（回调尚未接入，选项置灰并引用
+ * 各自的说明），小红书 / 知乎没有可用的发布通道、只能手动登记。
+ * 这一页不跳系统设置：授权状态与凭据都不在桌面端的设置里，跳过去只会让人以为那里能改。
+ */
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+
+import { useSearchParams } from 'react-router-dom'
+import { Columns3, LayoutGrid, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Browser, Events } from '@wailsio/runtime'
+import { toast } from 'sonner'
+
+import { PublishAssistantPanel } from '@/components/publish-assistant/PublishAssistantPanel'
+import { SimpleDeleteDialog } from '@/components/admin/SimpleDeleteDialog'
+import { PageHeader } from '@/components/layout/PageHeader'
+import { PlatformWebPane } from '@/components/wechat-web/PlatformWebPane'
+import { PlatformWebToolbar } from '@/components/wechat-web/PlatformWebToolbar'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { socialAccountName } from '@/lib/social/accounts'
+import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupButton,
+  InputGroupInput,
+} from '@/components/ui/input-group'
+import { PLATFORM_ACCENT, PlatformMark } from '@/components/ui/PlatformMark'
+import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
+import { SelectDropdown } from '@/components/ui/SelectDropdown'
+import { Skeleton } from '@/components/ui/skeleton'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { usePortalTarget } from '@/hooks/usePortalTarget'
+import { usePreferences } from '@/store/preferences'
+import { usePlatformWebViews } from '@/store/platform-webviews'
+import { t as translate } from '@/lib/i18n'
+import { Field, inputClass, inputStyle } from '@/pages/settings/shared'
+import {
+  BeginOpsAccountAuth,
+  ClosePlatformWebView,
+  DeleteOpsAccount,
+  GetOpsAccountAuthStatus,
+  GetOpsAccountRedirectURI,
+  ListOpsAccounts,
+  ListOpsPlatforms,
+  ListPlatformWebPages,
+  LogoutPlatformAccount,
+  RefreshAccountInfo,
+  SaveOpsAccount,
+  VerifyOpsAccountProfile,
+} from '@/../bindings/mo-gallery-desktop/app'
+import { OpsPlatformAccount, type OpsPlatformDescriptor } from '@/types/service-models'
+import { isSilentLoginFailure, usePlatformLogin } from '@/store/platform-login'
+import { ListWeChatWebAccounts, type wechatWebStatus } from '@/lib/wechat-web'
+
+type Account = OpsPlatformAccount
+type PlatformDescriptor = OpsPlatformDescriptor
+
+/** 每个平台对应的网页版后台；右侧内容区直接嵌入它，复用应用 WebView 里的登录态。 */
+const PLATFORM_WEB_URL: Record<string, string> = {
+  wechat_mp: 'https://mp.weixin.qq.com/',
+  xiaohongshu: 'https://creator.xiaohongshu.com/',
+  weibo: 'https://weibo.com/',
+  bilibili: 'https://member.bilibili.com/',
+  douyin: 'https://creator.douyin.com/',
+  zhihu: 'https://www.zhihu.com/creator',
+  shipinhao: 'https://channels.weixin.qq.com/',
+  instagram: 'https://www.instagram.com/',
+  threads: 'https://www.threads.net/',
+  x: 'https://x.com/',
+}
+
+/**
+ * 暂时不开放「新增账号」的平台 → 给用户看的原因。
+ *
+ * 与 Go 侧 `platformAddDisabled`（app_platform_web.go）保持一致，这里是同一份语义的第二处落点：
+ * 前端负责把入口置灰并给出解释，Go 侧负责在 `OpenPlatformWindow` 里兜底拦截。
+ *
+ * ⚠ 注意语义只是「不能再加新号」：这些平台**已有账号**照常可用——左栏仍列出、
+ * 点开仍能看内嵌网页（`PLATFORM_WEB_URL` 不变）、「信息更新 / 退出账号」也不受影响。
+ * Meta 系（Instagram / Threads）与 X 的自动化风控过严（接口常返回 checkpoint_required），
+ * 先关掉新增入口；将来风控放宽或改走官方 OAuth 后删掉对应条目即可恢复。
+ */
+const PLATFORM_ADD_DISABLED: Record<string, string> = {
+  instagram: 'Instagram（Meta）风控过严，暂不支持新增账号',
+  threads: 'Threads（Meta）风控过严，暂不支持新增账号',
+  x: 'X 风控过严，暂不支持新增账号',
+}
+
+function addBlockedReason(slug?: string): string {
+  if (!slug) return ''
+  return PLATFORM_ADD_DISABLED[slug] ?? ''
+}
+
+/** 只有「公开客户端 OAuth」这一档能在本机完成授权；其余两档置灰并引用平台自己的原因。 */
+function canAuthorize(platform: PlatformDescriptor | null): boolean {
+  return platform?.authKind === 'pkce'
+}
+
+/** X 的 Client ID 不是秘密，记在本机，省得每次重授权都翻一遍开发者后台。 */
+const X_CLIENT_ID_KEY = 'mo-gallery:ops:x-client-id'
+
+/** Go 侧没答上来时的兜底显示（真实值由 GetOpsAccountRedirectURI 提供，两边必须一致）。 */
+const OpsAuthRedirectFallback = 'http://127.0.0.1:8787/callback'
+
+interface DraftState {
+  id: string
+  platform: string
+  displayName: string
+  customName: string
+  handle: string
+  profileUrl: string
+  avatarUrl: string
+  note: string
+  bindMethod: string
+}
+
+const EMPTY_DRAFT: DraftState = {
+  id: '',
+  platform: 'wechat_mp',
+  displayName: '',
+  customName: '',
+  handle: '',
+  profileUrl: '',
+  avatarUrl: '',
+  note: '',
+  bindMethod: 'manual',
+}
+
+function draftFromAccount(account: Account): DraftState {
+  return {
+    id: account.id ?? '',
+    platform: account.platform ?? 'other',
+    displayName: account.displayName ?? '',
+    customName: account.customName ?? '',
+    handle: account.handle ?? '',
+    profileUrl: account.profileUrl ?? '',
+    avatarUrl: account.avatarUrl ?? '',
+    note: account.note ?? '',
+    bindMethod: account.bindMethod ?? 'manual',
+  }
+}
+
+export function OpsAccountPage() {
+  const customNameId = useId()
+  const language = usePreferences((state) => state.language)
+  const openWebKeys = usePlatformWebViews((state) => state.openKeys)
+  const webPages = usePlatformWebViews((state) => state.pages)
+  const isZh = language === 'zh'
+
+  const [accounts, setAccounts] = useState<Account[]>([])
+  const [platforms, setPlatforms] = useState<PlatformDescriptor[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  // 平台矩阵当前选中的平台；默认落在公众号（最常用、且能直接看到登录态）。
+  const [selectedPlatform, setSelectedPlatform] = useState('all')
+  // 「全部平台」的两种视图：columns = 按平台分栏（一平台一列，栏内竖排），
+  // grid = 按平台分组、组内用宫格（与具体平台视图同一套宫格）。
+  const [allViewMode, setAllViewMode] = useState<'columns' | 'grid'>('columns')
+  // 搜索框只挂在「全部平台」工具条上，因此这个关键字也只影响那一栏的列表。
+  const [accountQuery, setAccountQuery] = useState('')
+  // 二级选中：平台下某个具体账号。为 null 表示「平台级」（看整个平台的网页后台），
+  // 选中账号则进该账号自己的实例——各账号独立 WebView2 profile，登录态互不串。
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
+  const [selectedPageKey, setSelectedPageKey] = useState<string | null>(null)
+  // 公众号账号的登录态（按账号ID）。公众号与其它平台同构：账号记录就是 OpsPlatformAccount，
+  // 这里只额外叠一层「会话是否可用于发布」的展示。
+  const [wechatStatuses, setWechatStatuses] = useState<Record<string, wechatWebStatus>>({})
+
+  const [draft, setDraft] = useState<DraftState | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [pendingDelete, setPendingDelete] = useState<Account | null>(null)
+  const [pendingLogout, setPendingLogout] = useState<Account | null>(null)
+
+  // 授权：clientId 记在本机；auth 是当前这一次回环授权的结果。
+  const [clientId, setClientId] = useState(() => {
+    try {
+      return localStorage.getItem(X_CLIENT_ID_KEY) ?? ''
+    } catch {
+      return ''
+    }
+  })
+  const [auth, setAuth] = useState<{ state: string; status: string; message: string } | null>(null)
+  const [authBusy, setAuthBusy] = useState(false)
+  // 主页校验的现场结果：不落到保存流程里，只是给用户一个「这个号是真的」的判断依据。
+  const [probe, setProbe] = useState<{ kind: 'idle' | 'busy' | 'ok' | 'fail'; text: string }>({
+    kind: 'idle',
+    text: '',
+  })
+  const pollTimerRef = useRef<number | null>(null)
+  // 回环回调地址由 Go 侧单一来源给出：界面上要显示它，用户得先去平台后台登记这一条。
+  const [redirectUri, setRedirectUri] = useState(OpsAuthRedirectFallback)
+
+  const platformName = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const platform of platforms) map.set(platform.slug, platform.name)
+    return map
+  }, [platforms])
+
+  // 每个平台已登记的账号数（公众号与其它平台一样，按 OpsPlatformAccount 记录统计）。
+  const accountCountByPlatform = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const account of accounts) {
+      const slug = account.platform ?? 'other'
+      map.set(slug, (map.get(slug) ?? 0) + 1)
+    }
+    return map
+  }, [accounts])
+
+  const visibleAccounts = useMemo(
+    () => (selectedPlatform === 'all' ? accounts : accounts.filter((account) => (account.platform ?? 'other') === selectedPlatform)),
+    [accounts, selectedPlatform],
+  )
+
+  // 内容区按平台分栏：一个平台一栏，栏内竖排该平台的账号。
+  // 栏序跟随 Go 侧返回的平台目录（稳定）；目录里没有的历史平台排在末尾、照样成栏；
+  // 筛选到单个平台时恒定显示那一栏（哪怕还没有账号，也要保留「添加」入口）。
+  // 搜索只过滤「全部平台」那一份列表：匹配账号名 / handle / 平台名（大小写不敏感）。
+  const filteredAccounts = useMemo(() => {
+    const keyword = accountQuery.trim().toLowerCase()
+    if (!keyword) return visibleAccounts
+    return visibleAccounts.filter((account) =>
+      [account.customName, account.displayName, account.handle, platformName.get(account.platform ?? 'other')]
+        .some((field) => (field ?? '').toLowerCase().includes(keyword)),
+    )
+  }, [accountQuery, platformName, visibleAccounts])
+
+  // 内容区分栏 / 分组都以过滤后的列表为准，搜索时不会残留不匹配的栏。
+  const accountGroups = useMemo(() => {
+    const bySlug = new Map<string, Account[]>()
+    for (const account of filteredAccounts) {
+      const slug = account.platform ?? 'other'
+      const list = bySlug.get(slug)
+      if (list) list.push(account)
+      else bySlug.set(slug, [account])
+    }
+    const known = platforms.map((platform) => platform.slug ?? 'other')
+    const slugs = selectedPlatform === 'all'
+      ? [...known.filter((slug) => bySlug.has(slug)), ...[...bySlug.keys()].filter((slug) => !known.includes(slug))]
+      : [selectedPlatform]
+    return slugs.map((slug) => ({
+      slug,
+      name: platformName.get(slug) ?? slug,
+      accounts: bySlug.get(slug) ?? [],
+    }))
+  }, [platformName, platforms, selectedPlatform, filteredAccounts])
+
+  const selectedPlatformName = selectedPlatform === 'all'
+    ? (isZh ? '全部平台' : 'All platforms')
+    : (platformName.get(selectedPlatform) ?? selectedPlatform)
+
+  // 当前选中的具体账号（二级）；只在本平台的账号里找，避免切换平台后残留上一平台的选中。
+  const selectedAccount = useMemo(
+    () => (selectedAccountId ? accounts.find((a) => a.id === selectedAccountId && (a.platform ?? 'other') === selectedPlatform) ?? null : null),
+    [accounts, selectedAccountId, selectedPlatform],
+  )
+
+  // 内嵌网页实例键：平台级用 slug，账号级用 `平台#账号ID`（Go 侧据此隔离 user-data folder）。
+  // 网页后台只在「选中某个账号」时打开：每个账号（含公众号）各自独立 profile。
+  const isWebViewOpen = Boolean(selectedAccount && PLATFORM_WEB_URL[selectedPlatform])
+  const accountWebKey = selectedAccount ? `${selectedPlatform}#${selectedAccount.id}` : ''
+  const childPage = selectedPageKey ? webPages.find((page) => page.key === selectedPageKey && page.accountKey === accountWebKey) : undefined
+  const webInstanceKey = childPage?.key ?? accountWebKey
+  const selectedWebKeyRef = useRef(webInstanceKey)
+  selectedWebKeyRef.current = webInstanceKey
+  const openedAccounts = openWebKeys.filter((key) => !key.includes('/page-')).flatMap((key) => {
+    const account = accounts.find((item) => `${item.platform ?? 'other'}#${item.id}` === key)
+    return account ? [{ key, account }] : []
+  })
+
+  const selectAfterPageClosed = useCallback((key: string) => {
+    const activeKey = selectedWebKeyRef.current
+    if (activeKey !== key && !activeKey.startsWith(`${key}/page-`)) return
+    setSelectedPageKey(null)
+    if (key.includes('/page-')) return
+    const rootKeys = usePlatformWebViews.getState().pages.filter((page) => !page.parentKey).map((page) => page.key)
+    const index = rootKeys.indexOf(key)
+    const next = index >= 0 ? rootKeys[index + 1] ?? rootKeys[index - 1] : undefined
+    if (next) {
+      const separator = next.indexOf('#')
+      setSelectedPlatform(next.slice(0, separator))
+      setSelectedAccountId(next.slice(separator + 1))
+    } else {
+      setSelectedAccountId(null)
+    }
+  }, [])
+
+  const closeAccountWeb = async (key: string) => {
+    try {
+      await ClosePlatformWebView(key)
+      selectAfterPageClosed(key)
+      usePlatformWebViews.getState().markClosed(key)
+      const pages = await ListPlatformWebPages()
+      usePlatformWebViews.getState().setPages(pages ?? [])
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  // 地址栏搬到**窗口标题栏**中间那一格：槽位由 DesktopTitleBar 恒定渲染，页面只负责投进去。
+  // 这样它像浏览器一样长在窗框上（水平居中），内容区也不再被多占一行。
+  const platformToolbarSlot = usePortalTarget('[data-title-bar-center-slot]', isWebViewOpen)
+
+  // 当前平台下已登记的账号（左侧平台名下的二级项）。
+
+  const load = useCallback(async () => {
+    setError('')
+    try {
+      const [nextPlatforms, nextAccounts] = await Promise.all([ListOpsPlatforms(), ListOpsAccounts()])
+      setPlatforms(nextPlatforms ?? [])
+      setAccounts(nextAccounts ?? [])
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  // 原生层是新页签与关闭的权威来源；列表轮询同时更新页面标题和前端刷新后的状态。
+  useEffect(() => {
+    let disposed = false
+    let inFlight = false
+    let generation = 0
+    const refresh = async (createdKey?: string) => {
+      if (inFlight && !createdKey) return
+      inFlight = true
+      const request = ++generation
+      try {
+        const pages = await ListPlatformWebPages()
+        if (disposed || request !== generation) return
+        usePlatformWebViews.getState().setPages(pages ?? [])
+        if (createdKey) {
+          const page = pages?.find((item) => item.key === createdKey)
+          if (page) {
+            const separator = page.accountKey.indexOf('#')
+            if (separator < 1) return
+            setSelectedPlatform(page.accountKey.slice(0, separator))
+            setSelectedAccountId(page.accountKey.slice(separator + 1))
+            setSelectedPageKey(page.key)
+          }
+        }
+      } catch { /* 非原生预览无绑定；保留已有状态。 */ }
+      finally { if (request === generation) inFlight = false }
+    }
+    const off = Events.On('platform-web:pages-changed', (event) => {
+      const change = event.data as { kind?: string; key?: string; message?: string } | undefined
+      if (change?.kind === 'error') toast.error(change.message || '网页页签打开失败')
+      if (change?.kind === 'closed' && change.key) selectAfterPageClosed(change.key)
+      void refresh(change?.kind === 'created' ? change.key : undefined)
+    })
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), 1000)
+    return () => { disposed = true; off(); window.clearInterval(timer) }
+  }, [selectAfterPageClosed])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // 深链进某个账号：发布助手的「打开后台 / 去后台确认」跳到 `?account=<id>`，
+  // 这里选中它之后立刻把参数消费掉（replace），刷新 / 返回都不会反复进入同一账号。
+  const [searchParams, setSearchParams] = useSearchParams()
+  useEffect(() => {
+    const target = searchParams.get('account')
+    if (!target) return
+    const targetAccount = accounts.find((item) => item.id === target)
+    if (!targetAccount) return
+    setSelectedPlatform(targetAccount.platform ?? 'other')
+    setSelectedAccountId(targetAccount.id)
+    setSelectedPageKey(null)
+    const next = new URLSearchParams(searchParams)
+    next.delete('account')
+    setSearchParams(next, { replace: true })
+  }, [accounts, searchParams, setSearchParams])
+
+  // 公众号登录窗口登录成功后，Go 侧回写账号并 emit 该事件，这里刷新列表。
+  useEffect(() => {
+    const off = Events.On('ops:accounts-changed', () => {
+      void load()
+    })
+    return () => off()
+  }, [load])
+
+  // 公众号账号的会话状态（按账号ID）。公众号登录窗口与其它平台共用同一条链路，
+  // 登录成功后 Go 侧写入会话并 emit `ops:accounts-changed`，这里只负责把状态取回来展示。
+  const refreshWechatStatuses = useCallback(async () => {
+    try {
+      const list = await ListWeChatWebAccounts()
+      const next: Record<string, wechatWebStatus> = {}
+      for (const status of list ?? []) {
+        if (status?.accountId) next[status.accountId] = status
+      }
+      setWechatStatuses(next)
+    } catch {
+      /* 桥未就绪时静默，保持上次状态 */
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshWechatStatuses()
+    const timer = window.setInterval(() => void refreshWechatStatuses(), 4000)
+    return () => window.clearInterval(timer)
+  }, [refreshWechatStatuses])
+
+  useEffect(() => {
+    void GetOpsAccountRedirectURI()
+      .then((value) => {
+        if (value) setRedirectUri(value)
+      })
+      .catch(() => undefined)
+  }, [])
+
+  const openCreate = (platform?: string) => {
+    setProbe({ kind: 'idle', text: '' })
+    setAuth(null)
+    setDraft({ ...EMPTY_DRAFT, platform: platform ?? EMPTY_DRAFT.platform })
+  }
+  const openEdit = (account: Account) => {
+    setProbe({ kind: 'idle', text: '' })
+    setAuth(null)
+    setDraft(draftFromAccount(account))
+  }
+
+  // 「退出账号」：清空该账号的登录态（销毁内嵌实例 + 删 profile 目录 + 公众号会话），
+  // 然后把账号记录一并移除。账号本来就是「登录成功才创建」的，留着一条没有登录态的记录
+  // 只会变成列表里的垃圾条目；要再用这个号，重新「添加账号」登录一次即可。
+  const handleLogoutAccount = async (account: Account) => {
+    try {
+      await LogoutPlatformAccount(account.platform ?? 'other', account.id ?? '')
+      usePlatformWebViews.getState().markClosed(`${account.platform ?? 'other'}#${account.id}`)
+      await DeleteOpsAccount(account.id ?? '')
+      toast.success(isZh ? '已退出并移除该账号' : 'Signed out and removed')
+      if (selectedAccountId === account.id) setSelectedAccountId(null)
+      await load()
+      await refreshWechatStatuses()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // 「信息更新」：读取当前已打开网页里的账号信息，回写客户端显示。
+  const handleRefreshInfo = async (account: Account) => {
+    try {
+      const updated = await RefreshAccountInfo(account.platform ?? 'other', account.id ?? '')
+      toast.success(isZh ? `已更新账号信息${updated?.displayName ? '：' + updated.displayName : ''}` : 'Account info updated')
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  // 「添加账号」对所有有网页版的平台（含公众号）走同一条链路：开该账号独立 profile 的应用内登录窗口，
+  // 登录成功后才由 Go 侧创建账号记录 —— 同平台再加一个号也不会串 cookie。
+  const handleAddForPlatform = async (platform?: string) => {
+    const slug = platform ?? (selectedPlatform === 'all' ? undefined : selectedPlatform)
+    if (!slug) {
+      openCreate(undefined)
+      return
+    }
+    // 暂时禁用新增的平台：直接给出原因，别让用户点开登录窗口后才发现不行。
+    const blocked = addBlockedReason(slug)
+    if (blocked) {
+      toast.error(blocked)
+      return
+    }
+    if (PLATFORM_WEB_URL[slug]) {
+      try {
+        setSelectedAccountId(null)
+        // 统一登录弹窗：任何入口（这里是左栏 / 页头的「添加账号」）都走同一个会话。
+        const bound = await usePlatformLogin.getState().start(slug)
+        toast.success(
+          isZh
+            ? `已绑定 ${bound.name || platformName.get(slug) || slug}`
+            : `Bound ${bound.name || platformName.get(slug) || slug}`,
+        )
+        await load()
+      } catch (err) {
+        // 用户自己关掉弹窗（或关掉登录网页）属于正常取消，不该再挨一条红字。
+        if (!isSilentLoginFailure(err)) toast.error(err instanceof Error ? err.message : String(err))
+      }
+      return
+    }
+    // 无网页版入口的平台：仍以手动登记建一个账号槽位。
+    try {
+      const pname = platformName.get(slug) ?? slug
+      const saved = await SaveOpsAccount(
+        OpsPlatformAccount.createFrom({
+          id: '',
+          platform: slug,
+          displayName: `${pname}${isZh ? '账号' : ' account'}`,
+          handle: '',
+          profileUrl: '',
+          note: '',
+          bindMethod: 'manual',
+        }),
+      )
+      if (!saved?.id) throw new Error(isZh ? '创建账号失败' : 'Create failed')
+      await load()
+      setSelectedAccountId(saved.id)
+      toast.success(isZh ? '已新建账号，请在右侧网页登录' : 'Account created — sign in on the right')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const activePlatform = useMemo(
+    () => platforms.find((platform) => platform.slug === draft?.platform) ?? null,
+    [platforms, draft?.platform],
+  )
+  const oauthAvailable = canAuthorize(activePlatform)
+  // 授权模式下账号由回调写入，页脚的「保存」不该可用——否则会存下一条没有凭据的空壳。
+  const isOauthDraft = draft?.bindMethod === 'oauth' && oauthAvailable
+  const isWechatDraft = draft?.platform === 'wechat_mp'
+  const canSave = Boolean(draft && draft.platform && (isWechatDraft || draft.displayName.trim()) && (!isOauthDraft || draft.id))
+
+  /** 轮询回环授权结果。成功时账号已由 Go 侧写入，这里只负责刷新与收尾。 */
+  useEffect(() => {
+    if (!auth || auth.status !== 'pending') return
+    let cancelled = false
+    const tick = async () => {
+      try {
+        const status = await GetOpsAccountAuthStatus(auth.state)
+        if (cancelled || !status) return
+        if (status.status === 'success') {
+          setAuth({ state: auth.state, status: 'success', message: '' })
+          setAuthBusy(false)
+          toast.success(isZh ? '已连接，令牌已加密保存在本机' : 'Connected — token stored encrypted locally')
+          setDraft(null)
+          await load()
+        } else if (status.status === 'failed') {
+          setAuth({ state: auth.state, status: 'failed', message: status.message ?? '' })
+          setAuthBusy(false)
+        }
+      } catch {
+        /* 单次轮询失败不当作授权失败：回调完成的那一刻 Go 那边可能刚好在写盘。 */
+      }
+    }
+    void tick()
+    pollTimerRef.current = window.setInterval(() => void tick(), 1500)
+    return () => {
+      cancelled = true
+      if (pollTimerRef.current !== null) {
+        window.clearInterval(pollTimerRef.current)
+        pollTimerRef.current = null
+      }
+    }
+  }, [auth, isZh, load])
+
+  const handleAuthorize = async () => {
+    if (!oauthAvailable || authBusy) return
+    const id = clientId.trim()
+    if (!id) {
+      toast.error(isZh ? '先填 X 开发者应用的 OAuth 2.0 Client ID' : 'Enter the X app client ID first')
+      return
+    }
+    try {
+      localStorage.setItem(X_CLIENT_ID_KEY, id)
+    } catch {
+      /* 隐私模式下写不进也不影响本次授权。 */
+    }
+    setAuthBusy(true)
+    setAuth({ state: '', status: 'pending', message: '' })
+    try {
+      const started = await BeginOpsAccountAuth('x', id)
+      if (!started?.authUrl || !started.state) throw new Error(isZh ? '授权地址为空' : 'Empty authorize URL')
+      setAuth({ state: started.state, status: 'pending', message: '' })
+      // 用系统浏览器而不是应用内 WebView：登录态不该混进应用自己的会话，地址栏可见也更可信。
+      void Browser.OpenURL(started.authUrl)
+    } catch (err) {
+      setAuthBusy(false)
+      setAuth({ state: '', status: 'failed', message: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const handleProbe = async () => {
+    const target = (draft?.profileUrl ?? '').trim()
+    if (!target || probe.kind === 'busy') return
+    setProbe({ kind: 'busy', text: isZh ? '正在校验…' : 'Checking…' })
+    try {
+      const result = await VerifyOpsAccountProfile(target)
+      if (result?.reachable) {
+        setProbe({
+          kind: 'ok',
+          text: result.title ? `${isZh ? '可访问' : 'Reachable'} · ${result.title}` : isZh ? '可访问' : 'Reachable',
+        })
+      } else {
+        setProbe({
+          kind: 'fail',
+          text: result?.error || (isZh ? '未能验证（平台可能拦截了探测请求）' : 'Could not verify'),
+        })
+      }
+    } catch (err) {
+      setProbe({ kind: 'fail', text: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  const handleSave = async () => {
+    if (!draft || !canSave || saving) return
+    setSaving(true)
+    try {
+      // 新增账号且平台有网页版：不预先保存空壳，直接开登录窗口，登录成功后才由 Go 侧创建账号。
+      if (!draft.id && PLATFORM_WEB_URL[draft.platform]) {
+        const plat = draft.platform
+        setDraft(null)
+        try {
+          // 走统一登录弹窗：账号只在登录成功后由 Go 侧创建，取消不会留下空账号。
+          const bound = await usePlatformLogin.getState().start(plat)
+          toast.success(
+            isZh
+              ? `已绑定 ${bound.name || platformName.get(plat) || plat}`
+              : `Bound ${bound.name || platformName.get(plat) || plat}`,
+          )
+          await load()
+        } catch (err) {
+          // 用户自己关掉弹窗（或关掉登录网页）属于正常取消，不该再挨一条红字。
+          if (!isSilentLoginFailure(err)) toast.error(err instanceof Error ? err.message : String(err))
+        }
+        return
+      }
+      const saved = await SaveOpsAccount(
+        OpsPlatformAccount.createFrom({
+          id: draft.id,
+          platform: draft.platform,
+          displayName: draft.displayName,
+          customName: draft.customName,
+          handle: draft.handle,
+          profileUrl: draft.profileUrl,
+          avatarUrl: draft.avatarUrl,
+          note: draft.note,
+          bindMethod: draft.bindMethod,
+        }),
+      )
+      if (!saved) throw new Error(isZh ? '保存失败' : 'Save failed')
+      toast.success(draft.id ? (isZh ? '已更新账号' : 'Account updated') : isZh ? '已添加账号' : 'Account added')
+      setDraft(null)
+      await load()
+      if (draft.platform === 'wechat_mp') {
+        await refreshWechatStatuses()
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!pendingDelete?.id) return
+    try {
+      // 删除账号记录时顺带清掉该账号在本机的独立 profile（登录态），避免残留目录/登录。
+      if (pendingDelete.platform) {
+        try {
+          await LogoutPlatformAccount(pendingDelete.platform, pendingDelete.id)
+          usePlatformWebViews.getState().markClosed(`${pendingDelete.platform}#${pendingDelete.id}`)
+        } catch {
+          /* 清理失败不阻断删除 */
+        }
+      }
+      await DeleteOpsAccount(pendingDelete.id)
+      usePlatformWebViews.getState().markClosed(`${pendingDelete.platform ?? 'other'}#${pendingDelete.id}`)
+      if (selectedAccountId === pendingDelete.id) setSelectedAccountId(null)
+      toast.success(isZh ? '已删除账号' : 'Account removed')
+      setPendingDelete(null)
+      await load()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  /**
+   * 打开账号的网页后台。必须**同时把左栏切到它所属的平台**：
+   * `selectedAccount` 只在「当前平台」的账号里找，停在「全部平台」时永远找不到，
+   * 于是从宫格 / 分栏里点「进入后台」会像按钮没反应（只在具体平台视图下有效）。
+   * 返回是否真的打开了网页（没有网页版入口的平台返回 false，由调用方转去编辑弹层）。
+   */
+  const openAccountWeb = (account: Account): boolean => {
+    const platform = account.platform ?? 'other'
+    if (!PLATFORM_WEB_URL[platform]) return false
+    setSelectedPlatform(platform)
+    setSelectedAccountId(account.id)
+    setSelectedPageKey(null)
+    return true
+  }
+
+  /**
+   * 宫格里的账号块：「具体平台」的宫格与「全部平台 · 宫格视图」共用同一块，
+   * 免得两处各写一份、改样式时漏掉一处。
+   */
+  const renderAccountTile = (account: Account) => (
+    <div
+      key={account.id}
+      role="button"
+      tabIndex={0}
+      onClick={() => {
+        if (!openAccountWeb(account)) openEdit(account)
+      }}
+      title={socialAccountName(account)}
+      className="group/tile relative flex flex-col items-center gap-1.5 rounded-lg border border-border/60 bg-card p-3 pl-2.5 pr-2.5 transition-colors hover:border-border hover:bg-accent/40"
+    >
+      <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
+        {account.avatarUrl ? (
+          <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-12 object-cover" />
+        ) : (
+          <PlatformMark platform={account.platform ?? 'other'} size={20} />
+        )}
+      </span>
+      <span className="w-full truncate text-center text-ui-sm">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
+      {/* 操作常态隐藏：一排灰图标常驻会把「头像 + 名字」这个主角压下去，
+          悬停 / 键盘聚焦时才浮到卡片右上角。 */}
+      <span className="pointer-events-none absolute right-0.5 top-0.5 flex items-center gap-0.5 rounded-md bg-background/85 opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 group-focus-within/tile:pointer-events-auto group-focus-within/tile:opacity-100">
+        <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" title={isZh ? '编辑' : 'Edit'} aria-label={isZh ? '编辑' : 'Edit'} onClick={(e) => { e.stopPropagation(); openEdit(account) }}>
+          <Pencil />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" title={isZh ? '删除' : 'Delete'} aria-label={isZh ? '删除' : 'Delete'} onClick={(e) => { e.stopPropagation(); setPendingDelete(account) }}>
+          <Trash2 />
+        </Button>
+      </span>
+    </div>
+  )
+
+  /** 宫格首块的「添加账号」卡；带上该平台的禁用原因（R15）。 */
+  const renderAddTile = (slug: string) => (
+    <button
+      type="button"
+      onClick={() => handleAddForPlatform(slug)}
+      disabled={Boolean(addBlockedReason(slug))}
+      title={addBlockedReason(slug) || undefined}
+      className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/70 p-2.5 text-muted-foreground/80 transition-colors hover:border-border hover:bg-accent/40 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border/70 disabled:hover:bg-transparent disabled:hover:text-muted-foreground/80"
+    >
+      <span className="flex size-12 items-center justify-center rounded-full border border-dashed border-border/70">
+        <Plus className="size-5" />
+      </span>
+      <span className="text-label">{isZh ? '添加账号' : 'Add account'}</span>
+    </button>
+  )
+
+  // 「账号管理 / 发布助手」是同一页的两个页签：tab 落在 URL 上（`?tab=publish`），
+  // 侧栏与旧路由 `/publish-assistant` 都靠它跳进来，刷新也不会丢。
+  const activeTab: 'accounts' | 'publish' =
+    searchParams.get('tab') === 'publish' ? 'publish' : 'accounts'
+  const switchTab = (next: 'accounts' | 'publish') => {
+    const params = new URLSearchParams(searchParams)
+    if (next === 'publish') {
+      params.set('tab', 'publish')
+      // 账号深链是给「账号管理」里的内嵌网页用的，切到发布助手时不必留着。
+      params.delete('account')
+    } else {
+      params.delete('tab')
+    }
+    setSearchParams(params, { replace: true })
+  }
+  const tabSwitcher = (
+    <SegmentedTabs
+      size="sm"
+      fill={false}
+      value={activeTab}
+      options={[
+        { value: 'accounts', label: isZh ? '账号管理' : 'Accounts' },
+        { value: 'publish', label: isZh ? '发布助手' : 'Publish' },
+      ]}
+      onChange={switchTab}
+      ariaLabel={isZh ? '社媒平台视图' : 'Social platform view'}
+    />
+  )
+
+  // 发布助手自带完整的账号栏 / 列表 / 预览三栏布局，不塞进账号管理的右栏里；
+  // 整页切换也就顺带让内嵌网页（原生窗口）在离开时被卸载，不会压在助手上。
+  if (activeTab === 'publish') {
+    return (
+      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
+        <PageHeader title={isZh ? '社媒平台' : 'Social platforms'}>{tabSwitcher}</PageHeader>
+        <PublishAssistantPanel />
+      </div>
+    )
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
+      {/* 页头不再挂「添加账号」：分栏后每个平台表头右侧自带 + 按钮，页头那颗是重复入口。 */}
+      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'}>{tabSwitcher}</PageHeader>
+
+      <div className="flex min-h-0 flex-1">
+        {/* 左栏：平台，纵向排列 */}
+        <aside className="flex min-h-0 w-52 shrink-0 flex-col border-r border-border/70">
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto py-2" style={{ scrollbarGutter: 'stable' }}>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedPlatform('all')
+              setSelectedAccountId(null)
+              setSelectedPageKey(null)
+            }}
+            className={`mx-2 mb-1 flex w-[calc(100%-1rem)] items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left transition-colors ${selectedPlatform === 'all' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
+          >
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-[9px] font-semibold tracking-tight text-muted-foreground">ALL</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{isZh ? '全部平台' : 'All platforms'}</span>
+            <span className="shrink-0 text-xs">{accounts.length}</span>
+          </button>
+          {platforms.map((platform) => {
+            const slug = platform.slug ?? 'other'
+            const count = accountCountByPlatform.get(slug) ?? 0
+            const selected = selectedPlatform === slug
+            // 平台展开时显示二级项：先是「添加账号」，再是已添加的账号（公众号与其它平台一致）。
+            const expanded = selected
+            const nested = expanded ? accounts.filter((a) => (a.platform ?? 'other') === slug) : []
+            return (
+              <div key={slug} className="mb-0.5">
+                <button
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => {
+                    setSelectedPlatform(slug)
+                    setSelectedAccountId(null)
+                    setSelectedPageKey(null)
+                  }}
+                  className={`mx-2 flex w-[calc(100%-1rem)] items-center gap-2.5 rounded-md px-2.5 py-2 text-left transition-colors ${selected ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
+                >
+                  {/* 0 个账号的平台降权：空平台连成一片时不该比有内容的平台更抢眼。 */}
+                  <span className={`flex size-6 shrink-0 items-center justify-center rounded-md ${PLATFORM_ACCENT[slug] ?? PLATFORM_ACCENT.other} ${count === 0 ? 'opacity-60' : ''}`}>
+                    <PlatformMark platform={slug} size={14} />
+                  </span>
+                  <span className={`min-w-0 flex-1 truncate text-sm ${count === 0 ? 'opacity-60' : ''}`}>{platform.name}</span>
+                  <span className={`shrink-0 text-label-sm tabular-nums ${count === 0 ? 'opacity-40' : 'opacity-70'}`}>{count}</span>
+                </button>
+
+                {/* 二级项：展开后先「添加账号」，再列已添加的账号 */}
+                {expanded ? (
+                  <div className="mt-0.5 ml-5 space-y-0.5 border-l border-border/60 pl-1">
+                    <button
+                      type="button"
+                      onClick={() => handleAddForPlatform(slug)}
+                      disabled={Boolean(addBlockedReason(slug))}
+                      title={addBlockedReason(slug) || undefined}
+                      className="flex w-full items-center gap-1.5 rounded-md py-1.5 pl-2 pr-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                    >
+                      <Plus className="size-3" />
+                      <span>{isZh ? '添加账号' : 'Add account'}</span>
+                    </button>
+                    {nested.map((account) => {
+                      const active = selected && selectedAccountId === account.id
+                      // 公众号额外显示「会话可用于发布」的状态点，其它平台就是普通的已连接标记。
+                      const sessionBound = Boolean(wechatStatuses[account.id]?.bound)
+                      return (
+                        <button
+                          key={account.id}
+                          type="button"
+                          onClick={() => { if (!openAccountWeb(account)) openEdit(account) }}
+                          title={socialAccountName(account)}
+                          className={`flex w-full items-center gap-1.5 rounded-md py-1.5 pl-2 pr-2 text-left text-xs transition-colors ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
+                        >
+                          {account.avatarUrl ? (
+                            <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-4 shrink-0 rounded-full object-cover" />
+                          ) : (
+                            <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-muted text-[9px] font-medium text-muted-foreground">
+                              {socialAccountName(account, '?').slice(0, 1)}
+                            </span>
+                          )}
+                          <span className="min-w-0 flex-1 truncate">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
+                          {account.connected || sessionBound ? (
+                            <ShieldCheck className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                          ) : null}
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            )
+          })}
+          </div>
+          <section className="flex max-h-[45%] shrink-0 flex-col border-t border-border/70 py-2" aria-label={isZh ? '已打开的网页' : 'Open pages'}>
+            <h2 className="mb-1 flex items-center gap-2 px-4 text-label font-medium text-muted-foreground">
+              <PanelTop size={14} aria-hidden />
+              {isZh ? '已打开' : 'Open pages'}
+              <span className="ml-auto tabular-nums">{openedAccounts.length}</span>
+            </h2>
+            <div className="custom-scrollbar min-h-0 overflow-y-auto px-2">
+              {openedAccounts.length === 0 ? (
+                <p className="px-2 py-1.5 text-label-sm text-muted-foreground">{isZh ? '暂无打开的网页' : 'No open pages'}</p>
+              ) : openedAccounts.map(({ key, account }) => {
+                const active = webInstanceKey === key
+                const name = socialAccountName(account, isZh ? '未命名账号' : 'Untitled')
+                return (
+                  <div key={key}>
+                  <div className={`mb-0.5 flex items-center gap-0.5 rounded-md ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}>
+                    <Button type="button" variant="unstyled" size="none"
+                      onClick={() => openAccountWeb(account)}
+                      aria-current={active ? 'page' : undefined}
+                      aria-label={isZh ? `切换到 ${name}` : `Switch to ${name}`}
+                      title={`${platformName.get(account.platform ?? 'other') ?? account.platform} · ${name}`}
+                      className="min-w-0 flex-1 justify-start gap-2 rounded-md px-2 py-2 text-ui-sm font-normal">
+                      <PlatformMark platform={account.platform ?? 'other'} size={14} />
+                      <span className="min-w-0 truncate">{name}</span>
+                    </Button>
+                    <Button type="button" variant="ghost" size="icon-xs"
+                      aria-label={isZh ? `关闭 ${name} 网页` : `Close ${name} page`}
+                      title={isZh ? '关闭网页' : 'Close page'}
+                      onClick={() => void closeAccountWeb(key)}>
+                      <X aria-hidden />
+                    </Button>
+                  </div>
+                  {webPages.filter((page) => page.accountKey === key && page.key !== key).map((page) => (
+                    <div key={page.key} className={`ml-4 mb-0.5 flex items-center gap-0.5 rounded-md border-l border-border/60 ${webInstanceKey === page.key ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}>
+                      <Button type="button" variant="unstyled" size="none"
+                        aria-label={isZh ? `切换到页签 ${page.title}` : `Switch to tab ${page.title}`}
+                        aria-current={webInstanceKey === page.key ? 'page' : undefined}
+                        title={page.url}
+                        className="min-w-0 flex-1 justify-start gap-1.5 px-2 py-1.5 text-label font-normal"
+                        onClick={() => { setSelectedPlatform(account.platform ?? 'other'); setSelectedAccountId(account.id); setSelectedPageKey(page.key) }}>
+                        <PanelTop size={14} aria-hidden />
+                        <span className="min-w-0 truncate">{page.title}</span>
+                      </Button>
+                      <Button type="button" variant="ghost" size="icon-xs"
+                        aria-label={isZh ? `关闭页签 ${page.title}` : `Close tab ${page.title}`}
+                        onClick={() => void closeAccountWeb(page.key)}><X aria-hidden /></Button>
+                    </div>
+                  ))}
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        </aside>
+
+        {/* 右栏：选中平台的内容。内嵌网页打开时，它的地址栏在窗口标题栏中间（见上方 portal），
+            这里只剩网页本身。 */}
+        <main className="flex min-w-0 flex-1 flex-col">
+          {isWebViewOpen ? (
+            <>
+              {platformToolbarSlot && createPortal(
+                /* 工具条投进**窗口标题栏**中间那一格（`DesktopTitleBar` 的
+                   `[data-title-bar-center-slot]`）：像浏览器一样长在窗框上，内容区因此不再被
+                   地址栏占掉一行。宽度与居中由标题栏那一格说了算，这里只给两端附加控件。
+                   下面两颗动作在标题栏里一律收到图标档（文字留在 title / aria-label），
+                   否则一条 640px 的横条被占掉一半，地址栏就没法看了。 */
+                <PlatformWebToolbar
+                  instanceKey={webInstanceKey}
+                  leading={
+                    <>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={isZh ? '关闭' : 'Close'}
+                        title={isZh ? '关闭网页' : 'Close page'}
+                        onClick={() => void closeAccountWeb(webInstanceKey)}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                      {/* 左侧只留「平台 logo + 账号名」：平台名在同一行重复出现没有信息量，
+                          降级成 title，鼠标悬停仍可确认是哪个平台。宽度收在 132px 内：长名字
+                          截断，而不是把地址栏挤没。 */}
+                      <span
+                        className="flex min-w-0 max-w-[132px] items-center gap-1.5 text-xs text-muted-foreground"
+                        title={selectedPlatformName}
+                      >
+                        <PlatformMark platform={selectedPlatform} size={14} className="shrink-0" />
+                        <span className="truncate">
+                          {selectedAccount
+                            ? socialAccountName(selectedAccount, isZh ? '未命名账号' : 'Untitled')
+                            : selectedPlatformName}
+                        </span>
+                      </span>
+                    </>
+                  }
+                  trailing={
+                    selectedAccount ? (
+                      <>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          className="text-muted-foreground"
+                          title={isZh ? '信息更新' : 'Refresh info'}
+                          aria-label={isZh ? '信息更新' : 'Refresh info'}
+                          onClick={() => void handleRefreshInfo(selectedAccount)}
+                        >
+                          <RefreshCw className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          className="text-muted-foreground"
+                          title={isZh ? '退出账号' : 'Sign out'}
+                          aria-label={isZh ? '退出账号' : 'Sign out'}
+                          onClick={() => setPendingLogout(selectedAccount)}
+                        >
+                          <LogOut className="size-4" />
+                        </Button>
+                      </>
+                    ) : null
+                  }
+                />,
+                platformToolbarSlot,
+              )}
+              <PlatformWebPane instanceKey={webInstanceKey} />
+            </>
+          ) : (
+            <>
+            {/* 工具条是内容区自己的表头行（不参与滚动、也不吃滚动区的内边距）：
+                只有「全部平台」有搜索与视图切换，具体平台视图不加。 */}
+            {selectedPlatform === 'all' ? (
+              <div className="flex shrink-0 items-center gap-2 border-b border-border/70 px-6 py-2.5">
+                  <InputGroup className="w-40 sm:w-52">
+                    <InputGroupAddon>
+                      <Search />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      value={accountQuery}
+                      onChange={(e) => setAccountQuery(e.target.value)}
+                      placeholder={isZh ? '搜索账号、平台…' : 'Search accounts…'}
+                    />
+                    {accountQuery ? (
+                      <InputGroupAddon align="inline-end">
+                        <InputGroupButton
+                          size="icon-xs"
+                          aria-label={isZh ? '清除搜索' : 'Clear search'}
+                          onClick={() => setAccountQuery('')}
+                        >
+                          <X />
+                        </InputGroupButton>
+                      </InputGroupAddon>
+                    ) : null}
+                  </InputGroup>
+                  <div className="min-w-0 flex-1" />
+                  <span className="shrink-0 truncate text-label-sm text-muted-foreground">
+                    {accountQuery
+                      ? (isZh ? `匹配 ${filteredAccounts.length} 个` : `${filteredAccounts.length} matched`)
+                      : (isZh
+                          ? `${accounts.length} 个账号 · ${accountGroups.length} 个平台`
+                          : `${accounts.length} accounts · ${accountGroups.length} platforms`)}
+                  </span>
+                  <ToggleGroup
+                    type="single"
+                    variant="outline"
+                    size="sm"
+                    spacing={0}
+                    value={allViewMode}
+                    onValueChange={(value) => {
+                      if (value) setAllViewMode(value as 'columns' | 'grid')
+                    }}
+                    aria-label={isZh ? '视图切换' : 'View mode'}
+                  >
+                    <ToggleGroupItem value="columns" title={isZh ? '分栏视图' : 'Column view'} aria-label={isZh ? '分栏视图' : 'Column view'}>
+                      <Columns3 />
+                    </ToggleGroupItem>
+                    <ToggleGroupItem value="grid" title={isZh ? '宫格视图' : 'Grid view'} aria-label={isZh ? '宫格视图' : 'Grid view'}>
+                      <LayoutGrid />
+                    </ToggleGroupItem>
+                  </ToggleGroup>
+              </div>
+            ) : null}
+            <div className="custom-scrollbar flex-1 overflow-y-auto px-6 pb-8 pt-4" style={{ scrollbarGutter: 'stable' }}>
+              {loading ? (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-4">
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <Skeleton key={i} className="h-24 rounded-lg" />
+                  ))}
+                </div>
+              ) : error ? (
+                <p className="text-xs text-destructive">{error}</p>
+              ) : selectedPlatform !== 'all' ? (
+                /* 具体平台：保持原来的宫格（每块一个账号 + 首块「添加账号」）。
+                   按平台分栏只在「全部平台」下有意义，单平台视图不需要再分一次栏。 */
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-4">
+                  {renderAddTile(selectedPlatform)}
+                  {visibleAccounts.map((account) => renderAccountTile(account))}
+                </div>
+              ) : accountGroups.length === 0 ? (
+                <Empty className="py-12">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon">
+                      <Plus />
+                    </EmptyMedia>
+                    <EmptyTitle>{isZh ? '还没有账号' : 'No accounts yet'}</EmptyTitle>
+                    <EmptyDescription>
+                      {isZh ? '这一栏还没有要投放的账号，先添加一个。' : 'Nothing to publish to here yet — add an account.'}
+                    </EmptyDescription>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => handleAddForPlatform(selectedPlatform === 'all' ? undefined : selectedPlatform)}
+                    >
+                      <Plus />
+                      <span>{isZh ? '添加账号' : 'Add account'}</span>
+                    </Button>
+                  </EmptyContent>
+                </Empty>
+              ) : allViewMode === 'grid' ? (
+                /* 宫格视图：按平台分组，一组占满一行——上面是平台名，下面跟具体平台视图
+                   同一套宫格（首块「添加账号」+ 账号块），平台多时向下堆叠。 */
+                <div className="space-y-10">
+                  {accountGroups.map((group) => (
+                    <section key={group.slug} className="min-w-0">
+                      <header className="mb-3 flex items-center gap-2 border-b border-border/60 pb-2">
+                        <span
+                          className={`flex size-6 shrink-0 items-center justify-center rounded-md ${PLATFORM_ACCENT[group.slug] ?? PLATFORM_ACCENT.other}`}
+                        >
+                          <PlatformMark platform={group.slug} size={14} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-ui font-medium">{group.name}</span>
+                        <span className="shrink-0 text-label-sm tabular-nums text-muted-foreground">{group.accounts.length}</span>
+                      </header>
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-3">
+                        {group.accounts.map((account) => renderAccountTile(account))}
+                        {renderAddTile(group.slug)}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-4">
+                  {accountGroups.map((group) => (
+                    <section key={group.slug} className="min-w-0">
+                      {/* 分栏表头：平台色标 + 平台名 + 这一栏的账号数 + 右侧「添加账号」。
+                          「添加」放栏头而不是栏尾/页头：分栏后每栏各有自己的添加入口，页头那颗是重复的。
+                          栏与栏之间只用间距分隔，不加边框。 */}
+                      <header className="mb-2 flex items-center gap-2 border-b border-border/60 px-0.5 pb-1.5">
+                        <span
+                          className={`flex size-6 shrink-0 items-center justify-center rounded-md ${PLATFORM_ACCENT[group.slug] ?? PLATFORM_ACCENT.other}`}
+                        >
+                          <PlatformMark platform={group.slug} size={14} />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-ui font-medium">{group.name}</span>
+                        <span className="shrink-0 text-label-sm tabular-nums text-muted-foreground">{group.accounts.length}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          className="shrink-0 text-muted-foreground"
+                          onClick={() => handleAddForPlatform(group.slug)}
+                          disabled={Boolean(addBlockedReason(group.slug))}
+                          title={addBlockedReason(group.slug) || (isZh ? '添加账号' : 'Add account')}
+                          aria-label={isZh ? '添加账号' : 'Add account'}
+                        >
+                          <Plus />
+                        </Button>
+                      </header>
+                      <div className="flex flex-col gap-2">
+                        {group.accounts.map((account) => (
+                          /* 卡片主体只负责「进入」：网页版后台有入口的平台开内嵌网页，其余平台直接开编辑弹层。 */
+                          <div
+                            key={account.id}
+                            className="group/row flex items-center gap-2 rounded-lg border border-border/60 p-1.5 transition-colors hover:border-border hover:bg-accent/40"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!openAccountWeb(account)) openEdit(account)
+                              }}
+                              title={socialAccountName(account)}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            >
+                              <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
+                                {account.avatarUrl ? (
+                                  <img
+                                    src={account.avatarUrl}
+                                    alt=""
+                                    referrerPolicy="no-referrer"
+                                    className="size-9 object-cover"
+                                  />
+                                ) : (
+                                  <PlatformMark platform={account.platform ?? 'other'} size={16} />
+                                )}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-ui-sm font-medium">
+                                  {socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}
+                                </span>
+                                {account.handle ? (
+                                  <span className="block truncate text-label text-muted-foreground">{account.handle}</span>
+                                ) : null}
+                              </span>
+                            </button>
+                            <span className="flex shrink-0 items-center opacity-60 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="text-muted-foreground"
+                                title={isZh ? '编辑' : 'Edit'}
+                                aria-label={isZh ? '编辑' : 'Edit'}
+                                onClick={() => openEdit(account)}
+                              >
+                                <Pencil />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-xs"
+                                className="text-muted-foreground"
+                                title={isZh ? '删除' : 'Delete'}
+                                aria-label={isZh ? '删除' : 'Delete'}
+                                onClick={() => setPendingDelete(account)}
+                              >
+                                <Trash2 />
+                              </Button>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </div>
+            </>
+          )}
+        </main>
+      </div>
+
+      <Dialog open={draft !== null} onOpenChange={(open) => (open ? undefined : setDraft(null))}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{draft?.id ? (isZh ? '编辑账号' : 'Edit account') : isZh ? '添加账号' : 'Add account'}</DialogTitle>
+          </DialogHeader>
+
+          {draft && (
+            <div className="space-y-3">
+              <Field label={isZh ? '平台' : 'Platform'}>
+                {/* 平台选择复用桌面端统一的 SelectDropdown（Popover + 勾选列表），
+                    不用 Radix Select：这两套下拉在仓库里并存，但桌面端密集面板一律走
+                    SelectDropdown，它的触发器高度与 inputClass 对齐。 */}
+                <SelectDropdown
+                  value={draft.platform}
+                  options={platforms.map((platform) => ({
+                    value: platform.slug ?? '',
+                    label: platform.name ?? '',
+                    // 每个选项前带平台标记：十来个平台只看名字容易读串（微博 / 知乎 / 视频号）。
+                    icon: <PlatformMark platform={platform.slug ?? 'other'} size={14} />,
+                  }))}
+                  onChange={(value) => {
+                    const nextPlatform = typeof value === 'string' ? value : (value[0] ?? '')
+                    const descriptor = platforms.find((platform) => platform.slug === nextPlatform) ?? null
+                    // 换平台时把不再可用的绑定方式降级回手动，免得留下一个保存不了的组合。
+                    setDraft({
+                      ...draft,
+                      platform: nextPlatform,
+                      bindMethod: canAuthorize(descriptor) ? draft.bindMethod : 'manual',
+                    })
+                  }}
+                  placeholder={isZh ? '选择平台' : 'Pick a platform'}
+                  ariaLabel={isZh ? '平台' : 'Platform'}
+                  disabled={Boolean(draft.id)}
+                />
+              </Field>
+
+              {isWechatDraft ? (
+                <div className="rounded-lg border border-border p-3 text-caption leading-relaxed text-muted-foreground">
+                  {isZh
+                    ? draft.id
+                      ? '公众号信息由扫码登录自动获取，此处仅供查看；如需更换登录态，可删除后重新添加。'
+                      : '公众号通过应用内登录窗口扫码登录，昵称 / 账号ID / 头像自动获取，无需手动填写。点「保存」即打开登录窗口，登录成功后才会添加账号。'
+                    : draft.id
+                      ? 'WeChat account info is captured via sign-in and shown here read-only. Remove and re-add to switch the signed-in account.'
+                      : 'WeChat: sign in via the in-app login window; nickname / account ID / avatar are captured automatically. Saving opens the window; the account is added only after sign-in.'}
+                </div>
+              ) : (
+              <Field label={isZh ? '录入方式' : 'Entry method'}>
+                <SegmentedTabs
+                  value={draft.bindMethod === 'oauth' ? 'oauth' : 'manual'}
+                  options={[
+                    { value: 'manual', label: isZh ? '手动登记' : 'Manual' },
+                    {
+                      value: 'oauth',
+                      // 只有「公开客户端 OAuth」这一档能真的在客户端完成授权。其余两档
+                      // 的标签直接说明卡在哪，而不是统一写「OAuth」再置灰——置灰的选项
+                      // 里，名字本身就是它唯一能传达的信息。
+                      label: oauthAvailable
+                        ? isZh
+                          ? 'OAuth 授权'
+                          : 'OAuth'
+                        : activePlatform?.authKind === 'server'
+                          ? isZh
+                            ? '需服务端接入'
+                            : 'Server required'
+                          : isZh
+                            ? '不可授权'
+                            : 'Unavailable',
+                      disabled: !oauthAvailable,
+                      title: oauthAvailable ? undefined : activePlatform?.authHint || undefined,
+                    },
+                  ]}
+                  onChange={(value) => setDraft({ ...draft, bindMethod: value })}
+                  size="sm"
+                  semantic="radio"
+                  ariaLabel={isZh ? '录入方式' : 'Entry method'}
+                />
+                {/* 接入方式由平台自己声明（Go 侧 opsPlatforms 的 authHint），前端不再各写一份。 */}
+                {activePlatform?.authHint && (
+                  <p className="mt-1.5 text-caption leading-relaxed text-muted-foreground">
+                    {activePlatform.authHint}
+                  </p>
+                )}
+              </Field>
+              )}
+
+              {draft.id && (
+                <div className="space-y-1.5">
+                  <Label htmlFor={customNameId} className="text-label font-medium text-muted-foreground">
+                    {isZh ? '自定义名称（可选）' : 'Custom name (optional)'}
+                  </Label>
+                  <Input id={customNameId} value={draft.customName}
+                    onChange={(event) => setDraft({ ...draft, customName: event.target.value })}
+                    className={inputClass} style={inputStyle}
+                    placeholder={draft.displayName || (isZh ? '使用社媒账号名称' : 'Use the social account name')}
+                    aria-describedby={`${customNameId}-hint`} />
+                  <p id={`${customNameId}-hint`} className="text-label-sm leading-relaxed text-muted-foreground">
+                    {isZh ? '仅在 Emulsion 中显示，留空则使用社媒账号名称。' : 'Shown only in Emulsion. Leave empty to use the social account name.'}
+                  </p>
+                </div>
+              )}
+
+              {isOauthDraft && (
+                <div className="space-y-3 rounded-lg border border-border p-3">
+                  <Field label="OAuth Client ID">
+                    <Input
+                      value={clientId}
+                      onChange={(event) => setClientId(event.target.value)}
+                      className={inputClass}
+                      style={inputStyle}
+                      placeholder={isZh ? 'X 开发者后台 → OAuth 2.0 Client ID' : 'X developer portal → OAuth 2.0 Client ID'}
+                    />
+                  </Field>
+                  <p className="text-caption leading-relaxed text-muted-foreground">
+                    {isZh ? '回调地址填 ' : 'Callback URL: '}
+                    <span className="font-mono text-foreground">{redirectUri}</span>
+                    {isZh ? '，应用类型选「公开客户端 / Native App」。' : ' · app type: public / native client.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button type="button" size="sm" onClick={() => void handleAuthorize()} disabled={authBusy}>
+                      <ShieldCheck />
+                      <span>
+                        {authBusy
+                          ? isZh
+                            ? '等待浏览器完成…'
+                            : 'Waiting for browser…'
+                          : isZh
+                            ? '在浏览器中授权'
+                            : 'Authorize in browser'}
+                      </span>
+                    </Button>
+                    {auth?.status === 'failed' && (
+                      <span className="min-w-0 break-words text-caption text-destructive">{auth.message}</span>
+                    )}
+                    {auth?.status === 'success' && (
+                      <span className="text-caption text-muted-foreground">{isZh ? '已连接' : 'Connected'}</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {!isOauthDraft && (
+                <>
+                <fieldset disabled={isWechatDraft} className="space-y-3">
+
+              <Field label={isZh ? '社媒账号名称' : 'Social account name'}>
+                <Input
+                  value={draft.displayName}
+                  onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
+                  className={inputClass}
+                  style={inputStyle}
+                  placeholder={isZh ? '社媒平台上的账号名称' : 'Account name on the social platform'}
+                />
+              </Field>
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={isZh ? '账号 ID（可选）' : 'Handle (optional)'}>
+                  <Input
+                    value={draft.handle}
+                    onChange={(event) => setDraft({ ...draft, handle: event.target.value })}
+                    className={inputClass}
+                    style={inputStyle}
+                    placeholder={activePlatform?.idHint || (isZh ? '账号 ID' : 'Handle')}
+                  />
+                </Field>
+                <Field label={isZh ? '主页链接（可选）' : 'Profile URL (optional)'}>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={draft.profileUrl}
+                      onChange={(event) => {
+                        setProbe({ kind: 'idle', text: '' })
+                        setDraft({ ...draft, profileUrl: event.target.value })
+                      }}
+                      className={inputClass}
+                      style={inputStyle}
+                      placeholder={activePlatform?.urlHint || 'https://'}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="shrink-0"
+                      disabled={!draft.profileUrl.trim() || probe.kind === 'busy'}
+                      onClick={() => void handleProbe()}
+                    >
+                      {isZh ? '校验' : 'Check'}
+                    </Button>
+                  </div>
+                  {probe.kind !== 'idle' && (
+                    <p
+                      className={`mt-1.5 break-words text-caption leading-relaxed ${
+                        probe.kind === 'fail' ? 'text-destructive' : 'text-muted-foreground'
+                      }`}
+                    >
+                      {probe.text}
+                    </p>
+                  )}
+                </Field>
+              </div>
+
+              <Field label={isZh ? '头像链接（可选）' : 'Avatar URL (optional)'}>
+                <div className="flex items-center gap-2">
+                  <Input
+                    value={draft.avatarUrl}
+                    onChange={(event) => setDraft({ ...draft, avatarUrl: event.target.value })}
+                    className={inputClass}
+                    style={inputStyle}
+                    placeholder="https://"
+                  />
+                  {draft.avatarUrl.trim() ? (
+                    <img src={draft.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-8 shrink-0 rounded-full object-cover" />
+                  ) : null}
+                </div>
+              </Field>
+
+                </fieldset>
+              <Field label={isZh ? '备注（可选）' : 'Note (optional)'}>
+                <Input
+                  value={draft.note}
+                  onChange={(event) => setDraft({ ...draft, note: event.target.value })}
+                  className={inputClass}
+                  style={inputStyle}
+                  placeholder={isZh ? '定位、内容方向、负责人' : 'Positioning, content angle, owner'}
+                />
+              </Field>
+                </>
+              )}
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(null)} disabled={saving}>
+              {isZh ? '取消' : 'Cancel'}
+            </Button>
+            {(!isOauthDraft || Boolean(draft?.id)) && (
+              <Button type="button" size="sm" onClick={() => void handleSave()} disabled={!canSave || saving}>
+                {isZh ? '保存' : 'Save'}
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <SimpleDeleteDialog
+        isOpen={pendingDelete !== null}
+        title={isZh ? '删除账号' : 'Delete account'}
+        message={
+          isZh
+            ? `将从清单中移除「${socialAccountName(pendingDelete)}」，不影响该平台上已发布的内容。`
+            : `Removes "${socialAccountName(pendingDelete)}" from the list. Published content stays untouched.`
+        }
+        confirmLabel={isZh ? '删除' : 'Delete'}
+        cancelLabel={isZh ? '取消' : 'Cancel'}
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setPendingDelete(null)}
+        t={(key) => translate(key, language)}
+      />
+
+      <SimpleDeleteDialog
+        isOpen={pendingLogout !== null}
+        title={isZh ? '退出账号' : 'Sign out'}
+        message={
+          isZh
+            ? `将退出「${socialAccountName(pendingLogout)}」，清空本机登录态并把该账号从列表中移除。之后要用请重新添加账号并登录。`
+            : `Sign out of "${socialAccountName(pendingLogout)}", clear its local session and remove it from the list. Add it again to sign in later.`
+        }
+        confirmLabel={isZh ? '退出' : 'Sign out'}
+        cancelLabel={isZh ? '取消' : 'Cancel'}
+        onConfirm={() => {
+          const target = pendingLogout
+          setPendingLogout(null)
+          if (target) void handleLogoutAccount(target)
+        }}
+        onCancel={() => setPendingLogout(null)}
+        t={(key) => translate(key, language)}
+      />
+    </div>
+  )
+}

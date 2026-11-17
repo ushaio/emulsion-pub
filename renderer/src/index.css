@@ -1,0 +1,1517 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+/* 共享编辑器包在 Vite 根目录之外，Tailwind 自动探测扫不到，
+   必须显式声明源码路径，否则包内独有的工具类（如 AI 助手面板的
+   bg-background）不会生成，表现为面板背景透明 */
+@source "../../../packages/tiptap-editor/src";
+
+/* ── 编辑排版衬线：Cormorant Garamond（可变字体 wght 300–700）───────
+   UI 字体已切到 shadcn Nova 默认的 Geist（见下方 @import
+   "@fontsource-variable/geist"），这里只保留 zine / 文章正文用的衬线；
+   按 Google Fonts 子集拆分，文件位于 public/fonts/。 */
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+460-52F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-cyrillic.woff2') format('woff2');
+  unicode-range: U+301, U+400-45F, U+490-491, U+4B0-4B1, U+2116;
+}
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-vietnamese.woff2') format('woff2');
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323, U+329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-latin-ext.woff2') format('woff2');
+  unicode-range: U+100-2BA, U+2BD-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-2FF, U+304, U+308, U+329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Cormorant Garamond';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/cormorant-garamond-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ── 文档内容字体：Montserrat（仅画布 / zine 文本图层用）─────────
+   它不再是 UI 字体（UI 走 Nova 的 Geist），但设计台与 zine 的文本图层
+   在数据里把 `fontFamily: 'Montserrat'` 当默认值存着（见
+   features/design-studio/canvas/templates.ts 与 store/design-canvas.ts），
+   导出时画布还要靠 ctx.font 取到它。删掉这份 @font-face 会让老项目
+   的排版静默换成回退字体，所以保留字号声明、把 UI 里的引用清掉。
+   浏览器只在真有文本用到时才下载这些子集，不拖慢首屏。 */
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/montserrat-cyrillic-ext.woff2') format('woff2');
+  unicode-range: U+460-52F, U+1C80-1C8A, U+20B4, U+2DE0-2DFF, U+A640-A69F, U+FE2E-FE2F;
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/montserrat-cyrillic.woff2') format('woff2');
+  unicode-range: U+301, U+400-45F, U+490-491, U+4B0-4B1, U+2116;
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/montserrat-vietnamese.woff2') format('woff2');
+  unicode-range: U+102-103, U+110-111, U+128-129, U+168-169, U+1A0-1A1, U+1AF-1B0, U+300-301, U+303-304, U+308-309, U+323, U+329, U+1EA0-1EF9, U+20AB;
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/montserrat-latin-ext.woff2') format('woff2');
+  unicode-range: U+100-2BA, U+2BD-2C5, U+2C7-2CC, U+2CE-2D7, U+2DD-2FF, U+304, U+308, U+329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Montserrat';
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+  src: url('/fonts/montserrat-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+131, U+152-153, U+2BB-2BC, U+2C6, U+2DA, U+2DC, U+304, U+308, U+329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ── 主题 token：shadcn/ui Nova（neutral + Geist）───────────────
+   与 \`pnpm dlx shadcn@latest init --preset nova\` 生成的结果同源：
+   语义 token 一律 oklch，间距/圆角拿到 Nova 的紧凑尺度。
+   accent（配色族）已废弃，只保留明暗两套；需要配色差异请改 token 本身。 */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* UI 字体：Geist（Nova 预设默认）；衬线保留给编辑排版（zine / 文章正文） */
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-heading: var(--font-sans);
+  --font-serif: 'Cormorant Garamond', ui-serif, Georgia, Cambria, 'Times New Roman', Times, serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+
+  /* Nova 圆角倍率（基准 --radius），与官方预设一致 */
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+:root {
+  /* 字体大小系统（app 自有 utility，见下方 @layer utilities） */
+  --text-body: 1rem;
+  --text-body-sm: 0.9375rem;
+  --text-ui: 0.875rem;
+  --text-ui-sm: 0.8125rem;
+  --text-label: 0.75rem;
+  --text-label-sm: 0.6875rem;
+  --text-caption: 0.625rem;
+  --text-xs: 0.8125rem;
+  --text-xxs: 0.75rem;
+  --text-micro: 0.6875rem;
+  --text-nano: 0.625rem;
+
+  /* Nova · neutral · light */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+
+  /* app 自有布局变量 */
+  --sidebar-width: 210px;
+  --sidebar-collapsed-width: 64px;
+
+  /* 资源库网格瓦片尺寸（底部缩放滑杆）。滑杆直接改写这个变量来驱动布局，
+     React 不参与每帧的尺寸传递；默认值与 100% 对应（components/ui/library/zoom.ts）。 */
+  --mo-library-tile: 176px;
+}
+
+.dark {
+  /* Nova · neutral · dark */
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+}
+
+/* 深色模式 · 金色夜间配色——逐值对齐 web 端 globals.css 的 .dark「Midnight Vernissage」
+   （Deep Black & Gold）：近黑底 #050505、浅灰正文 #E0E0E0、金色仅用于强调
+   （primary / secondary-foreground / accent-foreground / ring）。正文与标题保持浅灰，
+   只有标签、选中态、按钮等强调元素变金色——这正是 web 端夜间的观感。
+   默认 `.dark` 是 Nova neutral 黑白；当偏好 nightPalette='gold' 时 ThemeAppearance 会在
+   <html> 上写 data-night-palette="gold"，下面这组 token 覆盖 .dark 的默认值。
+   选择器比 `.dark` 多一级属性，优先级更高；浅色模式没有 .dark 类，故不受影响。 */
+.dark[data-night-palette='gold'] {
+  --background: #050505;
+  --foreground: #e0e0e0;
+  --card: #0f0f0f;
+  --card-foreground: #e0e0e0;
+  --popover: #0f0f0f;
+  --popover-foreground: #e0e0e0;
+  --primary: #d4af37;
+  --primary-foreground: #000000;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #d4af37;
+  --muted: #141414;
+  --muted-foreground: #888888;
+  --accent: #1f1f1f;
+  --accent-foreground: #d4af37;
+  --destructive: #cf6679;
+  --border: #222222;
+  /* Nova 的组件把 `--input` 既当 `border-input`（表单 / outline 开关的描边）又当
+     `bg-input/30`（输入框的浅色填充），默认值是一层半透明的白 `oklch(1 0 0 / 15%)`。
+     金色夜间若照搬 pre-Nova 的实色 `#141414`，描边会和卡片底 `#0f0f0f` 糊在一起、
+     选中态与输入框的轮廓直接消失（用户反馈：切换成金色后轮廓线没有了）。这里换成
+     同语义的**半透明暖白**：描边看得见，`bg-input/30` 的填充也是提亮而不是压暗。 */
+  --input: rgba(232, 220, 190, 0.18);
+  --ring: #d4af37;
+  --chart-1: #d4af37;
+  --chart-2: #b8932e;
+  --chart-3: #8c6f23;
+  --chart-4: #888888;
+  --chart-5: #4a4232;
+  --sidebar: #0f0f0f;
+  --sidebar-foreground: #e0e0e0;
+  --sidebar-primary: #d4af37;
+  --sidebar-primary-foreground: #000000;
+  --sidebar-accent: #1f1f1f;
+  --sidebar-accent-foreground: #d4af37;
+  --sidebar-border: #222222;
+  --sidebar-ring: #d4af37;
+}
+
+/* 设置窗口左栏：设置页没有 .desktop-content 那样的实色区兜底，左栏要自己铺一层底，
+   否则次级文字直接衬在窗口底上，浅色下会发虚。
+   用「前景墨色掺 4% 的浅凹陷」而不是 `--card`：`--card` 在浅色模式下与
+   `--background` 同为近白，左栏除了那条 border 就看不出来；墨色掺比在两套主题下
+   都能稳定低一档（浅色 ≈ #f5f5f5，深色比正文底略亮），选中态的墨色薄片才立得住。 */
+.desktop-settings-sidebar {
+  background-color: color-mix(in srgb, var(--foreground) 4%, var(--background));
+}
+
+
+/* 深色模式下原生控件（滚动条、下拉、输入框等）跟随主题明暗 */
+:root { color-scheme: light; }
+.dark { color-scheme: dark; }
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  /* v3 没有 v2 DisablePinchZoom 的对应项：禁掉触摸屏双指缩放（触控板捏合在
+     main.tsx 里拦截）。touch-action 会与祖先取交集，设在根上即对全局生效。 */
+  html {
+    touch-action: pan-x pan-y;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    margin: 0;
+    overflow: hidden;
+  }
+  /* Nova 的标题跟随 UI sans（Geist）；需要衬线的编辑排版自己指定 font-serif，
+     不要再让全局标题默认衬线。 */
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-heading font-medium tracking-tight;
+  }
+  ::selection {
+    @apply bg-primary/30 text-primary-foreground;
+  }
+  /* 夜间模式的选区改成实心主色（金色夜间配色下即主题金 #D4AF37），文字取
+     --primary-foreground（近黑）——「金底黑字」，与浅色模式的做法保持一致：
+     两种夜间配色（黑白 / 金色）走的是同一条 `var(--primary)`，观感统一。
+     不能只靠上面那条 `bg-primary/30`：30% 的主色叠在近黑底上会被暗底吃掉，
+     金色夜间下只剩一块暗褐黄，再配黑字几乎读不出来（pre-Nova 时代同样处理过）。
+     与下方编辑器 `--crepe-color-selected` 覆盖配套，保证正文与编辑器里的选区一致。 */
+  .dark ::selection {
+    background-color: var(--primary);
+  }
+
+  /* WebView2（Edge 内核）会给 `type=password` 注入原生的「显示密码」眼睛按钮，
+     与自绘的 Eye / EyeOff 切换按钮并排成两个图标（登录页密码、确认密码、向导
+     里的站点密码都有）；这里关掉原生那个，只保留自绘的。 */
+  input[type='password']::-ms-reveal,
+  input[type='password']::-ms-clear {
+    display: none;
+  }
+
+  /* Avoid selecting UI labels while clicking or dragging controls, but keep page content and form fields copyable. */
+  :where(button, [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab']),
+  :where(button, [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab']) * {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+}
+
+@layer utilities {
+  .text-balance { text-wrap: balance; }
+
+  .text-body { font-size: var(--text-body); line-height: 1.6; }
+  .text-body-sm { font-size: var(--text-body-sm); line-height: 1.6; }
+  .text-ui { font-size: var(--text-ui); line-height: 1.5; }
+  .text-ui-sm { font-size: var(--text-ui-sm); line-height: 1.5; }
+  .text-label { font-size: var(--text-label); line-height: 1.5; }
+  .text-label-sm { font-size: var(--text-label-sm); line-height: 1.5; }
+  .text-caption { font-size: var(--text-caption); line-height: 1.4; }
+  .text-ui-xs { font-size: var(--text-xs); line-height: 1.5; }
+  .text-ui-xxs { font-size: var(--text-xxs); line-height: 1.5; }
+  .text-ui-micro { font-size: var(--text-micro); line-height: 1.5; }
+  .text-ui-nano { font-size: var(--text-nano); line-height: 1.5; }
+
+  .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+  .scrollbar-hide::-webkit-scrollbar { display: none; }
+
+  .custom-scrollbar { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+  .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
+  .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+  .custom-scrollbar::-webkit-scrollbar-thumb { background-color: var(--border); border-radius: 3px; }
+  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: var(--muted-foreground); }
+
+  .window-drag-region { --wails-draggable: drag; }
+  .window-no-drag { --wails-draggable: no-drag; }
+  .integrated-window-frame {
+    border: 1px solid var(--border);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.12);
+  }
+  /* ── 模态遮罩让开顶部标题栏 ────────────────────────────────────────────
+     标题栏是窗口的自绘 chrome（拖动区、logo、最小化/最大化/关闭），它必须始终可见可点：
+     被遮罩压暗就分不清自己是否处于模态态，被 `inset-0` 盖住则连关闭窗口都做不到。
+     全应用铺满视口的自绘浮层一直是这么做的（`PhotoPreviewFrame` / `ImageViewer` /
+     `LocalImageEditor` 都用 `top-9` 从标题栏下沿起），但 Radix 的 Dialog / AlertDialog
+     遮罩是 `inset-0`，一开弹窗就把标题栏连同一层黑纱一起罩住。
+     做法：遮罩从标题栏下沿起，弹窗内容保持原有的视口居中 —— 不额外下移内容。
+     内容若按「标题栏以下区域」重新居中会与自带定位的调用方冲突（`ImageViewer` 用
+     `top-9 bottom-0` 铺满标题栏下方，任何统一的 top 覆盖都会破掉它），而视口居中与
+     可用区居中只差半个标题栏高（18px），肉眼无感。
+     这个类由 dialog.tsx / alert-dialog.tsx 的 Overlay 统一挂上，调用方无需感知。 */
+  .desktop-modal-scrim {
+    top: 2.25rem !important;
+  }
+  /* 标题栏不能只是「露出来」，还得点得动。Radix 的模态层会把 body 设成
+     pointer-events: none（配合遮罩吃掉背景点击），该属性向下继承 —— 标题栏在 #root 里、
+     是 body 的子孙，于是弹出任何模态时它的 logo 与最小化/最大化/关闭全部失灵。
+     这里把标题栏自己重新打开：它与遮罩之上的一切一样属于「弹窗开着时的例外」，
+     用户要能在模态态下拖窗口、最大化、甚至直接关掉应用。 */
+  .integrated-window-frame .desktop-title-bar {
+    pointer-events: auto;
+  }
+  .desktop-caption-button {
+    color: var(--muted-foreground);
+  }
+  .desktop-caption-button:hover {
+    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+    color: var(--foreground);
+  }
+  .desktop-caption-close:hover,
+  .desktop-caption-close:focus-visible {
+    background: #C42B1C;
+    color: #fff;
+  }
+  .desktop-title-bar.is-unfocused .desktop-chrome-identity {
+    opacity: 0.45;
+  }
+  .desktop-title-bar.is-unfocused .desktop-caption-button {
+    color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
+  }
+  .desktop-title-bar.is-unfocused .desktop-caption-button:hover {
+    color: var(--foreground);
+  }
+  .desktop-title-bar.is-unfocused .desktop-caption-close:hover,
+  .desktop-title-bar.is-unfocused .desktop-caption-close:focus-visible {
+    color: #fff;
+  }
+  /* ── macOS 原生窗口装饰的让位规则 ─────────────────────────────────────
+     macOS 上窗口保留 AppKit 的 Titled 样式（见 main.go 的 usesCustomWindowFrame），
+     红黄绿三个交通灯浮在 webview 之上、钉在左上角，而且**会吃掉点击** —— 前端在它们
+     底下放什么东西都没用。所以这里把标题栏左侧让出来，并隐藏自绘的那三个按钮（按钮由
+     DesktopWindowFrame 按平台决定渲不渲染）。
+
+     72px = 交通灯本身（约 x 20-64）再加一点间距；折叠态只有 64px，放不下
+     「72px 让位 + 挂在 -right-3 上的折叠按钮」，两者会叠在一起，所以 macOS 上把折叠
+     宽度抬到 128px。 */
+  :root[data-platform='darwin'] {
+    --sidebar-collapsed-width: 128px;
+  }
+  :root[data-platform='darwin'] .desktop-title-bar-leading {
+    padding-left: 72px;
+  }
+}
+/* ── 桌面通知（sonner toast）─────────────────────────────────────────────
+   **这一段必须留在 @layer 之外。** sonner 的样式是运行时以 <style> 注入的，不参与
+   Tailwind 的层叠层，而未分层的规则恒定压过任何 @layer —— 层叠层比较排在具体度之前，
+   所以这几条一旦写进上面的 @layer utilities 就永远不会命中：toast 会一直用 sonner 自带
+   的浅色配色（--normal-bg: #fff），表现就是夜间模式下一片白。
+   留在未分层后，靠 .desktop-toaster [data-sonner-toast].desktop-toast 的具体度赢过
+   sonner 的 :where() 规则。改这几条样式时，不要把它们塞回 @layer utilities。 */
+
+.desktop-toaster {
+  --width: min(20rem, calc(100vw - 2rem));
+  /* Radix 的模态层会把 body 设成 pointer-events: none（禁止点背景），该属性会继承下来 ——
+     toaster 现在挂在 body 下，弹窗开着时 toast 的关闭按钮与悬停暂停都会失灵。这里显式
+     收回：toast 既然画在弹窗之上，就该能点。 */
+  pointer-events: auto;
+}
+/* 简约：去掉按类型上色的左侧色条与彩色图标，只留一层发丝描边、极轻投影和中性灰图标；
+   只有错误保留红色，其余靠文字本身表意。 */
+.desktop-toaster [data-sonner-toast].desktop-toast {
+  min-height: 2.5rem;
+  padding: 0.5rem 1.75rem 0.5rem 0.75rem;
+  gap: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 0.5rem 1.25rem rgb(0 0 0 / 0.12);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+}
+.desktop-toaster [data-sonner-toast].desktop-toast [data-icon] {
+  color: var(--muted-foreground);
+}
+/* 报错 / 警告要一眼看见：错误用红色描边 + 极淡红底，图标与标题跟着变红；警告只保留琥珀图标。
+   这几条沿用 !important，是为了不被调用点临时传的 toast 选项盖掉。 */
+.desktop-toaster [data-sonner-toast].desktop-toast[data-type='warning'] [data-icon] {
+  color: #b7791f;
+}
+.desktop-toaster [data-sonner-toast].desktop-toast[data-type='error'] {
+  border-color: color-mix(in srgb, var(--destructive) 45%, transparent) !important;
+  background: color-mix(in srgb, var(--destructive) 7%, var(--popover)) !important;
+}
+.desktop-toaster [data-sonner-toast].desktop-toast[data-type='error'] [data-icon],
+.desktop-toaster [data-sonner-toast].desktop-toast[data-type='error'] [data-title] {
+  color: var(--destructive);
+}
+.desktop-toaster [data-sonner-toast].desktop-toast [data-title] {
+  font-weight: 500;
+  line-height: 1.4;
+}
+.desktop-toaster [data-sonner-toast].desktop-toast [data-description] {
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+}
+.desktop-toaster [data-sonner-toast].desktop-toast [data-close-button] {
+  top: 50%;
+  right: 0.5rem;
+  left: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.desktop-toaster [data-sonner-toast].desktop-toast:hover [data-close-button]:hover {
+  border-color: transparent;
+  background: var(--secondary);
+  color: var(--foreground);
+}
+/* ── 编辑器（Milkdown / Crepe）内的选区颜色 ────────────────────────────────
+   上面那条全局 ::selection 管不到编辑器：@milkdown/crepe 自带
+   `.milkdown .ProseMirror *::selection { background: var(--crepe-color-selected) }`，
+   具体度（0,2,1）压过全局的 `.dark ::selection`（0,1,1）。而 --crepe-color-selected
+   由共享包 packages/milkdown/src/style.css:8 的 `.milkdown-editor .milkdown`（具体度
+   0,2,0）映射成 `color-mix(in srgb, var(--primary) 15%, transparent)` —— 深色模式下
+   就是 15% 的金叠在近黑正文上，还是一块暗黄底配黑字，和全局那条毛病一样（编辑器里
+   选中的文字看不清）。这里把深色模式下的该变量拉回主色本身（就是主题金），与全局选区
+   一致；浅色模式 15% 近黑本来就正常，不动。
+
+   选择器必须写成 `.milkdown-editor .milkdown`（0,3,0）：包内那条映射是 0,2,0，
+   写成 `.dark .milkdown` 只有 0,2,0，双方打平后由**源序**决定，而包内 CSS 与
+   index.css 谁先谁后取决于打包顺序，靠不住；多一层 wrapper 才能稳定压过它。
+   同样**必须留在 @layer 之外**：映射来自未分层的包内 CSS，未分层声明恒定压过分层声明，
+   写进 @layer 就永远不生效。 */
+.dark .milkdown-editor .milkdown {
+  /* Crepe 的选区色：见 @milkdown/crepe 主题里的 --crepe-color-selected。 */
+  --crepe-color-selected: var(--primary);
+}
+/* 全局滚动条 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--muted-foreground); border-radius: 3px; opacity: 0.5; }
+::-webkit-scrollbar-thumb:hover { opacity: 0.8; }
+
+/* ── Zine 编辑器「印刷工作台」 ─────────────────────────────── */
+
+/* 裁切垫：点阵台面，纸张是台面上唯一纯白的物体 */
+.zine-desk {
+  background-color: color-mix(in srgb, var(--muted) 55%, var(--background));
+  background-image: radial-gradient(color-mix(in srgb, var(--border) 80%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* 空文本槽占位符（contentEditable 版本的 tiptap 技巧） */
+.zine-text-slot:empty::before {
+  content: attr(data-placeholder);
+  color: rgba(17, 17, 17, 0.28);
+  pointer-events: none;
+}
+
+/* react-moveable 控制点跟随主题色（默认蓝色与本应用视觉冲突） */
+.zine-canvas .moveable-control {
+  width: 10px !important;
+  height: 10px !important;
+  margin-top: -5px !important;
+  margin-left: -5px !important;
+  background: var(--background) !important;
+  border: 1.5px solid var(--primary) !important;
+  border-radius: 2px !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.zine-canvas .moveable-rotation-control {
+  border-radius: 50% !important;
+}
+.zine-canvas .moveable-line {
+  background: var(--primary) !important;
+}
+.zine-canvas .moveable-origin {
+  visibility: hidden;
+}
+
+/* TipTap 编辑器内容样式（来自 web src/components/tiptap-editor.css 摘要） */
+.tiptap p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  height: 0;
+  opacity: 0.5;
+}
+
+/* AI 对话 Markdown 渲染 */
+.ai-markdown p { margin: 0.4em 0; }
+.ai-markdown p:first-child { margin-top: 0; }
+.ai-markdown p:last-child { margin-bottom: 0; }
+.ai-markdown ul, .ai-markdown ol { margin: 0.4em 0; padding-left: 1.5em; }
+/* Tailwind preflight 抹掉了列表标记：AI 回复里的有序列表没有编号就只剩缩进了。 */
+.ai-markdown ul { list-style: disc; }
+.ai-markdown ol { list-style: decimal; }
+.ai-markdown li::marker { color: var(--muted-foreground); }
+.ai-markdown li { margin: 0.2em 0; }
+.ai-markdown code {
+  background: var(--muted);
+  padding: 0.15em 0.4em;
+  border-radius: 3px;
+  font-size: 0.9em;
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+}
+.ai-markdown pre {
+  background: var(--muted);
+  padding: 0.75em 1em;
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 0.5em 0;
+}
+.ai-markdown pre code {
+  background: none;
+  padding: 0;
+  font-size: 0.85em;
+}
+.ai-markdown blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75em;
+  margin: 0.5em 0;
+  color: var(--muted-foreground);
+}
+.ai-markdown h1, .ai-markdown h2, .ai-markdown h3, .ai-markdown h4 {
+  font-weight: 600;
+  margin: 0.6em 0 0.3em;
+}
+.ai-markdown h1 { font-size: 1.25em; }
+.ai-markdown h2 { font-size: 1.15em; }
+.ai-markdown h3 { font-size: 1.05em; }
+.ai-markdown table {
+  border-collapse: collapse;
+  margin: 0.5em 0;
+  width: 100%;
+  font-size: 0.9em;
+}
+.ai-markdown th, .ai-markdown td {
+  border: 1px solid var(--border);
+  padding: 0.4em 0.6em;
+  text-align: left;
+}
+.ai-markdown th {
+  background: var(--muted);
+  font-weight: 600;
+}
+.ai-markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.ai-markdown hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  margin: 0.6em 0;
+}
+.ai-markdown strong { font-weight: 600; }
+.ai-markdown em { font-style: italic; }
+
+/* ── AI 回复里的整篇正文（```milkdown 围栏）───────────────────────
+   内容交给只读渲染器（与文章预览、发布、冲突弹窗同一套），这里只管卡片外壳，
+   以及在气泡里的排版收敛：气泡比正文栏窄，字号和块间距都要往回收一点。
+   选择器写到两层，是为了压过 `.ai-markdown p` 与 `.milkdown-content p`
+   （两者都是 0,1,1，谁后加载谁赢，不能靠加载顺序赌）。 */
+.ai-article-preview {
+  margin: 0.55em 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+  overflow: hidden;
+}
+.ai-article-preview__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--muted);
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.ai-article-preview__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  letter-spacing: 0.02em;
+}
+.ai-article-preview__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.ai-article-preview__toggle:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.ai-article-preview__body {
+  padding: 12px 16px;
+  max-height: 460px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ai-article-preview__body .milkdown-content { font-size: 0.95em; }
+.ai-article-preview__body .milkdown-content > :first-child { margin-top: 0; }
+.ai-article-preview__body .milkdown-content > :last-child { margin-bottom: 0; }
+.ai-article-preview__body .milkdown-content p,
+.ai-article-preview__body .milkdown-content ul,
+.ai-article-preview__body .milkdown-content ol,
+.ai-article-preview__body .milkdown-content blockquote,
+.ai-article-preview__body .milkdown-content figure { margin: 0.55em 0; }
+.ai-article-preview__body .milkdown-content h1,
+.ai-article-preview__body .milkdown-content h2,
+.ai-article-preview__body .milkdown-content h3,
+.ai-article-preview__body .milkdown-content h4 {
+  margin: 0.7em 0 0.35em;
+  font-size: 1.1em;
+}
+.ai-article-preview__source,
+.ai-markdown .ai-article-preview__source {
+  margin: 0;
+  padding: 12px 16px;
+  max-height: 460px;
+  overflow: auto;
+  background: var(--muted);
+  border-radius: 0;
+  font-size: 0.82em;
+  line-height: 1.65;
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── 沉浸模式：编辑器全屏时隐藏一体化窗口标题栏 ──────────────
+   沉浸层 fixed z-[45] 位于 DesktopWindowFrame 的 children 容器
+   （relative z-0 stacking context）内部，无法压过标题栏 z-10；
+   因此进入沉浸时通过 body 标记隐藏标题栏。 */
+body.mo-immersive .desktop-title-bar,
+body.mo-fullscreen-preview .desktop-title-bar {
+  display: none;
+}
+
+/* ── 微信公众号预览：平台排版规格（取证式复刻） ──────────────────────
+   唯一规格来源：
+     ① res.wx.qq.com/mmbizappmsg/zh_CN/htmledition/js/assets/
+        tencent_portfolio_light.mtwuki0w9fb3572c.css（light 主题）
+     ② 参考文章 mp.weixin.qq.com/s/4Op0SJZIUVRu-IIA_cae4Q 在
+        390×844（iPhone UA）与 1280×900 两种视口下的 getComputedStyle 实测
+   实测结论：手机版与 .pages_skin_pc 桌面版的排版数值完全一致，唯一差异是
+   .rich_media_area_primary_inner 的 max-width（桌面 677px）。因此本预览按
+   手机版（390px 宽）取值即可同时代表两端。
+   注释中的类名沿用微信原类名，便于逐条回查。
+   已登记的主动偏差（D1-D6）见 WechatPreviewModal.tsx 头注。 */
+
+/* .rich_media_area_primary{padding:var(--richMediaAreaPrimaryPaddingTop) var(--appmsgPageGap) 0}
+   --richMediaAreaPrimaryPaddingTop = --appmsgPageGap = 20px */
+.wechat-page {
+  min-height: 100%;
+  padding: 20px 20px 0;
+  background: #fff;
+}
+
+/* .rich_media_title{font-size:22px;line-height:1.4;margin-bottom:14px;font-weight:500}
+   color:var(--new-title-color) = rgba(0,0,0,.9)
+   注：iOS/Windows 客户端另有 .rich_media_title_ios / body.windows-title-bold
+   把字重抬到 700；此处取 iPhone UA 实测的 500。 */
+.wechat-title {
+  margin: 0 0 14px;
+  font-size: 22px;
+  line-height: 1.4;
+  font-weight: 500;
+  color: rgba(0, 0, 0, 0.9);
+}
+
+/* .rich_media_meta_list{margin-bottom:22px;line-height:20px;font-size:0}
+   font-size:0 用于吞掉 inline-block 兄弟节点之间的空白，条目各自声明 15px */
+.wechat-meta-list {
+  margin: 0 0 22px;
+  font-size: 0;
+  line-height: 20px;
+  overflow-wrap: break-word;
+}
+
+/* .rich_media_meta{display:inline-block;vertical-align:middle;margin:0 10px 10px 0;font-size:15px} */
+.wechat-meta {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 10px 10px 0;
+  font-size: 15px;
+}
+
+/* .rich_media_meta_text{color:var(--weui-FG-2)} = rgba(0,0,0,.3) */
+.wechat-meta--text { color: rgba(0, 0, 0, 0.3); }
+
+/* .rich_media_meta_link{color:var(--weui-LINK)} = #576b95 */
+.wechat-meta--link { color: #576b95; }
+
+/* 「原创」徽章 = .rich_media_meta.icon_appmsg_tag.appmsg_title_tag
+   .icon_appmsg_tag{display:inline-block;vertical-align:middle;padding:0 4px;
+     font-size:12px;line-height:1.67;border-radius:2px;overflow:hidden;
+     text-overflow:ellipsis;white-space:nowrap;max-width:70%;letter-spacing:normal;
+     background:rgba(0,0,0,.05);color:rgba(0,0,0,.3)}
+   .rich_media_meta.appmsg_title_tag{margin-right:8px;overflow:visible}
+   ⚠ 参考页用的是基础变体（12px / 2px 圆角 / 灰底 / 无描边），不是
+   .icon_appmsg_tag.default 那个 15px 带 1px 描边的胶囊变体。 */
+.wechat-tag {
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 8px 10px 0;
+  padding: 0 4px;
+  max-width: 70%;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.67;
+  letter-spacing: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.05);
+  color: rgba(0, 0, 0, 0.3);
+}
+
+/* ── 正文 .rich_media_content ─────────────────────────────────────
+   .rich_media_content{color:var(--new-content-color);font-size:var(--articleFontsize);
+     overflow:hidden;text-align:justify}
+   :root{--articleFontsize:17px}；--new-content-color = rgba(0,0,0,.9)
+   body{line-height:1.6;letter-spacing:.544px(=.034em@16px)}，正文内联 span 再声明
+   letter-spacing:.034em（17px 下实测 .578px）。 */
+.wechat-article-content {
+  overflow: hidden;
+  color: rgba(0, 0, 0, 0.9);
+  font-size: 17px;
+  line-height: 1.6;
+  letter-spacing: 0.034em;
+  text-align: justify;
+  overflow-wrap: break-word;
+  font-family: 'mp-quote', 'PingFang SC', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', Arial, sans-serif;
+}
+
+/* .rich_media_content *{max-width:100%!important;box-sizing:border-box!important;
+     word-wrap:break-word!important} */
+.wechat-article-content * {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow-wrap: break-word !important;
+}
+
+/* .rich_media_content p{clear:both;min-height:1em}
+   .autoTypeSetting24psection>p / >section{margin-top:0;margin-bottom:24px}
+   参考页 #js_content 的 class 正是 autoTypeSetting24psection，正文块的 24px 节奏
+   即来自该规则。此处把 24px 施加到全部块级元素：我们的正文由 Milkdown 生成、不含
+   微信编辑器写入的内联样式，若只作用于直接子元素，嵌套块之间将完全没有间距（偏差 D2）。 */
+.wechat-article-content p {
+  clear: both;
+  min-height: 1em;
+  margin: 0 0 24px;
+}
+
+/* .rich_media_content:not(.old_list_style) .list-paddingleft-1{padding-left:2.2em} */
+.wechat-article-content :where(ul, ol) {
+  margin: 0 0 24px;
+  padding-left: 2.2em;
+}
+.wechat-article-content li { margin: 0; }
+.wechat-article-content li > p:last-child { margin-bottom: 0; }
+
+/* .rich_media_content img{height:auto!important}
+   参考页图片由内联 width/aspect-ratio 定宽、父级 text-align:center 居中；我们的图片
+   没有内联宽度，按微信编辑器默认的整栏宽度呈现（偏差 D3）。#f7f7f7 是微信图片占位底色。 */
+.wechat-article-content img {
+  display: block;
+  width: 100%;
+  height: auto !important;
+  margin: 0 auto;
+  border-radius: 0 !important;
+  background-color: #f7f7f7;
+}
+
+/* blockquote{padding-left:10px;border-left:none;position:relative;color:var(--weui-FG-1);
+     font-size:15px;padding-top:4px;margin:1em 0;text-indent:0}
+   blockquote:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;
+     border-radius:1.5px;background-color:rgba(0,0,0,.1)}
+   ⚠ 微信引用块没有左边框、没有底色；左侧竖条是 ::before 画的 1.5px 圆角条。 */
+.wechat-article-content blockquote {
+  position: relative;
+  margin: 1em 0;
+  padding: 4px 0 0 10px;
+  border: 0;
+  font-size: 15px;
+  text-indent: 0;
+  color: rgba(0, 0, 0, 0.55);
+  background: transparent;
+}
+.wechat-article-content blockquote::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  border-radius: 1.5px;
+  background-color: rgba(0, 0, 0, 0.1);
+}
+/* .blockquote_info{color:var(--weui-FG-2)} */
+.wechat-article-content .blockquote_info { color: rgba(0, 0, 0, 0.3); }
+
+/* 正文链接继承 --weui-LINK */
+.wechat-article-content a {
+  color: #576b95;
+  text-decoration: none;
+}
+
+/* 标题：平台 CSS 对 .rich_media_content 内的 h1-h6 没有任何规则，微信编辑器也不产出
+   语义标题（参考页正文 h1-h6 实测数量为 0）。唯一实测锚点是 <strong> 的 17px/700。
+   故 700 字重 + 17px 有实测依据，22/20/18 三级字号是为保留层级而作的推断值（偏差 D1）。 */
+.wechat-article-content :where(h1, h2, h3, h4, h5, h6) {
+  margin: 0 0 24px;
+  line-height: inherit;
+  font-weight: 700;
+  color: inherit;
+}
+.wechat-article-content h1 { font-size: 22px; }
+.wechat-article-content h2 { font-size: 20px; }
+.wechat-article-content h3 { font-size: 18px; }
+.wechat-article-content :where(h4, h5, h6) { font-size: 17px; }
+
+/* 代码块：平台无任何规则（微信编辑器不产出 pre/code）。保持克制——不引入微信没有的
+   底色/配色，仅把字号收到正文的 15px 并允许换行。 */
+.wechat-article-content pre {
+  margin: 0 0 24px;
+  padding: 0;
+  font-size: 15px;
+  white-space: pre-wrap;
+  background: transparent;
+}
+.wechat-article-content code { font-size: 0.88em; }
+
+/* 表格：平台无规则，只把 UA 默认边框换成微信的分隔线色 rgba(0,0,0,.1) */
+.wechat-article-content table {
+  margin: 0 0 24px;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+.wechat-article-content :where(th, td) {
+  padding: 4px 8px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+/* 分隔线：参考页作者手写 <section style="height:1px;background-color:rgb(160,160,160)"> */
+.wechat-article-content hr {
+  height: 1px;
+  margin: 0 0 24px;
+  border: 0;
+  background-color: rgba(0, 0, 0, 0.1);
+}
+
+/* 媒体卡片是应用侧组件（非微信元素），去圆角以贴合公众号的直角图片 */
+.wechat-article-content .milkdown-media-card { border-radius: 0; }
+
+/* ── 底部固定互动条 .bottom_bar_wrp ────────────────────────────────
+   .bottom_bar_wrp{position:fixed;left:0;right:0;bottom:0;display:flex;
+     box-sizing:border-box;z-index:499;background-color:var(--weui-BG-2)}
+   .bottom_bar_interaction{padding:8px 20px}（iOS 另有 padding-bottom:4px）
+   实测高度 60px = 1px 上边线 + 8 + 43 + 8。微信原值 border-top:.5px solid
+   var(--weui-FG-3)=rgba(0,0,0,.1)，此处取 1px（偏差 D4）。 */
+.wechat-bottom-bar {
+  flex: none;
+  height: 60px;
+  background: #fff;
+  border-top: 1px solid rgba(0, 0, 0, 0.1);
+}
+.wechat-bottom-bar__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 100%;
+  padding: 8px 20px;
+}
+
+/* 账号条 #js_like_profile_bar / .wx_follow_context
+   .wx_follow_avatar{width:32px;height:32px;margin-right:8px;border-radius:100%;
+     background-color:var(--weui-FG-5)=rgba(0,0,0,.05)}
+   .wx_follow_nickname_normal_font{font-size:15px;font-weight:500;align-items:center} */
+.wechat-follow {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+/* 头像用的是应用内 logo（frontend/public/logo.png = macOS 图标，四周透明留白 + 白色
+   圆角盘）。留白部分交给底色补成白，圆形裁切后仍是一枚白底头像，与改动前的观感一致。 */
+.wechat-follow__avatar {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-right: 8px;
+  border-radius: 100%;
+  object-fit: cover;
+  background-color: #fff;
+}
+.wechat-follow__name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 21px;
+  color: rgba(0, 0, 0, 0.9);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 互动按钮组 .interaction_bar__wrap / .interaction_bar
+   .interaction_bar{display:flex;justify-content:space-between;align-items:center}
+   .interaction_bar .sns_opr_btn_con{width:39px;margin-left:4px}；:first-child{margin-left:0}
+   .sns_opr_btn:before{display:block;width:24px;height:24px;margin:0 auto 1px}（图标 24×24）
+   按钮与标签实测 12px/18px、色 rgba(0,0,0,.9)；按钮高 43 = 24 + 1 + 18。 */
+.wechat-opr {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-left: 4px;
+}
+.wechat-opr__item {
+  width: 39px;
+  margin-left: 4px;
+}
+.wechat-opr__item:first-child { margin-left: 0; }
+.wechat-opr__btn {
+  display: inline-block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: rgba(0, 0, 0, 0.9);
+  font-family: inherit;
+  font-size: 12px;
+  vertical-align: middle;
+}
+.wechat-opr__btn svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+  margin: 0 auto 1px;
+}
+.wechat-opr__label {
+  display: block;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* body{padding-bottom:95px} —— 给固定底栏留白（实测 body 计算值 95px） */
+.wechat-page-bottom-gap { height: 95px; }
+
+/* ── 暗色：对齐微信 [data-weui-theme=dark] 取值 ──────────────────────
+   页面底 --weui-BG-2 = #191919；标题 --new-title-color = rgba(255,255,255,.8)；
+   正文 --new-content-color = rgba(255,255,255,.7)；次要文字 --weui-FG-2 = rgba(255,255,255,.3)；
+   链接 --weui-LINK = #7d90a9；引用块 --weui-FG-1 = rgba(255,255,255,.5)；
+   分隔线 --weui-FG-3 = rgba(255,255,255,.1)；标签底 rgba(255,255,255,.05)。
+   选择器挂在卡片根的 data-wechat-theme 上——镜像微信自身的 data-weui-theme 机制，
+   使预览配色与 app 主题解耦，且这一层可被独立验证。 */
+[data-wechat-theme='dark'] .wechat-page,
+[data-wechat-theme='dark'] .wechat-bottom-bar {
+  background: #191919;
+}
+[data-wechat-theme='dark'] .wechat-title { color: rgba(255, 255, 255, 0.8); }
+[data-wechat-theme='dark'] .wechat-meta--text { color: rgba(255, 255, 255, 0.3); }
+[data-wechat-theme='dark'] .wechat-meta--link { color: #7d90a9; }
+[data-wechat-theme='dark'] .wechat-tag {
+  background: rgba(255, 255, 255, 0.05);
+  color: rgba(255, 255, 255, 0.3);
+}
+[data-wechat-theme='dark'] .wechat-article-content { color: rgba(255, 255, 255, 0.7); }
+[data-wechat-theme='dark'] .wechat-article-content a { color: #7d90a9; }
+[data-wechat-theme='dark'] .wechat-article-content blockquote { color: rgba(255, 255, 255, 0.5); }
+[data-wechat-theme='dark'] .wechat-article-content blockquote::before { background-color: rgba(255, 255, 255, 0.1); }
+[data-wechat-theme='dark'] .wechat-article-content :where(th, td) { border-color: rgba(255, 255, 255, 0.1); }
+[data-wechat-theme='dark'] .wechat-article-content hr { background-color: rgba(255, 255, 255, 0.1); }
+[data-wechat-theme='dark'] .wechat-article-content img { background-color: rgba(255, 255, 255, 0.05); }
+[data-wechat-theme='dark'] .wechat-bottom-bar { border-top-color: rgba(255, 255, 255, 0.1); }
+[data-wechat-theme='dark'] .wechat-follow__avatar { background-color: rgba(255, 255, 255, 0.1); }
+[data-wechat-theme='dark'] .wechat-follow__name { color: rgba(255, 255, 255, 0.8); }
+[data-wechat-theme='dark'] .wechat-opr__btn { color: rgba(255, 255, 255, 0.8); }
+
+/* ── 小红书笔记预览：平台排版规格（笔记详情页） ─────────────────────
+   与上面的 `.wechat-*` 同一套做法：版式数值与色值全部落在这一层，组件只引用类名，
+   主题通过卡片根的 `data-xhs-theme` 切换（镜像微信那套 data-* 机制）。
+   取证条件的差别要说清楚：微信公众号有公开的样式表 + 可匿名访问的文章页，能做
+   getComputedStyle 实测；小红书正文页需登录、无公开样式表，本轮是按 App 笔记详情页
+   的版式复刻，标注「近似」的数值待补实测后回收（偏差见 XhsNotePreview.tsx 头注）。
+   结构：媒体区（3:4 + 计数 + 圆点）→ 作者行 → 标题 → 正文 → 时间 → 底栏互动条。 */
+/* 平台配色：变量挂在根节点上（`data-xhs-theme`），笔记预览与封面预览共用一份取值。
+   CSS 变量只在用了 var() 的后代上生效，所以放在根不影响应用主题。 */
+[data-xhs-theme] {
+  --xhs-bg: #ffffff;
+  --xhs-fg: #333333; /* 标题 / 正文主色（近似） */
+  --xhs-fg-2: #999999; /* 时间、占位文案、次级说明（近似） */
+  --xhs-line: #efefef; /* 分隔线与卡片描边 */
+  --xhs-brand: #ff2442; /* 小红书品牌红：关注按钮描边与文字 */
+  --xhs-topic: #2b5a8c; /* `#话题` 的蓝色（近似值，待实测回收） */
+  --xhs-media-bg: #f5f5f5; /* 图片底 / 无图占位底 */
+  --xhs-input-bg: #f5f5f5; /* 底栏「说点什么」胶囊底 */
+  --xhs-blank: #ebebeb; /* 示例卡片的空封面（参考里 `.blank` 无图，取实测灰） */
+  font-family: 'PingFang SC', system-ui, -apple-system, BlinkMacSystemFont, 'Helvetica Neue',
+    'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei', Arial, sans-serif;
+}
+
+/* ── 笔记预览：笔记详情页 ────────────────────────────────────────────────
+   结构与文案照参考 DOM 的 `.image-preview`：
+     `.note-preview-header`（`.phone-top` + `.phone-nav` 头像 / 昵称）→ `.image-area` →
+     轮播（圆点在**图下方**）+ `.index`「1/3」+ 左右箭头 → `.title` → `.info > p`（正文）→
+     `.cmts`（「编辑于 …」）→ `.input`（头像 + 空胶囊）→ `.comment` → `.image-footer`。
+   参考里没有「关注」按钮、也没有「赞 / 收藏 / 评论」底栏，这一版按参考删掉，不再自造。 */
+.xhs-note {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--xhs-line);
+  border-radius: 12px;
+  background: var(--xhs-bg);
+  color: var(--xhs-fg);
+}
+.xhs-note__top { height: 26px; flex-shrink: 0; }
+.xhs-note__nav {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px 10px;
+}
+.xhs-note__nickname {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhs-avatar {
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  object-fit: cover;
+  background: var(--xhs-media-bg);
+}
+.xhs-avatar-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--xhs-fg-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+/* 图片区：详情页按原图比例显示，这里统一 3:4（D-X1，见组件头注） */
+.xhs-note__media {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  background: var(--xhs-media-bg);
+}
+.xhs-note__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.xhs-note__empty {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 28px;
+  color: var(--xhs-fg-2);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+.xhs-note__empty svg {
+  width: 28px;
+  height: 28px;
+  stroke-width: 1.5;
+}
+/* 轮播箭头：白图标 + 半透明黑底 */
+.xhs-note__arrow {
+  position: absolute;
+  top: 50%;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.32);
+  color: #fff;
+  transform: translateY(-50%);
+}
+.xhs-note__arrow:hover {
+  background: rgba(0, 0, 0, 0.5);
+  color: #fff;
+}
+.xhs-note__arrow--prev { left: 8px; }
+.xhs-note__arrow--next { right: 8px; }
+/* 圆点在图片下方（参考里的 .swiper-pagination 是 `bottom: -10px`） */
+.xhs-note__dots {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 0 0;
+}
+.xhs-note__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--xhs-fg-2);
+  opacity: 0.35;
+  transition: width 0.18s ease;
+}
+.xhs-note__dot--active {
+  width: 12px;
+  background: var(--xhs-fg);
+  opacity: 1;
+}
+.xhs-note__index {
+  display: block;
+  padding: 6px 16px 0;
+  color: var(--xhs-fg-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.xhs-note__title {
+  margin: 0;
+  padding: 10px 16px 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+.xhs-note__info {
+  padding: 8px 16px 0;
+  font-size: 15px;
+  line-height: 1.75;
+  overflow-wrap: break-word;
+}
+.xhs-note__info p { margin: 0; }
+/* 空行：中文正文靠空行分段，丢掉它段落会黏成一片 */
+.xhs-note__blank-line { height: 0.85em; }
+.xhs-topic { color: var(--xhs-topic); }
+.xhs-note__cmts {
+  padding: 12px 16px 0;
+  color: var(--xhs-fg-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+/* 评论入口：头像 + 空胶囊（参考里胶囊里的文字来自样式表，DOM 中没有文本节点） */
+.xhs-note__input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px 16px;
+}
+.xhs-note__input-pill {
+  height: 32px;
+  flex: 1;
+  border-radius: 9999px;
+  background: var(--xhs-input-bg);
+}
+
+/* ── 封面预览：`.cover > .topbar + .content(.left / .right) + .bottom` ──────────
+   参考里 `.topbar` / `.bottom` 是空 div（状态条 / 分类 / 频道 / 底部 tab 由样式表背景图给出），
+   这里按参考截图的同一份文案与顺序画成静态结构，外壳高度填满预览列、只有信息流滚动。
+   卡片封面比例由行内变量给出（0.75 = 3:4、1 = 1:1）；示例卡片的封面是 `.blank` 空块。 */
+.xhs-cover {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--xhs-line);
+  border-radius: 12px;
+  background: var(--xhs-bg);
+}
+
+/* 状态条：时间 + 信号格 + 电量 */
+.xhs-cover__status {
+  display: flex;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 16px;
+}
+.xhs-cover__time {
+  color: var(--xhs-fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.xhs-cover__signals {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+}
+.xhs-cover__signals i {
+  display: block;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--xhs-fg);
+}
+.xhs-cover__signals i:nth-child(1) { height: 4px; }
+.xhs-cover__signals i:nth-child(2) { height: 6px; }
+.xhs-cover__signals i:nth-child(3) { height: 8px; }
+.xhs-cover__battery {
+  width: 16px;
+  height: 8px;
+  margin-left: 4px;
+  border: 1px solid var(--xhs-fg);
+  border-radius: 2px;
+  opacity: 0.7;
+}
+
+/* 顶部分类：关注 / 发现 / 附近，当前项加粗 + 短下划线 */
+.xhs-cover__tabs {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  gap: 22px;
+  padding: 2px 0 10px;
+}
+.xhs-cover__tab {
+  color: var(--xhs-fg-2);
+  font-size: 15px;
+  line-height: 20px;
+}
+.xhs-cover__tab.is-active {
+  position: relative;
+  color: var(--xhs-fg);
+  font-weight: 600;
+}
+.xhs-cover__tab.is-active::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 16px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--xhs-fg);
+  transform: translateX(-50%);
+}
+
+/* 二级频道：推荐 / 穿搭 / 旅行 / 动漫 / 直播 */
+.xhs-cover__channels {
+  display: flex;
+  flex-shrink: 0;
+  gap: 16px;
+  overflow: hidden;
+  padding: 6px 16px 10px;
+  border-bottom: 1px solid var(--xhs-line);
+}
+.xhs-cover__channel {
+  color: var(--xhs-fg-2);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.xhs-cover__channel.is-active {
+  color: var(--xhs-fg);
+  font-weight: 600;
+}
+
+/* 底部 tab：首页 / 购物 / 消息 / 我 */
+.xhs-cover__bottom {
+  display: flex;
+  height: 48px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-around;
+  border-top: 1px solid var(--xhs-line);
+}
+.xhs-cover__bottom-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--xhs-fg-2);
+  font-size: 9px;
+  line-height: 11px;
+}
+.xhs-cover__bottom-item svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.6;
+}
+.xhs-cover__bottom-item.is-active { color: var(--xhs-fg); }
+
+.xhs-cover__content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 10px 10px 12px;
+}
+.xhs-cover__col {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 一张卡片：封面 → 单行省略标题 → 作者行（头像 / 昵称 / ♥ 0） */
+.xhs-card { min-width: 0; }
+.xhs-card__cover {
+  overflow: hidden;
+  border-radius: 8px;
+  aspect-ratio: var(--xhs-card-ratio, 0.75);
+  background: var(--xhs-media-bg);
+}
+.xhs-card__img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* 示例卡片的空封面（参考 DOM 里的 `.blank`，没有图） */
+.xhs-card__blank {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--xhs-blank);
+}
+.xhs-card__title {
+  margin-top: 8px;
+  overflow: hidden;
+  color: var(--xhs-fg);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhs-card__meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+.xhs-card__avatar {
+  display: flex;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  object-fit: cover;
+  background: var(--xhs-media-bg);
+  color: var(--xhs-fg-2);
+}
+.xhs-card__avatar svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 2;
+}
+.xhs-card__name {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--xhs-fg-2);
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhs-card__like {
+  display: flex;
+  margin-left: auto;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 3px;
+  color: var(--xhs-fg-2);
+  font-size: 11px;
+}
+.xhs-card__like svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 1.8;
+}
+
+/* ── 暗色：小红书 App 的深色取值（近似，与上面一一对应） ──────────────
+   变量落在根上，笔记预览与封面预览一起生效；各视图只额外调整自己的描边/阴影。 */
+[data-xhs-theme='dark'] {
+  --xhs-bg: #191919;
+  --xhs-fg: rgba(255, 255, 255, 0.85);
+  --xhs-fg-2: rgba(255, 255, 255, 0.4);
+  --xhs-line: rgba(255, 255, 255, 0.1);
+  --xhs-topic: #7ba7d7;
+  --xhs-media-bg: rgba(255, 255, 255, 0.06);
+  --xhs-input-bg: rgba(255, 255, 255, 0.08);
+  --xhs-blank: rgba(255, 255, 255, 0.08);
+}
+[data-xhs-theme='dark'] .xhs-note { box-shadow: none; }
+
+/* 桌面端场景微动效（淡入 / 缩放 / 上滑 / 下滑 / 色卡对勾 / 定位高亮）已全部
+   改由 Motion 驱动，见 src/lib/motion-presets.tsx 与各调用点，样式表里不再保留
+   对应的 @keyframes 与 .animate-ui-* 工具类。 */
+

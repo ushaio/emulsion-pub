@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"mo-gallery-desktop/platformweb"
+	"mo-gallery-desktop/services/official"
+	"mo-gallery-desktop/services/ops"
+)
+
+// RefreshAccountInfo 读取「当前已打开网页」里的账号信息并回写运营账号（用于自动抓取不准时手动刷新）。
+// 需要该账号的窗口/pane 已打开（内嵌 pane 或登录窗口都带 CDP 调试端口）。
+func (a *App) RefreshAccountInfo(platform, accountId string) (*ops.OpsPlatformAccount, error) {
+	base := platform
+	if i := strings.IndexByte(platform, '#'); i >= 0 {
+		base = platform[:i]
+	}
+	key := base
+	if accountId != "" {
+		key = base + "#" + accountId
+	}
+	port, err := platformweb.DebugPort(key)
+	if err != nil {
+		return nil, errors.New("请先打开该账号的网页，再点“信息更新”")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
+	targets, err := listCDPTargetsAt(ctx, origin)
+	if err != nil {
+		return nil, err
+	}
+	var dt *wechatCDPTarget
+	for j := range targets {
+		if targets[j].Type != "page" || strings.HasPrefix(targets[j].URL, "devtools://") {
+			continue
+		}
+		if dt == nil {
+			dt = &targets[j]
+		}
+		if base == "wechat_mp" && strings.Contains(targets[j].URL, "mp.weixin.qq.com") {
+			dt = &targets[j]
+			break
+		}
+	}
+	if dt == nil || dt.WebSocketDebuggerURL == "" {
+		return nil, errors.New("网页尚未就绪")
+	}
+	conn, err := dialWeChatCDP(ctx, dt.WebSocketDebuggerURL)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+
+	name, handle, avatar := "", "", ""
+	if base == "wechat_mp" {
+		if cookies, e := conn.getAllCookies(ctx); e == nil {
+			if f, e2 := getWeChatWeb(a).client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies}); e2 == nil {
+				name, handle, avatar = f.NickName, f.UserName, f.AvatarURL
+				// 顺手把刷新后的会话（轮换过的 token）落盘，发布时就不必再等一次现抓。
+				if f.Valid() {
+					_ = getWeChatWeb(a).vault.SaveFor(accountId, f)
+				}
+			}
+		}
+	} else {
+		ad := adapterFor(base)
+		info := platformProfile{}
+		fetchOK := false
+		var cookies map[string]string
+		if cookies, err = conn.getAllCookiesAll(ctx); err != nil {
+			logLW("refresh cookies err platform=%s: %v", base, err)
+		}
+		if ad.FetchProfile != nil && len(cookies) > 0 {
+			if p, ok := ad.FetchProfile(ctx, cookies); ok {
+				info = p
+				fetchOK = true
+			}
+		}
+		if info.Name == "" {
+			info = conn.evalExpr(ctx, ad.expr())
+		}
+		name, handle, avatar = info.Name, info.ID, info.Avatar
+		// 取数全空时把现场记进 loginwatch.log：页面地址 + 关键 cookie 是否存在 + 两条路径的结果。
+		// 这类失败只在真机出现（风控/接口变更），没有现场就只能靠猜。
+		if name == "" && handle == "" && avatar == "" {
+			logLW("refresh empty platform=%s url=%s fetchOK=%v cookies=%d sessionid=%v ds_user_id=%v",
+				base, dt.URL, fetchOK, len(cookies), cookies["sessionid"] != "", cookies["ds_user_id"] != "")
+		}
+	}
+	if name == "" && handle == "" && avatar == "" {
+		// 取不到就给可操作的建议：这类失败多半是平台侧要求验证（Instagram 的 checkpoint_required
+		// 会指向 /accounts/suspended/），或页面还没加载到已登录状态，而不是本机读错了。
+		return nil, fmt.Errorf("未能读取到账号信息。请确认右侧网页已登录；若平台要求验证（如 Instagram 的风控检查点），请先在网页里完成验证后再点「信息更新」")
+	}
+	if a.OpsAccounts == nil {
+		return nil, errors.New("运营账号服务未初始化")
+	}
+	for _, acc := range a.OpsAccounts.List() {
+		if acc.ID != accountId {
+			continue
+		}
+		if name != "" {
+			acc.DisplayName = name
+		}
+		if handle != "" {
+			acc.Handle = handle
+		}
+		if avatar != "" {
+			acc.AvatarURL = avatar
+		}
+		acc.Connected = true
+		saved, e := a.OpsAccounts.Save(acc)
+		if e != nil {
+			return nil, e
+		}
+		a.emitEvent("ops:accounts-changed", nil)
+		return saved, nil
+	}
+	return nil, fmt.Errorf("账号不存在: %s", accountId)
+}

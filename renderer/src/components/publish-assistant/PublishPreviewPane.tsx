@@ -1,0 +1,255 @@
+'use client'
+
+import { useState } from 'react'
+
+import { Check, Image as ImageIcon, RotateCw, Send, Undo2 } from 'lucide-react'
+
+import { MountStatusBadge } from '@/components/publish-assistant/PublishDraftCard'
+import { WeChatCoverPicker } from '@/components/publish-assistant/WeChatCoverPicker'
+import { WechatArticlePreview } from '@/components/wechat-preview/WechatArticlePreview'
+import {
+  XHS_BODY_LIMIT,
+  XHS_IMAGE_LIMIT,
+  XHS_TITLE_LIMIT,
+  XhsNotePreview,
+  type XhsPreviewView,
+} from '@/components/xhs-preview/XhsNotePreview'
+import { SegmentedTabs, type SegmentedTabOption } from '@/components/ui/SegmentedTabs'
+import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { canUndoManualPublished, type MountPlatform, type PlatformMount } from '@/lib/article-sync/platform-mounts'
+import { draftPhotosOf, formatSavedAt, type DraftPublishSnapshot } from '@/lib/article-sync/publish-draft'
+import { publishContentOf } from '@/lib/article-sync/platform-content'
+import { cn } from '@/lib/utils'
+
+/** 小红书预览的两种视图：点进去的样子（笔记预览）/ 在发现页被刷到的样子（封面预览）。 */
+const XHS_VIEW_OPTIONS: SegmentedTabOption<XhsPreviewView>[] = [
+  { value: 'note', label: '笔记预览' },
+  { value: 'cover', label: '封面预览' },
+]
+
+/**
+ * 发布助手的右侧预览：点左边哪一篇，这里就显示它**发出去的样子**。
+ *
+ * 两个平台各有一份「平台渲染」，都不走应用自己的样式系统：
+ *   - 公众号 `WechatArticlePreview`：与编辑器里「公众号效果预览」弹窗**同一份**渲染
+ *     （`.wechat-*` 排版逐条实测微信 CSS 得来，不能再写一遍）；
+ *   - 小红书 `XhsNotePreview`：两种视图，由表头的分段控件切换 —— **笔记预览**（点进去
+ *     之后的样子：3:4 图片轮播 + 纯文本正文 + 话题高亮 + 底栏互动条）与 **封面预览**
+ *     （在发现页被刷到的样子：封面 3:4 裁切、标题压在封面上最多两行、图下作者行）。
+ *     它**不是**编辑器富文本的预览 —— 小红书收的就是纯文本，粘过去加粗/标题/引用全丢，
+ *     拿富文本给预览会让人以为排好了。
+ *
+ * 平台差异也收在这一列：公众号的封面属于「发布设置」，放在表头的 Popover 里；小红书的
+ * 封面就是第一张图（「封面预览」直接给卡片形态），提示平台上限（标题 20 / 正文 1000 /
+ * 18 张图）与「填入草稿」实际做了什么 —— 图片、标题与正文填进图文编辑页，发表由用户点。
+ */
+export interface PublishPreviewPaneProps {
+  draft: {
+    title: string
+    record: Record<string, unknown>
+    snapshot: DraftPublishSnapshot
+    mount: PlatformMount
+  } | null
+  platform: MountPlatform
+  /** 当前账号的昵称与头像：预览里显示的就是这个号发出去的样子。 */
+  accountName: string
+  accountAvatarUrl?: string
+  accountReady: boolean
+  busy: boolean
+  coverSaving: boolean
+  onPublish: () => void
+  onMarkPublished: () => void
+  onUndoPublished: () => void
+  onCoverChange: (url: string) => void
+}
+
+export function PublishPreviewPane({
+  draft,
+  platform,
+  accountReady,
+  busy,
+  coverSaving,
+  onPublish,
+  onMarkPublished,
+  onUndoPublished,
+  accountName,
+  accountAvatarUrl,
+  onCoverChange,
+}: PublishPreviewPaneProps) {
+  // 小红书用哪种视图（笔记预览 / 封面预览）属于「这一列怎么看」，与选中哪一篇无关：
+  // 放在组件内、不落 URL，换文章时保持当前视图。钩子必须在 !draft 的早返回之前。
+  const [xhsView, setXhsView] = useState<XhsPreviewView>('note')
+
+  if (!draft) {
+    return (
+      <aside className="flex w-[420px] shrink-0 flex-col border-l border-border">
+        <Empty className="m-auto">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <Send aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle>没有选中文章</EmptyTitle>
+            <EmptyDescription>点左边任意一篇，这里会显示它发出去的样子。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      </aside>
+    )
+  }
+
+  const { title, record, snapshot, mount } = draft
+  const isWechat = platform === 'wechat_mp'
+  // 正文按平台分别转化，和「复制正文」、真正的发布取同一份结果
+  const content = publishContentOf(platform, record, title)
+  // 封面预览是「手机外壳」，要撑满整列；笔记预览与公众号文章按内容滚动
+  const fillsHeight = !isWechat && xhsView === 'cover'
+  const status = mount.status
+  const tiptapContent = typeof record.tiptapContent === 'string' ? record.tiptapContent : ''
+  const milkContent = typeof record.milkContent === 'string' ? record.milkContent : ''
+  const needsPush = status === 'mounted' || status === 'failed'
+  const awaiting = status === 'draft' || status === 'awaiting_confirm' || status === 'manual'
+  const PushIcon = status === 'failed' ? RotateCw : Send
+
+  // 小红书的平台上限：复制粘贴流里超限只能在创作页被截断，提前看到才好回头精简。
+  const titleChars = title.trim().length
+  const bodyChars = snapshot.characters
+  const overLimit =
+    !isWechat &&
+    (titleChars > XHS_TITLE_LIMIT || bodyChars > XHS_BODY_LIMIT || snapshot.images.length > XHS_IMAGE_LIMIT)
+
+  return (
+    <aside className="flex w-[420px] shrink-0 flex-col border-l border-border">
+      {/* 表头与中间列那条工具行统一 min-h-12：没有主操作按钮的状态（已发布）不会缩成
+          一窄条，两列分隔线才对得上。右侧固定 420px —— 公众号正文在其中约 388px，
+          接近实测的手机视口 390px，预览才不会横向撑开走样。 */}
+      <div className="flex min-h-12 items-center gap-2 border-b border-border px-4 py-2">
+        {/* 公众号只有一种样子（文章页），留一个「预览」标签；小红书有两种（点进去 /
+            被刷到），标签位置直接放视图切换 —— 再叠一个「预览」就重复了。 */}
+        {isWechat ? (
+          <span className="text-label text-muted-foreground">预览</span>
+        ) : (
+          <SegmentedTabs
+            size="sm"
+            fill={false}
+            value={xhsView}
+            options={XHS_VIEW_OPTIONS}
+            onChange={setXhsView}
+            ariaLabel="切换预览视图"
+          />
+        )}
+        <MountStatusBadge status={status} platform={platform} message={mount.message} />
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          {isWechat ? (
+            <Popover>
+              <PopoverTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="gap-1.5 text-muted-foreground"
+                  title="公众号封面：没有封面的草稿发出去是一张灰图"
+                >
+                  {mount.coverUrl ? (
+                    <img src={mount.coverUrl} alt="" className="size-4 rounded-sm object-cover" />
+                  ) : (
+                    <ImageIcon aria-hidden />
+                  )}
+                  封面
+                </Button>
+              </PopoverTrigger>
+              <PopoverContent align="end" className="w-80">
+                <WeChatCoverPicker
+                  value={mount.coverUrl ?? ''}
+                  candidates={snapshot.coverCandidates}
+                  saving={coverSaving}
+                  onChange={onCoverChange}
+                />
+              </PopoverContent>
+            </Popover>
+          ) : null}
+          {needsPush ? (
+            <Button
+              size="sm"
+              variant={isWechat ? 'default' : 'outline'}
+              className="gap-1.5"
+              disabled={busy || (isWechat && !accountReady)}
+              aria-busy={busy}
+              title={isWechat && !accountReady ? '该公众号账号还没登录' : undefined}
+              onClick={onPublish}
+            >
+              {busy ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <PushIcon key="idle" aria-hidden />}
+              {busy ? '处理中…' : isWechat
+                ? status === 'failed'
+                  ? '重试推送'
+                  : '推送草稿'
+                : status === 'failed'
+                  ? '重试填入'
+                  : '填入草稿'}
+            </Button>
+          ) : null}
+          {awaiting ? (
+            <Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={onMarkPublished}>
+              <Check aria-hidden />
+              已发表
+            </Button>
+          ) : null}
+          {canUndoManualPublished(mount) ? (
+            <Button size="sm" variant="outline" className="gap-1.5" disabled={busy}
+              title="撤销本地已发表标记，恢复之前的工作流状态；不撤回平台内容"
+              onClick={onUndoPublished}>
+              <Undo2 aria-hidden />
+              撤销已发表
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {/* 预览本体：两个平台垫同一层浅底，让它像一张独立卡片 —— 公众号是文章页，
+          小红书是笔记详情页。 */}
+      <div className={cn('min-h-0 flex-1 bg-muted/40 p-4', fillsHeight ? 'flex flex-col' : 'overflow-auto')}>
+        {isWechat ? (
+          <WechatArticlePreview
+            variant="bare"
+            width="fluid"
+            title={title}
+            accountName={accountName}
+            accountAvatarUrl={accountAvatarUrl}
+            editorType={content.editorType}
+            tiptapContent={tiptapContent}
+            milkContent={milkContent}
+            photos={draftPhotosOf(record)}
+            publishedAt={snapshot.savedAt || undefined}
+          />
+        ) : (
+          <XhsNotePreview
+            className={fillsHeight ? 'h-full' : undefined}
+            title={title}
+            view={xhsView}
+            body={content.body}
+            images={snapshot.images.map((image) => image.displayUrl)}
+            accountName={accountName}
+            accountAvatarUrl={accountAvatarUrl}
+            metaLabel={snapshot.savedAt ? formatSavedAt(snapshot.savedAt) : undefined}
+          />
+        )}
+      </div>
+
+      {/* 公众号封面已收进表头的「封面」入口（Popover）；小红书没有开放接口，留下的
+          是上限提示 + 一句怎么发。 */}
+      {isWechat ? null : (
+        <div className="flex flex-col gap-1 border-t border-border px-4 py-3">
+          <p className={cn('text-label-sm', overLimit ? 'text-destructive' : 'text-muted-foreground')}>
+            标题 {titleChars}/{XHS_TITLE_LIMIT} 字 · 正文 {bodyChars}/{XHS_BODY_LIMIT} 字 ·{' '}
+            {snapshot.images.length}/{XHS_IMAGE_LIMIT} 张图
+            {overLimit ? '：超出的部分填入时会按上限截断，建议先精简' : ''}
+          </p>
+          <p className="text-label-sm text-muted-foreground">
+            小红书没有开放发布接口：点「填入草稿」会把图片、标题与正文填进该账号创作平台的图文编辑页
+            （仅 Windows，走应用内嵌网页），检查后你自己点发布，完成回来点「已发表」。
+          </p>
+        </div>
+      )}
+    </aside>
+  )
+}

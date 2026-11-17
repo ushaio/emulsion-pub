@@ -1,0 +1,147 @@
+/* 设计助手侧栏样式。
+ *
+ * 对话界面本身（消息、输入框、会话列表）由共享的 `components/ai/*` 提供；
+ * 这里只保留 zine 专属的两块内容（改动集卡片、成刊讨论卡），并让它们的排版、
+ * 字号与按钮和消息区属于同一套设计语言：正文 13px/1.75、次要文字 muted、
+ * 按钮 28px 高 8px 圆角、悬停 accent、聚焦 ring。 */
+.zine-assistant { color: var(--foreground); }
+.zine-assistant :is(button, summary, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* ── 统一按钮：卡片里的动作按钮不再各写一套 Tailwind ── */
+.zine-card-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: var(--text-label-sm);
+  font-weight: 500;
+  line-height: 1;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+.zine-card-button:hover:not(:disabled) { background: var(--accent); }
+.zine-card-button:disabled { cursor: not-allowed; opacity: .45; }
+.zine-card-button.is-primary { border-color: transparent; background: var(--primary); color: var(--primary-foreground); }
+.zine-card-button.is-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--primary) 88%, var(--background)); }
+.zine-card-button.is-block { width: 100%; }
+
+/* ── 成刊讨论卡 ── */
+.zine-compose-message { margin-top: 14px; min-width: 0; font-size: var(--text-ui-sm); line-height: 1.75; overflow-wrap: anywhere; }
+.zine-compose-message > * + * { margin-top: 12px; }
+.zine-compose-message h4 { font-size: var(--text-ui-sm); font-weight: 600; }
+.zine-compose-message summary { color: var(--muted-foreground); font-size: var(--text-label); }
+.zine-compose-message summary:hover { color: var(--foreground); }
+.zine-compose-message :is(p, label, li) { overflow-wrap: anywhere; }
+.zine-compose-message label { font-size: var(--text-label-sm); color: var(--muted-foreground); }
+.zine-compose-message input[type='checkbox'] { margin-top: 1px; accent-color: var(--primary); }
+.zine-compose-message .zine-compose-thumb { border: 1px solid var(--border); border-radius: 8px; }
+/* 分组列表：编号 + 短标题 + 风格胶囊，照片用缩略图（此前直接列哈希文件名）。 */
+.zine-compose-section { padding: 8px 0; }
+.zine-compose-section + .zine-compose-section { border-top: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.zine-compose-section:last-child { padding-bottom: 0; }
+.zine-compose-section > * + * { margin-top: 6px; }
+.zine-compose-section__label { display: flex; align-items: baseline; gap: 6px; }
+.zine-compose-section__index { min-width: 14px; color: var(--muted-foreground); font-size: var(--text-label); font-weight: 500; font-variant-numeric: tabular-nums; }
+.zine-compose-section__style {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-sm);
+  font-weight: 500;
+  line-height: 17px;
+}
+.zine-compose-thumb__name { display: inline-block; max-width: 64px; color: var(--muted-foreground); font-size: var(--text-label-sm); }
+.zine-compose-excluded { color: var(--muted-foreground); font-size: var(--text-label); }
+/* 块：小标题 + 网格。栏窄时单列，助手拉宽后自动并排（min() 兜底防止窄于轨道时溢出）。 */
+.zine-compose-block > * + * { margin-top: 8px; }
+.zine-compose-block + .zine-compose-block { margin-top: 18px; }
+.zine-compose-block__title { color: var(--muted-foreground); font-size: var(--text-label-sm); font-weight: 600; }
+.zine-compose-concerns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 8px; }
+.zine-compose-concern {
+  padding: 8px 10px;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 45%, var(--border));
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--foreground) 3%, transparent);
+  font-size: var(--text-label);
+  color: var(--muted-foreground);
+}
+.zine-compose-concern > * + * { margin-top: 4px; }
+.zine-compose-concern p:last-child { color: var(--foreground); }
+.zine-compose-proposals { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px; align-items: start; }
+.zine-compose-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--foreground) 4%, transparent);
+}
+.zine-compose-proposal__head { display: flex; align-items: baseline; gap: 6px; }
+.zine-compose-proposal__index { flex-shrink: 0; min-width: 16px; color: var(--muted-foreground); font-size: var(--text-label); font-weight: 600; font-variant-numeric: tabular-nums; }
+.zine-compose-proposal__title { font-size: var(--text-ui-sm); font-weight: 600; }
+.zine-compose-proposal__meta { display: flex; flex-wrap: wrap; gap: 4px; }
+.zine-compose-chip {
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-sm);
+  line-height: 17px;
+}
+.zine-compose-notes { padding-left: 16px; list-style: disc; color: var(--muted-foreground); font-size: var(--text-label); }
+.zine-compose-notes > li + li { margin-top: 4px; }
+
+/* ── 改动集卡片：与消息元信息行同款的一行摘要 ── */
+.zine-assistant-changes { margin-top: 14px; }
+.zine-assistant-changes > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+.zine-assistant-changes > summary:hover { color: var(--foreground); }
+.zine-assistant-change { padding: 8px 0; font-size: var(--text-label); }
+.zine-assistant-change + .zine-assistant-change { border-top: 1px solid color-mix(in srgb, var(--border) 50%, transparent); }
+.zine-assistant-change__label { font-weight: 600; }
+.zine-assistant-change__value { margin-top: 4px; line-height: 1.6; overflow-wrap: anywhere; }
+.zine-assistant-change__value.is-before { color: var(--muted-foreground); text-decoration: line-through; }
+.zine-assistant-change__value.is-after { color: var(--foreground); }
+
+/* ── 输入区上方的提示条 ── */
+.zine-assistant-notices { min-width: 0; }
+.zine-assistant-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: var(--text-label-sm);
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.zine-assistant-notice.is-warning { color: var(--foreground); background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.zine-assistant-notice__action {
+  flex-shrink: 0;
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: var(--text-label-sm);
+  color: var(--foreground);
+}
+.zine-assistant-notice__action:hover { background: var(--accent); }

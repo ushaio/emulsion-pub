@@ -1,0 +1,33 @@
+.process-timeline { min-width: 0; margin: 2px 0 12px; color: var(--muted-foreground); font-size: 12px; line-height: 1.6; }
+.process-timeline-summary, .process-timeline-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; padding: 4px 0; text-align: left; border: 0; background: transparent; color: inherit; font: inherit; }
+.process-timeline button { cursor: pointer; border-radius: 4px; }
+.process-timeline button:hover { color: var(--foreground); }
+.process-timeline :is(button, pre):focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.process-timeline-summary-label, .process-timeline-label { min-width: 0; overflow-wrap: anywhere; }
+/* 摘要行收起时会带上当前步骤的预览，可能很长：单行省略，免得把标题栏撑成两行。 */
+.process-timeline-summary-label { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 标签右侧的一行预览（命令 / 查询 / key）：与标签同一行，超出就省略号，完整内容看悬停或展开。 */
+.process-timeline-hint { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: color-mix(in srgb, var(--muted-foreground) 78%, transparent); font-size: 11px; }
+/* 有预览时标签让位：标签换行会把预览挤到看不见，改成单行省略。 */
+.process-timeline-label.has-hint { flex: 0 0 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.process-timeline-summary > svg, .process-timeline-icon, .process-timeline-chevron { flex-shrink: 0; }
+/* 计数与状态是一组，一起贴在同一行右端：散开到两端读起来像两件不相干的事。 */
+.process-timeline-meta { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.process-timeline-count, .process-timeline-state { flex-shrink: 0; }
+.process-timeline-chevron { transition: transform 120ms ease; }
+.process-timeline-chevron.is-open { transform: rotate(90deg); }
+/* 单步：不再套摘要行，直接给这一步，连左侧时间轴都省掉；状态贴着标签读，不甩到行尾。 */
+.process-timeline-single { list-style: none; margin: 0; padding: 0; }
+.process-timeline-single .process-timeline-row { padding: 2px 0; }
+.process-timeline-single .process-timeline-meta { margin-left: 0; }
+.process-timeline-list { list-style: none; margin: 5px 0 0 6px; padding: 0 0 0 16px; border-left: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.process-timeline-item { margin: 0; padding: 0 0 3px; min-width: 0; }
+.process-timeline-icon { display: flex; align-items: center; width: 14px; }
+.process-timeline-item[data-state="running"] > .process-timeline-row { color: var(--foreground); }
+.process-timeline-item[data-state="failed"] > .process-timeline-row { color: var(--destructive); }
+.process-timeline-detail { margin: 2px 0 8px 22px; min-width: 0; }
+.process-timeline-text { margin: 0; max-height: 180px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; }
+.process-timeline-detail-label { display: block; margin-top: 8px; font-size: 11px; }
+.process-timeline-detail pre { margin: 3px 0 0; padding: 6px 8px; max-height: 160px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--muted) 55%, transparent); border-radius: 4px; font-size: 11px; }
+/* 运行中图标的旋转交给 Tailwind 的 animate-spin（motion-reduce:animate-none 降级）。 */
+@media (prefers-reduced-motion: reduce) { .process-timeline-chevron { transition: none; } }

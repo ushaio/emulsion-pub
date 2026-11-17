@@ -1,0 +1,66 @@
+# backend-src 与上游的差异（仅此 15 个文件）
+
+`emulsion/backend-src/` 是 `emulsion-desktop-v3` Go 后端的**整份源码 fork**，用于让 Electron
+外壳以自包含方式复用「原有逻辑」。除下面列出的文件外，其余文件与上游逐字节一致。
+
+- 上游基线：`emulsion-desktop-v3` @ `aece008ad054`（分支 `feat/platform-login-dialog`，可随时重新同步）
+- 同步方式：把上游 Go 源码整份覆盖过来（排除 `.git`/`node_modules`/`.tmp`/`build`/`frontend`，
+  再补 `build/appicon-rounded.png`、`build/darwin/appicon-macos.png` 与 `frontend/dist`），
+  然后重新应用下面各处改动即可。
+
+## 改动清单
+
+1. **新增 `electron_rpc.go`**（Electron sidecar 入口，唯一新增文件）
+   - 反射索引 `App` 全部导出方法，`id = FNV-1a-32("main.App."+Method)`（与 Wails 生成 bindings 一致）。
+   - HTTP `POST /rpc` 分发；`/health`；同端口用 `NewDesktopAssetMiddleware` 提供
+     `/__local-library/*`、`/__zine/*`、`/__articles/*`、`/__plugin-ui/*` 等资产路由；
+     `-electron-web-root` 提供 SPA 静态资源；`-electron-callback` 回推事件、原生对话框与开窗请求；
+     `POST /window-closed` 接收次级窗口关闭通知并触发 Go 侧槽位清理。
+
+2. **`main.go`**：新增 `-electron-rpc` / `-electron-callback` / `-electron-web-root` 三个 flag；
+   `NewApp` 之后若带 `-electron-rpc` 则 `runElectronRPCServer(...)` 并 `return`（不创建 Wails 窗口）。
+   正常 Wails 启动路径不变。
+
+3. **`app.go`**：`emitEvent` 开头增加可选 `electronEventSink` 转发（sidecar 模式注入；Wails 模式为 nil）。
+
+4. **`app_dialogs.go`**：`openFileDialog/saveFileDialog` 收敛为统一的 `desktopFileDialog`
+   （Wails 模式走原生对话框，sidecar 模式经 `/dialog` 回调走 Electron 原生对话框）；
+   13 处调用点无需改动。
+
+5. **`app_platform_capture.go`**：`GetPlatformCaptureState` 在 `a.wails == nil`（sidecar 模式）
+   时直接返回空状态，避免 `application.InvokeSync` 解引用 nil 全局应用导致 panic 刷屏。
+
+6. **`app_settings_window.go`**：`singletonWindow` 增加 `key string` 字段；`openURL` 在
+   `wailsApp == nil`（sidecar 模式）时改为调用 `electronOpenWindow`（按键单例）并登记关闭回调；
+   `OpenSourceFormWindow` 给槽位设置 `key = "source-form:<id>"`。
+
+7. **`app_menu_window.go`**：菜单窗口槽位创建时设置 `key = "menu:<route>"`，配合
+   `electronOpenWindow` 与 `/window-closed` 完成「打开/聚焦/关闭清理」闭环。
+
+8. **`app_close.go`**：`RequestClose` / `ConfirmAppQuit` 在 sidecar 模式走
+   `a.emitEvent(AppCloseEvent)` / `electronQuit()`，不依赖 Wails 窗口钩子与 `beginAppQuit`。
+
+9. **`app_tray.go`**：`HideToTray` 在 sidecar 模式调 `electronHideToTray()`；
+   `SetUiLanguage` 在 sidecar 模式直接早退（托盘文案由 Electron 固定）。
+
+10. **`app_platform_window.go`**：`OpenPlatformWindow`（无账号 ID 分支）在 sidecar 模式调
+    `electronOpenPlatform(...)`，由 Electron 用「每账号独立持久分区」打开平台网页窗口。
+
+11. **新增 `platformweb/electron_hook.go`**：注入点 `ElectronDebugPort` / `ElectronCloseWindow`。
+
+12. **`platformweb/platformweb_window_windows.go`**：`DebugPort` / `CloseWindow` 优先走注入钩子
+    （Electron 模式返回 Electron CDP 端口 / 交给 Electron 关窗）。
+
+13. **`app_platform_login.go`**：`startPlatformLogin` 在 sidecar 模式打开 Electron 平台窗口并沿用
+    `runPlatformLogin`；`PlacePlatformLoginWindow` 在 sidecar 模式直接返回（弹窗是独立窗口）。
+
+14. **`app_platform_login_watch.go`**：CDP target 改为按平台域名挑选（Electron CDP 端口会同时暴露
+    主窗口等 target），新增 `hostFromURL`。
+
+15. **`app_platform_webview.go`**：内嵌 pane 相关方法（`AttachPlatformWebView`/`UpdatePlatformWebViewBounds`/
+    `DetachPlatformWebView`/`ClosePlatformWebView`/`SetPlatformWebViewVisible`/`SetPlatformWindowVisible`/
+    `PlatformWebState`/`PlatformWebNav`/`ListPlatformWebPages`）在 sidecar 模式委托给 Electron
+    `WebContentsView`，并由 Go 侧维护一份最小页面注册（`electronPanePages`）。
+
+> `frontend/dist/` 是构建时由 `scripts/build-backend.mjs` 从 `renderer/dist` 同步进来的
+> embed 资源，已 gitignore；`build/*.png` 是 `//go:embed` 引用的图标，需要随源码保留。

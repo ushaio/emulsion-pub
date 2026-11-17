@@ -1,0 +1,1232 @@
+/* AI workspace: a quiet photographic editing desk built from the app's semantic theme tokens. */
+.ai-workspace,
+.ai-conversation-sidebar,
+.ai-empty-state,
+.ai-message {
+  /* 跟全局 UI 字体走（Nova 默认 Geist）。这里原先是写死的 'Montserrat'，
+     迁移后该字体只剩 Cormorant 衬线还挂在 index.css 里，继续点名会让
+     AI 对话整片退回系统字体，显得跟其它页面不是一套。 */
+  font-family: var(--font-sans);
+  letter-spacing: 0;
+}
+
+.ai-workspace {
+  background: var(--background);
+  color: var(--foreground);
+}
+
+.ai-workspace-header {
+  min-height: 48px;
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--background) 94%, var(--card));
+}
+
+.ai-workspace-messages {
+  background: var(--background);
+  scrollbar-gutter: stable;
+}
+
+.ai-conversation-sidebar {
+  width: 248px;
+  min-width: 248px;
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.ai-sidebar-header {
+  display: flex;
+  align-items: center;
+  /* 与对话区顶栏同高（h-14＝56px），并画同一条底边线：三列第一条横线落在同一个 y 上，
+     扫一眼才是齐的。按钮压到 32px，和对话区顶栏那排图标按钮一样高。 */
+  min-height: 56px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-sidebar-new {
+  display: flex;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--primary);
+  border-radius: 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out, transform 100ms ease-out;
+}
+
+.ai-sidebar-new:hover {
+  background: color-mix(in srgb, var(--primary) 88%, var(--background));
+}
+
+.ai-conversation-list {
+  padding: 8px 8px 12px;
+}
+
+.ai-conversation-empty {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  color: var(--muted-foreground);
+  text-align: center;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.ai-conversation-item {
+  position: relative;
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  padding: 7px 6px 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--foreground);
+  cursor: pointer;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.ai-conversation-item::before {
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: transparent;
+}
+
+.ai-conversation-item:hover {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.ai-conversation-item[data-active='true'] {
+  border-color: color-mix(in srgb, var(--accent-foreground) 18%, var(--border));
+  background: var(--accent);
+}
+
+.ai-conversation-item[data-active='true']::before {
+  background: var(--accent-foreground);
+}
+
+.ai-conversation-item[data-delete-pending='true'] {
+  border-color: color-mix(in srgb, var(--destructive) 36%, var(--border));
+}
+
+.ai-conversation-item__content {
+  min-width: 0;
+  flex: 1;
+}
+
+.ai-conversation-item__title {
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-conversation-item[data-active='true'] .ai-conversation-item__title {
+  color: var(--accent-foreground);
+  font-weight: 600;
+}
+
+.ai-conversation-item__date {
+  margin-top: 2px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-conversation-rename {
+  width: 100%;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  outline: none;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 0 8px;
+  font: inherit;
+  font-size: 12px;
+}
+
+.ai-conversation-actions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease-out;
+}
+
+.ai-conversation-item:hover .ai-conversation-actions,
+.ai-conversation-item:focus-visible .ai-conversation-actions,
+.ai-conversation-item:focus-within .ai-conversation-actions,
+.ai-conversation-item[data-delete-pending='true'] .ai-conversation-actions {
+  opacity: 1;
+}
+
+.ai-conversation-icon-button,
+.ai-message-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out, opacity 120ms ease-out;
+}
+
+.ai-conversation-icon-button {
+  width: 26px;
+  height: 26px;
+}
+
+.ai-conversation-icon-button:hover,
+.ai-message-action:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.ai-conversation-icon-button[data-danger='true'] {
+  background: color-mix(in srgb, var(--destructive) 12%, transparent);
+  color: var(--destructive);
+}
+
+/* 武装态（第一次点过删除）：图标已换成勾，鼠标悬浮时更明确地指向「删掉」。 */
+.ai-conversation-icon-button[data-danger='true']:hover {
+  background: color-mix(in srgb, var(--destructive) 20%, transparent);
+  color: var(--destructive);
+}
+
+.ai-conversation-load-more {
+  display: flex;
+  width: 100%;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.ai-conversation-load-more:hover {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.ai-sidebar-footer {
+  display: flex;
+  min-height: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.ai-sidebar-footer__status {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--accent-foreground);
+}
+
+.ai-sidebar-footer__model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 空状态的尺寸容器 = 它自己那一格（不放在 .ai-workspace-messages 上：layout containment
+   会把滚动区变成 fixed/absolute 后代的包含块，消息里的浮层会跟着错位）。
+   宽度与消息列一致，所以窄容器规则按浮窗宽度生效，而不受窗口宽度影响。 */
+.ai-empty-host {
+  container-type: inline-size;
+  container-name: ai-messages;
+}
+
+.ai-empty-state {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 28px 72px;
+  color: var(--foreground);
+  /* 空态是背景板：引导文案、灵感卡都不该被选中 —— 选中它会误触消息正文那条剪藏
+     工具栏（「提问」/「加入资源库」只对聊出来的正文有意义）。下面的出发点按钮
+     照常可点，user-select 拦的是选区不是点击。 */
+  user-select: none;
+}
+
+.ai-empty-state__inner {
+  width: min(100%, 540px);
+}
+
+.ai-empty-state__header {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 32px;
+}
+
+.ai-empty-state__mark {
+  display: inline-flex;
+  width: 42px;
+  height: 42px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: transform 180ms ease-out, border-color 180ms ease-out;
+}
+
+.ai-empty-state:hover .ai-empty-state__mark {
+  border-color: color-mix(in srgb, var(--foreground) 18%, var(--border));
+}
+
+.ai-empty-state__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 8px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted-foreground);
+  opacity: 0.85;
+}
+
+.ai-empty-state__title {
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--font-serif);
+  font-size: clamp(32px, 3.4vw, 38px);
+  font-weight: 400;
+  letter-spacing: -0.015em;
+  line-height: 1.15;
+}
+
+.ai-empty-state__inspiration-wrap {
+  margin-top: 12px;
+}
+
+.ai-empty-prompts-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-empty-prompts-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--muted-foreground);
+  opacity: 0.75;
+}
+
+.ai-empty-prompts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-empty-prompt {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  color: var(--foreground);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 160ms ease-out, border-color 160ms ease-out, transform 140ms ease-out, box-shadow 160ms ease-out;
+}
+
+.ai-empty-prompt:hover {
+  background: var(--card);
+  border-color: color-mix(in srgb, var(--foreground) 16%, var(--border));
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.05);
+}
+
+.ai-empty-prompt__index {
+  font-family: var(--font-mono, monospace);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  color: var(--muted-foreground);
+  opacity: 0.6;
+  text-align: center;
+}
+
+.ai-empty-prompt__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ai-empty-prompt__tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--muted-foreground);
+  opacity: 0.85;
+}
+
+.ai-empty-prompt__text {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 450;
+  line-height: 1.45;
+  color: var(--foreground);
+}
+
+.ai-empty-prompt__arrow-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  color: var(--muted-foreground);
+  opacity: 0.45;
+  transition: opacity 140ms ease-out, transform 140ms ease-out, color 140ms ease-out, background-color 140ms ease-out;
+}
+
+.ai-empty-prompt:hover .ai-empty-prompt__arrow-box {
+  opacity: 1;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  transform: translate(1px, -1px);
+}
+
+/* ── 生图模式的空状态：灵感条 ──────────────────────────────────────
+   和设计台的「AI 创作灵感」吃同一份目录，但排法换成一张张色卡：卡自带一层
+   低饱和底色（色相由 skill id 定，见 ImageInspiration 的 TONE_HUES），画面
+   内嵌在卡里，玩法标签在左上，标题与「去试用」落在画面下方。底色用 color-mix
+   掺进 --card：浅色主题是纸面偏色，深色主题是压暗的封底，两套主题共用一份规则。 */
+.ai-empty-state__inner--wide {
+  width: min(100%, 820px);
+}
+
+/* 带灵感条时纵向居中会让卡排从顶上溢出，改成从上方排下来 */
+.ai-empty-state--image {
+  align-items: flex-start;
+  padding-top: 36px;
+}
+
+.ai-inspiration {
+  width: 100%;
+  margin-top: 2px;
+}
+
+.ai-inspiration__header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+/* 标题前那颗实心小圆标：一句人话比一排标签更像邀请 */
+.ai-inspiration__badge {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.ai-inspiration__title {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.ai-inspiration__controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.ai-inspiration__control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  transition: color 140ms ease-out, border-color 140ms ease-out;
+}
+
+.ai-inspiration__control:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--foreground) 30%, var(--border));
+  color: var(--foreground);
+}
+
+.ai-inspiration__control:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ai-inspiration__viewport {
+  position: relative;
+}
+
+.ai-inspiration__rail {
+  display: flex;
+  gap: 12px;
+  /* 上下留白是给悬停抬起与投影的：overflow-x 会把纵向裁掉，卡片一抬就被切边 */
+  padding: 4px 2px 12px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  /* 滚动提示交给右侧露出的半张卡与悬停翻页钮，不铺一条横贯的滚动条 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.ai-inspiration__rail::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-inspiration-card {
+  --tone-hue: 214;
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  /* Button 基底带 items-center / justify-center，卡面要的是整宽拉伸 + 顶部起排 */
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 186px;
+  padding: 10px;
+  /* 裁掉放大后溢出的模糊底：模糊会把图往外糊出一圈，不裁就在圆角外留毛边 */
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent);
+  border-radius: 14px;
+  background: var(--card);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  /* 模糊层要溢出，但又不能被 translateY 之外的合成层裁坏 */
+  isolation: isolate;
+  scroll-snap-align: start;
+  transition: transform 160ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+}
+
+/* 卡面底色：封面本身放大 + 模糊，做成一张虚化的封底。
+   没有封面的 skill 落到 --tone-hue 那支低饱和渐变上，结构不变、不留空卡。 */
+.ai-inspiration-card__glow {
+  position: absolute;
+  inset: -18%;
+  z-index: 0;
+  background-image: linear-gradient(
+    155deg,
+    hsl(var(--tone-hue) 38% 66%),
+    hsl(calc(var(--tone-hue) + 26) 32% 44%)
+  );
+  background-position: center;
+  background-size: cover;
+  filter: blur(22px) saturate(1.25);
+  transform: scale(1.06);
+  opacity: 0.95;
+  pointer-events: none;
+}
+
+/* 蒙层压住虚化底：中上部留一点点图的颜色，往下逐渐收回纸面，标题才读得清。
+   颜色取自 --background，所以浅色主题是淡出成白、深色主题是淡出成黑。 */
+.ai-inspiration-card::before {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--background) 34%, transparent) 0%,
+    color-mix(in srgb, var(--background) 50%, transparent) 40%,
+    color-mix(in srgb, var(--background) 72%, transparent) 74%,
+    color-mix(in srgb, var(--background) 84%, transparent) 100%
+  );
+  content: '';
+  pointer-events: none;
+}
+
+/* 卡面的每一层内容都压在蒙层之上 */
+.ai-inspiration-card > :not(.ai-inspiration-card__glow) {
+  position: relative;
+  z-index: 2;
+}
+
+/* 深色主题的虚化底本身已经压暗，蒙层少盖一些，别把图盖成一块纯黑 */
+.dark .ai-inspiration-card {
+  border-color: color-mix(in srgb, var(--foreground) 12%, transparent);
+}
+
+.dark .ai-inspiration-card__glow {
+  filter: blur(22px) saturate(1.35) brightness(1.18);
+  opacity: 1;
+}
+
+.dark .ai-inspiration-card::before {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--background) 18%, transparent) 0%,
+    color-mix(in srgb, var(--background) 30%, transparent) 40%,
+    color-mix(in srgb, var(--background) 52%, transparent) 74%,
+    color-mix(in srgb, var(--background) 66%, transparent) 100%
+  );
+}
+
+.ai-inspiration-card:hover {
+  border-color: color-mix(in srgb, var(--foreground) 22%, transparent);
+  transform: translateY(-2px);
+  box-shadow: 0 14px 28px -22px rgba(0, 0, 0, 0.65);
+}
+
+.ai-inspiration-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* 玩法标签：卡面左上角那一行小字，和参考图卡顶的分类标签同一个位置 */
+.ai-inspiration-card__mode {
+  color: color-mix(in srgb, var(--foreground) 62%, transparent);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.3;
+}
+
+.ai-inspiration-card__cover {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  color: var(--muted-foreground);
+  /* 内侧一条极淡的描边：封面本身是白底时也能和卡面分开 */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
+.ai-inspiration-card__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 320ms cubic-bezier(.16, 1, .3, 1);
+}
+
+.ai-inspiration-card:hover .ai-inspiration-card__cover img {
+  transform: scale(1.02);
+}
+
+.ai-inspiration-card__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.6;
+}
+
+/* 标题占两行的位置：一行标题的卡与两行的卡底部对齐，一排看着才齐 */
+.ai-inspiration-card__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2.9em;
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+/* 「去试用」：整张卡本来就是一个按钮，这里只是把它说出口的那枚胶囊 */
+.ai-inspiration-card__cta {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 2px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 88%, transparent);
+  color: var(--background);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.5;
+  transition: background-color 160ms ease-out;
+}
+
+.ai-inspiration-card:hover .ai-inspiration-card__cta {
+  background: var(--foreground);
+}
+
+.ai-inspiration-card__cta svg {
+  transition: transform 160ms ease-out;
+}
+
+.ai-inspiration-card:hover .ai-inspiration-card__cta svg {
+  transform: translate(1px, -1px);
+}
+
+/* ── 消息：纸面上的一段对话记录 ────────────────────────────────────
+   用户回合是一块可辨的引文面（右下收口），助手回合不铺底、直接落在纸面上：
+   层级由身份行、过程日志、底部元信息三行建立，不靠边框与阴影堆叠。
+   助手正文收在 44rem 的阅读栏里 —— 桌面端一行百来字读起来很累。 */
+.ai-message {
+  display: flex;
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+.ai-message--user {
+  justify-content: flex-end;
+  margin-bottom: 10px;
+}
+
+.ai-message--assistant {
+  margin-bottom: 28px;
+}
+
+/* 问与答是一对：回答之后再次出现用户回合时压一条细线，长会话才有可扫读的分段。 */
+.ai-message--assistant + .ai-message--user {
+  margin-top: 28px;
+  padding-top: 26px;
+  border-top: 1px solid var(--border);
+}
+
+.ai-message__body {
+  min-width: 0;
+}
+
+.ai-message--assistant .ai-message__body {
+  width: 100%;
+  max-width: 44rem;
+}
+
+.ai-message--user .ai-message__body {
+  width: fit-content;
+  max-width: min(74%, 34rem);
+}
+
+.ai-message__identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  margin-bottom: 10px;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-sm);
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.ai-message__identity-label {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.ai-message__time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-message--user .ai-message__identity {
+  justify-content: flex-end;
+  margin-right: 2px;
+}
+
+.ai-message__assistant-mark {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--accent-foreground);
+}
+
+/* 模型名跟身份行同一行：等宽字体自身就是区分，不再单独占一行 10px 说明。 */
+.ai-message__route {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.ai-message__user-surface {
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 10px 10px 3px 10px;
+  background: color-mix(in srgb, var(--accent) 34%, var(--background));
+  padding: 9px 14px;
+  color: var(--foreground);
+  font-size: var(--text-ui-sm);
+  line-height: 1.7;
+}
+
+/* 技能标签：与输入框里那枚同形（星标 + 名字的行内胶囊），跟着用户自己的话一起显示。
+   气泡本身是 accent 混色，标签改用背景色 + 细边，免得和气泡糊在一起。 */
+.ai-message__skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 18rem;
+  height: 19px;
+  margin-right: 4px;
+  padding: 0 7px 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--background) 72%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--border) 88%, transparent);
+  color: var(--foreground);
+  font-size: 11.5px;
+  line-height: 1;
+  vertical-align: -2px;
+  user-select: none;
+}
+
+.ai-message__skill-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-message__assistant-content {
+  padding: 0;
+  color: var(--foreground);
+  font-size: var(--text-ui);
+  line-height: 1.75;
+}
+
+.ai-message__trace {
+  margin-bottom: 12px;
+}
+
+.ai-message__loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-sm);
+}
+
+.ai-message__error {
+  margin-top: 12px;
+  border-left: 2px solid var(--destructive);
+  border-radius: 0 6px 6px 0;
+  background: color-mix(in srgb, var(--destructive) 6%, transparent);
+  color: var(--destructive);
+  padding: 7px 10px;
+  font-size: var(--text-label-sm);
+  line-height: 1.6;
+}
+
+/* 耗时/缓存与四个操作合成一行：信息在左、动作在右，不再各占一条横带。 */
+.ai-message__meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 26px;
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: var(--text-label-sm);
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-message__actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  opacity: .55;
+  transition: opacity 120ms ease-out;
+}
+
+.ai-message:hover .ai-message__actions,
+.ai-message:focus-within .ai-message__actions {
+  opacity: 1;
+}
+
+.ai-message-action {
+  width: 26px;
+  height: 26px;
+}
+
+.ai-conversation-icon-button:disabled,
+.ai-conversation-load-more:disabled,
+.ai-message-action:disabled {
+  cursor: not-allowed;
+  opacity: .38;
+}
+
+/* 原生控件已换成 Nova 原语，焦点环由原语自带；这里只补仍用 role="button" 的会话条目 */
+.ai-conversation-sidebar [role='button']:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ai-conversation-rename:focus-visible {
+  border-color: var(--ring);
+}
+
+
+/* ---------- AI 资源库（右侧栏） ----------
+   与左栏同一套底色、描边与宽度（248px），顶栏也压到 56px 同高；两侧栏同宽时中间那栏
+   才是居中的。 */
+.ai-library-rail {
+  width: 248px;
+  min-width: 248px;
+  background: var(--card);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+.ai-library-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 56px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ai-library-header__title {
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.ai-library-header__count {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-library-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px 12px 6px;
+}
+
+.ai-library-chip {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+
+.ai-library-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  padding: 6px 12px 16px;
+  overflow-y: auto;
+}
+
+.ai-library-section__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.ai-library-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ai-library-tile,
+.ai-library-card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--background) 88%, var(--card));
+}
+
+.ai-library-tile {
+  display: flex;
+  flex-direction: column;
+}
+
+.ai-library-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 10px 4px;
+}
+
+.ai-library-tile__image {
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+}
+
+.ai-library-tile__image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.ai-library-item__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 2px 4px;
+}
+
+.ai-library-tile .ai-library-item__actions {
+  border-top: 1px solid var(--border);
+}
+
+.ai-library-card__title {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.ai-library-card__text {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+}
+
+.ai-library-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 12px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+
+/* ── 悬浮球浮窗的空状态：同一份 DOM，换一套比例 ─────────────────────────
+   「弹出来问一句」和「打开一整页开始创作」不是同一种开场：浮窗里 38px 的衬线大标题
+   与小窗口不搭，即便放大到 760px 也不该按整页的排面来。所以文案由 context 决定
+   （见 EmptyState.tsx 的 EMPTY_STATE_COPY），比例在这里收一档；比 @container 那套
+   宽一点也仍然成立，窄到 559 以下时再由容器查询继续压。 */
+.ai-empty-state--floating {
+  padding: 36px 24px 32px;
+}
+
+.ai-empty-state--floating .ai-empty-state__header {
+  margin-bottom: 22px;
+}
+
+.ai-empty-state--floating .ai-empty-state__title {
+  font-size: clamp(22px, 4cqi, 28px);
+  line-height: 1.2;
+}
+
+/* ── 窄容器（悬浮球浮窗）下的空状态 ────────────────────────────────
+   这一套是给「整页对话」的比例写的：48/28/72 的内边距、38px 的衬线大标题、
+   三张 76px 高的引导卡。悬浮球浮窗默认只有 420px 宽、320–680px 高，同一套
+   数值进去就撑破：标题比正文宽、卡片一路排到看不见底。
+   用容器查询而不是媒体查询 —— 视口宽 1646 时 vw 口径完全判断不出「这个框只有
+   420」，而 .ai-workspace-messages 自己是尺寸容器（见上方 container-type）。
+   断点 560 与 ConversationPanel 的窄栏断点一致：过这条线就是「窄形态」。 */
+@container ai-messages (max-width: 559px) {
+  .ai-empty-state {
+    padding: 24px 18px 28px;
+  }
+
+  .ai-empty-state__header {
+    margin-bottom: 18px;
+  }
+
+  .ai-empty-state__mark {
+    width: 34px;
+    height: 34px;
+    margin-bottom: 10px;
+    border-radius: 9px;
+  }
+
+  .ai-empty-state__eyebrow {
+    margin-bottom: 6px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+  }
+
+  /* 大标题在窄框里必须收：38px 的「从一张照片开始」会顶到两侧内边距，
+     字号收到 24–28px 之间（仍由容器宽度决定，不回到 vw）。 */
+  .ai-empty-state__title {
+    font-size: clamp(22px, 6cqi, 28px);
+    line-height: 1.2;
+  }
+
+  .ai-empty-prompts-section {
+    gap: 8px;
+  }
+
+  .ai-empty-prompts {
+    gap: 6px;
+  }
+
+  .ai-empty-prompt {
+    grid-template-columns: 16px minmax(0, 1fr) 22px;
+    gap: 8px;
+    padding: 9px 10px;
+  }
+
+  .ai-empty-prompt__index {
+    font-size: 9px;
+  }
+
+  .ai-empty-prompt__text {
+    font-size: 12px;
+  }
+
+  .ai-empty-prompt__arrow-box {
+    width: 20px;
+    height: 20px;
+  }
+
+  /* 生图模式：卡从 186px 收到 150px，一屏能看见两张半（rail 本身横向可滚） */
+  .ai-empty-state--image {
+    padding-top: 20px;
+  }
+
+  .ai-inspiration__rail {
+    gap: 10px;
+  }
+
+  .ai-inspiration-card {
+    width: 150px;
+    padding: 8px;
+    border-radius: 12px;
+  }
+
+  .ai-inspiration__header {
+    margin-bottom: 10px;
+  }
+}
+/* 入场动效见 src/lib/motion-presets.tsx 的 useRiseIn（Motion 接管）。 */
+
+@media (max-width: 900px) {
+  .ai-conversation-sidebar {
+    width: 224px;
+    min-width: 224px;
+  }
+
+  .ai-message--user .ai-message__body {
+    max-width: 86%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-sidebar-new,
+  .ai-conversation-item,
+  .ai-conversation-actions,
+  .ai-conversation-icon-button,
+  .ai-empty-prompt,
+  .ai-message__actions,
+  .ai-message-action {
+    transition-duration: 0.01ms;
+  }
+}
+
+/* Fork 面包屑跳回分叉点时，短暂给那条消息描一圈，方便在长对话里找到落点。 */
+.ai-message--fork-target {
+  animation: ai-message-fork-flash 1.6s ease-out;
+}
+
+@keyframes ai-message-fork-flash {
+  0%,
+  55% {
+    box-shadow: 0 0 0 2px var(--primary);
+    border-radius: 10px;
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+    border-radius: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-message--fork-target {
+    animation: none;
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: 10px;
+  }
+}

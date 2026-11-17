@@ -1,0 +1,404 @@
+.design-studio {
+  color: var(--foreground);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+}
+
+.design-studio button {
+  cursor: pointer;
+}
+
+.design-studio button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.studio-content {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 32px clamp(20px, 4vw, 48px) 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+
+.studio-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+.studio-eyebrow {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .18em;
+}
+
+.studio-intro-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--card) 60%, transparent);
+  transform: rotate(-6deg);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+/* 快捷入口启动器 (Studio Launchers) */
+.studio-launchers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.studio-launcher {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  text-align: left;
+  transition: border-color .25s ease, box-shadow .25s ease, transform .25s ease;
+  position: relative;
+}
+
+.studio-launcher:hover {
+  border-color: color-mix(in srgb, var(--foreground) 25%, var(--border));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 6%, transparent);
+  transform: translateY(-2px);
+}
+
+.studio-launcher-copy {
+  flex: 1;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.studio-launcher-art {
+  width: 42%;
+  flex-shrink: 0;
+  margin: 16px 16px 16px 0;
+  overflow: hidden;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  opacity: .95;
+  transition: opacity .25s, transform .3s ease;
+}
+
+.studio-launcher:hover .studio-launcher-art {
+  opacity: 1;
+  transform: scale(1.02);
+}
+
+/* 区域标题与工具条 */
+.studio-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.studio-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.studio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.studio-filters {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+
+.studio-filters button {
+  padding: 5px 16px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+
+.studio-filters button[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+}
+
+.studio-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 240px;
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.studio-search:focus-within {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 15%, transparent);
+}
+
+.studio-search input {
+  width: 100%;
+  min-width: 0;
+  outline: none;
+  background: transparent;
+  font-size: 12px;
+}
+
+/* 作品网格卡片 (Studio Project Grid) */
+.studio-project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 18px;
+}
+
+/* 作品卡片悬停只换边框与阴影，不做位移 / 缩放：卡片不再上浮、缩略图不再放大，
+   避免鼠标扫过整片网格时一路「抖」过去。 */
+.studio-card {
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+
+.studio-card:hover {
+  border-color: color-mix(in srgb, var(--foreground) 25%, var(--border));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.studio-card-stage {
+  border-bottom: 1px solid var(--border);
+}
+
+/* 作品网格的第一格是「新增入口」占位卡。虚线边框与空状态同源，一眼能看出它是入口而不是一份作品；
+   网格项默认 stretch，因此它会自动与同一行的真实卡片等高，不需要写死高度。 */
+.studio-card-add {
+  display: flex;
+  min-height: 200px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px 20px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 22%, transparent);
+  color: var(--muted-foreground);
+  text-align: center;
+  transition: border-color .25s ease, background .25s ease, color .25s ease;
+}
+
+.studio-card-add:hover {
+  border-color: color-mix(in srgb, var(--foreground) 30%, var(--border));
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  color: var(--foreground);
+}
+
+/* 空状态与异常态 */
+.studio-empty {
+  display: flex;
+  min-height: 260px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 36px 20px;
+  border: 1px dashed var(--border);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--muted) 25%, transparent);
+  text-align: center;
+  font-size: 13px;
+}
+
+.studio-empty-icon {
+  display: flex;
+  width: 52px;
+  height: 52px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.studio-text-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 7px;
+  background: var(--secondary);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 500;
+  transition: opacity .15s, background .15s;
+}
+
+.studio-text-action:hover {
+  background: color-mix(in srgb, var(--secondary) 80%, var(--foreground));
+}
+
+/* AI 创作灵感推荐 */
+.studio-ai-section {
+  padding-top: 32px;
+  border-top: 1px solid var(--border);
+}
+
+.studio-ai-placeholder {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.studio-ai-placeholder-icon {
+  display: flex;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: var(--muted);
+  color: var(--primary);
+}
+
+.studio-skill-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 18px;
+}
+
+/* AI 灵感卡悬停只换边框与阴影，不做位移 / 缩放：与作品卡片同一套取向，
+   鼠标扫过整片网格时不再逐张上浮。 */
+.studio-skill {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  text-align: left;
+  transition: border-color .25s ease, box-shadow .25s ease;
+}
+
+.studio-skill:hover {
+  border-color: color-mix(in srgb, var(--foreground) 25%, var(--border));
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+
+.studio-skill-cover {
+  position: relative;
+  display: flex;
+  aspect-ratio: 16 / 10;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--muted);
+}
+
+.studio-skill-badge {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  border: 1px solid var(--border);
+}
+
+/* 生成方式标签（文生图 / 图生图）：与左下角那枚「AI Style」同款胶囊，改挂到右上角，
+   两枚标签各占一角、互不遮挡。只覆盖定位，外观仍由 .studio-skill-badge 提供。 */
+.studio-skill-badge-mode {
+  left: auto;
+  right: 12px;
+  top: 12px;
+  bottom: auto;
+}
+
+/* 响应式断点 */
+@media (max-width: 860px) {
+  .studio-launchers {
+    grid-template-columns: 1fr;
+  }
+  .studio-launcher-art {
+    width: 36%;
+  }
+  .studio-intro-mark {
+    display: none;
+  }
+  .studio-content {
+    gap: 32px;
+  }
+}
+
+@media (max-width: 520px) {
+  .studio-project-grid {
+    grid-template-columns: 1fr;
+  }
+  .studio-search {
+    width: 100%;
+  }
+  .studio-launcher-copy {
+    padding: 18px;
+  }
+  .studio-ai-placeholder {
+    flex-wrap: wrap;
+    padding: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .design-studio *, .design-studio *::before, .design-studio *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

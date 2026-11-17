@@ -1,0 +1,15 @@
+{
+  "name": "emulsion-desktop",
+  "version": "0.9.3",
+  "private": true,
+  "description": "Emulsion — MO Gallery desktop administration client (Wails + React/Vite).",
+  "scripts": {
+    "dev": "pnpm --filter mo-gallery-desktop-frontend dev",
+    "build": "pnpm --filter mo-gallery-desktop-frontend build"
+  },
+  "devDependencies": {
+    "lucide-react": "^0.469.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}

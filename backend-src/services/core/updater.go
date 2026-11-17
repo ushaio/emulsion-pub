@@ -1,0 +1,534 @@
+package core
+
+import (
+	"bufio"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// 更新清单的缓存时长：这段时间内的自动检查复用上一次结果，手动检查（force）绕过它。
+	updateCheckCacheTTL = 15 * time.Minute
+)
+
+// 自有更新清单（唯一来源）：发布流程把与 Release **同形**的 JSON 传到 R2 的
+// `releases/latest.json`，官网 `/api/desktop/releases/latest` 是它的转发入口
+// （见 .github/workflows/release.yml 与 build/publish-r2.mjs）。
+//
+// 客户端不再访问 github.com：更新检查与更新包下载都只走自有域，既不受第三方站点
+// 的可达性影响，也不再消耗 GitHub 的速率额度。两个地址按顺序尝试，第一个成功的
+// 即采信：官网入口便于观察，官网不可用时直接读 R2 对象。
+//
+// 因为清单与 Release 同形，下面的 releaseDocument 解码结构、选包规则、SHA-256
+// 校验一行都不用改——这是这套方案改动面能这么小的关键。
+//
+// 用 var 而不是 const：测试要把它指到 httptest 服务器上。
+var releaseManifestURLs = []string{
+	"https://mo.shaio.top/api/desktop/releases/latest",
+	"https://mo-dl.shaio.top/releases/latest.json",
+}
+
+// 更新清单 / Release JSON 的体积上限（GitHub 的 release body 可能很大，2MB 够用）。
+const maxReleaseBodyBytes = 2 << 20
+
+// 自有下载域的域名后缀白名单：R2 自定义域（如 mo-dl.shaio.top），以及将来可能换上的
+// 国内 CDN。用「后缀」而不是逐个列举主机名，是为了换 CDN 时不必给已装客户端发版。
+// 边界要说清：`shaio.top.evil.example` 不是它的子域，必须拒绝。
+const ownedReleaseDomain = "shaio.top"
+
+// isOwnedReleaseHost 判断主机是否属于自有下载域（含任意子域）。
+func isOwnedReleaseHost(host string) bool {
+	host = strings.ToLower(host)
+	return host == ownedReleaseDomain || strings.HasSuffix(host, "."+ownedReleaseDomain)
+}
+
+type UpdateAsset struct {
+	Name        string `json:"name"`
+	DownloadURL string `json:"downloadUrl"`
+	Size        int64  `json:"size"`
+	Digest      string `json:"digest"`
+	Platform    string `json:"platform"`
+	Arch        string `json:"arch"`
+	InstallMode string `json:"installMode"`
+}
+
+type UpdateInfo struct {
+	CurrentVersion  string       `json:"currentVersion"`
+	LatestVersion   string       `json:"latestVersion"`
+	UpdateAvailable bool         `json:"updateAvailable"`
+	ReleaseURL      string       `json:"releaseUrl"`
+	PublishedAt     string       `json:"publishedAt"`
+	Notes           string       `json:"notes"`
+	Asset           *UpdateAsset `json:"asset,omitempty"`
+}
+
+type UpdateDownloadProgress struct {
+	Downloaded int64   `json:"downloaded"`
+	Total      int64   `json:"total"`
+	Percent    float64 `json:"percent"`
+}
+
+type UpdateDownloadResult struct {
+	Path        string `json:"path"`
+	Name        string `json:"name"`
+	InstallMode string `json:"installMode"`
+}
+
+// releaseDocument 是更新清单的解码结构：字段与 GitHub Release 的 JSON 形状一致，
+// 所以发布流程（CI 与 build/publish-r2.mjs）产出的是同一份东西，客户端只认这一种形状。
+type releaseDocument struct {
+	TagName     string `json:"tag_name"`
+	HTMLURL     string `json:"html_url"`
+	PublishedAt string `json:"published_at"`
+	Body        string `json:"body"`
+	Assets      []struct {
+		Name               string `json:"name"`
+		BrowserDownloadURL string `json:"browser_download_url"`
+		Size               int64  `json:"size"`
+		Digest             string `json:"digest"`
+	} `json:"assets"`
+}
+
+type UpdateService struct {
+	mu             sync.Mutex
+	manifestClient *http.Client
+	downloadClient *http.Client
+	downloadDir    string
+	selectedAsset  *UpdateAsset
+	downloadedPath string
+	downloading    bool
+	cachedInfo     *UpdateInfo
+	cachedAt       time.Time
+}
+
+func NewUpdateService(configDir string) *UpdateService {
+	return &UpdateService{
+		manifestClient: &http.Client{Timeout: 30 * time.Second},
+		downloadClient: &http.Client{
+			Transport: &http.Transport{
+				Proxy:                 http.ProxyFromEnvironment,
+				ResponseHeaderTimeout: 30 * time.Second,
+			},
+			CheckRedirect: validateDownloadRedirect,
+		},
+		downloadDir: filepath.Join(configDir, "updates"),
+	}
+}
+
+func (s *UpdateService) Check(ctx context.Context, currentVersion string, force bool) (*UpdateInfo, error) {
+	currentVersion = normalizeVersion(currentVersion)
+	if _, ok := parseVersion(currentVersion); !ok {
+		return nil, errors.New("当前应用版本无效")
+	}
+	if !force {
+		s.mu.Lock()
+		cachedInfo := cloneUpdateInfo(s.cachedInfo)
+		cachedAt := s.cachedAt
+		s.mu.Unlock()
+		if cachedInfo != nil && time.Since(cachedAt) < updateCheckCacheTTL {
+			cachedInfo.CurrentVersion = currentVersion
+			cachedInfo.UpdateAvailable = compareVersions(cachedInfo.LatestVersion, currentVersion) > 0
+			return cachedInfo, nil
+		}
+	}
+
+	userAgent := "mo-gallery-desktop/" + currentVersion
+
+	// 按顺序问自有清单，第一个成功的即采信。清单结构化、没有速率限制，也不依赖
+	// github.com 是否可达——这正是「让用户不经过 GitHub 也能检查与下载更新」的落点。
+	// force 只影响缓存：手动检查一定会重新取清单，但同样不会去访问第三方站点。
+	failures := make([]string, 0, len(releaseManifestURLs))
+	for _, manifestURL := range releaseManifestURLs {
+		release, err := s.fetchRelease(ctx, manifestURL, userAgent)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		info, err := buildUpdateInfo(release, currentVersion)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		s.cacheInfo(info)
+		return info, nil
+	}
+
+	return nil, fmt.Errorf("检查更新失败：自有更新清单不可用（%s）", strings.Join(failures, "；"))
+}
+
+// fetchRelease 取一份自有更新清单（与 Release 同形的 JSON）。
+func (s *UpdateService) fetchRelease(ctx context.Context, rawURL, userAgent string) (*releaseDocument, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
+
+	resp, err := s.manifestClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("请求更新清单失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("更新清单返回 HTTP %d", resp.StatusCode)
+	}
+
+	var release releaseDocument
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxReleaseBodyBytes)).Decode(&release); err != nil {
+		return nil, fmt.Errorf("解析更新清单失败: %w", err)
+	}
+	return &release, nil
+}
+
+// buildUpdateInfo 把一份发布 JSON 折叠成面向界面的更新信息。两个来源同形，所以只有
+// 这一份实现，选包与发布说明的处理不会在两个来源之间跑偏。
+func buildUpdateInfo(release *releaseDocument, currentVersion string) (*UpdateInfo, error) {
+	latestVersion := normalizeVersion(release.TagName)
+	if _, ok := parseVersion(latestVersion); !ok {
+		return nil, errors.New("最新版本号无效")
+	}
+	return &UpdateInfo{
+		CurrentVersion:  currentVersion,
+		LatestVersion:   latestVersion,
+		UpdateAvailable: compareVersions(latestVersion, currentVersion) > 0,
+		ReleaseURL:      release.HTMLURL,
+		PublishedAt:     release.PublishedAt,
+		Notes:           releaseNotesForVersion(release.Body, latestVersion),
+		Asset:           selectReleaseAsset(*release, runtime.GOOS, runtime.GOARCH),
+	}, nil
+}
+
+func (s *UpdateService) cacheInfo(info *UpdateInfo) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cachedInfo = cloneUpdateInfo(info)
+	s.cachedAt = time.Now()
+	if info.UpdateAvailable && info.Asset != nil {
+		asset := *info.Asset
+		s.selectedAsset = &asset
+	} else {
+		s.selectedAsset = nil
+	}
+	s.downloadedPath = ""
+}
+
+func cloneUpdateInfo(info *UpdateInfo) *UpdateInfo {
+	if info == nil {
+		return nil
+	}
+	cloned := *info
+	if info.Asset != nil {
+		asset := *info.Asset
+		cloned.Asset = &asset
+	}
+	return &cloned
+}
+
+func (s *UpdateService) Download(ctx context.Context, progress func(UpdateDownloadProgress)) (*UpdateDownloadResult, error) {
+	s.mu.Lock()
+	if s.downloading {
+		s.mu.Unlock()
+		return nil, errors.New("更新正在下载")
+	}
+	if s.selectedAsset == nil {
+		s.mu.Unlock()
+		return nil, errors.New("请先检查更新")
+	}
+	asset := *s.selectedAsset
+	s.downloading = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.downloading = false
+		s.mu.Unlock()
+	}()
+
+	if err := validateAssetURL(asset.DownloadURL); err != nil {
+		return nil, err
+	}
+	if !strings.HasPrefix(strings.ToLower(asset.Digest), "sha256:") {
+		return nil, errors.New("更新包缺少 SHA-256 校验值")
+	}
+	if err := os.MkdirAll(s.downloadDir, 0o700); err != nil {
+		return nil, fmt.Errorf("创建更新目录失败: %w", err)
+	}
+
+	targetPath := filepath.Join(s.downloadDir, filepath.Base(asset.Name))
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.DownloadURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "mo-gallery-desktop-updater")
+	resp, err := s.downloadClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("下载更新失败: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("下载更新失败: HTTP %d", resp.StatusCode)
+	}
+
+	partialFile, err := os.CreateTemp(s.downloadDir, ".update-*.part")
+	if err != nil {
+		return nil, fmt.Errorf("创建更新文件失败: %w", err)
+	}
+	partialPath := partialFile.Name()
+	file := partialFile
+	completed := false
+	defer func() {
+		_ = file.Close()
+		if !completed {
+			_ = os.Remove(partialPath)
+		}
+	}()
+
+	hash := sha256.New()
+	total := asset.Size
+	if total <= 0 {
+		total = resp.ContentLength
+	}
+	written, err := copyWithProgress(file, io.TeeReader(resp.Body, hash), total, progress)
+	if err != nil {
+		return nil, fmt.Errorf("保存更新失败: %w", err)
+	}
+	if err := file.Close(); err != nil {
+		return nil, fmt.Errorf("保存更新失败: %w", err)
+	}
+	if asset.Size > 0 && written != asset.Size {
+		return nil, fmt.Errorf("更新包大小不匹配: 期望 %d，实际 %d", asset.Size, written)
+	}
+	expectedDigest := strings.TrimPrefix(strings.ToLower(asset.Digest), "sha256:")
+	actualDigest := hex.EncodeToString(hash.Sum(nil))
+	if actualDigest != expectedDigest {
+		return nil, errors.New("更新包校验失败，文件可能不完整")
+	}
+	_ = os.Remove(targetPath)
+	if err := os.Rename(partialPath, targetPath); err != nil {
+		return nil, fmt.Errorf("完成更新下载失败: %w", err)
+	}
+	completed = true
+
+	s.mu.Lock()
+	s.downloadedPath = targetPath
+	s.mu.Unlock()
+	return &UpdateDownloadResult{Path: targetPath, Name: asset.Name, InstallMode: asset.InstallMode}, nil
+}
+
+func (s *UpdateService) OpenDownloaded() (bool, error) {
+	s.mu.Lock()
+	path := s.downloadedPath
+	asset := s.selectedAsset
+	s.mu.Unlock()
+	if path == "" || asset == nil {
+		return false, errors.New("尚未下载更新包")
+	}
+	if _, err := os.Stat(path); err != nil {
+		return false, errors.New("已下载的更新包不存在，请重新下载")
+	}
+
+	switch runtime.GOOS {
+	case "windows":
+		if err := exec.Command(path).Start(); err != nil {
+			return false, fmt.Errorf("启动安装程序失败: %w", err)
+		}
+		return true, nil
+	case "darwin":
+		if err := exec.Command("open", path).Start(); err != nil {
+			return false, fmt.Errorf("打开安装程序失败: %w", err)
+		}
+		return false, nil
+	default:
+		// 桌面端只发布 Windows 与 macOS，其它平台不再提供更新包。
+		return false, fmt.Errorf("当前平台不支持更新安装: %s", runtime.GOOS)
+	}
+}
+
+func validateAssetURL(raw string) error {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "https" {
+		return errors.New("更新包下载地址无效")
+	}
+	host := strings.ToLower(parsed.Hostname())
+	// 只放行自有下载域（R2 自定义域 / 将来的 CDN）：对象键由发布流程决定，不限定路径。
+	// 更新包一律从自有域下载，所以这里不再给 github.com 留口子。
+	if isOwnedReleaseHost(host) {
+		return nil
+	}
+	return errors.New("更新包下载地址无效")
+}
+
+func validateDownloadRedirect(req *http.Request, _ []*http.Request) error {
+	if req.URL.Scheme != "https" {
+		return errors.New("更新包重定向地址必须使用 HTTPS")
+	}
+	host := strings.ToLower(req.URL.Hostname())
+	// 自有域必须在这里放行：R2 走的是 Cloudflare 边缘，通常直接返回对象、没有跳转，
+	// 但换成「CDN → 对象存储」的接法就一定会 302。漏放行的表现是下载以
+	//「更新包重定向到了不受信任的主机」告终，而不是清单读不到，容易查错方向。
+	if isOwnedReleaseHost(host) {
+		return nil
+	}
+	return errors.New("更新包重定向到了不受信任的主机")
+}
+
+func copyWithProgress(dst io.Writer, src io.Reader, total int64, progress func(UpdateDownloadProgress)) (int64, error) {
+	buffer := make([]byte, 256*1024)
+	var written int64
+	for {
+		count, readErr := src.Read(buffer)
+		if count > 0 {
+			n, writeErr := dst.Write(buffer[:count])
+			written += int64(n)
+			if writeErr != nil {
+				return written, writeErr
+			}
+			if n != count {
+				return written, io.ErrShortWrite
+			}
+			if progress != nil {
+				percent := float64(0)
+				if total > 0 {
+					percent = float64(written) / float64(total) * 100
+				}
+				progress(UpdateDownloadProgress{Downloaded: written, Total: total, Percent: percent})
+			}
+		}
+		if readErr == io.EOF {
+			return written, nil
+		}
+		if readErr != nil {
+			return written, readErr
+		}
+	}
+}
+
+func selectReleaseAsset(release releaseDocument, platform, arch string) *UpdateAsset {
+	archName := arch
+	if archName == "386" {
+		archName = "386"
+	}
+	patterns := []struct {
+		suffix      string
+		installMode string
+	}{}
+	switch platform {
+	case "windows":
+		patterns = append(patterns, struct {
+			suffix      string
+			installMode string
+		}{"-windows-" + archName + "-setup.exe", "installer"})
+	case "darwin":
+		patterns = append(patterns,
+			struct{ suffix, installMode string }{"-macos-" + archName + ".pkg", "installer"},
+			struct{ suffix, installMode string }{"-macos-universal.pkg", "installer"},
+		)
+	}
+
+	for _, pattern := range patterns {
+		for _, candidate := range release.Assets {
+			if strings.HasSuffix(candidate.Name, pattern.suffix) {
+				return &UpdateAsset{
+					Name: candidate.Name, DownloadURL: candidate.BrowserDownloadURL,
+					Size: candidate.Size, Digest: candidate.Digest, Platform: platform,
+					Arch: arch, InstallMode: pattern.installMode,
+				}
+			}
+		}
+	}
+	return nil
+}
+
+type semanticVersion struct {
+	major, minor, patch, revision int
+	prerelease                    string
+}
+
+func normalizeVersion(value string) string {
+	return strings.TrimPrefix(strings.TrimSpace(value), "v")
+}
+
+func parseVersion(value string) (semanticVersion, bool) {
+	value = normalizeVersion(value)
+	core, prerelease, _ := strings.Cut(value, "-")
+	parts := strings.Split(core, ".")
+	if len(parts) != 3 && len(parts) != 4 {
+		return semanticVersion{}, false
+	}
+	numbers := make([]int, 4)
+	for index, part := range parts {
+		number, err := strconv.Atoi(part)
+		if err != nil || number < 0 {
+			return semanticVersion{}, false
+		}
+		numbers[index] = number
+	}
+	return semanticVersion{numbers[0], numbers[1], numbers[2], numbers[3], prerelease}, true
+}
+
+func compareVersions(left, right string) int {
+	a, aOK := parseVersion(left)
+	b, bOK := parseVersion(right)
+	if !aOK || !bOK {
+		return 0
+	}
+	for _, pair := range [][2]int{{a.major, b.major}, {a.minor, b.minor}, {a.patch, b.patch}, {a.revision, b.revision}} {
+		if pair[0] < pair[1] {
+			return -1
+		}
+		if pair[0] > pair[1] {
+			return 1
+		}
+	}
+	if a.prerelease == b.prerelease {
+		return 0
+	}
+	if a.prerelease == "" {
+		return 1
+	}
+	if b.prerelease == "" {
+		return -1
+	}
+	return strings.Compare(a.prerelease, b.prerelease)
+}
+
+func releaseNotesForVersion(body, version string) string {
+	scanner := bufio.NewScanner(strings.NewReader(body))
+	lines := make([]string, 0)
+	found := false
+	for scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "## ") {
+			if found {
+				break
+			}
+			fields := strings.Fields(strings.TrimPrefix(line, "## "))
+			if len(fields) > 0 && normalizeVersion(fields[0]) == normalizeVersion(version) {
+				found = true
+			}
+		}
+		if found {
+			lines = append(lines, line)
+		}
+	}
+	if !found {
+		return strings.TrimSpace(body)
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}

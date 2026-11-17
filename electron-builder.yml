@@ -1,0 +1,43 @@
+# electron-builder 配置：把 Electron 外壳 + 原样复制的 renderer/dist + Go sidecar 打成可分发包。
+# renderer/dist 与 sidecar 走 extraResources（放在 resources/ 下、asar 之外），
+# 这样 Go 的静态文件服务能直接读盘；electron/main.cjs 的 sidecarExecutable()/rendererWebRoot()
+# 在 app.isPackaged 时指向 process.resourcesPath。
+appId: gallery.mo.emulsion
+productName: Emulsion
+copyright: Copyright © 2026 ushaio
+
+directories:
+  output: release
+  buildResources: packaging
+
+# 主进程只用 Node/Electron 内置模块，无 npm 运行时依赖，打包体积尽量小
+files:
+  - electron/**/*
+  - package.json
+
+extraResources:
+  - from: backend/emulsion-backend.exe
+    to: backend/emulsion-backend.exe
+  - from: renderer/dist
+    to: renderer/dist
+  - from: build/tray.png
+    to: build/tray.png
+  - from: build/icon.png
+    to: build/icon.png
+
+asar: true
+
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: ${productName}-${version}-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Emulsion

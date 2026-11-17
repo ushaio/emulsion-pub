@@ -1,0 +1,118 @@
+package main
+
+import (
+	"errors"
+	"strings"
+	"sync"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
+)
+
+// 平台网页版窗口：在应用内用**独立 WebView** 打开各平台后台。
+//
+// 为什么不用 iframe：主窗口是 wails.localhost，iframe 里的 mp.weixin.qq.com 属第三方上下文，
+// 浏览器（WebView2/Chrome）不会带它的会话 cookie，页面就落到登录页。独立窗口是顶层导航，
+// 第一方上下文 + 与登录窗口共用同一个 WebView2 profile，登录态可直接复用。
+
+var platformWebURLs = map[string]string{
+	"wechat_mp":   "https://mp.weixin.qq.com/",
+	"xiaohongshu": "https://creator.xiaohongshu.com/",
+	"weibo":       "https://weibo.com/",
+	"bilibili":    "https://member.bilibili.com/",
+	"douyin":      "https://creator.douyin.com/",
+	"zhihu":       "https://www.zhihu.com/creator",
+	"shipinhao":   "https://channels.weixin.qq.com/",
+	"instagram":   "https://www.instagram.com/",
+	"threads":     "https://www.threads.net/",
+	"x":           "https://x.com/",
+}
+
+// platformWebLoginURLs 是「登录窗口」专用的登录页地址（覆盖内嵌后台首页 URL）。
+// 有些平台主页是公开的、不强制登录，直接开主页会“看不到登录框”，故单独指定登录页。
+var platformWebLoginURLs = map[string]string{
+	// 官方登录入口：服务端 302 自动跳转到 passport.weibo.com 登录页（无易变参数，不触发 popup 关窗）。
+	"weibo": "https://weibo.com/login.php",
+}
+
+var platformWebTitles = map[string]string{"wechat_mp": "微信公众号",
+	"xiaohongshu": "小红书创作平台",
+	"weibo":       "微博",
+	"bilibili":    "哔哩哔哩创作中心",
+	"douyin":      "抖音创作服务平台",
+	"zhihu":       "知乎创作中心",
+	"shipinhao":   "微信视频号",
+	"instagram":   "Instagram",
+	"threads":     "Threads",
+	"x":           "X",
+}
+
+// platformAddDisabled 是「暂时不开放新增账号」的平台 → 给用户看的原因。
+//
+// 为什么单独一张表、而不直接从 platformWebURLs 里删掉：删掉会连带毁掉**已添加账号**的
+// 内嵌网页入口（`AttachPlatformWebView` 也查这张表）。这里的语义只是「不能再加新号」，
+// 已有账号的打开网页 / 信息更新 / 退出全部照常。
+//
+// Meta 系（Instagram / Threads）与 X 的自动化风控过严：接口动不动返回
+// `checkpoint_required`（Instagram 会直接指向 /accounts/suspended/），
+// 拿不到账号信息还容易把账号本身搞进验证流程，所以先关掉新增入口。
+// 将来风控放宽或改成官方 OAuth 后，把这里的条目删掉即可恢复。
+var platformAddDisabled = map[string]string{
+	"instagram": "Instagram（Meta）风控过严，暂不支持新增账号",
+	"threads":   "Threads（Meta）风控过严，暂不支持新增账号",
+	"x":         "X 风控过严，暂不支持新增账号",
+}
+
+// platformAddBlockedReason 返回该平台不能新增账号的原因；空串表示允许新增。
+func platformAddBlockedReason(platform string) string {
+	return platformAddDisabled[platform]
+}
+
+var (
+	platformWebMu      sync.Mutex
+	platformWebWindows = map[string]*application.WebviewWindow{}
+)
+
+// OpenPlatformWeb 打开（或复用）某个平台的网页版后台窗口。
+func (a *App) OpenPlatformWeb(platform string) error {
+	slug := strings.TrimSpace(platform)
+	url := platformWebURLs[slug]
+	if url == "" {
+		return errors.New("这个平台没有网页版入口")
+	}
+	if a == nil || a.wails == nil {
+		return errors.New("应用尚未就绪，稍后再试")
+	}
+	title := platformWebTitles[slug]
+	if title == "" {
+		title = slug
+	}
+
+	platformWebMu.Lock()
+	defer platformWebMu.Unlock()
+	if win := platformWebWindows[slug]; win != nil {
+		win.Show()
+		win.Focus()
+		return nil
+	}
+	win := a.wails.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:      "platform-web-" + slug,
+		Title:     title + " · 网页版",
+		Width:     1200,
+		Height:    820,
+		MinWidth:  820,
+		MinHeight: 600,
+		URL:       url,
+	})
+	platformWebWindows[slug] = win
+	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+		platformWebMu.Lock()
+		if platformWebWindows[slug] == win {
+			delete(platformWebWindows, slug)
+		}
+		platformWebMu.Unlock()
+	})
+	win.Show()
+	win.Focus()
+	return nil
+}

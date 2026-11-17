@@ -1,0 +1,103 @@
+# Emulsion —— Electron 重写版 Desktop 客户端
+
+本目录是用 **Electron 外壳**重写 MO Gallery Desktop 客户端的新工程。目标：**严格对齐
+现有 Desktop（`../emulsion-desktop-v3`，Go + Wails v3）的业务逻辑与 UI**，前端基本原样复用。
+后端 Go 源码已整份 vendored 到 `backend-src/`（fork），因此本工程**自包含**，不改动 `emulsion-desktop-v3`。
+
+## 一句话架构
+
+```
+┌──────────────────────────── Electron 外壳（本仓库） ────────────────────────────┐
+│  renderer/  —— 原样复制的 React 前端（684 文件 / ~147k LOC，Wails 绑定原封不动）    │
+│      │  @wailsio/runtime.setTransport()  →  window.__EMULSION__（preload 桥）      │
+│      ▼                                                                              │
+│  electron/main.cjs  —— 窗口 + IPC 分流：Call(0)→Go sidecar；其余对象→Electron 原生  │
+│      │  HTTP JSON-RPC（127.0.0.1 随机端口）                                         │
+│      ▼                                                                              │
+│  backend/emulsion-backend.exe  —— Go sidecar（由 backend-src/ 构建；逻辑与 desktop-v3 一致）    │
+│      466 个 App 方法，按 ID=FNV-1a-32("main.App."+Method) 精确匹配前端 bindings     │
+└─────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+关键点：**业务逻辑一行未重写**。Electron 只替换「外壳 + 渲染容器」（Chromium 取代
+WebView2），后端是整份 vendored 到 `backend-src/` 的 Go 代码，以 `-electron-rpc` sidecar
+模式运行；`emulsion-desktop-v3` **未被改动**（差异仅 15 个文件，见 `backend-src/SIDECAR_MODIFICATIONS.md`）。
+
+## 为什么前端能几乎原样复制
+
+现有前端通过 Wails 官方 `@wailsio/runtime` 调用后端，运行时暴露了 `setTransport()`：
+所有 `Call.ByID / Events / Window / Browser / System / Clipboard / Dialog` 调用最终都经过
+`runtimeCallWithID(object, method, windowName, args)`。我们在 `renderer/src/lib/desktop/
+electron-transport.ts` 里装上自定义 transport，把它接到 Electron IPC 即可——生成的
+`bindings/*` 与业务组件**不改一行**。
+
+## 目录
+
+```
+emulsion/
+├─ electron/main.cjs        Electron 主进程：窗口、IPC 分流、spawn sidecar、事件/对话框回调
+├─ electron/preload.cjs     只暴露 window.__EMULSION__（call / onEvent）
+├─ renderer/                原样复制的 frontend/（src、bindings、public、vite 配置）
+│  └─ src/lib/desktop/electron-transport.ts   Wails 运行时 → Electron IPC 适配器
+├─ packages/                @mo-gallery/* 共享包镜像（源自 mo-gallery-shared，经 desktop-v3 同步）
+├─ backend-src/             Go 后端源码 fork（emulsion-desktop-v3 整份 vendored，仅 5 处差异）
+│  └─ SIDECAR_MODIFICATIONS.md   与上游的差异清单
+├─ backend/emulsion-backend.exe   Go sidecar（构建产物，git 忽略）
+├─ scripts/build-backend.mjs     从 backend-src/ 构建 sidecar（并同步 renderer/dist 到 embed 位）
+└─ docs/                    迁移说明
+```
+
+## 构建与运行（开发）
+
+```bash
+pnpm install                 # 首次
+pnpm build:backend           # 从 backend-src/ 编译 sidecar（自包含，不依赖 ../emulsion-desktop-v3）
+pnpm dev                     # vite(5173) + electron（自动连 sidecar）
+```
+
+> 排障：dev 的 sidecar 用固定端口 `47901`（供 vite 同源转发 `/__*`）。启动时会自动清理上一次
+> 遗留的 `emulsion-backend.exe`（Electron 崩溃/关终端时可能残留，占端口并持有本地库锁）。
+> 若仍出现 `connect ECONNREFUSED 127.0.0.1:47901`，通常是旧的 dev 进程没退干净或改了
+> `vite.config.ts` 后没重启 vite —— 关掉终端重跑 `pnpm dev` 即可。
+
+生产打包（已可用）：
+```bash
+pnpm dist:dir   # 生成 release/win-unpacked（免安装目录，便于快速验证）
+pnpm dist       # 生成 release/Emulsion-<version>-x64.exe（NSIS 安装包）
+```
+主进程打进 `app.asar`；`renderer/dist` 与 `backend/emulsion-backend.exe` 作为 `extraResources`
+放在 `resources/` 下（Go 的静态服务要直接读盘）。配置见 `electron-builder.yml`。
+（当前未设置应用图标，使用 Electron 默认图标。）
+
+## 运行截图（Electron 实际运行）
+
+![Emulsion 在 Electron 中运行](docs/assets/window.png)
+
+上图是 Electron 外壳加载原样复制的 React 前端、后端接 Go sidecar 的真实运行结果：左侧导航、
+AI 对话列表（真实历史会话）、AI 资源库、自绘标题栏与窗口按钮全部与现有 Desktop 一致，且
+sidecar 正在真实访问服务器（`/auth/me`、`/admin/settings` 等均 200）。
+
+**多窗口 + 真实缩略图**（`OpenMenuWindow("/library?source=local")` 打开的第二个窗口）：
+
+![资源库独立窗口](docs/assets/library-window.png)
+
+更多页面（文章创作 / 设计台 / 图片上传 / 系统设置）的验证截图与功能矩阵见
+[docs/VERIFICATION.md](docs/VERIFICATION.md)（最近一次 4 页均 0 renderer 错误）。
+完整交付状态与已知限制见 [docs/STATUS.md](docs/STATUS.md)。
+
+## 已知迁移缺口（当前剩余）
+
+- 社媒平台**内嵌 WebView2（登录/采集 + CDP 自动化）**：原 `platformweb` 约 3.5k 行 WebView2/COM 代码。
+  ①②③a 已完成:**平台窗口 + 每账号持久分区**、**复用上游 CDP 的登录检测**(Electron `--remote-debugging-port`,
+  Go 读到真实 cookie 驱动登录状态机,实测 weibo)、**内嵌 `WebContentsView` pane 显示**(实测 weibo pane 加载)。
+  **③b 发布/采集 CDP 链路已具备**:Electron CDP 暴露 `mp.weixin.qq.com` pane target,发布代码按域名/草稿 id 命中
+  (与已验证的 CDP 连接同一套);真实发布需登录账号端到端实测,多账号隔离靠 URL/草稿 id 区分。
+- 窗口材质 / 开屏动画等细节按 Electron 方式再对齐（基础自绘标题栏、托盘、关闭到托盘、单实例已具备）。
+
+已完成（前六批）：Electron 外壳 + preload 桥 + Wails 运行时 transport + Go sidecar（466 方法、
+事件回调）；**原生文件对话框桥接**；**sidecar 同源提供 SPA + 动态资产路由**（已实测缩略图
+200/image-jpeg）；**多窗口**（菜单独立窗口、存储源表单窗口，按键单例 + 关闭清理）；
+**生产打包**（electron-builder：`release/win-unpacked` 与 NSIS 安装包，已实测打包版启动）；
+**外壳收敛**（应用图标、系统托盘、关闭到托盘、关闭守卫 `ConfirmAppQuit → /quit` 退出、单实例）；
+**稳定 origin**（生产固定端口 47811，被占用才回退随机；localStorage/偏好/引导状态跨启动保留，
+已实测重启直接进入主界面）。dev（Vite + proxy）与 prod（sidecar 同源）均已验证。

@@ -1,0 +1,100 @@
+/* 对话内的成文落稿卡：与消息同宽、左右对照、底部动作。 */
+.ai-article-draft {
+  margin-top: 1rem;
+}
+
+.ai-article-draft__card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+
+.ai-article-draft__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0 0.75rem 0.5rem;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ai-article-draft__diff {
+  padding-top: 0.5rem;
+}
+
+.ai-article-draft__rows {
+  max-height: 46vh;
+  overflow: auto;
+  padding: 0 0.75rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ai-article-draft__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.5rem;
+  align-items: start;
+}
+
+.ai-article-draft__cell {
+  min-width: 0;
+  border-radius: 4px;
+  padding: 0.25rem 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.ai-article-draft__cell--empty {
+  font-size: 11px;
+  font-style: italic;
+  color: var(--muted-foreground);
+}
+
+/* 对照区里的正文跟着对话的字号走，而不是文章阅读页的 16px：
+   两栏并排时每栏只有半宽，沿用阅读字号会把差异挤出屏幕。 */
+.ai-article-draft__cell .milkdown-content {
+  font-size: inherit;
+  line-height: 1.7;
+  color: inherit;
+}
+
+.ai-article-draft__cell .milkdown-content h1,
+.ai-article-draft__cell .milkdown-content h2,
+.ai-article-draft__cell .milkdown-content h3,
+.ai-article-draft__cell .milkdown-content h4,
+.ai-article-draft__cell .milkdown-content h5,
+.ai-article-draft__cell .milkdown-content h6 {
+  font-size: 1.05em;
+  margin: 0.6em 0 0.3em;
+}
+
+.ai-article-draft__cell .milkdown-content p,
+.ai-article-draft__cell .milkdown-content ul,
+.ai-article-draft__cell .milkdown-content ol,
+.ai-article-draft__cell .milkdown-content blockquote,
+.ai-article-draft__cell .milkdown-content pre {
+  margin: 0.5em 0;
+}
+
+.ai-article-draft__cell .milkdown-media {
+  margin: 8px 0;
+}
+
+.ai-article-draft__single {
+  max-height: 46vh;
+  overflow: auto;
+  padding: 0.5rem 0.75rem 0.25rem;
+}
+
+.ai-article-draft__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding: 0.5rem 0.75rem;
+}

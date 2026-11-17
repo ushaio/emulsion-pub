@@ -1,0 +1,61 @@
+# frontend build
+/frontend/node_modules/
+/frontend/dist/
+/frontend/package.json.md5
+/frontend/.vite-dev.*.log
+
+# MCP package build output
+/packages/emulsion-mcp/dist/
+
+# wails build artifacts
+/build/bin/
+# downloaded by `wails3 generate webview2bootstrapper` during package:windows
+/build/windows/installer/MicrosoftEdgeWebview2Setup.exe
+/build/runtime-package/
+/build/dsh-package/
+/runtime/dsh/node_modules/
+/runtime/dsh/.pnpm-store/
+# 本地 DSH 版本对比树（如 runtime/dsh-0.1.5-rc.2/），只在开发机安装，不进仓库
+/runtime/dsh-*/
+/build/generated/
+
+# tooling caches
+/.tmp/
+/.tmp-go-modcache/
+/.tmp-go-cache/
+/.tmp-go-cache-ui/
+**/*.go.[0-9]*
+.pnpm-store/
+*.tsbuildinfo
+
+# testdata local artifacts
+/testdata/local-library/manifest.local.json
+/testdata/local-library/samples/
+/testdata/local-library/reports/
+/testdata/**/__pycache__/
+
+# misc
+.DS_Store
+*.pem
+*.bak
+*.orig
+*.rej
+node_modules/
+.env
+.env.*
+
+# local dev logs and ad-hoc build artifacts in repo root
+*.log
+*.err
+/*.exe
+
+# 一次性迁移/批量改写脚本与移植前的旧版备份，只在开发机留档，不进仓库
+/frontend/_*.py
+/frontend/_*.ps1
+/frontend/_nova_backup/
+
+# wails windows resource object (generated at build time)
+*.syso
+
+# third-party reference copies kept for design exploration only
+/.ui/

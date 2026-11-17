@@ -1,0 +1,16 @@
+{
+  "name": "emulsion-inference-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pinned inference sidecar for Emulsion Desktop (face detection / embedding, bundled Node, NDJSON over stdio)",
+  "type": "module",
+  "packageManager": "pnpm@11.0.2",
+  "main": "main.js",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
+    "onnxruntime-node": "1.30.0"
+  }
+}

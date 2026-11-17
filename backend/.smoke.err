@@ -1,0 +1,12 @@
+2026/11/17 16:27:22 pprof listener stopped: listen tcp 127.0.0.1:6060: bind: Only one usage of each socket address (protocol/network address/port) is normally permitted.
+2026/11/17 16:27:22 AI HTTP 服务已启动: http://127.0.0.1:50998
+2026/11/17 16:27:22 Emulsion automation disabled; use --automation or EMULSION_AUTOMATION=1 to enable it
+2026/11/17 16:27:22 browser bridge: 已启动于 http://127.0.0.1:43618
+2026/11/17 16:27:22 Zine MCP 桥已就绪: http://127.0.0.1:50999
+2026/11/17 16:27:22 Desktop MCP 桥已就绪: http://127.0.0.1:51000
+2026/11/17 16:27:22 Editor MCP 桥已就绪: http://127.0.0.1:51001
+2026/11/17 16:27:22 [electron-rpc] 已启动 127.0.0.1:45999（466 个方法可调用），事件回调 http://127.0.0.1:45998
+2026/11/17 16:27:23 [local-library] scan discovery root=E:\MoGalleryFloder files=27 folders=4 elapsed=1ms
+2026/11/17 16:27:23 [local-library] scan indexing root=E:\MoGalleryFloder files=27 changed=0 unchanged=27 elapsed=1ms
+2026/11/17 16:27:23 [local-library] scan reconciliation root=E:\MoGalleryFloder elapsed=0s
+2026/11/17 16:27:23 [local-library] scan completed root=E:\MoGalleryFloder files=27 elapsed=3ms

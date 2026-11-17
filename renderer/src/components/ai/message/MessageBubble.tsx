@@ -1,0 +1,327 @@
+import { Aperture, Check, Copy, FolderOpen, GitBranch, Loader2, Quote, RotateCcw, Sparkles } from 'lucide-react'
+import { readEditorAiAssistantTrace, type EditorAiTraceBlock } from '@mo-gallery/ai-agent'
+import type { AiImageMetadata, EditorAiMessageDto } from '@/lib/api/types'
+import type { AgentSkill } from '@/lib/agent/extensions'
+import { useLanguage } from '@/contexts/LanguageContext'
+import { getMessageImages } from '@/lib/ai-assistant/chat/images'
+import { stripArticleFences } from '@/lib/ai-assistant/draft/message-content'
+import {
+  formatGenerationDuration,
+  formatTokenCount,
+  getGenerationDurationMs,
+  getGenerationUsage,
+} from '@/lib/ai-assistant/chat/utils'
+import { ImagePreview } from '@/components/ai/image/ImagePreview'
+import { ImageViewer } from '@/components/ai/image/ImageViewer'
+import { MessageImage } from '@/components/ai/image/MessageImage'
+import { AssistantTrace } from './AssistantTrace'
+import { MessageContent } from './MessageContent'
+import { LIBRARY_SEARCH_RESULT_KIND, pickLibrarySearchCardOutput } from '@/lib/ai-assistant/tools/library-result'
+import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
+import { LibrarySearchResults } from './LibrarySearchResults'
+import { useState, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { motion } from 'motion/react'
+import { useRiseIn } from '@/lib/ui/motion-presets'
+
+function isAiImageMetadata(value: unknown): value is AiImageMetadata {
+  return Boolean(value && typeof value === 'object' && (value as AiImageMetadata).type === 'image')
+}
+
+/**
+ * 这一轮带上的图像生成技能（`.assistant-composer-skill` 那枚标签的落库版）。
+ * 技能原文不写进气泡正文，只在 metadata 里留 id 与名字，回放时照样能看到用的是哪个。
+ */
+function readSkillChip(value: unknown): { id: string; name: string } | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const skill = (value as { skill?: unknown }).skill
+  if (!skill || typeof skill !== 'object' || Array.isArray(skill)) return null
+  const { id, name } = skill as { id?: unknown; name?: unknown }
+  if (typeof id !== 'string' || !id || typeof name !== 'string' || !name) return null
+  return { id, name }
+}
+
+type ModelRoute = {
+  mode: 'image' | 'vision' | 'primary'
+  outputModel?: string
+}
+
+function readModelRoute(value: unknown): ModelRoute | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const metadata = value as { modelRoute?: unknown }
+  if (!metadata.modelRoute || typeof metadata.modelRoute !== 'object' || Array.isArray(metadata.modelRoute)) return null
+  const route = metadata.modelRoute as Record<string, unknown>
+  if (route.mode !== 'image' && route.mode !== 'vision' && route.mode !== 'primary') return null
+  return {
+    mode: route.mode,
+    ...(typeof route.outputModel === 'string' && route.outputModel ? { outputModel: route.outputModel } : {}),
+  }
+}
+
+function ModelRouteSummary({ route, fallbackModel, t }: {
+  route: ModelRoute | null
+  fallbackModel?: string
+  t: (key: string) => string
+}) {
+  const outputModel = route?.outputModel || fallbackModel
+  if (!outputModel) return null
+  const label = route?.mode === 'image'
+    ? t('admin.ai_model_route_image')
+    : route?.mode === 'vision'
+      ? t('admin.ai_model_route_vision')
+      : t('admin.ai_model_route_primary')
+
+  // 路由信息是身份行的一部分：模型名留在行内（等宽、可截断），模式说明进 title。
+  return (
+    <span className="ai-message__route" title={`${label} · ${outputModel}`}>{outputModel}</span>
+  )
+}
+
+export function DesktopMessageBubble({ message, persistedMessageId, trace, copiedId, onCopy, onQuote, onRetry, onBranch, branching, skills, agentWorkspace, extras, messageAnchorId, footer, t }: {
+  message: EditorAiMessageDto
+  /** 落在根节点上的消息 id，供宿主按 id 定位（如 Fork 面包屑跳回分叉点）。 */
+  messageAnchorId?: string
+  persistedMessageId?: string
+  trace?: EditorAiTraceBlock[]
+  copiedId: string | null
+  onCopy: (content: string, id: string) => void
+  /** 引用 / 重试 / 分支是 AI 对话页的能力；窄栏宿主不传就不渲染对应按钮。 */
+  onQuote?: (msg: EditorAiMessageDto) => void
+  onRetry?: (msg: EditorAiMessageDto) => void
+  onBranch?: (msg: EditorAiMessageDto) => void | Promise<void>
+  branching?: boolean
+  skills?: AgentSkill[]
+  /**
+   * 这一轮本地 CLI Agent 实际使用的工作目录（开发阶段反馈）。目录由后端按使用场景
+   * 解析、设置里看不到，只有后端下发的 workspace 事件能告诉界面它落在哪；宿主不传
+   * 就不渲染。
+   */
+  agentWorkspace?: string
+  /** 宿主专属的消息追加内容（zine 的改动集卡 / 权限确认 / 成刊卡）。 */
+  extras?: ReactNode
+  /** 消息下方的宿主追加区（如 Fork 的「N 个分支」角标），渲染在正文容器尾部。 */
+  footer?: ReactNode
+  t: (key: string) => string
+}) {
+  const { locale } = useLanguage()
+  const language = locale === 'zh' ? 'zh' : 'en'
+  const isUser = message.role === 'user'
+  const imageMetadata = isAiImageMetadata(message.metadata) ? message.metadata : null
+  const messageImages = getMessageImages(message.metadata)
+  // 本轮消息里的图片按顺序收集，点击任一张都能在同一个查看器里左右翻页。
+  const viewerUrls = messageImages.map((image) => image.url)
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  const saveMessageId = persistedMessageId || message.id
+  const traceBlocks = trace ?? readEditorAiAssistantTrace(message.metadata)
+  const processTraceBlocks = traceBlocks.filter(block => block.type !== 'text')
+  // 资源库检索的结果渲染成缩略图网格：工具输出的 `kind` 与工具名同字符串，所以直接按
+  // trace block 认。历史消息的 trace 也存在 metadata 里，回放同样能画出来。
+  // 一条消息里可能查了好几轮（先查一个读不到的库得空、再查另一个）：只画**最后一次有
+  // 结果**的那一轮，空结果不再堆一张空卡（失败原因在时间线那一行里）。
+  const librarySearchResult = pickLibrarySearchCardOutput(processTraceBlocks.flatMap(block =>
+    block.type === 'tool' && block.name === LIBRARY_SEARCH_RESULT_KIND && block.output !== undefined
+      ? [block.output]
+      : [],
+  ))
+  const modelRoute = readModelRoute(message.metadata)
+  const skillChip = readSkillChip(message.metadata)
+  const generationDurationMs = getGenerationDurationMs(message.metadata)
+  // 消息首次挂载时淡入 + 上移 4px（原 CSS 的 ai-workspace-enter，240ms）。
+  const rise = useRiseIn(0.22)
+  const generationUsage = getGenerationUsage(message.metadata)
+  const cacheReadTokens = generationUsage?.cacheReadTokens
+  const createdAtLabel = message.createdAt
+    ? new Date(message.createdAt).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
+    : ''
+  const showActions = !isUser && (Boolean(message.content) || message.status !== 'streaming')
+  const showMeta = !isUser && (generationDurationMs !== null || cacheReadTokens !== undefined || showActions)
+
+  return (
+    <motion.article {...rise} data-ai-message-id={messageAnchorId} className={`ai-message ${isUser ? 'ai-message--user' : 'ai-message--assistant'}`}>
+      <div className="ai-message__body">
+        {/* 身份行：谁在说 + 用哪个模型 + 什么时候说的，一眼可扫，不再各占一行。 */}
+        <div className="ai-message__identity">
+          {!isUser && (
+            <span className="ai-message__assistant-mark" aria-hidden="true">
+              <Aperture size={14} strokeWidth={1.6} />
+            </span>
+          )}
+          <span className="ai-message__identity-label">{isUser ? t('admin.ai_you') : t('admin.ai_assistant')}</span>
+          {!isUser && <ModelRouteSummary route={modelRoute} fallbackModel={message.model} t={t} />}
+          {createdAtLabel && <time className="ai-message__time" dateTime={message.createdAt}>{createdAtLabel}</time>}
+        </div>
+
+        {!isUser && agentWorkspace ? (
+          <p
+            className="mb-1.5 flex items-center gap-1.5 truncate font-mono text-caption leading-4"
+            style={{ color: 'var(--muted-foreground)' }}
+            title={agentWorkspace}
+          >
+            <FolderOpen size={14} aria-hidden="true" />
+            {locale === 'zh' ? '工作目录' : 'Working directory'}: {agentWorkspace}
+          </p>
+        ) : null}
+
+        {isUser ? (
+          <div className="ai-message__user-surface">
+            <div className="whitespace-pre-wrap break-words">
+              {/* 技能跟着用户自己的话一起显示：标签在前、正文紧跟，和输入框里的排布一致。 */}
+              {skillChip && (
+                <span className="ai-message__skill" title={skillChip.name}>
+                  <Sparkles size={11} className="shrink-0" aria-hidden="true" />
+                  <span className="ai-message__skill-label">{skillChip.name}</span>
+                </span>
+              )}
+              {message.content}
+            </div>
+            {messageImages.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {messageImages.map((image, index) => (
+                  <MessageImage key={`${image.url}-${index}`} messageId={saveMessageId} image={image} onOpenImage={() => setViewerIndex(index)} t={t} />
+                ))}
+              </div>
+            )}
+            {viewerIndex !== null && (
+              <ImageViewer images={viewerUrls} index={viewerIndex} onIndexChange={setViewerIndex} onClose={() => setViewerIndex(null)} t={t} />
+            )}
+          </div>
+        ) : (
+          <>
+            {processTraceBlocks.length > 0 && (
+              <div className="ai-message__trace">
+                <AssistantTrace
+                  blocks={traceBlocks}
+                  streaming={message.status === 'streaming'}
+                  status={message.status === 'streaming' ? 'running' : message.status === 'failed' || message.status === 'stopped' ? message.status : 'completed'}
+                  skills={skills ?? []}
+                  t={t}
+                />
+              </div>
+            )}
+
+            <div className="ai-message__assistant-content">
+              {imageMetadata ? (
+                <ImagePreview message={message} messageId={saveMessageId} metadata={imageMetadata} t={t} />
+              ) : message.content ? (
+                <div className="ai-markdown break-words">
+                  <MessageContent content={message.content} streaming={message.status === 'streaming'} />
+                  {message.status === 'streaming' && (
+                    <span
+                      className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-sm align-middle"
+                      style={{ backgroundColor: 'var(--foreground)' }}
+                    />
+                  )}
+                </div>
+              ) : message.status === 'streaming' && processTraceBlocks.length === 0 ? (
+                <div className="ai-message__loading" role="status">
+                  <Loader2 size={12} className="animate-spin" aria-hidden="true" />
+                  <span>{t('admin.ai_thinking')}</span>
+                </div>
+              ) : message.status === 'completed' && messageImages.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{locale === 'zh' ? '模型未返回内容，可以重试。' : 'The model returned no content. You can retry.'}</p>
+              ) : null}
+
+              {messageImages.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {messageImages.map((image, index) => (
+                    <MessageImage key={`${image.url}-${index}`} messageId={saveMessageId} image={image} onOpenImage={() => setViewerIndex(index)} t={t} />
+                  ))}
+                </div>
+              )}
+
+              {/* 资源库检索的缩略图结果：最后一次有结果的查询渲染成网格（空结果不占位）。 */}
+              {librarySearchResult && <LibrarySearchResults result={librarySearchResult} t={t} />}
+
+              {message.status === 'stopped' && (
+                <div className="mt-2 text-xs text-muted-foreground" role="status">{t('admin.ai_generation_stopped')}</div>
+              )}
+              {viewerIndex !== null && (
+                <ImageViewer images={viewerUrls} index={viewerIndex} onIndexChange={setViewerIndex} onClose={() => setViewerIndex(null)} t={t} />
+              )}
+            </div>
+
+            {/* 落稿确认卡跟着这条消息走：原稿与改动后的正文左右对照。 */}
+            <ArticleDraftInline messageId={saveMessageId} language={language} />
+          </>
+        )}
+
+        {showMeta && (
+          <div className="ai-message__meta">
+            {generationDurationMs !== null && <span>{formatGenerationDuration(generationDurationMs)}</span>}
+            {cacheReadTokens !== undefined && (
+              <span>
+                {cacheReadTokens > 0
+                  ? `${t('admin.ai_cache_hit')} ${formatTokenCount(cacheReadTokens)}`
+                  : t('admin.ai_cache_miss')}
+              </span>
+            )}
+            {showActions && (
+              <div className="ai-message__actions" aria-label={t('admin.ai_assistant')}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  disabled={!message.content}
+                  onClick={() => onCopy(stripArticleFences(message.content), message.id)}
+                  className="ai-message-action"
+                  aria-label={copiedId === message.id ? t('admin.ai_copied') : t('admin.ai_copy')}
+                  title={copiedId === message.id ? t('admin.ai_copied') : t('admin.ai_copy')}
+                >
+                  {copiedId === message.id ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+                </Button>
+                {onQuote && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    disabled={!message.content}
+                    onClick={() => onQuote(message)}
+                    className="ai-message-action"
+                    aria-label={t('admin.ai_quote')}
+                    title={t('admin.ai_quote')}
+                  >
+                    <Quote className="size-4" aria-hidden="true" />
+                  </Button>
+                )}
+                {onRetry && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => onRetry(message)}
+                    disabled={branching || message.status === 'streaming'}
+                    className="ai-message-action"
+                    aria-label={(locale === 'zh' ? '再次发送' : 'Send again')}
+                    title={t('admin.ai_retry')}
+                  >
+                    <RotateCcw className="size-4" aria-hidden="true" />
+                  </Button>
+                )}
+                {onBranch && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => void onBranch(message)}
+                    disabled={branching || message.status === 'streaming'}
+                    className="ai-message-action"
+                    aria-label={t('admin.ai_branch')}
+                    title={t('admin.ai_branch')}
+                  >
+                    {branching ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <GitBranch className="size-4" aria-hidden="true" />
+                    )}
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {extras}
+        {footer}
+      </div>
+    </motion.article>
+  )
+}

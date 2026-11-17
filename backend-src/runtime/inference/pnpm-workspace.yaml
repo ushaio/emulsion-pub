@@ -1,0 +1,8 @@
+packages:
+  - .
+# onnxruntime-node 的 install 脚本负责把本平台的原生库放到 bin/ 下；
+# pnpm 11 默认拦截依赖的构建脚本，不显式允许会在运行期才炸（找不到 .node）。
+allowBuilds:
+  onnxruntime-node: true
+# 与 runtime/dsh 一致：hoisted 布局便于打包脚本按目录整体拷进 Resources。
+nodeLinker: hoisted

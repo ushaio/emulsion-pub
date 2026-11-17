@@ -1,0 +1,18 @@
+{
+  "name": "emulsion-mastra-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pinned Mastra agent sidecar for Emulsion Desktop (one RunRequest line on stdin, NDJSON events on stdout)",
+  "type": "module",
+  "packageManager": "pnpm@11.0.2",
+  "main": "main.mjs",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@ai-sdk/openai-compatible": "3.0.79",
+    "@mastra/core": "1.79.0",
+    "@mastra/mcp": "2.5.0",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,298 @@
+version: '3'
+
+# 注意：Task 的 cmds 由内置的 POSIX sh 解释器（mvdan/sh）执行，Windows 上也一样，
+# 不是 PowerShell。命令里不要写 New-Item / & .\xxx.exe 这类 PowerShell 语法，
+# 路径统一用正斜杠；go build -o 会自行创建输出目录。
+
+vars:
+  APP_NAME: emulsion
+  BIN_DIR: build/bin
+  GOOS: '{{.GOOS | default OS}}'
+  # GOARCH=universal 仅用于 macOS：分别编译 amd64/arm64 后用 lipo 合并。
+  GOARCH: '{{.GOARCH | default ARCH}}'
+  # EXTRA_TAGS / LDFLAGS 可来自环境变量或命令行（KEY=value）。LDFLAGS 会追加在
+  # 默认 ldflags 之后（发布流程用它注入公钥），不会替换掉 -w -s。
+  EXTRA_TAGS: '{{.EXTRA_TAGS}}'
+  LDFLAGS: '{{.LDFLAGS}}'
+  MACOS_MIN_VERSION: '12.0'
+  # DSH_AGENT：是否随包内置 DSH（DeepSeek Harness）sidecar。
+  # 自 0.8.13 起恢复随包，但形态变了：安装器只携带一个 dsh-runtime.tar（裁剪后约 156 MB、
+  # 原本约 1.27 万个小文件），由应用首启并发解压到 AppData。装包慢的根源是逐文件写盘，
+  # 不是体积，所以这里的关键是"别让安装器创建那 1.27 万个文件"。
+  DSH_AGENT: 'true'
+
+# DEV 由 `wails3 build DEV=true`（build/config.yml）以命令行变量传入，是全局可见的；
+# 依赖它的 GO_* 变量放在各平台构建任务的 vars 里求值（见 build:windows 的锚点）。
+
+tasks:
+  dev:
+    summary: Run the Wails v3 development application
+    cmds:
+      - wails3 dev -config ./build/config.yml -port 5173
+
+  generate:bindings:
+    summary: Generate Wails v3 TypeScript bindings
+    cmds:
+      - wails3 generate bindings -clean -ts
+
+  frontend:install:
+    summary: Install frontend dependencies
+    dir: frontend
+    cmds:
+      - pnpm install --no-frozen-lockfile
+
+  frontend:build:
+    summary: Build the frontend bundle
+    deps:
+      - frontend:install
+      - generate:bindings
+    dir: frontend
+    cmds:
+      - pnpm build
+
+  runtime:dsh:install:
+    summary: Install the locked full DSH CLI on the native target runner
+    dir: runtime/dsh
+    cmds:
+      - pnpm install --prod --frozen-lockfile --node-linker=hoisted
+
+  runtime:dsh:stage:
+    summary: Stage the installed native DSH CLI sidecar
+    cmds:
+      - node build/fetch-dsh-runtime.mjs --platform {{.GOOS}}-{{.GOARCH}}
+      # 裁掉桌面端从不挂载的平台载荷（libreoffice-kit ~182 MB、sherpa-onnx ~22 MB）
+      # 与运行期不加载的派生文件（sourcemap/.d.ts/调试符号，约 1.2 万个），
+      # 453 MB / 25789 文件 → 146.5 MB / 12708 文件。
+      - node build/prune-dsh-runtime.mjs --root build/bin/resources/dsh --platform {{.GOOS}}-{{.GOARCH}}
+
+  runtime:dsh:pack:
+    summary: Pack the pruned native DSH tree into the single-file installer payload
+    cmds:
+      # 安装器只落一个 dsh-runtime.tar：避免 NSIS 逐个小文件写盘（实测 65.8 s），
+      # 改由应用首启并发解压到 AppData（实测 4.4 s）。
+      - node build/pack-dsh-payload.mjs --platform {{.GOOS}}-{{.GOARCH}}
+
+  runtime:dsh:check:
+    internal: true
+    cmds:
+      # DSH_AGENT=false 时跳过：发行包不再内置 DSH 载荷，也就不需要运行时清单。
+      # else 分支的 echo 必须加双引号：Task 用 POSIX sh 解析命令，裸露的括号会报
+      # "a command can only contain words and redirects; encountered `(`" 并让整个 build 失败。
+      - '{{if and (ne .DEV "true") (eq .DSH_AGENT "true")}}node build/check-dsh-runtime.mjs --platform {{if eq .GOARCH "universal"}}universal{{else}}{{.DSH_OS | default .GOOS}}-{{.GOARCH}}{{end}}{{else}}echo "Skipping release-only DSH resource check (DSH_AGENT={{.DSH_AGENT}} DEV={{.DEV}})"{{end}}'
+
+  runtime:inference:install:
+    summary: Install the locked inference sidecar dependencies on the native target runner
+    dir: runtime/inference
+    cmds:
+      - pnpm install --prod --frozen-lockfile --node-linker=hoisted
+
+  runtime:inference:stage:
+    summary: Stage the installed inference sidecar with only the target platform's onnxruntime libraries
+    cmds:
+      - node build/fetch-inference-runtime.mjs --platform {{.GOOS}}-{{.GOARCH}}
+
+  runtime:inference:check:
+    internal: true
+    cmds:
+      - '{{if ne .DEV "true"}}node build/check-inference-runtime.mjs --platform {{if eq .GOARCH "universal"}}universal{{else}}{{.INFERENCE_OS | default .GOOS}}-{{.GOARCH}}{{end}}{{else}}echo Skipping release-only inference resource check for DEV=true{{end}}'
+
+  runtime:mastra:install:
+    summary: Install the locked Mastra agent sidecar dependencies on the native target runner
+    dir: runtime/mastra
+    cmds:
+      - pnpm install --prod --frozen-lockfile --node-linker=hoisted
+
+  runtime:mastra:stage:
+    summary: Stage the installed Mastra sidecar (entry, lib and production node_modules) into resources
+    cmds:
+      - node build/fetch-mastra-runtime.mjs --platform {{.GOOS}}-{{.GOARCH}}
+
+  runtime:mastra:check:
+    internal: true
+    cmds:
+      # 与 runtime:inference:check 同一条件：DEV=true 的开发构建不带 sidecar，也就不校验。
+      # else 分支的 echo 必须加双引号（Task 用 POSIX sh 解析命令）。
+      - '{{if ne .DEV "true"}}node build/check-mastra-runtime.mjs --platform {{if eq .GOARCH "universal"}}universal{{else}}{{.MASTRA_OS | default .GOOS}}-{{.GOARCH}}{{end}}{{else}}echo "Skipping release-only mastra resource check for DEV=true"{{end}}'
+
+  build:
+    summary: Build the application for the current target (Windows / macOS only)
+    # 只支持 Windows 与 macOS。在其它平台上 go-task 会直接报「task not supported
+    # on this platform」，比落到一个不存在的 build:linux 再报错更明确。
+    platforms: [windows, darwin]
+    deps:
+      - frontend:build
+    cmds:
+      - task: '{{if eq .GOOS "windows"}}build:windows{{else}}build:darwin{{end}}'
+        vars:
+          GOARCH: '{{.GOARCH}}'
+
+  build:windows:
+    summary: Build the Windows executable (with icon, manifest and version info)
+    vars: &go-build-vars
+      # nodynamic：gen2brain/avif、heic 只用内置 WASM，不去动态加载系统里的
+      # libavif/libheif，所有开发和发布构建均需保留此标签。
+      GO_TAGS: '{{if ne .DEV "true"}}production,{{end}}nodynamic{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}}'
+      GO_FLAGS: '{{if ne .DEV "true"}}-trimpath {{end}}-buildvcs=false'
+      GO_LDFLAGS: '{{if ne .DEV "true"}}-w -s {{end}}{{.LDFLAGS}}'
+    cmds:
+      - task: runtime:dsh:check
+        vars:
+          DSH_OS: windows
+      - task: runtime:inference:check
+        vars:
+          INFERENCE_OS: windows
+      - task: runtime:mastra:check
+        vars:
+          MASTRA_OS: windows
+      # 显式生成 Windows 资源，否则 exe 没有图标、
+      # manifest（DPI 感知、Common Controls v6）与版本信息。
+      - wails3 generate syso -arch {{.GOARCH}} -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out wails_windows_{{.GOARCH}}.syso
+      - go build -tags {{.GO_TAGS}} {{.GO_FLAGS}} -ldflags "{{.GO_LDFLAGS}}{{if ne .DEV "true"}} -H windowsgui{{end}}" -o {{.BIN_DIR}}/{{.APP_NAME}}.exe
+    env:
+      GOOS: windows
+      GOARCH: '{{.GOARCH}}'
+      CGO_ENABLED: '0'
+
+  build:darwin:
+    summary: Build and bundle the macOS application (GOARCH=universal builds a fat binary)
+    platforms: [darwin]
+    cmds:
+      - task: runtime:dsh:check
+        vars:
+          DSH_OS: darwin
+      - task: runtime:inference:check
+        vars:
+          INFERENCE_OS: darwin
+      - task: runtime:mastra:check
+        vars:
+          MASTRA_OS: darwin
+      - task: '{{if eq .GOARCH "universal"}}build:darwin:universal{{else}}build:darwin:binary{{end}}'
+        vars:
+          TARGET_ARCH: '{{.GOARCH}}'
+          OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
+      - task: bundle:darwin
+
+  # 单架构编译用独立的 TARGET_ARCH，而不是复用 GOARCH：命令行传入的
+  # `GOARCH=universal` 会压过子任务的调用参数。
+  build:darwin:binary:
+    internal: true
+    vars: *go-build-vars
+    cmds:
+      - go build -tags {{.GO_TAGS}} {{.GO_FLAGS}} -ldflags "{{.GO_LDFLAGS}}" -o {{.OUTPUT}}
+    env:
+      GOOS: darwin
+      GOARCH: '{{.TARGET_ARCH}}'
+      CGO_ENABLED: '1'
+      MACOSX_DEPLOYMENT_TARGET: '{{.MACOS_MIN_VERSION}}'
+      CGO_CFLAGS: '-mmacosx-version-min={{.MACOS_MIN_VERSION}}'
+      CGO_LDFLAGS: '-mmacosx-version-min={{.MACOS_MIN_VERSION}}'
+
+  build:darwin:universal:
+    internal: true
+    cmds:
+      - task: build:darwin:binary
+        vars:
+          TARGET_ARCH: amd64
+          OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-amd64'
+      - task: build:darwin:binary
+        vars:
+          TARGET_ARCH: arm64
+          OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}-arm64'
+      - lipo -create -output {{.OUTPUT}} {{.BIN_DIR}}/{{.APP_NAME}}-amd64 {{.BIN_DIR}}/{{.APP_NAME}}-arm64
+      - rm -f {{.BIN_DIR}}/{{.APP_NAME}}-amd64 {{.BIN_DIR}}/{{.APP_NAME}}-arm64
+
+  bundle:darwin:
+    internal: true
+    vars:
+      APP_BUNDLE: '{{.BIN_DIR}}/{{.APP_NAME}}.app'
+      ICONSET: '{{.BIN_DIR}}/appicon.iconset'
+    cmds:
+      - mkdir -p {{.APP_BUNDLE}}/Contents/MacOS {{.APP_BUNDLE}}/Contents/Resources
+      - cp {{.BIN_DIR}}/{{.APP_NAME}} {{.APP_BUNDLE}}/Contents/MacOS/{{.APP_NAME}}
+      - cp build/darwin/Info.plist {{.APP_BUNDLE}}/Contents/Info.plist
+      - '{{if ne .DEV "true"}}cp -R {{.BIN_DIR}}/resources/. {{.APP_BUNDLE}}/Contents/Resources{{else}}echo DSH sidecar omitted in DEV=true bundle{{end}}'
+      # Info.plist 的 CFBundleIconFile 指向 icons.icns；用系统自带的 sips/iconutil 生成。
+      # 源图是 build/darwin/appicon-macos.png，不是母版 build/appicon.png：后者是满幅白底方图，
+      # 直接当 macOS 图标就成了铺满整个 1024 网格的白方块（Dock/Finder 里比邻居大一圈，也不合
+      # Apple 的图标网格）。appicon-macos.png 是 1024²、透明留白 + 白色圆角盘 + 放大居中的标志，
+      # 由 build/make-app-icons.py 生成、结果随仓库带一份；改了标志才需要重跑那个脚本。
+      # Windows 的 .ico 与 Windows 窗口、托盘图标同由这个脚本产出（build/windows/icon.ico
+      # 与 build/appicon-rounded.png）；母版 appicon.png 只作取景来源，不再直接当图标用。
+      - |
+        rm -rf {{.ICONSET}}
+        mkdir -p {{.ICONSET}}
+        for size in 16 32 128 256 512; do
+          sips -z $size $size build/darwin/appicon-macos.png --out {{.ICONSET}}/icon_${size}x${size}.png >/dev/null
+          sips -z $((size * 2)) $((size * 2)) build/darwin/appicon-macos.png --out {{.ICONSET}}/icon_${size}x${size}@2x.png >/dev/null
+        done
+        iconutil -c icns {{.ICONSET}} -o {{.APP_BUNDLE}}/Contents/Resources/icons.icns
+        rm -rf {{.ICONSET}}
+
+  package:
+    summary: Package the application for the current target (Windows / macOS only)
+    platforms: [windows, darwin]
+    cmds:
+      - task: '{{if eq .GOOS "windows"}}package:windows{{else}}package:darwin{{end}}'
+
+  package:windows:
+    summary: Create the Windows NSIS installer (requires build/bin/emulsion-ffmpeg.exe, see build/fetch-ffmpeg.ps1)
+    deps:
+      - build
+    cmds:
+      # 单文件载荷模式下这里是校验"staging 的目录树"是否完整（安装器不装这棵树，
+      # 但它正是 dsh-runtime.tar 的来源，坏树会打出一个坏安装包）。
+      - '{{if eq .DSH_AGENT "true"}}node build/check-dsh-runtime.mjs --platform windows-{{.GOARCH}}{{else}}echo "DSH_AGENT={{.DSH_AGENT}}: skipping the DSH runtime check"{{end}}'
+      # 打好单文件载荷再进安装器；没有这一步 package-windows-installer.mjs 会退回
+      # 目录树模式，安装又变回逐文件写盘（慢的就是那一步）。
+      - '{{if eq .DSH_AGENT "true"}}node build/pack-dsh-payload.mjs --platform windows-{{.GOARCH}}{{else}}echo "DSH_AGENT={{.DSH_AGENT}}: no DSH payload to pack"{{end}}'
+      - node build/check-inference-runtime.mjs --platform windows-{{.GOARCH}}
+      - wails3 generate webview2bootstrapper -dir build/windows/installer
+      # makensis 经短路径 junction 打包随包 sidecar：仓库路径较长时 NSIS 的 File 会打不开
+      # 深层 node_modules（见 build/package-windows-installer.mjs）。DSH 现在只拷一个
+      # dsh-runtime.tar；没有载荷时该脚本自动回退到目录树模式。
+      - node build/package-windows-installer.mjs --arch {{.GOARCH}}
+
+  package:darwin:
+    summary: Package the macOS application bundle
+    deps:
+      - build
+    cmds:
+      # DSH 在 .app 里只以 Contents/Resources/dsh-payload/<platform>/dsh-runtime.tar 的形式
+      # 随包（bundle:darwin 整体 cp -R resources/，无需单独处理），由应用首启解压。
+      - node build/check-inference-runtime.mjs --root {{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/inference --platform {{if eq .GOARCH "universal"}}universal{{else}}darwin-{{.GOARCH}}{{end}}
+      - ditto -c -k --sequesterRsrc --keepParent {{.BIN_DIR}}/{{.APP_NAME}}.app {{.BIN_DIR}}/{{.APP_NAME}}-macos.zip
+
+  package:macos:
+    summary: Package the macOS release assets (DMG + PKG) through build/package-macos.sh
+    platforms: [darwin]
+    cmds:
+      # 发行用的 macOS 包一律走这个脚本：它同时管版本校验、ffmpeg、inference sidecar、
+      # 插件签名公钥、签名与公证，CI（.github/workflows/release-macos.yml）调的是同一份。
+      - bash build/package-macos.sh
+
+  publish:r2:check:
+    summary: Offline preview of the R2 release manifest (no network, no credentials)
+    cmds:
+      - node build/publish-r2.mjs --dry-run
+
+  publish:r2:
+    summary: Publish the installer and release manifest to Cloudflare R2 (runs locally instead of GitHub Actions)
+    vars:
+      # 凭据不进仓库：默认读工作区根的 .secrets/r2-download.env（R2_ACCOUNT_ID / R2_ACCESS_KEY_ID /
+      # R2_SECRET_ACCESS_KEY / 可选 R2_DOWNLOAD_BUCKET）。也可用环境变量或 R2_ENV_FILE=... 覆盖。
+      R2_ENV_FILE: '{{.R2_ENV_FILE | default "../.secrets/r2-download.env"}}'
+    cmds:
+      - node build/publish-r2.mjs --r2-env-file {{.R2_ENV_FILE}}
+
+  run:
+    summary: Run the built application
+    cmds:
+      - '{{.BIN_DIR}}/{{.APP_NAME}}{{exeExt}}'
+
+  frontend:dev:
+    summary: Run the Vite development server
+    dir: frontend
+    cmds:
+      # wails3 dev injects its selected port (default 9245 or -port override).
+      # Wails proxies to IPv4; localhost may bind only ::1 on Windows.
+      - pnpm dev --host 127.0.0.1 --port {{.WAILS_VITE_PORT | default 5173}} --strictPort

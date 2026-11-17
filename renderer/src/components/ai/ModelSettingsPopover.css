@@ -1,0 +1,94 @@
+.model-settings-popover {
+  /*
+   * 不要再写 position（尤其 fixed）：坐标现在由 Nova 的 Popover 外壳算，内容在
+   * `[data-radix-popper-content-wrapper]` 里跟着 wrapper 的 transform 走。旧的
+   * `position: fixed` 是自绘浮层时代的遗留，留着会让 floating-ui 量到 0 高度，
+   * `side="top"` 于是按锚点顶端摆放、整块掉到输入框下方被窗口裁掉。
+   */
+  z-index: 140;
+  box-sizing: border-box;
+  padding: 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--popover-foreground) 14%, transparent);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.model-settings-popover *, .model-settings-popover *::before { box-sizing: border-box; }
+.model-settings-popover svg { flex-shrink: 0; }
+.model-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+}
+.model-settings-row > span:not(.model-settings-value) { flex-shrink: 0; }
+/* 浮层里显示完整名称，但仍是单行：放不下由省略号收尾（`title` 挂着全名），不折行。 */
+.model-settings-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.model-settings-effort { padding: 6px 10px 4px; }
+/* 滑杆改用 Nova 的 Slider（Radix）：轨道 / 滑块样式随之由它自带的工具类负责，
+   这里只留外层的间距与刻度。 */
+.model-settings-ticks { display: flex; justify-content: space-between; gap: 2px; margin-top: 8px; }
+.model-settings-ticks button { display: flex; flex-direction: column; align-items: center; width: 44px; min-width: 0; padding: 0 0 3px; border-radius: 5px; color: var(--muted-foreground); font-size: 12px; }
+.model-settings-ticks button > span { width: 1px; height: 5px; margin-bottom: 5px; background: var(--border); }
+.model-settings-ticks button[data-filled] > span { background: var(--primary); }
+.model-settings-ticks button[aria-pressed="true"] { color: var(--primary); font-weight: 600; }
+.model-settings-note { margin: 8px 4px 4px; color: var(--muted-foreground); font-size: 12px; overflow-wrap: anywhere; }
+.model-settings-search { display: flex; align-items: center; gap: 8px; margin: 4px 4px 8px; padding: 0 9px; border: 1px solid var(--border); border-radius: 9px; color: var(--muted-foreground); }
+.model-settings-search input { min-width: 0; width: 100%; height: 36px; border: 0; background: transparent; color: var(--popover-foreground); font: inherit; }
+.model-settings-search input::placeholder { color: var(--muted-foreground); }
+.model-settings-provider {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  margin: 0;
+  padding: 7px 8px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.model-settings-provider > svg { transition: transform .15s ease; }
+.model-settings-provider[data-open] > svg { transform: rotate(90deg); }
+.model-settings-provider > span:first-of-type { min-width: 0; }
+.model-settings-provider[data-selected] { color: var(--popover-foreground); }
+.model-settings-count { margin-left: auto; padding: 0 6px; border-radius: 999px; background: var(--accent); font-size: 11px; font-variant-numeric: tabular-nums; }
+.model-settings-provider[data-open] + div .model-settings-option { padding-left: 27px; }
+.model-settings-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 8px 10px; border-radius: 9px; text-align: left; }
+.model-settings-option > span { min-width: 0; overflow-wrap: anywhere; }
+.model-settings-option[aria-pressed="true"] { background: var(--accent); }
+.model-settings-option > svg { color: var(--primary); }
+.model-settings-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 专家选项的第二行：一句话说明这个专家擅长什么。单行省略，不与名字抢高度。 */
+.model-settings-option-sub {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  line-height: 1.4;
+}
+/* 「更多」是这份短列表的出口（去智能体广场挑现成角色），和上面的选项分开一段：
+   加一条上边框 + 额外上外边距，视觉上收束成「列表结束，还有别的去处」。 */
+.model-settings-more {
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  color: var(--muted-foreground);
+}

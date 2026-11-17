@@ -1,0 +1,11 @@
+node_modules/
+renderer/dist/
+# backend-src 是 Go 后端源码 fork；只忽略它的构建产物与同步进来的前端静态资源
+backend-src/frontend/dist/
+backend-src/.tmp/
+backend/*.exe
+backend/bin/
+release/
+.tmp/
+*.log
+.DS_Store

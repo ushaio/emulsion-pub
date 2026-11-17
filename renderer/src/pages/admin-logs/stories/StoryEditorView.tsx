@@ -1,0 +1,296 @@
+'use client'
+
+import type { ReactNode } from 'react'
+import { hasEditorContent } from '@mo-gallery/api-client'
+import { EditorContentPrompt } from '@mo-gallery/milkdown/editor-content'
+import {
+  Calendar,
+  Check,
+} from 'lucide-react'
+import type { Dispatch, SetStateAction } from 'react'
+import type { PendingImage } from '@/components/admin/StoryPhotoPanel'
+import type { NarrativeMilkdownEditorHandle } from '@/components/NarrativeMilkdownEditor'
+import type { PhotoDto, StoryDto } from '@/lib/api/types'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { cn } from '@/lib/utils'
+import { usePreferences } from '@/store/preferences'
+import { NarrativeMilkdownEditor } from './constants'
+import type { UploadProgressState } from './types'
+import { EditorShell } from '@/pages/admin-logs/shared/EditorShell'
+import { isMilkdownStoryReady } from './utils'
+
+interface StoryEditorViewProps {
+  sidePanel?: ReactNode
+  token: string | null
+  currentStory: StoryDto
+  editorSessionId: string
+  editorRevision?: number
+  pendingImages: PendingImage[]
+  pendingCoverId: string | null
+  /** 待传项 id → 本地预览图（会话级，仅供占位卡渲染回显，不进文档） */
+  pendingPreviews?: Map<string, string>
+  saving: boolean
+  draftSaved: boolean
+  lastSavedAt: number | null
+  editorRef: React.RefObject<NarrativeMilkdownEditorHandle | null>
+  isImmersiveMode: boolean
+  setIsImmersiveMode: Dispatch<SetStateAction<boolean>>
+  listPaneCollapsed?: boolean
+  onToggleListPane?: () => void
+  useCustomDate: boolean
+  setUseCustomDate: Dispatch<SetStateAction<boolean>>
+  isPhotoPanelCollapsed: boolean
+  togglePhotoPanelCollapse: () => void
+  settingsCdnDomain?: string
+  isUploading: boolean
+  uploadProgress: UploadProgressState
+  isDraggingOver: boolean
+  draggedItemId: string | null
+  draggedItemType: 'photo' | 'pending' | null
+  dragOverItemId: string | null
+  openMenuPhotoId: string | null
+  openMenuPendingId: string | null
+  isAiTaskLocked: boolean
+  onAiTaskLockChange: (locked: boolean) => void
+
+  showPreview: () => void
+  /** 微信公众号效果预览 */
+  showWechatPreview: () => void
+
+  onClose: () => void
+  onSave: () => void
+  /** 未连接站点时禁用云端保存并给出提示（内容仍自动存本地草稿） */
+  saveTitle?: string
+  /** 远端只读浏览：隐藏发布开关与保存/发布动作，编辑器只读。 */
+  readOnly?: boolean
+  /** 发布本地文章到显式目标（本地优先）；未提供时不渲染发布按钮。 */
+  onPublish?: () => void
+  publishDisabled?: boolean
+  /**
+   * 真实的公开状态：编辑本地草稿时由宿主从 `remoteRefs` 求得（`isPublishedOn`），
+   * 只读浏览时用远端 DTO 的字段。缺省回退 `currentStory.isPublished`。
+   */
+  published?: boolean
+  onConvertToMilkdown: () => void
+  onPasteFiles: (files: File[]) => void
+  onOpenMaterialLibrary: () => void
+  onInsertPhotoMarkdown: (photo: PhotoDto) => void
+  onInsertGalleryMarkdown: (photoIds: string[]) => void
+  onOpenPasteUploadSettings: () => void
+  onRemovePhoto: (photoId: string) => void
+  onRemovePendingImage: (id: string) => void
+  onSetCover: (photoId: string) => void
+  onSetPendingCover: (id: string) => void
+  onSetPhotoDate: (takenAt: string) => void
+  onRetryFailedUploads: () => void
+  onPhotoPanelDragOver: (event: React.DragEvent) => void
+  onPhotoPanelDragLeave: (event: React.DragEvent) => void
+  onPhotoPanelDrop: (event: React.DragEvent) => void
+  onItemDragStart: (event: React.DragEvent, itemId: string, type: 'photo' | 'pending') => void
+  onItemDragEnd: (event: React.DragEvent) => void
+  onItemDragOver: (event: React.DragEvent, itemId: string) => void
+  onItemDragLeave: () => void
+  onItemDrop: (event: React.DragEvent, targetId: string, targetType: 'photo' | 'pending') => void
+  onOpenMenuPhoto: (photoId: string | null) => void
+  onOpenMenuPending: (pendingId: string | null) => void
+  t: (key: string) => string
+  notify: (message: string, type?: 'success' | 'error' | 'info') => void
+  setCurrentStory: Dispatch<SetStateAction<StoryDto | null>>
+}
+
+export function StoryEditorView({
+  sidePanel,
+  token,
+  currentStory,
+  editorSessionId,
+  editorRevision,
+  pendingImages,
+  pendingCoverId,
+  pendingPreviews,
+  saving,
+  draftSaved,
+  lastSavedAt,
+  editorRef,
+  isImmersiveMode,
+  setIsImmersiveMode,
+  listPaneCollapsed,
+  onToggleListPane,
+  useCustomDate,
+  setUseCustomDate,
+  isPhotoPanelCollapsed,
+  togglePhotoPanelCollapse,
+  settingsCdnDomain,
+  isUploading,
+  uploadProgress,
+  isDraggingOver,
+  draggedItemId,
+  draggedItemType,
+  dragOverItemId,
+  openMenuPhotoId,
+  openMenuPendingId,
+  isAiTaskLocked,
+  onAiTaskLockChange,
+  showPreview,
+  showWechatPreview,
+  onClose,
+  onSave,
+  saveTitle,
+  readOnly = false,
+  onPublish,
+  publishDisabled,
+  published,
+  onConvertToMilkdown,
+  onPasteFiles,
+  onOpenMaterialLibrary,
+  onInsertPhotoMarkdown,
+  onInsertGalleryMarkdown,
+  onOpenPasteUploadSettings,
+  onRemovePhoto,
+  onRemovePendingImage,
+  onSetCover,
+  onSetPendingCover,
+  onSetPhotoDate,
+  onRetryFailedUploads,
+  onPhotoPanelDragOver,
+  onPhotoPanelDragLeave,
+  onPhotoPanelDrop,
+  onItemDragStart,
+  onItemDragEnd,
+  onItemDragOver,
+  onItemDragLeave,
+  onItemDrop,
+  onOpenMenuPhoto,
+  onOpenMenuPending,
+  t,
+  notify,
+  setCurrentStory,
+}: StoryEditorViewProps) {
+  const materialCount = currentStory.photos?.length || 0
+  const language = usePreferences((state) => state.language)
+  const editorReady = isMilkdownStoryReady(currentStory)
+
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-hidden">
+      <EditorShell
+        title={currentStory.title || ''}
+        onTitleChange={(value) => setCurrentStory((prev) => (prev ? { ...prev, title: value } : prev))}
+        titlePlaceholder={t('story.title_placeholder')}
+        onClose={onClose}
+        disabled={isAiTaskLocked}
+        draftSaved={draftSaved}
+        lastSavedAt={lastSavedAt}
+        saving={saving}
+        isPublished={published ?? currentStory.isPublished}
+        publishedLabel={t('admin.published')}
+        draftLabel={t('admin.draft')}
+        readOnly={readOnly}
+        onSave={onSave}
+        saveDisabled={readOnly || saving || isUploading || !editorReady}
+        saveTitle={readOnly ? undefined : t('admin.save_local_hint')}
+        saveLabel={readOnly ? t('admin.save') : saving ? t('ui.saving') : isUploading ? t('admin.uploading') : t('admin.save_local')}
+        savingLabel={t('ui.saving')}
+        onPublish={onPublish}
+        publishDisabled={publishDisabled || saving || isUploading}
+        onPreview={showPreview}
+        onWechatPreview={showWechatPreview}
+        previewLabel={t('admin.preview')}
+        isImmersiveMode={isImmersiveMode}
+        onToggleImmersive={() => setIsImmersiveMode((prev) => !prev)}
+        immersiveLabel={t('ui.immersive')}
+        listPaneCollapsed={listPaneCollapsed}
+        onToggleListPane={onToggleListPane}
+        metaLeft={
+          <div className="flex items-center gap-2">
+            <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+            {useCustomDate ? (
+              <div className="flex items-center gap-1">
+                <Input
+                  type="datetime-local"
+                  value={new Date(currentStory.storyDate).toISOString().slice(0, 16)}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setCurrentStory((prev) =>
+                      prev
+                        ? { ...prev, storyDate: value ? new Date(value).toISOString() : new Date().toISOString() }
+                        : prev,
+                    )
+                  }}
+                  className="h-6 w-auto rounded border-border bg-background px-2 py-0 font-mono text-[10px] uppercase tracking-wide md:text-[10px]"
+                />
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={() => setUseCustomDate(false)}
+                  className="text-primary hover:bg-primary/10 hover:text-primary"
+                  title={t('common.confirm')}
+                  aria-label={t('common.confirm')}
+                >
+                  <Check className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="link"
+                size="xs"
+                disabled={isAiTaskLocked}
+                onClick={() => setUseCustomDate(true)}
+                className="h-auto px-0 font-mono text-[10px] uppercase tracking-wide text-muted-foreground hover:text-foreground"
+                title={t('admin.custom_date')}
+              >
+                {new Date(currentStory.storyDate).toLocaleString()}
+              </Button>
+            )}
+          </div>
+        }
+        metaRight={null}
+        t={t}
+      >
+<div className="relative flex min-h-0 flex-1 gap-0 overflow-hidden">
+          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]', isImmersiveMode && 'shadow-none')}>
+            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+              {editorReady ? <NarrativeMilkdownEditor
+                contentVersion={`${editorSessionId}-${editorRevision ?? 0}`}
+                ref={editorRef}
+                target={{ documentId: currentStory.id, documentKind: 'story' }}
+                value={currentStory.milkContent ?? ''}
+                placeholder={t('editor.placeholder')}
+                readOnly={readOnly}
+                onChange={(milkContent) => setCurrentStory((prev) => (prev?.id === currentStory.id && isMilkdownStoryReady(prev) ? { ...prev, milkContent } : prev))}
+                token={token}
+                photos={currentStory.photos}
+                cdnDomain={settingsCdnDomain}
+                pendingPreviews={pendingPreviews}
+                onPhotoUploaded={(photo) => setCurrentStory((prev) => prev?.id === currentStory.id && !prev.photos.some((entry) => entry.id === photo.id) ? { ...prev, photos: [...prev.photos, photo] } : prev)}
+                onPasteFiles={onPasteFiles}
+                toolbarAction={{
+                  label: isPhotoPanelCollapsed ? t('common.expand') : t('common.collapse'),
+                  onClick: togglePhotoPanelCollapse,
+                }}
+                className="overflow-hidden bg-background"
+                onBusyChange={onAiTaskLockChange}
+                onError={(error) => notify(error.message, 'error')}
+                statusBar={{
+                  materialCount,
+                  trailing: draftSaved ? (
+                    <span className="flex items-center gap-1 font-mono text-[10px] text-green-600 dark:text-green-400">
+                      <Check className="h-3 w-3" />
+                      {t('story.draft_saved')}
+                    </span>
+                  ) : null,
+                }}
+              /> : <EditorContentPrompt
+                language={language}
+                targetEditor="Milkdown"
+                sourceEditor="TipTap"
+                scenario={hasEditorContent(currentStory, 'milkdown') ? 'use-existing' : hasEditorContent(currentStory, 'tiptap') ? 'convert' : 'unavailable'}
+                onAction={onConvertToMilkdown}
+              />}
+            </div>
+          </div>
+          {sidePanel}
+        </div>
+      </EditorShell>
+    </div>
+  )
+}

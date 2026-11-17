@@ -1,0 +1,49 @@
+// Emulsion — Electron preload.
+// 只暴露一个极小的桥：window.__EMULSION__。渲染层的 electron-transport.ts 用它
+// 实现 Wails 的 setTransport()，从而让原样的前端 + bindings 跑在 Electron 里。
+const { contextBridge, ipcRenderer } = require('electron')
+
+function platformOf() {
+  const p = process.platform
+  return p === 'win32' ? 'windows' : p === 'darwin' ? 'darwin' : 'linux'
+}
+
+contextBridge.exposeInMainWorld('__EMULSION__', {
+  isElectron: true,
+  platform: platformOf(),
+  arch: process.arch,
+  /**
+   * object: Wails runtime object id (Call=0, Clipboard=1, Events=3, Dialog=5, Window=6, System=8, Browser=9, ...)
+   * method: 对 Call 来说是生成的数字方法 ID；其余对象是方法序号
+   */
+  call: (object, method, windowName, args) =>
+    ipcRenderer.invoke('emulsion:call', { object, method, windowName: windowName || '', args }),
+  /** 订阅后端推送的事件；返回取消订阅函数 */
+  onEvent: (cb) => {
+    const handler = (_e, payload) => {
+      try {
+        cb(payload)
+      } catch (err) {
+        console.error('[emulsion] event handler failed', err)
+      }
+    }
+    ipcRenderer.on('emulsion:event', handler)
+    return () => ipcRenderer.removeListener('emulsion:event', handler)
+  },
+  /**
+   * 原生弹层桥：把浮层做成独立原生窗口，由 OS 合成器画在内嵌 WebContentsView（平台网页）
+   * 之上。规范见 electron/native-popup.cjs。仅在 #/__native_popup__ 宿主与打开方用到。
+   */
+  popup: {
+    /** 打开一个原生弹层，resolve 为用户选择（菜单项 id）或 null（关闭/点外部）。 */
+    open: (spec) => ipcRenderer.invoke('emulsion:popup:open', spec),
+    /** 宿主启动时拉取本窗口的 spec。 */
+    getSpec: () => ipcRenderer.invoke('emulsion:popup:spec'),
+    /** 内容量好尺寸后上报，主进程据此 setBounds + show。 */
+    size: (size) => ipcRenderer.send('emulsion:popup:size', size),
+    /** 用户点选某项。 */
+    select: (value) => ipcRenderer.send('emulsion:popup:select', value),
+    /** 主动关闭（Esc / 点空白）。 */
+    close: () => ipcRenderer.send('emulsion:popup:close'),
+  },
+})

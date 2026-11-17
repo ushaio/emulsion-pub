@@ -1,0 +1,21 @@
+/*
+ * 生图参数浮层：外壳沿用 ModelSettingsPopover.css 的 .model-settings-popover / -row / -note，
+ * 这里只覆盖与「行内下拉」有关的差异。
+ */
+.parameters-popover {
+  /* 行内下拉是 absolute 面板，外壳一旦裁剪就再也看不到选项了（模型浮层用不到滚动，内容也不高）。 */
+  overflow: visible;
+}
+/* .model-settings-popover button 会把 SelectDropdown 触发器的边框抹平，这里还原。 */
+.parameters-popover .desktop-select-trigger {
+  border-width: 1px;
+  border-style: solid;
+}
+.parameters-popover .desktop-select-trigger:hover {
+  background: var(--accent);
+}
+.parameters-popover .model-settings-row > span {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}

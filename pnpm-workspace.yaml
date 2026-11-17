@@ -1,0 +1,14 @@
+packages:
+  - renderer
+  - packages/*
+
+# @mo-gallery/* 是本仓库 packages/* 下的 workspace 成员（源自 mo-gallery-shared，
+# 经 emulsion-desktop-v3 同步镜像而来）。桌面端为自包含工程，这里保留一份镜像。
+allowBuilds:
+  electron: true
+  esbuild: true
+  exifreader: true
+  sharp: true
+
+overrides:
+  prosemirror-model: 1.25.11

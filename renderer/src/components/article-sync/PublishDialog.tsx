@@ -1,0 +1,433 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { Link2, Loader2, UploadCloud } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { getDraftRecord } from '@/lib/db/client-db'
+import { getErrorMessage } from '@/lib/session/auth-errors'
+import { cn, formatRelativeTimeLabel } from '@/lib/utils'
+import {
+  PendingUploadsError,
+  PublishConflictError,
+  getRemoteRef,
+  hasLocalChangesOn,
+  hasPendingUploadsRunner,
+  pendingUploadIdsOf,
+  runPendingUploads,
+  type RemoteTarget,
+  type Visibility,
+} from '@/lib/article-sync/index'
+import { useArticleSync } from '@/store/article-sync'
+import { SyncDrawer } from './SyncDrawer'
+
+type VisibilityMap = Partial<Record<RemoteTarget, Visibility>>
+
+/**
+ * 发布方式：主平台 + 是否再对官网做「次」备份（每次发布临时选，不按文章记忆）。
+ *
+ * - `site`：只发个人站点（图片存站点）。
+ * - `site_mo_backup`：先发个人站点，再把文章备份到官网；正文复用站点上的完整图片链接，
+ *   官网不存图、photoIds 留空，只保存文章 id 供后续再同步。
+ * - `mo`：只发官网，图片上传到官网图床。
+ * - `both`：站点与官网各发一份、各自存图，互不影响。
+ *
+ * 「主/次」语义：主 = `site`（次 = 官网备份）；主 = `mo` 时次不可选（即只发官网）；
+ * 两者都 = 两边分别独立发。故：次 = 官网备份、两者都 都要求已连接自部署站点。
+ */
+type PublishPlatform = 'site' | 'site_mo_backup' | 'mo' | 'both'
+/** 官网那一份的图片来源：`site` = 复用自部署站点图（官网不存图）；`own` = 官网图床。 */
+type MoImageSource = 'own' | 'site'
+
+const PLATFORM_ORDER: PublishPlatform[] = ['site', 'site_mo_backup', 'mo', 'both']
+
+/** 某个发布方式要写哪些目标。 */
+const PLATFORM_TARGETS: Record<PublishPlatform, RemoteTarget[]> = {
+  site: ['site'],
+  site_mo_backup: ['site', 'mo'],
+  mo: ['mo'],
+  both: ['site', 'mo'],
+}
+
+/** 官网这一份的图片来源：只有「个人站点 + 官网备份」复用站点图，其余走官网图床。 */
+function moImageSourceOf(platform: PublishPlatform | null): MoImageSource {
+  return platform === 'site_mo_backup' ? 'site' : 'own'
+}
+
+/** 当前连接状态下能选哪些发布方式；缺哪个平台就把依赖它的方式去掉。 */
+function availablePlatforms(canSite: boolean, canMo: boolean): PublishPlatform[] {
+  return PLATFORM_ORDER.filter((platform) => {
+    const needsSite = platform !== 'mo'
+    const needsMo = platform === 'mo' || platform === 'site_mo_backup' || platform === 'both'
+    return (!needsSite || canSite) && (!needsMo || canMo)
+  })
+}
+
+/** 打开时的默认方式：按已发布过的目标推断，一个都没发过时默认「站点 + 官网备份」。 */
+function defaultPlatform(
+  draft: Record<string, unknown> | null,
+  canSite: boolean,
+  canMo: boolean,
+): PublishPlatform | null {
+  const platforms = availablePlatforms(canSite, canMo)
+  if (platforms.length === 0) return null
+  if (!(canSite && canMo)) return platforms[0]
+  const siteRef = getRemoteRef(draft, 'site')
+  const moRef = getRemoteRef(draft, 'mo')
+  if (siteRef && moRef) return 'both'
+  if (siteRef) return 'site'
+  if (moRef) return 'mo'
+  return 'site_mo_backup'
+}
+
+/**
+ * 发布确认弹窗：先选**发布方式**（主 / 次 / 两者都），再按该方式涉及的平台逐个设置可见性，
+ * 然后依次发布。发布是唯一产生远端写的动作；编辑期不写远端。
+ *
+ * - 可见性默认取该目标上次发布时的 `isPublished`（没发布过默认公开），避免把一篇「不可见」
+ *   的文章重发时误设成公开。
+ * - 「次 = 官网备份」「两者都」都要求已连接自部署站点：未连接时这两种方式不出现在选项里。
+ * - 正文里还有未上传占位图、且编辑器注册了补传入口时，主按钮直接变成「上传 N 张图并发布」；
+ *   预判不到（或草稿变了）时仍由 `PendingUploadsError` 兜底。
+ * - 某个目标命中冲突门禁（`PublishConflictError`）只影响它自己：交给调用方打开冲突面板，
+ *   其余目标照常发布。
+ */
+export function PublishDialog({
+  isOpen,
+  draftKey,
+  availableTargets,
+  onClose,
+  onConflict,
+  onOpenConnect,
+  t,
+}: {
+  isOpen: boolean
+  draftKey: string | null
+  availableTargets: RemoteTarget[]
+  onClose: () => void
+  onConflict: (key: string, target: RemoteTarget) => void
+  /** 没有可用目标时的「去连接」入口；缺省则只显示提示文字。 */
+  onOpenConnect?: () => void
+  t: (key: string) => string
+}) {
+  const publishDraft = useArticleSync((state) => state.publishDraft)
+  const publishBusy = useArticleSync((state) => state.publishBusy)
+  const publishProgress = useArticleSync((state) => state.publishProgress)
+  /** 打开时读到的本地草稿（取每目标基线、预判待传图片）。 */
+  const [record, setRecord] = useState<Record<string, unknown> | null>(null)
+  /** 本次发布方式（主 / 次 / 两者都）；每次打开按已发布状态给默认值。 */
+  const [platform, setPlatform] = useState<PublishPlatform | null>(null)
+  const [visibilityByTarget, setVisibilityByTarget] = useState<VisibilityMap>({})
+  /** 兜底：发布时才发现的待传占位图数量（非 null = 主按钮切到「上传并发布」）。 */
+  const [fallbackPendingCount, setFallbackPendingCount] = useState<number | null>(null)
+  /** 依次发布时，当前正在发的那个目标。 */
+  const [activeTarget, setActiveTarget] = useState<RemoteTarget | null>(null)
+
+  const busy = publishBusy || activeTarget !== null
+  const canSite = availableTargets.includes('site')
+  const canMo = availableTargets.includes('mo')
+  const targetLabel = (target: RemoteTarget) =>
+    target === 'mo' ? t('admin.articleSync.target_mo') : t('admin.articleSync.target_site')
+
+  // 打开 / 换文章时重读草稿并按基线重算默认值；上一次的提问与选择一并丢掉。
+  useEffect(() => {
+    setFallbackPendingCount(null)
+    if (!isOpen || !draftKey) {
+      setRecord(null)
+      setPlatform(null)
+      return
+    }
+    let cancelled = false
+    void getDraftRecord(draftKey)
+      .then((loaded) => {
+        if (cancelled) return
+        const draft = loaded ?? null
+        setRecord(draft)
+        const visibility: VisibilityMap = {}
+        for (const target of availableTargets) {
+          const ref = getRemoteRef(draft, target)
+          visibility[target] = ref && !ref.isPublished ? 'draft' : 'public'
+        }
+        setVisibilityByTarget(visibility)
+        setPlatform(defaultPlatform(draft, canSite, canMo))
+      })
+      .catch((error) => {
+        if (!cancelled) toast.error(getErrorMessage(error))
+      })
+    return () => {
+      cancelled = true
+    }
+    // canSite / canMo 由 availableTargets 派生，已在依赖里。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [availableTargets, draftKey, isOpen])
+
+  /** 打开时就能预判的待传占位图数量（需要编辑器注册了补传入口才有意义）。 */
+  const pendingCount = useMemo(() => {
+    if (fallbackPendingCount !== null) return fallbackPendingCount
+    if (!draftKey || !record || !hasPendingUploadsRunner(draftKey)) return 0
+    return pendingUploadIdsOf(record).length
+  }, [draftKey, fallbackPendingCount, record])
+
+  /** 当前可选的发布方式（按连接状态过滤）。 */
+  const platforms = useMemo(() => availablePlatforms(canSite, canMo), [canSite, canMo])
+
+  /** 当前发布方式要写、且当前确实可用的目标（保序）。 */
+  const platformTargets = useMemo<RemoteTarget[]>(() => {
+    if (!platform) return []
+    return PLATFORM_TARGETS[platform].filter((target) => availableTargets.includes(target))
+  }, [availableTargets, platform])
+
+  const close = () => {
+    if (busy) return
+    onClose()
+  }
+
+  /**
+   * 发布一个目标并把结果汇报给 toast（`toastId` 给定时复用那条常驻 toast）。
+   * 返回 `'pending'` 表示被待传占位图拦下且可以就地补传 —— 交给调用方决定是否转去上传。
+   */
+  const publishOne = async (
+    key: string,
+    target: RemoteTarget,
+    moImageSource: MoImageSource,
+    toastId?: string | number,
+  ): Promise<'ok' | 'conflict' | 'pending' | 'error'> => {
+    const mode = visibilityByTarget[target] ?? 'public'
+    const unsubscribe = toastId === undefined
+      ? () => undefined
+      : useArticleSync.subscribe((state) => {
+          const progress = state.publishProgress
+          if (!progress || progress.total <= 0) return
+          toast.loading(
+            t('admin.articleSync.uploading').replace('{done}', String(progress.done)).replace('{total}', String(progress.total)),
+            { id: toastId },
+          )
+        })
+    setActiveTarget(target)
+    try {
+      await publishDraft(key, {
+        target,
+        visibility: mode,
+        moImageSource: target === 'mo' ? moImageSource : undefined,
+      })
+      toast.success(t('admin.articleSync.publish_success').replace('{target}', targetLabel(target)), toastId === undefined ? undefined : { id: toastId })
+      return 'ok'
+    } catch (error) {
+      // 冲突交给冲突面板处理，别留一条转不完的 toast。
+      if (error instanceof PublishConflictError) {
+        if (toastId !== undefined) toast.dismiss(toastId)
+        onConflict(key, target)
+        return 'conflict'
+      }
+      if (error instanceof PendingUploadsError && hasPendingUploadsRunner(key)) {
+        if (toastId !== undefined) toast.dismiss(toastId)
+        setFallbackPendingCount(error.uploadIds.length)
+        return 'pending'
+      }
+      const message = `${targetLabel(target)}：${getErrorMessage(error)}`
+      if (toastId === undefined) toast.error(message)
+      else toast.error(message, { id: toastId })
+      return 'error'
+    } finally {
+      unsubscribe()
+      setActiveTarget(null)
+    }
+  }
+
+  const handlePublish = async () => {
+    if (!draftKey || platformTargets.length === 0 || !platform) return
+    const key = draftKey
+    const moImageSource = moImageSourceOf(platform)
+    for (const target of platformTargets) {
+      const outcome = await publishOne(key, target, moImageSource)
+      // 待传占位图对每个目标都一样：停下来让弹窗换成「上传并发布」，其余目标一起等。
+      if (outcome === 'pending') return
+    }
+    // 成功 / 冲突 / 失败都已各自 toast（冲突另开冲突面板），弹窗收起。
+    onClose()
+  }
+
+  /**
+   * 把正文里的占位图传完，再就着同一份方式 / 可见性依次发布。
+   *
+   * 这里立刻收起弹窗：上传可能持续很久，一个挡在编辑器前的模态最碍事 —— 逐项进度本来
+   * 就在编辑器的素材库面板里（见 lib/article-sync/pending-uploads.ts 的说明），整体进度
+   * 与结果交给一条常驻 toast，于是用户能一边等着一边继续看正文。
+   */
+  const handleUploadAndPublish = async () => {
+    if (!draftKey || platformTargets.length === 0 || !platform) return
+    const key = draftKey
+    const targets = platformTargets
+    const moImageSource = moImageSourceOf(platform)
+    const count = pendingCount
+    setFallbackPendingCount(null)
+    onClose()
+    const toastId = toast.loading(t('admin.articleSync.uploading_pending_images').replace('{count}', String(count)))
+    try {
+      const allUploaded = await runPendingUploads(key)
+      if (!allUploaded) {
+        toast.error(t('admin.articleSync.pending_uploads_failed'), { id: toastId })
+        return
+      }
+      toast.dismiss(toastId)
+      for (const target of targets) {
+        await publishOne(key, target, moImageSource, toast.loading(t('admin.articleSync.publishing')))
+      }
+    } catch (error) {
+      toast.error(getErrorMessage(error), { id: toastId })
+    }
+  }
+
+  const uploadFirst = pendingCount > 0 && !!draftKey && hasPendingUploadsRunner(draftKey)
+  const noTargets = availableTargets.length === 0
+
+  const statusOf = (target: RemoteTarget): string => {
+    const ref = getRemoteRef(record, target)
+    if (!ref) return t('admin.articleSync.target_unpublished')
+    const parts = [ref.isPublished ? t('admin.articleSync.target_published') : t('admin.articleSync.target_invisible')]
+    if (ref.syncedAt > 0) parts.push(formatRelativeTimeLabel(ref.syncedAt, t))
+    if (hasLocalChangesOn(record, target)) parts.push(t('admin.articleSync.local_modified'))
+    return parts.join(' · ')
+  }
+
+  return (
+    <SyncDrawer
+      isOpen={isOpen && !!draftKey}
+      title={t('admin.articleSync.publish_title')}
+      onClose={close}
+      closeLabel={t('common.close')}
+      anchorSelector="[data-publish-region]"
+      footer={
+        <>
+          <Button onClick={close} disabled={busy} variant="outline" size="sm">
+            {t('common.cancel')}
+          </Button>
+          {noTargets ? null : (
+            <Button
+              onClick={() => void (uploadFirst ? handleUploadAndPublish() : handlePublish())}
+              disabled={busy || !draftKey || platformTargets.length === 0}
+              variant="default"
+              size="sm"
+            >
+              {busy ? <Loader2 className="animate-spin" /> : <UploadCloud />}
+              {busy
+                ? t('admin.articleSync.publishing')
+                : uploadFirst
+                  ? t('admin.articleSync.upload_n_and_publish').replace('{count}', String(pendingCount))
+                  : t('admin.articleSync.publish')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <p className="mb-4 text-xs leading-5 text-muted-foreground">
+        {t('admin.articleSync.publish_hint')}
+      </p>
+
+      {noTargets ? (
+        <div className="flex flex-col items-start gap-3 rounded-md border border-border px-3 py-3 text-xs text-muted-foreground">
+          <p>{t('admin.articleSync.publish_needs_connection')}</p>
+          {onOpenConnect ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                onClose()
+                onOpenConnect()
+              }}
+            >
+              <Link2 />
+              {t('admin.articleSync.connect_target')}
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-5">
+          <div className="flex flex-col gap-2">
+            <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
+              {t('admin.articleSync.platform')}
+            </span>
+            <div className="flex flex-col gap-2">
+              {platforms.map((option) => {
+                const active = platform === option
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setPlatform(option)}
+                    className={cn(
+                      'flex flex-col items-start gap-0.5 rounded-md border px-3 py-2.5 text-left transition-colors',
+                      active ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40',
+                      busy && 'cursor-not-allowed opacity-60',
+                    )}
+                  >
+                    <span className="text-xs font-medium">{t(`admin.articleSync.platform_${option}`)}</span>
+                    <span className="text-label-sm leading-4 text-muted-foreground">
+                      {t(`admin.articleSync.platform_${option}_hint`)}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          {platformTargets.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
+                {t('admin.articleSync.visibility')}
+              </span>
+              <ul className="flex flex-col gap-2">
+                {platformTargets.map((target) => (
+                  <li key={target} className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5">
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="flex items-center gap-1.5 text-xs font-medium">
+                        {targetLabel(target)}
+                        {activeTarget === target ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : null}
+                      </span>
+                      <span className="truncate text-label-sm text-muted-foreground">{statusOf(target)}</span>
+                    </div>
+                    <Select
+                      value={visibilityByTarget[target] ?? 'public'}
+                      disabled={busy}
+                      onValueChange={(value) =>
+                        setVisibilityByTarget((prev) => ({ ...prev, [target]: value as Visibility }))
+                      }
+                    >
+                      <SelectTrigger size="sm" className="w-28 shrink-0 text-xs" aria-label={`${targetLabel(target)} · ${t('admin.articleSync.visibility')}`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent
+                        /* 抽屉（SheetContent）是 z-[130]，比原语里 SelectContent 的 z-50 高一层：
+                           不提这一档，下拉面板会被抽屉本体盖住 —— 看着像「点了没反应」。 */
+                        className="z-[140]"
+                      >
+                        <SelectItem value="public">{t('admin.articleSync.vis_public')}</SelectItem>
+                        <SelectItem value="draft">{t('admin.articleSync.vis_draft')}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {uploadFirst ? (
+            <p className="rounded-md border border-border px-3 py-2 text-xs leading-5 text-foreground">
+              {t('admin.articleSync.pending_uploads_hint').replace('{count}', String(pendingCount))}
+            </p>
+          ) : null}
+
+          {publishProgress ? (
+            <p className="font-mono text-label-sm text-muted-foreground">
+              {t('admin.articleSync.uploading')
+                .replace('{done}', String(publishProgress.done))
+                .replace('{total}', String(publishProgress.total))}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </SyncDrawer>
+  )
+}

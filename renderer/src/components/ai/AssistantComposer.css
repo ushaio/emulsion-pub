@@ -1,0 +1,131 @@
+.assistant-composer { color: var(--popover-foreground); min-width: 0; }
+.assistant-composer-card {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--popover);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.assistant-composer[data-dragging] .assistant-composer-card {
+  border-color: var(--ring);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);
+}
+.assistant-composer :is(a, select):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+.assistant-composer-input {
+  min-height: 56px;
+  max-height: min(200px, 28dvh);
+  overflow-y: auto;
+  color: var(--popover-foreground);
+  caret-color: var(--primary);
+  scrollbar-width: thin;
+  outline: none;
+  border-radius: 4px;
+  /* 纯文本语义：文本节点里的 \n 就是换行，标签在内的行内元素跟着文字一起折行 */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-composer-input[contenteditable="false"] { opacity: .5; }
+/* 占位提示是伪元素：真节点会被 Chromium 当成能落光标的地方，点上去打字打不出来。
+   它排在全部子节点之后，所以有技能标签时正好接在标签右边。 */
+.assistant-composer-input[data-composer-placeholder-text]::after {
+  content: attr(data-composer-placeholder-text);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.assistant-composer-quote { background: var(--accent); color: var(--muted-foreground); border-left: 2px solid var(--muted-foreground); }
+.assistant-composer :is(.assistant-composer-draft, .assistant-composer-attachment) { border-color: var(--border); }
+/* 选中的官方技能是正文里的一个原子节点（`contenteditable="false"`）：夹在字与字之间，
+   跟着段落一起折行。它不占文本位置 —— 读出来的字就是用户写下的字，提示词只在发送时拼。 */
+.assistant-composer-skill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 18rem;
+  height: 20px;
+  margin: 0 2px;
+  padding: 0 2px 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--popover-foreground);
+  font-size: 12px;
+  line-height: 1;
+  vertical-align: middle;
+  user-select: none;
+  white-space: nowrap;
+}
+/* 星标用 mask 画：这棵 DOM 是命令式建的，往里塞 SVG 反倒更难维护。 */
+.assistant-composer-skill::before {
+  content: '';
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  background: var(--primary);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.assistant-composer-skill__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-composer-skill__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+.assistant-composer-skill__remove:not(:disabled):hover { background: var(--popover); color: var(--popover-foreground); }
+/* 命令式文本（`/skill`、`@mcp:id`、`@文章:标题`）画成标签：和技能标签一样是
+   `contenteditable="false"` 的原子节点，区别是它贡献自己那串原文。主色淡底 + 主色字，
+   一眼能和普通文字分开；`box-decoration-break: clone` 让它在折行时两段都留住圆角。 */
+.assistant-composer-mention-token {
+  display: inline;
+  margin: 0 1px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+  font-weight: 500;
+  user-select: none;
+  white-space: nowrap;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.assistant-composer-mentions {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 50;
+  width: min(28rem, 100%);
+  max-height: min(16rem, 35dvh);
+  overflow-y: auto;
+  margin-bottom: 8px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--popover-foreground) 10%, transparent);
+}
+.assistant-composer-mention { display: block; width: 100%; min-width: 0; border-radius: 8px; padding: 10px; text-align: left; font-size: 13px; }
+.assistant-composer-mention[aria-selected="true"] { background: var(--accent); }
+@media (prefers-reduced-motion: reduce) {
+  .assistant-composer *, .assistant-composer-card { transition: none; }
+}
+.assistant-composer-commands {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  z-index: 50;
+  width: min(28rem, 100%);
+  max-height: min(14rem, 32dvh);
+  overflow-y: auto;
+  margin-bottom: 8px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover);
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--popover-foreground) 10%, transparent);
+}

@@ -1,0 +1,419 @@
+# Codemagic CI/CD —— macOS 安装包（DMG）备用构建通道
+#
+# 为什么有这份配置：GitHub Actions 的 macOS 额度有限（私有仓库 2000 分钟/月，macOS 按 10× 计费），
+# 命中配额时整条发布链路就卡住。Codemagic 的个人免费档每月给 500 分钟 macOS M2 额度，
+# 作为备胎在这里出一份 macOS DMG。
+#
+# 本文件只负责「出 DMG」：构建动作全部交给仓库里已有的 build/package-macos.sh
+# （与 .github/workflows/release-macos.yml 用的是同一份脚本），所以两种 CI 出的包内容一致。
+# PKG 打包已注掉：传给脚本的是 --dmg-only（只出 DMG，连 pkgbuild 都不跑）；要回到 PKG 就把
+# 这个开关删掉。不出 Windows。
+#
+# ---------------------------------------------------------------------------
+# 两条 workflow 的分工（改这份文件前先读这段）
+# ---------------------------------------------------------------------------
+# macos-pkg            **只出包，永不发版**。push master / 打 release tag 会自动跑，也能手动点。
+#                      产物只进构建页的 artifacts（.dmg 不在 Codemagic 的 artifact 白名单里，
+#                      会被打包成 {project}_{version}_artifacts.zip）。它**没有任何 publishing
+#                      步骤**，所以无论怎么点都碰不到 R2 与 GitHub Release。
+# macos-pkg-release    **发版**。只能手动 / API 启动——它没有 triggering 段，官方文档原文：
+#                      "If no events are defined, you can start builds only manually."
+#                      （docs.codemagic.io/yaml-running-builds/starting-builds-automatically/）
+#                      启动后第一步先校验 **R2** 凭据（缺了立刻失败，不白跑十几分钟）；签名/公证
+#                      凭据**可选**：六个都给就出已签名 + 已公证的包，一个都没给就出未签名包
+#                      （日志里打一段醒目警告后继续发布，用户从官网/R2 下载会被 Gatekeeper 拦），
+#                      只给了一部分则按配置笔误直接失败。随后把 DMG 补进该版本已存在的
+#                      GitHub Release（配了 GITHUB_TOKEN 才做），并 --merge 进 R2 的
+#                      releases/latest.json。
+# 两条 workflow 的「装 Go / 装 pnpm+wails / 出校验值」步骤**逐字相同**，改一处必须同步另一处；
+# 差别只有：怎么触发、打包时的签名口径（只出包那条「有凭据就必须签上」，发版那条允许未签名）、
+# 有没有 publishing。
+#
+# ---------------------------------------------------------------------------
+# 接入步骤
+# ---------------------------------------------------------------------------
+# 1. Codemagic 里 Add application → 选 GitHub 仓库 ushaio/emulsion-desktop-v3，
+#    构建配置选「codemagic.yaml in repository」。
+# 2. **只出包不需要任何后台变量**：插件信任公钥是公开信息（编译期用 ldflags 嵌进发行包），
+#    已直接写在下面 environment.vars 里。Codemagic 只要求「在后台创建的变量」必须归属某个组
+#    （这就是 Group is required 的由来），而 environment.vars 不受此限制——官方文档把它定义为
+#    "workflow specific public environment variables"。
+# 3. 签名 + 公证是**可选加强项**：想让用户双击就能装，才需要建这些凭据。它们是真机密，所以要
+#    建变量组 macos_signing：在 Application settings → Environment variables 新建该组，放进
+#    「签名与公证」注释里列出的六个变量，然后把要签名的 workflow 的 environment.groups 那一处
+#    取消注释（只出包那条是连 `groups:` 键名一起注释的，要**两行一起**打开：只留键而底下全是注释
+#    会被解析成 null，Codemagic 直接以 `none is not an allowed value` 拒收整份配置）。
+#    **不建也能发版**：macos-pkg-release 在没有任何签名凭据时出未签名 DMG 并继续发布，代价是用户
+#    从浏览器下载后 macOS 会报「Emulsion 已损坏，无法打开」——未签名 + 未公证是最硬的那一档，
+#    **右键「打开」无效**，只能去掉隔离属性（xattr -dr com.apple.quarantine）或改走官网的
+#    curl 命令安装；只给一部分凭据则视为配置笔误，直接失败。只出包那条同理——打开它只是让产物
+#    也带上签名与公证（不发布）。
+# 4. 要让发版通道**把包发到 R2 更新通道**，再建一个组 r2_publish（3 个变量：
+#    R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY，取值与 GitHub 侧
+#    release-macos.yml 用的那份一致）。只有 macos-pkg-release 引用它。
+#    **顺序很重要**：R2 上的 releases/latest.json 是三个平台共用的一份，macOS 只能往
+#    「已经存在的同一个 tag」上合并。新版本必须由 Windows 主流程（.github/workflows/
+#    release.yml 的 windows-release job）先把清单推到 vX.Y.Z，之后这里才能跟发；远端停在
+#    别的 tag 而又没给 --force-manifest 时脚本失败关闭（不污染清单），此时重跑一次即可。
+# 5. GitHub Release 那一半是可选的：配了 GITHUB_TOKEN 才会把 DMG 补进该版本的 Release，
+#    没配就只发 R2（消息里会明说）。
+#    注意这条通道出的是 **.dmg**，而桌面端的应用内更新目前只认 **.pkg**
+#    （services/updater.go 的资产选择表）——所以经这里发出去的 DMG 还不会被「检查更新」选中，
+#    要么给那张表补上 .dmg 规则，要么这个通道只当手动下载用。
+#
+# 版本以 RELEASE.md 为准：要发新版本，先改 RELEASE.md 顶部那条 `## vX.Y.Z` 并同步各版本文件
+# （package-macos.sh 会调 build/release-metadata.mjs 逐一校验），否则只会重打当前版本。
+
+workflows:
+  # ---------------------------------------------------------------------------
+  # ① 只出包：保留原 workflow id（Codemagic 里已关联的应用按 id 找 workflow，改 id 会让它失联）。
+  # ---------------------------------------------------------------------------
+  macos-pkg:
+    name: macOS DMG (arm64) · 只出包
+
+    # mac_mini_m2 是个人免费档包含的机器（Apple Silicon）；mac_mini_m4 需要开通计费。
+    # 仓库的 macOS 目标本身就是 arm64（--arch 必须与本机架构一致），所以 M2 刚好合适。
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      # **临时**钉住 Xcode 26.5：不写这一行时用的是默认镜像的 Xcode 26.6，而 2026-10-08
+      # 官方支持回复称 26.6 的机器池正被大量并发构建挤爆（对应 build 6ac78e54546ce6236cec885d
+      # 长时间停在 queued），并建议先改用 26.5 / 26.4 那批空闲机器。
+      # 26.5 镜像同样是 Mac mini M2 8-Core/12GB、Xcode 26.5 (17F42)
+      # （见 docs.codemagic.io/specs-macos/xcode-26-5），与 26.6 只差一个小版本，出包内容一致。
+      # 等 26.6 池恢复后删掉这一行即可回到默认镜像。
+      xcode: 26.5
+
+      # Node 24：runtime/inference 的原生依赖（onnxruntime-node）按 Node 22+ ABI 安装，
+      # 与 GitHub 侧 macOS 工作流保持同一大版本。
+      node: 24
+
+      # 只出包这条**不需要任何组**：不碰 R2、不碰 GitHub Release。想让它的产物也带上签名与公证
+      # （但仍不发布），就建好 macos_signing 之后把下面**两行一起**取消注释。
+      # 没建好之前必须连 `groups:` 键名一起注释掉：只留键、底下全是注释会被解析成 null，
+      # Codemagic 的配置校验直接拒绝整个文件——
+      #   1 validation error in codemagic.yaml:
+      #   macos-pkg -> environment -> groups
+      #     none is not an allowed value
+      # （2026-10-08 实测；想引用一个不存在的组会怎样则没有官方文档，别拿构建去试。）
+      # groups:
+      #   - macos_signing   # 签名 + 公证凭据（这个组还没建，先别打开）
+
+      vars:
+        # 插件信任公钥（Ed25519 公钥，非私钥；与 .github/workflows 里的
+        # PLUGIN_SIGNING_PUBLIC_KEY secret 同值）。用块标量保留换行，脚本按 PEM 解析。
+        PLUGIN_SIGNING_PUBLIC_KEY: |
+          -----BEGIN PUBLIC KEY-----
+          MCowBQYDK2VwAyEAYCJklKQnDT/r0t0QVWMFDFe2T5JXnPH7iIXy28M7ycA=
+          -----END PUBLIC KEY-----
+        # 旧信任公钥：**有意不设**——Codemagic 不允许空字符串变量（空值会被判成
+        # "value is not a valid integer/float/boolean" 之类的 4 条错误），而 build/package-macos.sh
+        # 用的是 ${PLUGIN_SIGNING_LEGACY_PUBLIC_KEY:-}，未设置时按空处理并只 warn，所以不写即可。
+        # 将来确实要信任一批旧公钥签名的插件时，按上面同样的块标量格式补上这个键。
+
+        # Go 不在 Codemagic 的 environment 可定制列表里（只有 flutter/xcode/ubuntu/cocoapods/
+        # node/npm/ndk/java/ruby），所以下面自己装。版本与官方 SHA-256 一起钉死。
+        GO_VERSION: "1.26.10"
+        GO_SHA256: "0b5183492292ada170f9b561a834863808dd02edba599e4ad0e89899330020b3"
+        # 与 .github/workflows/release-macos.yml 里的 pnpm/Node 大版本保持一致。
+        PNPM_VERSION: "11.0.2"
+
+    cache:
+      cache_paths:
+        - $HOME/Library/pnpm
+        - $HOME/go/pkg/mod
+        - $CM_BUILD_DIR/node_modules
+        - $CM_BUILD_DIR/frontend/node_modules
+
+    triggering:
+      events:
+        - push
+        - tag
+      branch_patterns:
+        - pattern: master
+          include: true
+          source: true
+      tag_patterns:
+        # 发布 tag（v0.8.5 / v0.8.5.1）都会自动跑一次，顺便当发布包的校验。
+        - pattern: 'v*'
+          include: true
+      cancel_previous_builds: true
+
+    scripts:
+      - name: Install Go (pinned + SHA-256 verified)
+        script: |
+          set -euo pipefail
+          # 装到标准位置并把可执行文件软链进 /usr/local/bin（默认在 PATH 上），
+          # 这样后面每个 script 步骤都不必再手动 export PATH。
+          # 归档放 $HOME（不进工作区，避免污染 pnpm 的工作区扫描）。
+          archive="$HOME/go-download.tar.gz"
+          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz" -o "$archive"
+          echo "${GO_SHA256}  $archive" | shasum -a 256 -c -
+          sudo rm -rf /usr/local/go
+          sudo tar -C /usr/local -xzf "$archive"
+          rm -f "$archive"
+          sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+          sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+          go version
+
+      - name: Install pnpm and Wails v3 CLI
+        script: |
+          set -euo pipefail
+          # 镜像里已经自带 pnpm（corepack 的 shim 放在 /usr/local/bin/pnpm，不归 npm 管），
+          # 直接 `npm i -g pnpm` 会因为「文件已存在」报 EEXIST 挂掉（2026-10-08 那次构建就死在这）。
+          # 所以先看现成的是不是我们要的版本：是就直接用，不是才清掉旧 bin 重新装。
+          if command -v pnpm >/dev/null 2>&1 && [ "$(pnpm --version)" = "$PNPM_VERSION" ]; then
+            echo "pnpm $(pnpm --version) 已由镜像预装，跳过安装"
+          else
+            sudo rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/pnpm.cmd /usr/local/bin/pnpx.cmd
+            npm install -g "pnpm@${PNPM_VERSION}"
+          fi
+          # go install 落在 $HOME/go/bin，不在默认 PATH 上：软链进 /usr/local/bin。
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          sudo ln -sf "$HOME/go/bin/wails3" /usr/local/bin/wails3
+          pnpm --version
+          wails3 task -version
+          # 签名与打包要用到的 macOS 工具：codesign / pkgbuild / notarytool 由 Xcode 提供，
+          # hdiutil / ditto / sips / iconutil 是系统自带（出 DMG 必用 hdiutil）。
+          for tool in codesign pkgbuild xcrun hdiutil ditto sips iconutil; do
+            command -v "$tool" >/dev/null || { echo "缺少 $tool：请确认构建机器装了完整 Xcode"; exit 1; }
+          done
+          xcode-select -p
+
+      - name: Build macOS DMG
+        script: |
+          set -euo pipefail
+          # --dmg-only：只出 DMG，PKG 打包整段注掉（不跑 pkgbuild，也少一次公证提交）。
+          # 未签名也能跑通：只有真给了签名+公证凭据时才要求失败关闭（发布用另一条 workflow）。
+          args=(--arch arm64 --output-dir release-assets --dmg-only)
+          if [ -n "${MACOS_CERTIFICATE_P12_BASE64:-}" ] && [ -n "${APPLE_ID:-}" ]; then
+            args+=(--require-signing)
+            echo "==> 检测到 Apple 签名/公证凭据：产出已签名并公证的 DMG。"
+          else
+            echo "==> 未检测到 Apple 签名/公证凭据：产出未签名 DMG（仅供本地验证；要发布请用 macos-pkg-release）。"
+          fi
+          bash build/package-macos.sh "${args[@]}"
+
+      - name: Checksums and build summary
+        script: |
+          set -euo pipefail
+          ls -lh release-assets
+          # 校验值单独出一份文件，方便下载页与用户核对（publish-r2.mjs 用的也是 sha256）。
+          (cd release-assets && shasum -a 256 ./*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # 结果直接打进构建日志：不依赖任何未经文档确认的「构建摘要文件」变量。
+          echo ""
+          echo "==> 产物（本次构建的 artifacts 里可下载）："
+          ls -lh release-assets/*.dmg release-assets/SHA256SUMS.txt
+
+    # 注意：`.dmg` 不在 Codemagic「单独列为 artifact」的扩展名白名单里（白名单只有 apk/aab/aar/ipa/
+    # app/pkg/zip/jar/xarchive/dSYM.zip/mapping.txt/flutter_drive.log），其余产物会被打进一个
+    # `{project-name}_{version}_artifacts.zip`。所以构建页上拿到的是压缩包，DMG 与 SHA256SUMS.txt
+    # 都在里面——比原来 .pkg 直接单独列出多一步解压。只影响「在 Codemagic 页面手动取包」；
+    # 发到 R2 / GitHub Release 的仍然是 DMG 原件。
+    artifacts:
+      - release-assets/*.dmg
+      - release-assets/SHA256SUMS.txt
+
+  # ---------------------------------------------------------------------------
+  # ② 发版：只能手动 / API 启动（没有 triggering 段）。启动即代表「我要发这一版」。
+  # ---------------------------------------------------------------------------
+  macos-pkg-release:
+    name: macOS DMG (arm64) · 发版（R2 + GitHub Release）
+
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      xcode: 26.5
+      node: 24
+
+      # 发版必须有真凭据的是 R2 上传（r2_publish，已建好）。签名/公证（macos_signing）是**可选**的：
+      # 打开就有签名 + 公证，不打开就出未签名包（第一步会打印醒目警告，发布照常进行）。
+      groups:
+        # - macos_signing   # 签名 + 公证凭据（可选；建好并打开后产物才会被签名 + 公证）
+        - r2_publish        # R2 上传凭据（已建好）
+
+      vars:
+        PLUGIN_SIGNING_PUBLIC_KEY: |
+          -----BEGIN PUBLIC KEY-----
+          MCowBQYDK2VwAyEAYCJklKQnDT/r0t0QVWMFDFe2T5JXnPH7iIXy28M7ycA=
+          -----END PUBLIC KEY-----
+        GO_VERSION: "1.26.10"
+        GO_SHA256: "0b5183492292ada170f9b561a834863808dd02edba599e4ad0e89899330020b3"
+        PNPM_VERSION: "11.0.2"
+
+    cache:
+      cache_paths:
+        - $HOME/Library/pnpm
+        - $HOME/go/pkg/mod
+        - $CM_BUILD_DIR/node_modules
+        - $CM_BUILD_DIR/frontend/node_modules
+
+    # 这里**故意没有 triggering 段**：官方文档说明「没有定义事件 = 只能手动启动」
+    # （docs.codemagic.io/yaml-running-builds/starting-builds-automatically/）。
+    # 发版是「决定要不要把包发到公网」的动作，不该由 push / tag 顺手触发——GitHub 侧的两个
+    # release 工作流也是同样口径（手动 Run workflow）。手动启动时请选 master 分支或对应 tag：
+    # 版本号与发布正文都是从被检出的这个 ref 读出来的（build/release-metadata.mjs）。
+
+    scripts:
+      # 先校验再构建：R2 凭据不齐时立刻红着退出，而不是让用户等十几分钟才发现发不出去。
+      # 签名/公证凭据是**可选**的：六个全给就走签名 + 公证，一个都没给就出未签名包（这里明确
+      # 警告一次，脚本自己也会 warn）。半给（1–5 个）按配置笔误处理，直接失败——否则很容易
+      # 以为发出去的是已签名包。要恢复「未签名绝不进发行通道」的硬门禁，就把下面「一个都没给」
+      # 的那段改成 exit 1，并给打包步骤加回 --require-signing。
+      - name: Validate publish credentials
+        script: |
+          set -euo pipefail
+          missing=''
+          # 用 ${VAR:-} 而不是 $VAR：缺变量时 Codemagic 传空值或未定义，两种都要能列出清单，
+          # 而不是被 set -u 就地打断。
+          [ -n "${R2_ACCOUNT_ID:-}" ] || missing="$missing R2_ACCOUNT_ID"
+          [ -n "${R2_ACCESS_KEY_ID:-}" ] || missing="$missing R2_ACCESS_KEY_ID"
+          [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || missing="$missing R2_SECRET_ACCESS_KEY"
+          if [ -n "$missing" ]; then
+            echo "✗ 发版所需凭据不齐，缺少:$missing"
+            echo "  R2 凭据属于变量组 r2_publish（见本文件顶部的「接入步骤」第 4 条）；"
+            echo "  只想先出包不发版，请改用 macos-pkg。"
+            exit 1
+          fi
+
+          # 签名/公证：数一下给了几项。辅助函数只吃「值 + 名字」，不用 ${!var}，免得依赖具体 shell。
+          present=0
+          signing_missing=''
+          check_signing() {
+            if [ -n "$1" ]; then present=$((present + 1)); else signing_missing="$signing_missing $2"; fi
+          }
+          check_signing "${MACOS_CERTIFICATE_P12_BASE64:-}" MACOS_CERTIFICATE_P12_BASE64
+          check_signing "${MACOS_CERTIFICATE_PASSWORD:-}" MACOS_CERTIFICATE_PASSWORD
+          check_signing "${MACOS_SIGNING_IDENTITY:-}" MACOS_SIGNING_IDENTITY
+          check_signing "${APPLE_ID:-}" APPLE_ID
+          check_signing "${APPLE_TEAM_ID:-}" APPLE_TEAM_ID
+          check_signing "${APPLE_APP_SPECIFIC_PASSWORD:-}" APPLE_APP_SPECIFIC_PASSWORD
+
+          if [ "$present" -gt 0 ] && [ -n "$signing_missing" ]; then
+            echo "✗ 签名/公证凭据只配了一部分，缺少:$signing_missing"
+            echo "  半配置会让产物看起来像已签名，所以这里直接失败。要么把变量组 macos_signing 补全，"
+            echo "  要么一项都不配（那就走「允许未签名」：出未签名 DMG 并继续发布）。"
+            exit 1
+          fi
+
+          if [ "$present" -eq 0 ]; then
+            echo "✓ 发版凭据齐备（R2）"
+            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+            echo "!! 未配置签名/公证凭据（变量组 macos_signing）——本次产出的是**未签名** DMG。"
+            echo "!! 用户从浏览器下载后 macOS 会报「Emulsion 已损坏，无法打开」，而这一档"
+            echo "!! **右键「打开」无效**（与「已签名但未公证」不同）：需要去掉隔离属性"
+            echo "!! （xattr -dr com.apple.quarantine /Applications/Emulsion.app）或改走官网的"
+            echo "!! curl 命令安装。要出双击就能装的包，请建好 macos_signing 并打开本 workflow"
+            echo "!! 的 environment.groups 里那一行。本次按「允许未签名」继续发布。"
+            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+          else
+            echo "✓ 发版凭据齐备（R2 + Apple 签名/公证），本次产出已签名 + 已公证的 DMG。"
+          fi
+          # GITHUB_TOKEN 是可选的：只影响「要不要把 DMG 补进 GitHub Release」，不影响 R2。
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "· 未配置 GITHUB_TOKEN：本次只发 R2 更新通道，不往 GitHub Release 补 DMG。"
+          fi
+
+      - name: Install Go (pinned + SHA-256 verified)
+        script: |
+          set -euo pipefail
+          archive="$HOME/go-download.tar.gz"
+          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz" -o "$archive"
+          echo "${GO_SHA256}  $archive" | shasum -a 256 -c -
+          sudo rm -rf /usr/local/go
+          sudo tar -C /usr/local -xzf "$archive"
+          rm -f "$archive"
+          sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+          sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+          go version
+
+      - name: Install pnpm and Wails v3 CLI
+        script: |
+          set -euo pipefail
+          if command -v pnpm >/dev/null 2>&1 && [ "$(pnpm --version)" = "$PNPM_VERSION" ]; then
+            echo "pnpm $(pnpm --version) 已由镜像预装，跳过安装"
+          else
+            sudo rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/pnpm.cmd /usr/local/bin/pnpx.cmd
+            npm install -g "pnpm@${PNPM_VERSION}"
+          fi
+          go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+          sudo ln -sf "$HOME/go/bin/wails3" /usr/local/bin/wails3
+          pnpm --version
+          wails3 task -version
+          for tool in codesign pkgbuild xcrun hdiutil ditto sips iconutil; do
+            command -v "$tool" >/dev/null || { echo "缺少 $tool：请确认构建机器装了完整 Xcode"; exit 1; }
+          done
+          xcode-select -p
+
+      - name: Build macOS DMG (signs when credentials are present)
+        script: |
+          set -euo pipefail
+          # 不加 --require-signing：这一步由脚本自己判断——签名凭据齐全就 codesign（hardened
+          # runtime）+ notarytool 公证，没有就 warn 一句出未签名包。「允不允许未签名」的口径由上面
+          # 第一步的校验决定；要恢复硬门禁就把 --require-signing 加回来。
+          bash build/package-macos.sh \
+            --arch arm64 \
+            --output-dir release-assets \
+            --dmg-only
+
+      - name: Checksums and build summary
+        script: |
+          set -euo pipefail
+          ls -lh release-assets
+          (cd release-assets && shasum -a 256 ./*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          echo ""
+          echo "==> 待发布产物："
+          ls -lh release-assets/*.dmg release-assets/SHA256SUMS.txt
+
+    artifacts:
+      - release-assets/*.dmg
+      - release-assets/SHA256SUMS.txt
+
+    publishing:
+      scripts:
+        # 可选：把 DMG 补进该版本已存在的 GitHub Release（配了 GITHUB_TOKEN 才做）。
+        # Codemagic 的 GitHub Releases 集成没有 YAML 原生块（只有脚本式），所以这里直接用 gh。
+        # 这条 workflow 本身就是「发版」意图，所以不再额外看触发方式；GITHUB_TOKEN 缺失时
+        # 上面的校验步骤已经提示过，这里再兜一次。
+        - name: Attach DMG to GitHub Release
+          script: |
+            set -euo pipefail
+            if [ -z "${GITHUB_TOKEN:-}" ]; then
+              echo "· 未配置 GITHUB_TOKEN，跳过 GitHub Release（DMG 仍然会发到 R2）。"
+              exit 0
+            fi
+            tag="$(node build/release-metadata.mjs --print tag)"
+            repo="${RELEASE_REPO:-ushaio/emulsion-desktop-v3}"
+            export GH_TOKEN="$GITHUB_TOKEN"
+            # 只「补资产」，**刻意不 gh release create**：这条通道是备胎，自己新建 Release 会把 tag
+            # 一起打上，随后 Windows 主流程的 tag_exists 门禁会直接跳过该版本——Windows 包就再也发不
+            # 出来了。Release 不存在说明这一版还没轮到备胎出场，只警告跳过，不改动仓库状态。
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release upload "$tag" --repo "$repo" --clobber release-assets/*.dmg
+            else
+              echo "· $tag 还没有 GitHub Release（通常由 Windows 主流程先建）：本次跳过 GitHub 侧补资产。"
+              echo "  这里是备用通道，不会新建 Release——新建会把 tag 一起打上，Windows 主流程之后会因"
+              echo "  tag 已存在而跳过该版本。想先验证打包链路请改用 macos-pkg（只出包、不碰 Release 与 R2）。"
+            fi
+
+        # 把 DMG 合并进 R2 更新清单（与 .github/workflows/release-macos.yml 同一条命令）。
+        # 注意：桌面端的应用内更新目前只认 -macos-<架构>.pkg（services/updater.go 的资产选择表），
+        # 所以经这一步发出去的 DMG 还不会被「检查更新」选中——要么给那张表补上 .dmg 规则，要么
+        # 这个通道只当手动下载用。
+        - name: Publish DMG to R2
+          script: |
+            set -euo pipefail
+            if [ -z "${R2_ACCESS_KEY_ID:-}" ]; then
+              echo "✗ 未配置 r2_publish 变量组（R2_ACCESS_KEY_ID）——发版 workflow 缺少发布目标，视为失败。"
+              exit 1
+            fi
+            version="$(node build/release-metadata.mjs --print version)"
+            # --merge：releases/latest.json 是三个平台共用一份，先读回远端按同 tag 合并再写回，
+            # 单平台补发不会把 Windows 的资产挤掉；远端停在别的 tag 时失败关闭——新版本必须
+            # 由 Windows 主流程先发（这也正是这个通道只能当备胎的原因）。重跑一次即可。
+            node build/publish-r2.mjs \
+              --asset "release-assets/emulsion-${version}-macos-arm64.dmg" \
+              --platform macos-arm64 \
+              --merge
