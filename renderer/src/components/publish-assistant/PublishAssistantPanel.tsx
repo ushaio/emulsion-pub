@@ -985,6 +985,9 @@ export function PublishAssistantPanel() {
             onPublish={() => {
               if (previewDraft) void publishOne(previewDraft)
             }}
+            onResendDraft={() => {
+              if (previewDraft) void publishOne(previewDraft, { draftOnly: true })
+            }}
             onMarkPublished={() => {
               if (previewDraft) void changeManualPublished(previewDraft.draft, false)
             }}

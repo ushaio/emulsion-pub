@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 
-import { Check, Image as ImageIcon, RotateCw, Send, Undo2 } from 'lucide-react'
+import { Check, Image as ImageIcon, Info, RotateCw, Send, Undo2 } from 'lucide-react'
 
 import { MountStatusBadge } from '@/components/publish-assistant/PublishDraftCard'
 import { WeChatCoverPicker } from '@/components/publish-assistant/WeChatCoverPicker'
@@ -61,6 +61,8 @@ export interface PublishPreviewPaneProps {
   busy: boolean
   coverSaving: boolean
   onPublish: () => void
+  /** 重新把当前内容发送到平台草稿（可重复）。 */
+  onResendDraft: () => void
   onMarkPublished: () => void
   onUndoPublished: () => void
   onCoverChange: (url: string) => void
@@ -73,6 +75,7 @@ export function PublishPreviewPane({
   busy,
   coverSaving,
   onPublish,
+  onResendDraft,
   onMarkPublished,
   onUndoPublished,
   accountName,
@@ -194,6 +197,20 @@ export function PublishPreviewPane({
               已发表
             </Button>
           ) : null}
+          {/* 草稿已建 / 待确认 / 已发表后，仍可把当前内容再次发送到草稿（可重复）。 */}
+          {awaiting || status === 'published' ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1.5"
+              disabled={busy}
+              title={isWechat ? '重新建一份草稿（可重复）' : '重新把当前内容填进创作页草稿（可重复）'}
+              onClick={onResendDraft}
+            >
+              <RotateCw aria-hidden />
+              {isWechat ? '重新推送草稿' : '重新发送到草稿'}
+            </Button>
+          ) : null}
           {canUndoManualPublished(mount) ? (
             <Button size="sm" variant="outline" className="gap-1.5" disabled={busy}
               title="撤销本地已发表标记，恢复之前的工作流状态；不撤回平台内容"
@@ -238,16 +255,19 @@ export function PublishPreviewPane({
       {/* 公众号封面已收进表头的「封面」入口（Popover）；小红书没有开放接口，留下的
           是上限提示 + 一句怎么发。 */}
       {isWechat ? null : (
-        <div className="flex flex-col gap-1 border-t border-border px-4 py-3">
+        <div className="flex flex-col gap-2 border-t border-border px-4 py-3">
           <p className={cn('text-label-sm', overLimit ? 'text-destructive' : 'text-muted-foreground')}>
             标题 {titleChars}/{XHS_TITLE_LIMIT} 字 · 正文 {bodyChars}/{XHS_BODY_LIMIT} 字 ·{' '}
             {snapshot.images.length}/{XHS_IMAGE_LIMIT} 张图
             {overLimit ? '：超出的部分填入时会按上限截断，建议先精简' : ''}
           </p>
-          <p className="text-label-sm text-muted-foreground">
-            小红书没有开放发布接口：点「填入草稿」会把图片、标题与正文填进该账号创作平台的图文编辑页
-            （仅 Windows，走应用内嵌网页），检查后你自己点发布，完成回来点「已发表」。
-          </p>
+          <div className="flex gap-2 rounded-md bg-muted/50 px-2.5 py-2 text-label-sm leading-relaxed text-muted-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0 opacity-70" aria-hidden />
+            <span>
+              小红书没有开放发布接口：点「填入草稿」会把图片、标题与正文填进该账号的创作页（应用内网页），
+              你再手动点「发布」；完成后回来点「已发表」。想再存一次，随时点「重新发送到草稿」。
+            </span>
+          </div>
         </div>
       )}
     </aside>
