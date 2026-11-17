@@ -310,7 +310,8 @@ export function OpsAccountPage() {
     const set = new Set<string>()
     for (const k of openWebKeys) set.add(k)
     if (webInstanceKey) set.add(webInstanceKey)
-    return [...set].filter((k) => Boolean(urlForPaneKey(k)))
+    // 排序固定顺序：避免每秒轮询导致 openKeys 顺序变化 → DOM 重排 → <webview> 被搬动重载。
+    return [...set].filter((k) => Boolean(urlForPaneKey(k))).sort()
   }, [openWebKeys, webInstanceKey, urlForPaneKey])
   const openedAccounts = openWebKeys.filter((key) => !key.includes('/page-')).flatMap((key) => {
     const account = accounts.find((item) => `${item.platform ?? 'other'}#${item.id}` === key)
