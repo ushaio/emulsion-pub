@@ -979,7 +979,7 @@ export function OpsAccountPage() {
                         className="min-w-0 flex-1 justify-start gap-1.5 px-2 py-1.5 text-label font-normal"
                         onClick={() => { setSelectedPlatform(account.platform ?? 'other'); setSelectedAccountId(account.id); setSelectedPageKey(page.key) }}>
                         <PanelTop size={14} aria-hidden />
-                        <span className="min-w-0 truncate">{page.title || page.url}</span>
+                        <span className="min-w-0 truncate">{page.title || (isZh ? '新标签页' : 'New tab')}</span>
                       </Button>
                       <Button type="button" variant="ghost" size="icon-xs"
                         aria-label={isZh ? `关闭页签 ${page.title}` : `Close tab ${page.title}`}

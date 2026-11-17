@@ -17,8 +17,9 @@
  */
 import React, { useEffect, useRef } from 'react'
 
-import { AttachPlatformWebView, DetachPlatformWebView } from '@/../bindings/mo-gallery-desktop/app'
+import { AttachPlatformWebView, DetachPlatformWebView, SetPlatformPageTitle } from '@/../bindings/mo-gallery-desktop/app'
 import { registerWebview, webviewPartition, type WebviewElement } from '@/lib/desktop/webview-registry'
+import { usePlatformWebViews } from '@/store/platform-webviews'
 
 interface PlatformWebPaneProps {
   /** 内嵌网页实例键：账号级 `平台#账号ID`，子页签 `平台#账号ID/page-xxx`。 */
@@ -59,8 +60,22 @@ export const PlatformWebPane = React.memo(function PlatformWebPane({ instanceKey
       },
       { once: true },
     )
+    // 网页标题变化 → 回写页签列表（本地即时 + 防抖同步到 Go，供轮询与下次启动恢复）。
+    let titleTimer = 0
+    const onTitle = (event: Event) => {
+      const title = String((event as Event & { title?: string }).title || '').trim()
+      if (!title) return
+      usePlatformWebViews.getState().setPageTitle(instanceKey, title)
+      if (titleTimer) window.clearTimeout(titleTimer)
+      titleTimer = window.setTimeout(() => {
+        void SetPlatformPageTitle(instanceKey, title).catch(() => undefined)
+      }, 300)
+    }
+    el.addEventListener('page-title-updated', onTitle)
     return () => {
       registerWebview(instanceKey, null)
+      if (titleTimer) window.clearTimeout(titleTimer)
+      el.removeEventListener('page-title-updated', onTitle)
       try {
         el.remove()
       } catch {}

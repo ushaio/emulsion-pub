@@ -324,6 +324,16 @@ func electronPaneSet(key string, p platformweb.Page) {
 	electronPanePages[key] = p
 	electronPaneMu.Unlock()
 }
+
+// electronPaneSetTitle 只更新已存在页签的标题（不新增、不覆盖其它字段）。
+func electronPaneSetTitle(key, title string) {
+	electronPaneMu.Lock()
+	if p, ok := electronPanePages[key]; ok {
+		p.Title = title
+		electronPanePages[key] = p
+	}
+	electronPaneMu.Unlock()
+}
 func electronPaneDelete(key string) {
 	electronPaneMu.Lock()
 	delete(electronPanePages, key)

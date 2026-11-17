@@ -9,6 +9,8 @@ import type { Page } from '@/../bindings/mo-gallery-desktop/platformweb/models'
 interface PlatformWebViewsState {
   pages: Page[]
   setPages: (pages: Page[]) => void
+  /** Electron：把 <webview> 的真实标题回写到页签列表（不必等 Go 轮询）。 */
+  setPageTitle: (key: string, title: string) => void
   openKeys: string[]
   pending: Record<string, number>
   nextRequest: number
@@ -20,6 +22,17 @@ interface PlatformWebViewsState {
 export const usePlatformWebViews = create<PlatformWebViewsState>((set) => ({
   pages: [],
   setPages: (pages) => set({ pages, openKeys: pages.filter((page) => page.ready).map((page) => page.key) }),
+  setPageTitle: (key, title) => set((state) => {
+    const next = String(title || '').trim()
+    if (!next) return state
+    const index = state.pages.findIndex((page) => page.key === key)
+    if (index < 0) return state
+    const current = state.pages[index]
+    if (current.title === next) return state
+    const pages = state.pages.slice()
+    pages[index] = { ...current, title: next } as Page
+    return { pages }
+  }),
   openKeys: [],
   pending: {},
   nextRequest: 0,

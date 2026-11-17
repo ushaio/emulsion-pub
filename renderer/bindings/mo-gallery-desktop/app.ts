@@ -1964,6 +1964,11 @@ export function ListPlatformWebPages(): $CancellablePromise<platformweb$0.Page[]
     });
 }
 
+/** SetPlatformPageTitle 更新页签标题（Electron 由 webview 的 page-title-updated 回写真实标题）。 */
+export function SetPlatformPageTitle(key: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(59508887, key, title);
+}
+
 /**
  * ListWeChatWebAccounts 返回全部公众号账号的登录状态（发布矩阵按账号选）。
  */

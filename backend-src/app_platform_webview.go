@@ -73,6 +73,16 @@ func (a *App) RegisterPlatformChildPage(accountKey string, url string) (platform
 	return page, nil
 }
 
+// SetPlatformPageTitle 更新页签标题：Electron 下由前端读取 <webview> 的 page-title-updated 回写，
+// 让「已打开网页」列表显示网页真实标题而不是 URL。
+func (a *App) SetPlatformPageTitle(key string, title string) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return
+	}
+	electronPaneSetTitle(key, strings.TrimSpace(title))
+}
+
 func (a *App) configurePlatformPages() {	if a.wails == nil {
 		return
 	}
