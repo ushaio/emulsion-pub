@@ -336,6 +336,23 @@ func xhsEnsurePort(key string) (int, error) {
 
 func xhsEnsurePortWithOwnership(key string) (int, bool, error) {
 	if port, err := platformweb.DebugPort(key); err == nil && port > 0 {
+		// Electron（全局 CDP 端口）/ 已分配端口：已有小红书页面就直接用；没有就让 Electron
+		// 用该账号的持久分区开一个「应用内平台窗口」——它与内嵌 pane 共用登录态，其
+		// webContents 会成为新的 CDP target。这样发布助手标签页里没有挂载网页时也能发布。
+		if xhsTargetReady(port) {
+			return port, false, nil
+		}
+		if platformweb.ElectronDebugPort != nil {
+			electronOpenPlatform(key, xhsComposeURL, "小红书 · 图文草稿 · Emulsion", key)
+			deadline := time.Now().Add(25 * time.Second)
+			for time.Now().Before(deadline) {
+				if xhsTargetReady(port) {
+					return port, true, nil
+				}
+				time.Sleep(300 * time.Millisecond)
+			}
+			return 0, true, errors.New("小红书窗口还没就绪，请稍后重试")
+		}
 		return port, false, nil
 	}
 	var openErr error
@@ -364,7 +381,26 @@ func xhsEnsurePortWithOwnership(key string) (int, bool, error) {
 	return 0, opened, errors.New("小红书窗口还没就绪，请稍后重试")
 }
 
+// xhsTargetReady 判断指定的 CDP 端口上是否已出现小红书创作平台的页面 target。
+func xhsTargetReady(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	targets, err := listCDPTargetsAt(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	return xhsPickPageTarget(targets) != nil
+}
+
 func xhsCloseOwnedWindow(key string, port int) {
+	if platformweb.ElectronDebugPort != nil {
+		// Electron：关闭的是我们刚开的那个平台窗口。
+		electronClosePlatform(key)
+		return
+	}
 	application.InvokeSync(func() {
 		if current, err := platformweb.DebugPort(key); err == nil && current == port {
 			platformweb.CloseWindow(key)
