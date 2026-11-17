@@ -914,21 +914,97 @@ async function captureWebMedia(contents, info) {
   }
 }
 
+async function saveWebviewMediaAs(contents, info) {
+  try {
+    const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
+    const name = suggestCaptureFilename(info.url, '')
+    const { canceled, filePath } = await dialog.showSaveDialog(hostWin, { defaultPath: name })
+    if (canceled || !filePath) return
+    let res
+    try {
+      res = await contents.session.fetch(info.url, info.pageURL ? { headers: { Referer: info.pageURL } } : undefined)
+    } catch {
+      res = await contents.session.fetch(info.url)
+    }
+    if (!res.ok) throw new Error(`下载失败（HTTP ${res.status}）`)
+    const buf = Buffer.from(await res.arrayBuffer())
+    require('fs').writeFileSync(filePath, buf)
+  } catch (e) {
+    broadcastEvent({ name: 'platform-web:capture-error', data: { message: String((e && e.message) || e) } })
+  }
+}
+
+function cmText(zh, en) {
+  return String(app.getLocale() || 'zh').toLowerCase().startsWith('zh') ? zh : en
+}
+
+// 内嵌 <webview> 的浏览器式右键菜单（Electron 不提供默认菜单，需宿主自己构建）。
+// 依据点击上下文给出：后退/前进/刷新、链接、图片（复制/另存为/采集）、编辑（剪贴板）、
+// 在浏览器打开当前页、开发期「检查元素」。
 function handleWebviewContextMenu(contents, params) {
-  if (!captureEnabledInMain) return
+  const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
+  if (!hostWin || hostWin.isDestroyed()) return
+  const template = []
+
+  try {
+    const nav = contents.navigationHistory
+    template.push({ label: cmText('后退', 'Back'), enabled: nav.canGoBack(), click: () => nav.goBack() })
+    template.push({ label: cmText('前进', 'Forward'), enabled: nav.canGoForward(), click: () => nav.goForward() })
+    template.push({ label: cmText('刷新', 'Reload'), click: () => contents.reload() })
+  } catch {}
+  template.push({ type: 'separator' })
+
+  const linkURL = String(params.linkURL || '')
+  if (linkURL) {
+    template.push({ label: cmText('在新窗口打开链接', 'Open link in new window'), click: () => { void shell.openExternal(linkURL) } })
+    template.push({ label: cmText('复制链接地址', 'Copy link address'), click: () => clipboard.writeText(linkURL) })
+    template.push({ type: 'separator' })
+  }
+
+  const srcURL = String(params.srcURL || '')
   const kind =
     params.mediaType === 'image' ? 'image'
     : params.mediaType === 'video' ? 'video'
     : params.mediaType === 'audio' ? 'audio'
     : ''
-  if (!kind) return
-  const url = String(params.srcURL || '')
-  if (!/^https?:/i.test(url)) return
-  const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
-  if (!hostWin || hostWin.isDestroyed()) return
-  const label = kind === 'image' ? '采集图片到 Emulsion（采集箱）' : '采集素材到 Emulsion（采集箱）'
-  const menu = Menu.buildFromTemplate([{ label, click: () => { void captureWebMedia(contents, { url, kind, pageURL: params.pageURL }) } }])
-  menu.popup({ window: hostWin })
+  if (kind && /^https?:/i.test(srcURL)) {
+    if (kind === 'image') {
+      template.push({ label: cmText('复制图片', 'Copy image'), click: () => { try { contents.copyImageAt(params.x, params.y) } catch {} } })
+      template.push({ label: cmText('图片另存为…', 'Save image as…'), click: () => { void saveWebviewMediaAs(contents, { url: srcURL, pageURL: params.pageURL }) } })
+    }
+    if (captureEnabledInMain) {
+      const label = kind === 'image'
+        ? cmText('采集图片到 Emulsion（采集箱）', 'Capture image to Emulsion (Inbox)')
+        : cmText('采集素材到 Emulsion（采集箱）', 'Capture media to Emulsion (Inbox)')
+      template.push({ label, click: () => { void captureWebMedia(contents, { url: srcURL, kind, pageURL: params.pageURL }) } })
+    }
+    template.push({ type: 'separator' })
+  }
+
+  if (params.isEditable) {
+    const f = params.editFlags || {}
+    template.push({ label: cmText('撤销', 'Undo'), enabled: !!f.canUndo, click: () => contents.undo() })
+    template.push({ label: cmText('重做', 'Redo'), enabled: !!f.canRedo, click: () => contents.redo() })
+    template.push({ type: 'separator' })
+    template.push({ label: cmText('剪切', 'Cut'), enabled: !!f.canCut, click: () => contents.cut() })
+    template.push({ label: cmText('复制', 'Copy'), enabled: !!f.canCopy, click: () => contents.copy() })
+    template.push({ label: cmText('粘贴', 'Paste'), enabled: !!f.canPaste, click: () => contents.paste() })
+    template.push({ label: cmText('全选', 'Select all'), enabled: !!f.canSelectAll, click: () => contents.selectAll() })
+  } else if (String(params.selectionText || '').trim()) {
+    template.push({ label: cmText('复制', 'Copy'), click: () => contents.copy() })
+  }
+
+  const pageURL = String(params.pageURL || '')
+  if (pageURL) {
+    template.push({ type: 'separator' })
+    template.push({ label: cmText('在浏览器中打开当前页', 'Open page in browser'), click: () => { void shell.openExternal(pageURL) } })
+  }
+  if (!app.isPackaged) {
+    template.push({ type: 'separator' })
+    template.push({ label: cmText('检查元素', 'Inspect element'), click: () => { try { contents.inspectElement(params.x, params.y) } catch {} } })
+  }
+
+  Menu.buildFromTemplate(template).popup({ window: hostWin })
 }
 
 app.on('web-contents-created', (_event, contents) => {
