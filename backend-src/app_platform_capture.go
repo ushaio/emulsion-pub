@@ -108,6 +108,19 @@ func (a *App) configurePlatformCapture() {
 }
 
 func (a *App) SetPlatformCaptureEnabled(enabled bool, language string) error {
+	// Electron sidecar 模式：没有 Wails 运行时（a.wails == nil，application.InvokeSync 会解引用
+	// nil 全局应用直接 panic），且网页跑在 Chromium 的 <webview> 里、没有 WebView2 的原生悬停/
+	// 协议通道 —— 采集目前无法实现。关闭时照常清空并返回 nil；开启时给明确提示而不是崩溃。
+	if a.wails == nil {
+		if !enabled {
+			r := a.captureRuntime()
+			r.mu.Lock()
+			r.pending = map[string]platformCapturePending{}
+			r.mu.Unlock()
+			return nil
+		}
+		return errors.New("网页素材采集暂不支持当前（Electron）版本")
+	}
 	var err error
 	application.InvokeSync(func() {
 		a.configurePlatformCapture()

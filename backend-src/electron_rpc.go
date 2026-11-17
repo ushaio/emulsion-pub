@@ -377,6 +377,16 @@ func electronPaneClose(key string) {
 	}()
 }
 
+// electronPaneLogout 退出账号：删除页签登记，并让 Electron 主进程清空该账号的 persist 分区
+// （cookie / localStorage / cache），实现真正的「退出登录」。与 electronPaneClose（只关闭、
+// 保留登录态）区分开。
+func electronPaneLogout(key string) {
+	electronPaneDelete(key)
+	go func() {
+		_, _ = electronPostCallback("/platform-pane-clear", map[string]any{"key": key})
+	}()
+}
+
 func electronPaneNav(key, action string) {
 	go func() {
 		_, _ = electronPostCallback("/platform-pane-nav", map[string]any{"key": key, "action": action})

@@ -170,6 +170,12 @@ func (a *App) LogoutPlatformAccount(platform string, accountId string) (err erro
 	if base == "wechat_mp" && accountId != "" {
 		getWeChatWeb(a).forget(accountId)
 	}
+	// Electron sidecar 模式没有 Wails 运行时（application.InvokeSync 会 nil 解引用崩溃），
+	// 也没有 WebView2 profile；改为让 Electron 主进程清掉该账号的 persist 分区（cookie/storage）。
+	if a.wails == nil {
+		electronPaneLogout(key)
+		return nil
+	}
 	application.InvokeSync(func() {
 		err = platformweb.ClearSession(key)
 	})

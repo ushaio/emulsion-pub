@@ -193,6 +193,7 @@ function startCallbackServer() {
           else if (req.url.startsWith('/platform-pane-bounds')) paneBounds(body)
           else if (req.url.startsWith('/platform-pane-visible')) paneVisible(body)
           else if (req.url.startsWith('/platform-pane-close')) paneClose(String(body.key || ''))
+          else if (req.url.startsWith('/platform-pane-clear')) paneClear(String(body.key || ''))
           else if (req.url.startsWith('/platform-pane-nav')) {
             // webview 模式下导航由渲染层直接调 <webview> 元素方法，主进程无需处理。
           }
@@ -266,6 +267,19 @@ function paneVisible() {}
 
 function paneClose(key) {
   console.log(`[pane] webview-mode: close key=${String(key)}`)
+}
+
+// 退出账号：清空该账号 persist 分区的 cookie / localStorage / cache（webview 版没有 WebView2 profile）。
+async function paneClear(key) {
+  const partition = `persist:platform-${key}`
+  try {
+    const ses = session.fromPartition(partition)
+    await ses.clearStorageData()
+    await ses.clearCache()
+    console.log(`[pane] webview-mode: cleared partition ${partition}`)
+  } catch (e) {
+    console.error('[pane] clear partition failed', partition, e)
+  }
 }
 function openPlatformWindow(spec) {
   const key = String(spec.key || `platform:${spec.platform || 'unknown'}`)
