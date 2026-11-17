@@ -34,21 +34,25 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (*ops.OpsPlatformAc
 	if err != nil {
 		return nil, err
 	}
+	// 只选该平台自己的页面：Electron 下所有页面共用一个 CDP 端口，若像以前那样「取第一个 page」，
+	// 会选中主窗口本身（标题 Emulsion），把应用页面的信息当成账号信息（曾出现“信息更新成 emulsion 账号”）。
+	expectedHost := strings.TrimPrefix(strings.TrimPrefix(platformWebURLs[base], "https://"), "http://")
+	if i := strings.IndexByte(expectedHost, '/'); i >= 0 {
+		expectedHost = expectedHost[:i]
+	}
+	expectedHost = strings.ToLower(expectedHost)
 	var dt *wechatCDPTarget
 	for j := range targets {
 		if targets[j].Type != "page" || strings.HasPrefix(targets[j].URL, "devtools://") {
 			continue
 		}
-		if dt == nil {
-			dt = &targets[j]
-		}
-		if base == "wechat_mp" && strings.Contains(targets[j].URL, "mp.weixin.qq.com") {
+		if expectedHost != "" && strings.Contains(strings.ToLower(targets[j].URL), expectedHost) {
 			dt = &targets[j]
 			break
 		}
 	}
 	if dt == nil || dt.WebSocketDebuggerURL == "" {
-		return nil, errors.New("网页尚未就绪")
+		return nil, errors.New("没有找到该平台的网页页面，请先打开该账号的网页再点「信息更新」")
 	}
 	conn, err := dialWeChatCDP(ctx, dt.WebSocketDebuggerURL)
 	if err != nil {
