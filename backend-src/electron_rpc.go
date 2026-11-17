@@ -26,6 +26,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -352,6 +353,17 @@ func electronPaneList() []platformweb.Page {
 	for _, p := range electronPanePages {
 		out = append(out, p)
 	}
+	// 固定顺序：Go map 遍历顺序随机，前端每秒轮询 ListPlatformWebPages 会让「已打开网页」
+	// 列表顺序来回抖动（用户什么都没点，顺序却在变）。这里按账号键 + 页签键排序，稳定下来。
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].AccountKey != out[j].AccountKey {
+			return out[i].AccountKey < out[j].AccountKey
+		}
+		if out[i].Key != out[j].Key {
+			return out[i].Key < out[j].Key
+		}
+		return out[i].URL < out[j].URL
+	})
 	return out
 }
 

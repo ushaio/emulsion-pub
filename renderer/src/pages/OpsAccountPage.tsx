@@ -313,10 +313,14 @@ export function OpsAccountPage() {
     // 排序固定顺序：避免每秒轮询导致 openKeys 顺序变化 → DOM 重排 → <webview> 被搬动重载。
     return [...set].filter((k) => Boolean(urlForPaneKey(k))).sort()
   }, [openWebKeys, webInstanceKey, urlForPaneKey])
-  const openedAccounts = openWebKeys.filter((key) => !key.includes('/page-')).flatMap((key) => {
-    const account = accounts.find((item) => `${item.platform ?? 'other'}#${item.id}` === key)
-    return account ? [{ key, account }] : []
-  })
+  const openedAccounts = openWebKeys
+    .filter((key) => !key.includes('/page-'))
+    .flatMap((key) => {
+      const account = accounts.find((item) => `${item.platform ?? 'other'}#${item.id}` === key)
+      return account ? [{ key, account }] : []
+    })
+    // 顺序跟左侧账号列表一致，避免每次轮询拿到的页签顺序不同导致列表来回跳。
+    .sort((a, b) => accounts.indexOf(a.account) - accounts.indexOf(b.account))
 
   const selectAfterPageClosed = useCallback((key: string) => {
     const activeKey = selectedWebKeyRef.current
