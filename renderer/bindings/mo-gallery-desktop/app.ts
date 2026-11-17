@@ -3037,6 +3037,16 @@ export function StartPlatformMediaCapture(input: $models.PlatformCaptureInput): 
 }
 
 /**
+ * SavePlatformCapturedFile 把一个已下载到本机的媒体文件导入本地资源库「采集箱」（Electron 网页采集用）。
+ * 由主进程调用：右键媒体 → session 带 cookie 下载 → 这里复用 Go 的哈希/去重/入库。
+ */
+export function SavePlatformCapturedFile(input: any): $CancellablePromise<$models.PlatformCaptureTask> {
+    return $Call.ByID(4106869635, input).then(($result: any) => {
+        return $$createType142($result);
+    });
+}
+
+/**
  * StartWeChatPublish 发起一次「建草稿 → 打开后台 → 点发表 → 需要就显示二维码」的完整流程。
  * 立即返回首个快照；后续状态经 `wechat:publish` 事件推送，也可用 GetWeChatPublishState 轮询。
  */

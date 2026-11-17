@@ -58,7 +58,13 @@ export const usePlatformCapture = create<CaptureState>((set, get) => ({
   setEnabled: async (enabled) => {
     stateGeneration++
     set({ changing: true })
-    try { await SetPlatformCaptureEnabled(enabled, usePreferences.getState().language); await get().sync() }
+    try {
+      await SetPlatformCaptureEnabled(enabled, usePreferences.getState().language)
+      // Electron：同时告知主进程（开启后 webview 右键菜单里才有「采集」入口）。
+      const bridge = (window as unknown as { __EMULSION__?: { capture?: { setEnabled?: (v: boolean) => Promise<unknown> } } }).__EMULSION__
+      if (bridge?.capture?.setEnabled) await bridge.capture.setEnabled(enabled)
+      await get().sync()
+    }
     catch (error) { toast.error(getErrorMessage(error)) }
     finally { set({ changing: false }) }
   },
@@ -104,7 +110,12 @@ export function subscribePlatformCapture() {
   const refresh = () => { if (!stopped) void usePlatformCapture.getState().sync().catch(() => {}) }
   const unsubSelected = Events.On('platform-web:capture-selected', refresh)
   const unsubProgress = Events.On('platform-web:capture-progress', refresh)
+  // Electron 采集下载失败（主进程 → 广播）：直接弹错误提示，不进 Go 的 tasks。
+  const unsubError = Events.On('platform-web:capture-error', (event) => {
+    const data = (event as { data?: { message?: string } } | undefined)?.data
+    toast.error(data?.message || text('采集失败', 'Capture failed'))
+  })
   refresh()
   const timer = window.setInterval(refresh, 1000)
-  return () => { stopped = true; unsubSelected(); unsubProgress(); window.clearInterval(timer) }
+  return () => { stopped = true; unsubSelected(); unsubProgress(); unsubError(); window.clearInterval(timer) }
 }

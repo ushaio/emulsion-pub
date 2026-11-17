@@ -39,6 +39,8 @@ function assetPath(name) {
 
 // Go 侧 RequestClose 的绑定方法 ID（FNV-1a-32("main.App.RequestClose")）。
 const REQUEST_CLOSE_ID = 4269026070
+// FNV-1a-32("main.App.SavePlatformCapturedFile")：Electron 网页采集把下载好的文件交给 Go 入库。
+const SAVE_CAPTURED_FILE_ID = 4106869635
 
 // 生产固定端口：保证页面 origin 稳定（否则每次随机端口 = 新 origin = localStorage 全丢，
 // 引导「已进入」状态、偏好、缓存等跨启动就留不住）。dev 用另一个固定端口给 vite 代理。
@@ -57,6 +59,8 @@ let mainWindow = null
 const secondaryWindows = new Map()
 /** 原生弹层窗口管理器（见 native-popup.cjs）：退出时统一清理。 */
 let nativePopup = null
+/** Electron 网页采集开关：开启后，内嵌 webview 右键媒体会弹出「采集」菜单。 */
+let captureEnabledInMain = false
 /** @type {import('child_process').ChildProcess | null} */
 let sidecar = null
 let sidecarPort = 0
@@ -833,6 +837,106 @@ ipcMain.handle('emulsion:env', async () => ENV)
 // pageOrigin() 延迟读 sidecarPort，注册时机早于 startSidecar 也没问题（真正开窗时端口已就绪）。
 nativePopup = registerNativePopup({
   pageUrlFor: (id) => `${pageOrigin()}/#/__native_popup__?id=${id}`,
+})
+
+// ── Electron 网页采集 ───────────────────────────────────────────────────────
+// 网页在 <webview> 里，没有 WebView2 的采集通道。改为：右键媒体 → 主进程用该账号 session
+//（带登录 cookie）下载到临时文件 → 交给 Go SavePlatformCapturedFile 入库到「采集箱」。
+ipcMain.handle('emulsion:capture:set-enabled', (_e, enabled) => {
+  captureEnabledInMain = Boolean(enabled)
+  return true
+})
+
+function suggestCaptureFilename(rawUrl, contentType) {
+  let base = '素材'
+  try {
+    const u = new URL(rawUrl)
+    const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '')
+    if (last) base = last
+  } catch {}
+  let ext = path.extname(base)
+  if (!ext) {
+    const ct = String(contentType || '').toLowerCase().split(';')[0].trim()
+    const map = {
+      'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif',
+      'image/avif': '.avif', 'image/svg+xml': '.svg', 'video/mp4': '.mp4', 'video/webm': '.webm',
+      'audio/mpeg': '.mp3', 'audio/mp4': '.m4a', 'audio/aac': '.aac', 'audio/wav': '.wav',
+    }
+    ext = map[ct] || ''
+    if (!ext && ct.startsWith('image/')) ext = '.' + ct.slice(6)
+    if (!ext && ct.startsWith('video/')) ext = '.' + ct.slice(6)
+    if (!ext && ct.startsWith('audio/')) ext = '.' + ct.slice(6)
+  }
+  base = base.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').slice(0, 80) || '素材'
+  if (!path.extname(base) && ext) base += ext
+  return base
+}
+
+function captureTitleFor(url) {
+  try {
+    const u = new URL(url)
+    const last = decodeURIComponent(u.pathname.split('/').filter(Boolean).pop() || '').replace(/\.[^.]+$/, '')
+    if (last) return last
+  } catch {}
+  return '网页素材'
+}
+
+async function captureWebMedia(contents, info) {
+  try {
+    let res
+    try {
+      res = await contents.session.fetch(info.url, info.pageURL ? { headers: { Referer: info.pageURL } } : undefined)
+    } catch {
+      // 个别服务器拒绝自定义 Referer 头时退回默认请求。
+      res = await contents.session.fetch(info.url)
+    }
+    if (!res.ok) throw new Error(`下载失败（HTTP ${res.status}）`)
+    const buf = Buffer.from(await res.arrayBuffer())
+    if (!buf.length) throw new Error('下载内容为空')
+    const os = require('os')
+    const fs = require('fs')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'emulsion-capture-'))
+    const name = suggestCaptureFilename(info.url, res.headers.get('content-type'))
+    const tmp = path.join(dir, name)
+    fs.writeFileSync(tmp, buf)
+    const task = await rpcCall(SAVE_CAPTURED_FILE_ID, [{
+      sourcePath: tmp,
+      title: captureTitleFor(info.url),
+      kind: info.kind,
+      pageUrl: info.pageURL || '',
+      suggestedName: name,
+    }])
+    console.log('[capture] saved', JSON.stringify(task))
+  } catch (e) {
+    const message = String((e && e.message) || e)
+    console.error('[capture] failed', message)
+    broadcastEvent({ name: 'platform-web:capture-error', data: { message } })
+  }
+}
+
+function handleWebviewContextMenu(contents, params) {
+  if (!captureEnabledInMain) return
+  const kind =
+    params.mediaType === 'image' ? 'image'
+    : params.mediaType === 'video' ? 'video'
+    : params.mediaType === 'audio' ? 'audio'
+    : ''
+  if (!kind) return
+  const url = String(params.srcURL || '')
+  if (!/^https?:/i.test(url)) return
+  const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
+  if (!hostWin || hostWin.isDestroyed()) return
+  const label = kind === 'image' ? '采集图片到 Emulsion（采集箱）' : '采集素材到 Emulsion（采集箱）'
+  const menu = Menu.buildFromTemplate([{ label, click: () => { void captureWebMedia(contents, { url, kind, pageURL: params.pageURL }) } }])
+  menu.popup({ window: hostWin })
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  try {
+    if (contents.getType() === 'webview') {
+      contents.on('context-menu', (_evt, params) => handleWebviewContextMenu(contents, params))
+    }
+  } catch {}
 })
 
 const gotLock = app.requestSingleInstanceLock()

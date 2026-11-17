@@ -46,4 +46,8 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
     /** 主动关闭（Esc / 点空白）。 */
     close: () => ipcRenderer.send('emulsion:popup:close'),
   },
+  /** Electron 网页采集：开启后主进程会在内嵌 webview 的右键菜单里提供「采集」入口。 */
+  capture: {
+    setEnabled: (enabled) => ipcRenderer.invoke('emulsion:capture:set-enabled', enabled),
+  },
 })

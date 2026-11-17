@@ -112,14 +112,16 @@ func (a *App) SetPlatformCaptureEnabled(enabled bool, language string) error {
 	// nil 全局应用直接 panic），且网页跑在 Chromium 的 <webview> 里、没有 WebView2 的原生悬停/
 	// 协议通道 —— 采集目前无法实现。关闭时照常清空并返回 nil；开启时给明确提示而不是崩溃。
 	if a.wails == nil {
+		// Electron 模式：采集由主进程右键菜单 + 账号会话下载 + SavePlatformCapturedFile 入库完成，
+		// 不走 WebView2。这里只记录开关状态（GetPlatformCaptureState 读它），不再触碰 Wails 运行时。
+		electronCaptureEnabled = enabled
 		if !enabled {
 			r := a.captureRuntime()
 			r.mu.Lock()
 			r.pending = map[string]platformCapturePending{}
 			r.mu.Unlock()
-			return nil
 		}
-		return errors.New("网页素材采集暂不支持当前（Electron）版本")
+		return nil
 	}
 	var err error
 	application.InvokeSync(func() {
@@ -136,10 +138,18 @@ func (a *App) SetPlatformCaptureEnabled(enabled bool, language string) error {
 	return err
 }
 func (a *App) GetPlatformCaptureState() PlatformCaptureState {
-	// Electron sidecar 模式下没有 Wails 运行时（a.wails == nil），application.InvokeSync
-	// 会解引用 nil 全局应用。这里直接返回空状态，前端轮询即可正常继续。
+	// Electron sidecar 模式下没有 Wails 运行时（a.wails == nil）。采集状态改由 electronCaptureEnabled
+	// 记录、任务来自内存 jobs（SavePlatformCapturedFile 写入），供前端轮询弹 toast。
 	if a.wails == nil {
-		return PlatformCaptureState{Pending: []PlatformCaptureSelection{}, Tasks: []PlatformCaptureTask{}}
+		r := a.captureRuntime()
+		state := PlatformCaptureState{Enabled: electronCaptureEnabled, Pending: []PlatformCaptureSelection{}, Tasks: []PlatformCaptureTask{}}
+		r.mu.Lock()
+		for _, job := range r.jobs {
+			state.Tasks = append(state.Tasks, job.public)
+		}
+		r.mu.Unlock()
+		sort.Slice(state.Tasks, func(i, j int) bool { return state.Tasks[i].ID < state.Tasks[j].ID })
+		return state
 	}
 	r := a.captureRuntime()
 	state := PlatformCaptureState{Pending: []PlatformCaptureSelection{}, Tasks: []PlatformCaptureTask{}}
@@ -405,4 +415,87 @@ func (a *App) runPlatformCapture(ctx context.Context, r *platformCaptureRuntime,
 			task.State = "duplicate"
 		}
 	})
+}
+
+// electronCaptureEnabled：Electron sidecar 模式下的采集开关状态（网页在 <webview> 里，
+// 采集走主进程右键菜单 + 账号会话下载 + SavePlatformCapturedFile 入库，不用 WebView2）。
+var electronCaptureEnabled bool
+
+// PlatformCapturedFileInput 是主进程下载好一个媒体文件后、交给 Go 入库的入参。
+type PlatformCapturedFileInput struct {
+	SourcePath    string `json:"sourcePath"`
+	Title         string `json:"title"`
+	Kind          string `json:"kind"`
+	PageURL       string `json:"pageUrl"`
+	SuggestedName string `json:"suggestedName"`
+}
+
+// SavePlatformCapturedFile 把一个已下载到本机的文件导入本地资源库的「采集箱」，复用
+// media_capture 的命名/哈希/去重与 LocalLibrary 入库。Electron 的网页采集走这条链路
+// （主进程用该账号 session 带 cookie 下载 → 这里入库），因此不依赖 WebView2。
+func (a *App) SavePlatformCapturedFile(input PlatformCapturedFileInput) (PlatformCaptureTask, error) {
+	if a == nil || a.LocalLibrary == nil {
+		return PlatformCaptureTask{}, errors.New("请先在「资源库」打开一个本地资源库再采集")
+	}
+	src := strings.TrimSpace(input.SourcePath)
+	if src == "" {
+		return PlatformCaptureTask{}, errors.New("采集文件缺失")
+	}
+	defer func() { _ = os.Remove(src) }()
+	identity, err := a.LocalLibrary.CaptureIdentity()
+	if err != nil {
+		return PlatformCaptureTask{}, err
+	}
+	hash, err := media_capture.HashFile(src)
+	if err != nil {
+		return PlatformCaptureTask{}, err
+	}
+	suggested := filepath.Base(strings.TrimSpace(input.SuggestedName))
+	if suggested == "" || suggested == "." || suggested == string(filepath.Separator) {
+		suggested = "素材"
+	}
+	ext := strings.ToLower(filepath.Ext(suggested))
+	baseName := strings.TrimSuffix(suggested, filepath.Ext(suggested))
+	if baseName == "" {
+		baseName = "素材"
+	}
+	name := media_capture.Filename(baseName, hash, ext)
+	var size int64
+	if info, statErr := os.Stat(src); statErr == nil {
+		size = info.Size()
+	}
+	meta := media_capture.Source{
+		Title:      strings.TrimSpace(input.Title),
+		PageURL:    media_capture.CleanPageURL(input.PageURL),
+		CapturedAt: time.Now().UTC(),
+		Kind:       input.Kind,
+		SHA256:     hash,
+	}
+	task := PlatformCaptureTask{ID: hash, Revision: 1, Title: meta.Title, Kind: input.Kind, Destination: "inbox", Bytes: size}
+	imported, err := a.LocalLibrary.ImportCapturedFile(context.Background(), identity, src, "采集箱", name, meta)
+	if err != nil {
+		return PlatformCaptureTask{}, err
+	}
+	switch imported.Status {
+	case "duplicate":
+		task.State = "duplicate"
+	case "imported":
+		task.State = "completed"
+		if imported.Destination != "" {
+			task.Path = filepath.Join(identity.RootPath, filepath.FromSlash(imported.Destination))
+		}
+	default:
+		task.State = "failed"
+		task.Error = imported.Error
+		if task.Error == "" {
+			task.Error = "素材导入失败"
+		}
+	}
+	// 存进 jobs 供前端 GetPlatformCaptureState 轮询到并弹 toast；同时推一条进度事件。
+	r := a.captureRuntime()
+	r.mu.Lock()
+	r.jobs[task.ID] = &platformCaptureJob{public: task}
+	r.mu.Unlock()
+	a.emitEvent("platform-web:capture-progress", task)
+	return task, nil
 }

@@ -27,6 +27,10 @@ type EmulsionBridge = {
     select: (value: unknown) => void
     close: () => void
   }
+  /** Electron 网页采集：开启后主进程在内嵌 webview 右键菜单提供「采集」。 */
+  capture?: {
+    setEnabled: (enabled: boolean) => Promise<unknown>
+  }
 }
 
 declare global {
