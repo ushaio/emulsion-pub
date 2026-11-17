@@ -4,6 +4,7 @@ renderer/dist/
 backend-src/frontend/dist/
 backend-src/.tmp/
 backend/*.exe
+backend/*.exe~
 backend/bin/
 release/
 .tmp/
