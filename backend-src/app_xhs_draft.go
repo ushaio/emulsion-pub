@@ -436,31 +436,33 @@ func xhsWaitPageConn(ctx context.Context, origin string) (*wechatCDPConn, wechat
 
 // xhsPickPageTarget 只选有 WebSocket 地址的网页，忽略仍在初始化的 target。
 //
-// 优先挑 URL 里已经是 creator.xiaohongshu.com 的 target（用户可能正开着后台）；
-// 只有别的页面时挑第一个 page —— 那通常就是我们刚开的窗口，导航过去即可。
+// 优先挑 URL 里已经是 creator.xiaohongshu.com 的 target（用户可能正开着后台）。
+// 注意：**不能**像以前那样「没有小红书页面就挑第一个 page 兜底」——Electron sidecar 下
+// 所有页面共用同一个 CDP 端口，那个“第一个 page”就是主窗口自己，把整个应用导航到
+// 小红书登录页就是这么来的。这里只认小红书创作平台的页面，找不到就返回 nil。
 func xhsPickPageTarget(targets []wechatCDPTarget) *wechatCDPTarget {
-	var picked *wechatCDPTarget
-	var fallback *wechatCDPTarget
+	var compose *wechatCDPTarget
+	var page *wechatCDPTarget
 	for i := range targets {
 		t := &targets[i]
 		if t.Type != "page" || strings.HasPrefix(t.URL, "devtools://") || t.WebSocketDebuggerURL == "" {
 			continue
 		}
-		if strings.Contains(t.URL, "creator.xiaohongshu.com") && strings.Contains(t.URL, "/publish/publish") {
-			picked = t
+		if !strings.Contains(t.URL, "creator.xiaohongshu.com") {
+			continue
+		}
+		if strings.Contains(t.URL, "/publish/publish") {
+			compose = t
 			break
 		}
-		if strings.Contains(t.URL, "creator.xiaohongshu.com") && picked == nil {
-			picked = t
-		}
-		if fallback == nil {
-			fallback = t
+		if page == nil {
+			page = t
 		}
 	}
-	if picked == nil {
-		picked = fallback
+	if compose != nil {
+		return compose
 	}
-	return picked
+	return page
 }
 
 // xhsProbeExpr 读一次页面状态：有没有上传入口 / 标题输入框 / 正文编辑区，以及是不是登录页。
