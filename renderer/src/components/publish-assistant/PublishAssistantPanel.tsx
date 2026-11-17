@@ -945,6 +945,7 @@ export function PublishAssistantPanel() {
                           selected={previewDraft?.draft.key === row.draft.key}
                           onSelect={() => setSelectedDraftKey(row.draft.key)}
                           onPublish={() => void publishOne(row)}
+                          onResendDraft={() => void publishOne(row, { draftOnly: true })}
                           onPublishNow={() => void publishNow(row)}
                           onPublishApi={() => void publishViaApi(row)}
                           onProbeApi={() => void probeXhsApi()}

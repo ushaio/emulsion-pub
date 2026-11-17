@@ -70,6 +70,8 @@ export interface PublishDraftCardProps {
   selected: boolean
   onSelect: () => void
   onPublish: () => void
+  /** 重新把当前内容发送到平台草稿（可重复；公众号走只建草稿、小红书重填编辑页）。 */
+  onResendDraft: () => void
   /** 小红书「一键发布」：在创作页点发布（卡片内会先弹确认）。 */
   onPublishNow: () => void
   /** 小红书「接口直存草稿（实验）」：借页面签名 + 调内部接口。 */
@@ -122,6 +124,7 @@ export function PublishDraftCard({
   selected,
   onSelect,
   onPublish,
+  onResendDraft,
   onPublishNow,
   onPublishApi,
   onProbeApi,
@@ -226,6 +229,21 @@ export function PublishDraftCard({
                 {isWechat ? '去后台确认' : '去创作页'}
               </Button>
             </>
+          ) : null}
+
+          {/* 草稿已建 / 待确认 / 已发表后，仍允许把当前内容**再次发送到草稿**（可重复）。 */}
+          {awaiting || status === 'published' ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="gap-1.5"
+              disabled={busy}
+              title={isWechat ? '重新建一份草稿（可重复）' : '重新把当前内容填进创作页草稿（可重复）'}
+              onClick={onResendDraft}
+            >
+              <RotateCw aria-hidden />
+              {isWechat ? '重新发送到草稿' : '再次存草稿'}
+            </Button>
           ) : null}
 
           {canUndoManualPublished(mount) ? (
