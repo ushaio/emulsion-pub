@@ -32,7 +32,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
-ARCH=''
+target_arch=''
 OUTPUT_DIR="$REPO_ROOT/release-assets"
 SKIP_INSTALL='false'
 REQUIRE_SIGNING='false'
@@ -59,7 +59,7 @@ EOF
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    --arch)            ARCH="${2:-}"; shift 2 ;;
+    --arch)            target_arch="${2:-}"; shift 2 ;;
     --output-dir)      OUTPUT_DIR="${2:-}"; shift 2 ;;
     --skip-install)    SKIP_INSTALL='true'; shift ;;
     --require-signing) REQUIRE_SIGNING='true'; shift ;;
@@ -71,22 +71,17 @@ done
 
 [ "$(uname -s)" = 'Darwin' ] || die "macOS 打包只能在 macOS 上执行（electron-builder 的 dmg/codesign/notarytool 都依赖 macOS 工具链）。"
 
-if [ -z "$ARCH" ]; then
-  case "$(uname -m)" in
-    arm64)  ARCH='arm64' ;;
-    x86_64) ARCH='x64' ;;
-    *) die "无法识别本机架构：$(uname -m)" ;;
-  esac
+if [ -z "$target_arch" ]; then
+  target_arch="$(uname -m)"
 fi
-# 统一成 electron-builder 的架构名：arm64 / x64。Go 侧需要 amd64 时由 build-backend.mjs 自己映射。
-if [ "$ARCH" = 'arm64' ] || [ "$ARCH" = 'aarch64' ]; then
-  ARCH='arm64'
-elif [ "$ARCH" = 'x64' ] || [ "$ARCH" = 'amd64' ] || [ "$ARCH" = 'x86_64' ]; then
-  ARCH='x64'
-else
-  die "--arch 只支持 arm64 / x64（收到：$ARCH）"
-fi
-log "目标架构：ARCH=$ARCH"
+# 使用 electron-builder 的架构名。build-backend.mjs 会把 x64 映射为 amd64。
+case "$target_arch" in
+  arm64|aarch64)     target_arch='arm64' ;;
+  x64|amd64|x86_64)  target_arch='x64' ;;
+  *) die "--arch 只支持 arm64 / x64（收到：$target_arch）" ;;
+esac
+readonly target_arch
+log "目标架构：$target_arch"
 
 # ---------------------------------------------------------------------------
 # 签名 / 公证凭据
@@ -114,11 +109,18 @@ fi
 
 KEYCHAIN_PATH=''
 WORK_TEMP="$(mktemp -d)"
+package_complete='false'
 cleanup() {
+  local status=$?
   if [ -n "$KEYCHAIN_PATH" ]; then
     security delete-keychain "$KEYCHAIN_PATH" >/dev/null 2>&1 || true
   fi
-  rm -rf "$WORK_TEMP"
+  rm -rf "$WORK_TEMP" || warn '无法删除打包临时目录。'
+  # 旧版 Bash 遇到未绑定变量时，EXIT trap 可能收到上一个命令留下的 0。
+  if [ "$status" -eq 0 ] && [ "$package_complete" != 'true' ]; then
+    die '打包在完成产物校验前中断。'
+  fi
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -156,16 +158,17 @@ if [ "$SKIP_INSTALL" != 'true' ]; then
 fi
 
 log '构建前端（renderer/dist）'
-pnpm build:renderer
+# 如果 pnpm 由 CI 的 Shell 函数提供，把它对 Shell 变量的修改也隔离在子进程中。
+(pnpm build:renderer) || exit "$?"
 
-log "构建 Go sidecar（darwin/$ARCH）"
-node scripts/build-backend.mjs --platform darwin --arch "$ARCH"
+log "构建 Go sidecar（darwin/$target_arch）"
+node scripts/build-backend.mjs --platform darwin --arch "$target_arch"
 chmod +x backend/emulsion-backend
 
-log "electron-builder 打包 macOS（$ARCH）"
+log "electron-builder 打包 macOS（$target_arch）"
 # 不在这里用 --config.directories.output 覆盖：与 --config <file> 同时出现时 CLI 解析容易
 # 互相覆盖，产物先落到 electron-builder.yml 里的 release/，再复制到 OUTPUT_DIR。
-pnpm exec electron-builder --mac "--$ARCH" --publish never --config electron-builder.yml
+pnpm exec electron-builder --mac "--$target_arch" --publish never --config electron-builder.yml
 
 # ---------------------------------------------------------------------------
 # 收集产物 + 按需公证
@@ -178,9 +181,9 @@ shopt -s nullglob
 release_dmgs=("$REPO_ROOT"/release/*"$VERSION"*.dmg)
 release_zips=("$REPO_ROOT"/release/*"$VERSION"*.zip)
 shopt -u nullglob
-[ ${#release_dmgs[@]} -gt 0 ] || die "打包结束但 release/ 里没有 ${VERSION} 的 .dmg：$(ls -la "$REPO_ROOT/release" 2>/dev/null)"
+[ -s "${release_dmgs[0]:-}" ] || die "release/ 里没有非空的 ${VERSION} DMG。"
 cp -f "${release_dmgs[@]}" "$OUTPUT_DIR/"
-if [ ${#release_zips[@]} -gt 0 ]; then
+if [ -n "${release_zips[0]:-}" ]; then
   cp -f "${release_zips[@]}" "$OUTPUT_DIR/"
 fi
 DMG="$OUTPUT_DIR/$(basename "${release_dmgs[0]}")"
@@ -200,21 +203,22 @@ fi
 # ---------------------------------------------------------------------------
 log '产物校验'
 ls -la "$OUTPUT_DIR"
-[ -f "$DMG" ] || die "缺少 DMG：$DMG"
+[[ -f "$DMG" && -s "$DMG" ]] || die "DMG 缺失或为空：$DMG"
 shopt -s nullglob
 out_dmgs=("$OUTPUT_DIR"/*.dmg)
 out_zips=("$OUTPUT_DIR"/*.zip)
 shopt -u nullglob
-if [ ${#out_zips[@]} -gt 0 ]; then
+if [ -n "${out_zips[0]:-}" ]; then
   shasum -a 256 "${out_dmgs[@]}" "${out_zips[@]}"
 else
   shasum -a 256 "${out_dmgs[@]}"
 fi
 echo
 if [ "$SIGN_ENABLED" = 'true' ] && [ "$NOTARIZE_ENABLED" = 'true' ]; then
-  echo "完成：已签名并公证的 macOS $ARCH 包。"
+  echo "完成：已签名并公证的 macOS $target_arch 包。"
 elif [ "$SIGN_ENABLED" = 'true' ]; then
-  echo "完成：已签名（未公证）的 macOS $ARCH 包。"
+  echo "完成：已签名（未公证）的 macOS $target_arch 包。"
 else
-  echo "完成：未签名的 macOS $ARCH 包（仅本地验证，勿发布）。"
+  echo "完成：未签名的 macOS $target_arch 包（仅本地验证，勿发布）。"
 fi
+package_complete='true'
