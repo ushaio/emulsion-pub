@@ -17,6 +17,8 @@
 
 ### feat
 
+95. 更新器支持**各平台版本不一致**：`releases/latest.json` 是多平台共用的一份，但 macOS 可能先发 0.9.4 而 Windows 仍停在 0.9.2。`buildUpdateInfo` 改为先按 `runtime.GOOS/GOARCH` 选中本平台资产，再用**资产名里的版本**（`emulsion-<version>-<platform...>`，新增 `versionFromAssetName`）作为 `LatestVersion`/`UpdateAvailable` 的依据，`tag_name` 只作清单最高版本展示；本平台没有资产时不提示更新。`selectReleaseAsset` 的 darwin 分支补上 `.dmg`（及 universal dmg）后缀，Electron 的 macOS 包才能被选中。
+
 94. 补齐 macOS 构建支持：`platformweb` 的 `DebugPort` / `CloseWindow` 原先只在 `platformweb_window_windows.go` 定义，导致 `GOOS=darwin` 编译报未定义。改为在 `platformweb_window_darwin.go` 提供同名实现，转发宿主注入的 `ElectronDebugPort` / `ElectronCloseWindow`（正常 Wails 模式下钩子为 nil，返回“尚未就绪”/不做操作）。Electron 侧据此可用 `-tags purego` + `CGO_ENABLED=0` 交叉编译出 darwin sidecar。
 
 ### fix

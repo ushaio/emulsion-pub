@@ -17,10 +17,10 @@
  *
  * `--asset` 可以重复给多个文件（缺省仍是从 build/bin 里挑最近修改的那个安装包）；
  * `--platform` 决定资产名里的平台段，缺省 windows-amd64。
- * `--merge` 会在上传前**读回远端 releases/latest.json 并按同版本合并**：这份清单是三个平台
- * 共用的一份文件（客户端只认一个地址），单平台发布直接覆盖会把别的平台的资产挤掉。
- * 远端清单停在别的 tag 时默认失败关闭（先跑主发布流程），确认要覆盖才用 `--force-manifest`；
- * 合并规则见 build/latest-manifest.mjs，测试见 build/latest-manifest.test.mjs。
+ * `--merge` 会在上传前**读回远端 releases/latest.json 并按平台合并**：这份清单是各平台共用的一份，
+ * 单平台发布不会把别的平台资产挤掉；且**允许平台版本不一致**——每个平台槽位保留版本最高的资产，
+ * `tag_name` 取清单里最高版本，客户端按自己平台选到资产后用资产名里的版本判断更新。
+ * 需要丢弃远端资产、整体覆盖时才用 `--force-manifest`。合并规则见 build/latest-manifest.mjs。
  *   node build/publish-r2.mjs --selftest-multipart      # 造一个 35 MiB 对象验证分块上传/读回
  *   node build/publish-r2.mjs --selftest-multipart --fail-after-part 1   # 测试钩子：故意中断，再跑一次验证续传
  *   node build/publish-r2.mjs --list-prefix releases/   # 诊断：列出桶里该前缀下的对象
@@ -63,7 +63,7 @@ import { request } from 'node:https'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
-import { assetRecord, planManifest } from './latest-manifest.mjs'
+import { assetNameVersion, assetRecord, planManifest } from './latest-manifest.mjs'
 import { ReleaseMetadataError, readRelease } from './release-metadata.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '..')
@@ -735,12 +735,12 @@ const local = {
   notes: release.notes,
   // 发行页只指向自有下载页：客户端与官网都不再从 GitHub 取更新，清单里也不再出现
   // GitHub 链接（官网把它当 releaseUrl 展示，指向 github.com 的 tag 页会 404）。
-  // --merge 且远端清单同版本时保留远端写好的地址，不来回改。
+  // --merge 合并时保留远端写好的发行页地址，不来回改。
   htmlUrl: 'https://mo.shaio.top/download',
   assets: localAssets,
 }
 
-// --merge：先把远端清单读回来，同版本合并（规则见 build/latest-manifest.mjs）。
+// --merge：先把远端清单读回来，按「平台槽位」合并（允许各平台版本不一致，见 build/latest-manifest.mjs）。
 let remoteManifest = null
 if (mergeManifest) {
   if (dryRun) {
@@ -755,7 +755,7 @@ if (mergeManifest) {
   }
 }
 
-const plan = planManifest(remoteManifest, local, { allowVersionSwitch: forceManifest })
+const plan = planManifest(remoteManifest, local, { forceReplace: forceManifest })
 if (!plan.ok) fail(plan.reason)
 for (const warning of plan.warnings) console.log(`· ${warning}`)
 const manifest = plan.manifest
@@ -809,9 +809,15 @@ assertOk(
 if (noPrune) {
   console.log('· 跳过旧版本清理（--no-prune）')
 } else {
-  console.log(`清理 releases/ 下除 ${manifestKey} 与 ${release.version}/ 之外的旧对象`)
+  // 清单可能同时引用多个版本（各平台版本不一致），这些版本目录都必须保留，否则会把
+  // 别的平台正在用的安装包删掉。
+  const keepVersions = new Set(
+    manifest.assets.map((asset) => assetNameVersion(asset.name)).filter(Boolean),
+  )
+  keepVersions.add(release.version)
+  console.log(`清理 releases/ 下除 ${manifestKey} 与清单引用版本目录之外的旧对象`)
   const stale = (await listKeys('releases/')).filter(
-    (key) => key !== manifestKey && !key.startsWith(`releases/${release.version}/`),
+    (key) => key !== manifestKey && ![...keepVersions].some((version) => key.startsWith(`releases/${version}/`)),
   )
   if (stale.length === 0) console.log('· 没有需要清理的旧对象')
   else await deleteKeys(stale)

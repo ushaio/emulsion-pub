@@ -199,19 +199,47 @@ func (s *UpdateService) fetchRelease(ctx context.Context, rawURL, userAgent stri
 // buildUpdateInfo 把一份发布 JSON 折叠成面向界面的更新信息。两个来源同形，所以只有
 // 这一份实现，选包与发布说明的处理不会在两个来源之间跑偏。
 func buildUpdateInfo(release *releaseDocument, currentVersion string) (*UpdateInfo, error) {
+	asset := selectReleaseAsset(*release, runtime.GOOS, runtime.GOARCH)
 	latestVersion := normalizeVersion(release.TagName)
+	// 各平台版本允许不一致：优先用本平台资产名里的版本（tag_name 只是清单里最高的版本）。
+	if asset != nil {
+		if version := versionFromAssetName(asset.Name); version != "" {
+			latestVersion = version
+		}
+	}
 	if _, ok := parseVersion(latestVersion); !ok {
 		return nil, errors.New("最新版本号无效")
+	}
+	updateAvailable := compareVersions(latestVersion, currentVersion) > 0
+	if asset == nil {
+		// 本平台没有可用资产时不要提示「有更新」，否则用户点了却没包可下。
+		updateAvailable = false
 	}
 	return &UpdateInfo{
 		CurrentVersion:  currentVersion,
 		LatestVersion:   latestVersion,
-		UpdateAvailable: compareVersions(latestVersion, currentVersion) > 0,
+		UpdateAvailable: updateAvailable,
 		ReleaseURL:      release.HTMLURL,
 		PublishedAt:     release.PublishedAt,
 		Notes:           releaseNotesForVersion(release.Body, latestVersion),
-		Asset:           selectReleaseAsset(*release, runtime.GOOS, runtime.GOARCH),
+		Asset:           asset,
 	}, nil
+}
+
+// versionFromAssetName 从 `emulsion-<version>-<platform...>` 里取版本；取不到返回空串。
+// 版本本身可能带 -prerelease，所以用已知平台段（-windows- / -macos- / -linux-）定位分隔。
+func versionFromAssetName(name string) string {
+	const prefix = "emulsion-"
+	if !strings.HasPrefix(name, prefix) {
+		return ""
+	}
+	rest := strings.TrimPrefix(name, prefix)
+	for _, marker := range []string{"-windows-", "-macos-", "-linux-"} {
+		if index := strings.Index(rest, marker); index > 0 {
+			return normalizeVersion(rest[:index])
+		}
+	}
+	return ""
 }
 
 func (s *UpdateService) cacheInfo(info *UpdateInfo) {
@@ -436,6 +464,8 @@ func selectReleaseAsset(release releaseDocument, platform, arch string) *UpdateA
 		}{"-windows-" + archName + "-setup.exe", "installer"})
 	case "darwin":
 		patterns = append(patterns,
+			struct{ suffix, installMode string }{"-macos-" + archName + ".dmg", "installer"},
+			struct{ suffix, installMode string }{"-macos-universal.dmg", "installer"},
 			struct{ suffix, installMode string }{"-macos-" + archName + ".pkg", "installer"},
 			struct{ suffix, installMode string }{"-macos-universal.pkg", "installer"},
 		)

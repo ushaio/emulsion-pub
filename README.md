@@ -88,7 +88,8 @@ pnpm publish:r2 -- --asset release-assets/Emulsion-<version>-macos-arm64.dmg --p
 ```
 R2 凭据不进仓库：默认读工作区根的 `../.secrets/r2-download.env`，需包含 `R2_ACCOUNT_ID` /
 `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_DOWNLOAD_BUCKET` / `R2_PUBLIC_BASE_URL`
-（后两个已无默认兜底，必须提供）。
+（后两个已无默认兜底，必须提供）。`--merge` 按平台合并清单，**允许各平台版本不一致**
+（每个平台槽位保留最高版本，客户端按本平台资产名里的版本判断更新）。
 
 ## 运行截图（Electron 实际运行）
 

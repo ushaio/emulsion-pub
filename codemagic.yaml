@@ -302,8 +302,8 @@ workflows:
               exit 1
             fi
             echo "==> 待发布：${dmgs[*]}"
-            # --merge：releases/latest.json 是各平台共用一份，先读回远端按同 tag 合并再写回。
-            # 远端停在别的 tag 时会失败关闭——新版本必须先由主发版流程把该 tag 推到清单里。
+            # --merge：releases/latest.json 各平台共用一份；按「平台槽位」合并，允许各平台版本不一致。
+            # 每个平台槽位保留版本最高的资产，tag 取清单最高版本；只有 --force-manifest 才整体覆盖。
             node build/publish-r2.mjs \
               --asset "${dmgs[0]}" \
               --platform macos-arm64 \
