@@ -6,7 +6,7 @@
 #
 # 迁移自 emulsion-desktop-v3/codemagic.yaml。原文件有两条 workflow：
 #   ① macos-pkg          只出包、永不发版。
-#   ② macos-pkg-release  发版到 R2 + GitHub Release（手动启动）。
+#   ② macos-pkg-release  发版到 R2（手动启动）。
 # 两条都依赖本仓库 build/ 下的 release-metadata.mjs / publish-r2.mjs / latest-manifest.mjs
 # （已从 emulsion-desktop-v3 移植，并按 Electron 的版本文件做了适配）与根目录 RELEASE.md。
 #
@@ -154,7 +154,7 @@ workflows:
   # ② 发版：只能手动 / API 启动（没有 triggering 段）。启动即代表「我要发这一版」。
   # ---------------------------------------------------------------------------
   macos-pkg-release:
-    name: macOS DMG (arm64) · 发版（R2 + GitHub Release）
+    name: macOS DMG (arm64) · 发版（R2）
 
     instance_type: mac_mini_m2
     max_build_duration: 120
@@ -222,9 +222,6 @@ workflows:
           else
             echo "✓ 发版凭据齐备（R2 + Apple 签名/公证）。"
           fi
-          if [ -z "${GITHUB_TOKEN:-}" ]; then
-            echo "· 未配置 GITHUB_TOKEN：只发 R2，不补 GitHub Release。"
-          fi
 
       - name: Install Go (pinned + SHA-256 verified)
         script: |
@@ -273,23 +270,6 @@ workflows:
 
     publishing:
       scripts:
-        - name: Attach DMG to GitHub Release (optional)
-          script: |
-            set -euo pipefail
-            if [ -z "${GITHUB_TOKEN:-}" ]; then
-              echo "· 未配置 GITHUB_TOKEN，跳过 GitHub Release（DMG 仍会发到 R2）。"
-              exit 0
-            fi
-            tag="$(node build/release-metadata.mjs --print tag)"
-            repo="${RELEASE_REPO:-ushaio/emulsion}"
-            export GH_TOKEN="$GITHUB_TOKEN"
-            # 只补资产、不建新 Release：新建会把 tag 打上，影响主发版流程的 tag_exists 门禁。
-            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
-              gh release upload "$tag" --repo "$repo" --clobber release-assets/*.dmg release-assets/*.zip
-            else
-              echo "· $tag 还没有 GitHub Release：跳过 GitHub 侧补资产（不发新 Release）。"
-            fi
-
         - name: Publish DMG to R2
           script: |
             set -euo pipefail
@@ -297,10 +277,20 @@ workflows:
               echo "✗ 未配置 r2_publish 变量组（R2_ACCESS_KEY_ID）"
               exit 1
             fi
-            version="$(node build/release-metadata.mjs --print version)"
+            # 不硬编码文件名：electron-builder 的实际产物名（productName/arch 宏）以目录为准。
+            shopt -s nullglob
+            dmgs=(release-assets/*.dmg)
+            if [ ${#dmgs[@]} -eq 0 ]; then dmgs=(release/*.dmg); fi
+            shopt -u nullglob
+            if [ ${#dmgs[@]} -eq 0 ]; then
+              echo "✗ release-assets 里没有 .dmg，先检查 Build macOS DMG 步骤："
+              ls -la release-assets 2>/dev/null || true
+              exit 1
+            fi
+            echo "==> 待发布：${dmgs[*]}"
             # --merge：releases/latest.json 是各平台共用一份，先读回远端按同 tag 合并再写回。
             # 远端停在别的 tag 时会失败关闭——新版本必须先由主发版流程把该 tag 推到清单里。
             node build/publish-r2.mjs \
-              --asset "release-assets/Emulsion-${version}-macos-arm64.dmg" \
+              --asset "${dmgs[0]}" \
               --platform macos-arm64 \
               --merge

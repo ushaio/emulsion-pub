@@ -167,17 +167,19 @@ pnpm exec electron-builder --mac "--$ARCH" --publish never --config electron-bui
 # 收集产物 + 按需公证
 # ---------------------------------------------------------------------------
 VERSION="$(node -p "require('./package.json').version")"
-SRC_DMG="$REPO_ROOT/release/Emulsion-${VERSION}-macos-${ARCH}.dmg"
-SRC_ZIP="$REPO_ROOT/release/Emulsion-${VERSION}-macos-${ARCH}.zip"
-DMG="$OUTPUT_DIR/Emulsion-${VERSION}-macos-${ARCH}.dmg"
-ZIP="$OUTPUT_DIR/Emulsion-${VERSION}-macos-${ARCH}.zip"
-
 mkdir -p "$OUTPUT_DIR"
-[ -f "$SRC_DMG" ] || die "打包结束但没找到 DMG：$SRC_DMG"
-cp -f "$SRC_DMG" "$OUTPUT_DIR/"
-if [ -f "$SRC_ZIP" ]; then
-  cp -f "$SRC_ZIP" "$OUTPUT_DIR/"
+# 文件名以 electron-builder 实际产物为准（productName / arch 宏的拼法不必在这里复刻），
+# 按「版本 + 扩展名」收集，避免硬编码大小写或分隔符导致找不到文件。
+shopt -s nullglob
+release_dmgs=("$REPO_ROOT"/release/*"$VERSION"*.dmg)
+release_zips=("$REPO_ROOT"/release/*"$VERSION"*.zip)
+shopt -u nullglob
+[ ${#release_dmgs[@]} -gt 0 ] || die "打包结束但 release/ 里没有 ${VERSION} 的 .dmg：$(ls -la "$REPO_ROOT/release" 2>/dev/null)"
+cp -f "${release_dmgs[@]}" "$OUTPUT_DIR/"
+if [ ${#release_zips[@]} -gt 0 ]; then
+  cp -f "${release_zips[@]}" "$OUTPUT_DIR/"
 fi
+DMG="$OUTPUT_DIR/$(basename "${release_dmgs[0]}")"
 
 if [ "$NOTARIZE_ENABLED" = 'true' ]; then
   log '提交 Apple 公证（notarytool）并 stapling'
@@ -195,10 +197,14 @@ fi
 log '产物校验'
 ls -la "$OUTPUT_DIR"
 [ -f "$DMG" ] || die "缺少 DMG：$DMG"
-if [ -f "$ZIP" ]; then
-  shasum -a 256 "$DMG" "$ZIP"
+shopt -s nullglob
+out_dmgs=("$OUTPUT_DIR"/*.dmg)
+out_zips=("$OUTPUT_DIR"/*.zip)
+shopt -u nullglob
+if [ ${#out_zips[@]} -gt 0 ]; then
+  shasum -a 256 "${out_dmgs[@]}" "${out_zips[@]}"
 else
-  shasum -a 256 "$DMG"
+  shasum -a 256 "${out_dmgs[@]}"
 fi
 echo
 if [ "$SIGN_ENABLED" = 'true' ] && [ "$NOTARIZE_ENABLED" = 'true' ]; then

@@ -76,7 +76,7 @@ macOS 打包脚本 `scripts/package-macos.sh`：构建前端 → 用 `-tags pure
 electron-builder 出 DMG + ZIP。CI 入口见 `.github/workflows/release-macos.yml`（手动触发，
 默认未签名；要签名/公证就配置 Apple secrets 并勾选 `require_signing`）。
 另有 Codemagic 备用通道 [codemagic.yaml](codemagic.yaml)：`macos-pkg` 只出包、`macos-pkg-release`
-发版到 R2/GitHub Release（手动启动）。发布版本读 [RELEASE.md](RELEASE.md)，脚本在
+发版到 R2（手动启动）。发布版本读 [RELEASE.md](RELEASE.md)，脚本在
 [build/release-metadata.mjs](build/release-metadata.mjs)、[build/publish-r2.mjs](build/publish-r2.mjs)、
 [build/latest-manifest.mjs](build/latest-manifest.mjs)。
 
