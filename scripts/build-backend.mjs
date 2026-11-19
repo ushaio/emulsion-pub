@@ -29,7 +29,9 @@ const hostPlatform =
 const hostArch = ({ x64: 'amd64', arm64: 'arm64', ia32: '386' })[process.arch] || process.arch
 
 const targetPlatform = argValue('--platform') || process.env.GOOS || hostPlatform
-const targetArch = argValue('--arch') || process.env.GOARCH || hostArch
+const archAliases = { arm64: 'arm64', aarch64: 'arm64', x64: 'amd64', x86_64: 'amd64', amd64: 'amd64', ia32: '386', '386': '386' }
+const rawArch = argValue('--arch') || process.env.GOARCH || hostArch
+const targetArch = archAliases[rawArch] || rawArch
 const exeSuffix = targetPlatform === 'windows' ? '.exe' : ''
 const out = path.resolve(here, '..', 'backend', `emulsion-backend${exeSuffix}`)
 

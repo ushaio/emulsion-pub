@@ -33,7 +33,6 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 ARCH=''
-GOARCH=''
 OUTPUT_DIR="$REPO_ROOT/release-assets"
 SKIP_INSTALL='false'
 REQUIRE_SIGNING='false'
@@ -79,17 +78,15 @@ if [ -z "$ARCH" ]; then
     *) die "无法识别本机架构：$(uname -m)" ;;
   esac
 fi
+# 统一成 electron-builder 的架构名：arm64 / x64。Go 侧需要 amd64 时由 build-backend.mjs 自己映射。
 if [ "$ARCH" = 'arm64' ] || [ "$ARCH" = 'aarch64' ]; then
   ARCH='arm64'
-  GOARCH='arm64'
 elif [ "$ARCH" = 'x64' ] || [ "$ARCH" = 'amd64' ] || [ "$ARCH" = 'x86_64' ]; then
   ARCH='x64'
-  GOARCH='amd64'
 else
   die "--arch 只支持 arm64 / x64（收到：$ARCH）"
 fi
-[ -n "$GOARCH" ] || die "无法确定 GOARCH（ARCH=$ARCH）"
-log "目标架构：ARCH=$ARCH GOARCH=$GOARCH"
+log "目标架构：ARCH=$ARCH"
 
 # ---------------------------------------------------------------------------
 # 签名 / 公证凭据
@@ -161,8 +158,8 @@ fi
 log '构建前端（renderer/dist）'
 pnpm build:renderer
 
-log "构建 Go sidecar（darwin/$GOARCH）"
-node scripts/build-backend.mjs --platform darwin --arch "$GOARCH"
+log "构建 Go sidecar（darwin/$ARCH）"
+node scripts/build-backend.mjs --platform darwin --arch "$ARCH"
 chmod +x backend/emulsion-backend
 
 log "electron-builder 打包 macOS（$ARCH）"
