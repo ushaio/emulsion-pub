@@ -123,7 +123,7 @@ workflows:
 
       - name: Build macOS DMG
         script: |
-          set -euo pipefail
+          set -uo pipefail
           # scripts/package-macos.sh 自己构建前端 + darwin sidecar + electron-builder 出 DMG/ZIP。
           args=(--arch arm64 --output-dir release-assets)
           if [ -n "${MACOS_CERTIFICATE_P12_BASE64:-}" ] && [ -n "${APPLE_ID:-}" ]; then
@@ -133,6 +133,12 @@ workflows:
             echo "==> 未检测到 Apple 签名/公证凭据：产出未签名 DMG（仅供验证）。"
           fi
           bash scripts/package-macos.sh "${args[@]}"
+          rc=$?
+          echo "==> package-macos.sh 退出码=$rc"
+          echo "==> pwd=$(pwd)"; ls -la
+          ls -la release 2>/dev/null || echo "NO release/"
+          ls -la release-assets 2>/dev/null || echo "NO release-assets/"
+          exit $rc
 
       - name: Checksums and build summary
         script: |
@@ -253,9 +259,15 @@ workflows:
 
       - name: Build macOS DMG
         script: |
-          set -euo pipefail
+          set -uo pipefail
           # 校验步骤已决定「允许未签名」；脚本在凭据齐全时自动 codesign + 公证。
           bash scripts/package-macos.sh --arch arm64 --output-dir release-assets
+          rc=$?
+          echo "==> package-macos.sh 退出码=$rc"
+          echo "==> pwd=$(pwd)"; ls -la
+          ls -la release 2>/dev/null || echo "NO release/"
+          ls -la release-assets 2>/dev/null || echo "NO release-assets/"
+          exit $rc
 
       - name: Checksums and build summary
         script: |
