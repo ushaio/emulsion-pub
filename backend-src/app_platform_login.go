@@ -261,9 +261,33 @@ func (a *App) CancelPlatformLogin(sessionID string) error {
 	}
 	s.finish(platformLoginCanceled, "已取消登录")
 	key := s.key
-	application.InvokeSync(func() { platformweb.CloseWindow(key) })
+	a.closePlatformWindow(key)
 	a.emitPlatformLogin(s)
 	return nil
+}
+
+// closePlatformWindow 关闭某次登录的原生网页窗口。
+//
+// Wails 模式必须在 UI 线程（InvokeSync）关 WebView2；Electron sidecar 模式没有 Wails
+// 应用，application.InvokeSync 会解引用 nil 而 panic（曾导致「关掉弹窗后网页还在」），
+// 此时直接调用 platformweb.CloseWindow——它内部经 ElectronCloseWindow 交给 Electron 关窗。
+func (a *App) closePlatformWindow(key string) {
+	if a.wails == nil {
+		platformweb.CloseWindow(key)
+		return
+	}
+	application.InvokeSync(func() { platformweb.CloseWindow(key) })
+}
+
+// setPlatformWindowVisible 显示/隐藏某个平台网页窗口。
+// 同 closePlatformWindow：Electron sidecar 没有 Wails 应用，application.InvokeSync 会 nil 解引用
+// panic（曾让「重试存草稿/推送」直接把整个 Go sidecar 打挂，前端报「Emulsion 后端已退出 code=2」）。
+func (a *App) setPlatformWindowVisible(key string, visible bool) {
+	if a.wails == nil {
+		_ = platformweb.SetWindowVisible(key, visible)
+		return
+	}
+	application.InvokeSync(func() { _ = platformweb.SetWindowVisible(key, visible) })
 }
 
 // platformLoginTarget 解析某个平台的登录入口 URL 与窗口标题。两条入口
@@ -314,7 +338,7 @@ func (a *App) startPlatformLogin(base, accountID string) (*platformLoginSession,
 	if a.wails == nil {
 		// Electron sidecar：用 Electron 打开平台网页窗口（每账号持久分区）；登录检测走
 		// Electron 的 CDP 端口（platformweb.ElectronDebugPort 注入），runPlatformLogin 逻辑不变。
-		electronOpenPlatform(base, url, title, key)
+		electronOpenPlatform(base, url, title, key, true)
 		a.emitPlatformLogin(s)
 		go a.runPlatformLogin(ctx, s)
 		return s, nil
@@ -348,7 +372,9 @@ func (a *App) PlacePlatformLoginWindow(sessionID string, x, y, w, h int, dpr flo
 		return errors.New("登录会话不存在或已过期")
 	}
 	if a.wails == nil {
-		// Electron 模式：登录弹窗是独立窗口，无需在客户区内摆放。
+		// Electron 模式：登录网页是主窗口的无边框 owned 子窗口，交给 Electron 把它摆进
+		// 弹窗卡片中间那块「洞」里（换算屏幕坐标后 setBounds），从而看起来是应用内弹窗。
+		electronPlacePlatformLogin(s.key, x, y, w, h, dpr)
 		return nil
 	}
 	var placeErr error
@@ -361,5 +387,10 @@ func (a *App) PlacePlatformLoginWindow(sessionID string, x, y, w, h int, dpr flo
 // HideAllPlatformWebViews 隐藏所有内嵌平台网页。登录弹窗打开时前端调用：
 // 内嵌网页是原生子窗口，会盖住 HTML 遮罩与弹窗卡片，模态期间必须先让位。
 func (a *App) HideAllPlatformWebViews() {
+	if a.wails == nil {
+		// Electron sidecar：内嵌网页是 DOM <webview>，无需让位；直接调用即可（panes 为空）。
+		platformweb.HideAllVisible()
+		return
+	}
 	application.InvokeSync(platformweb.HideAllVisible)
 }

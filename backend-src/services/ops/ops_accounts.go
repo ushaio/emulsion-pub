@@ -37,7 +37,8 @@ type OpsPlatformAccount struct {
 	ProfileURL string `json:"profileUrl,omitempty"`
 	// AvatarURL 是登录后从平台抓到的头像地址（用于列表/卡片展示，供后续发布等场景复用）。
 	AvatarURL string `json:"avatarUrl,omitempty"`
-	// BindMethod: "manual"（手动登记）| "oauth"（走平台授权，凭据在本机加密保存）。
+	// BindMethod: "manual"（手动登记，仅存资料、无登录态）| "login"（应用内登录窗口接入，
+	// 本机持有登录态）| "oauth"（走平台授权，凭据在本机加密保存）。
 	BindMethod string    `json:"bindMethod"`
 	Note       string    `json:"note,omitempty"`
 	CreatedAt  time.Time `json:"createdAt"`
@@ -55,7 +56,23 @@ type OpsPlatformAccount struct {
 const (
 	OpsBindMethodManual = "manual"
 	OpsBindMethodOAuth  = "oauth"
+	// OpsBindMethodLogin：通过应用内登录窗口接入的账号（公众号 / 小红书 / 微博 / B站 …）。
+	// 与 manual 的区别是「本机持有该账号的登录态」，可以使用信息更新 / 自动发布等能力；
+	// manual 只是手工登记一条资料，不建立登录态。
+	OpsBindMethodLogin = "login"
 )
+
+// normalizeOpsBindMethod 只接受已知的三种；旧数据/未知值一律按手动登记处理。
+func normalizeOpsBindMethod(v string) string {
+	switch strings.TrimSpace(v) {
+	case OpsBindMethodOAuth:
+		return OpsBindMethodOAuth
+	case OpsBindMethodLogin:
+		return OpsBindMethodLogin
+	default:
+		return OpsBindMethodManual
+	}
+}
 
 // opsPlatforms 是界面能认的平台清单。顺序即界面顺序：国内常用在前。
 //
@@ -268,9 +285,7 @@ func (s *OpsAccountService) Save(input OpsPlatformAccount) (*OpsPlatformAccount,
 	if input.DisplayName == "" {
 		return nil, errors.New("请填写账号名称")
 	}
-	if input.BindMethod != OpsBindMethodOAuth {
-		input.BindMethod = OpsBindMethodManual
-	}
+	input.BindMethod = normalizeOpsBindMethod(input.BindMethod)
 
 	now := time.Now()
 	if input.ID == "" {
@@ -321,9 +336,7 @@ func (s *OpsAccountService) Create(input OpsPlatformAccount) (*OpsPlatformAccoun
 	if input.DisplayName == "" {
 		return nil, errors.New("请填写账号名称")
 	}
-	if input.BindMethod != OpsBindMethodOAuth {
-		input.BindMethod = OpsBindMethodManual
-	}
+	input.BindMethod = normalizeOpsBindMethod(input.BindMethod)
 	now := time.Now()
 	if input.ID == "" {
 		input.ID = core.StableFeedID(fmt.Sprintf("%s|%s|%s|%d", input.Platform, input.DisplayName, input.Handle, now.UnixNano()))
@@ -351,17 +364,27 @@ func (s *OpsAccountService) getAccount(id string) (*OpsPlatformAccount, error) {
 	return nil, fmt.Errorf("账号不存在: %s", id)
 }
 
+// Delete 删除一条账号记录。**幂等**：记录本来就不存在时也返回 nil。
+//
+// 为什么：登录误建 / 自动创建留下的占位账号，可能在别处已被清理，但界面列表还残留一条
+// （前端状态没来得及刷新）。用户点「删除 / 退出」时若因「账号不存在」报错，这条残留就
+// 永远删不掉。删除不存在的记录本就应该安全成功，让调用方把残留条目从列表里一并清掉。
 func (s *OpsAccountService) Delete(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	removed := false
 	for i := range s.accounts {
 		if s.accounts[i].ID == id {
 			s.accounts = append(s.accounts[:i], s.accounts[i+1:]...)
-			// 删账号就是撤销本机持有：令牌一并清掉，否则凭据会留在一个没有主的文件里。
-			delete(s.credentials, id)
-			_ = s.saveCredentialsLocked()
-			return s.save()
+			removed = true
+			break
 		}
 	}
-	return fmt.Errorf("账号不存在: %s", id)
+	// 删账号就是撤销本机持有：令牌一并清掉，否则凭据会留在一个没有主的文件里。
+	delete(s.credentials, id)
+	_ = s.saveCredentialsLocked()
+	if !removed {
+		return nil
+	}
+	return s.save()
 }

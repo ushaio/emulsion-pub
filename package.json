@@ -7,13 +7,18 @@
   "main": "electron/main.cjs",
   "scripts": {
     "build:backend": "node scripts/build-backend.mjs",
+    "build:backend:darwin": "node scripts/build-backend.mjs --platform darwin --arch arm64",
     "dev:renderer": "pnpm --filter mo-gallery-desktop-frontend dev",
     "dev:electron": "cross-env EMULSION_DEV=1 node scripts/run-electron.mjs electron/main.cjs",
     "dev": "concurrently -k -n renderer,electron -c cyan,magenta \"pnpm dev:renderer\" \"wait-on tcp:127.0.0.1:5173 && pnpm dev:electron\"",
     "build:renderer": "pnpm --filter mo-gallery-desktop-frontend build",
     "start": "node scripts/run-electron.mjs electron/main.cjs",
     "dist:dir": "pnpm build:renderer && pnpm build:backend && electron-builder --dir --config electron-builder.yml",
-    "dist": "pnpm build:renderer && pnpm build:backend && electron-builder --win --config electron-builder.yml"
+    "dist": "pnpm build:renderer && pnpm build:backend && electron-builder --win --config electron-builder.yml",
+    "dist:mac": "bash scripts/package-macos.sh --arch arm64",
+    "release:metadata": "node build/release-metadata.mjs",
+    "publish:r2:check": "node build/publish-r2.mjs --dry-run --r2-env-file ../.secrets/r2-download.env",
+    "publish:r2": "node build/publish-r2.mjs --r2-env-file ../.secrets/r2-download.env"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

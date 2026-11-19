@@ -8,7 +8,6 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
-  AlertDialogHeader,
   AlertDialogMedia,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
@@ -92,38 +91,43 @@ export function SimpleDeleteDialog({
           但传了 zClassName 的（退出登录的顶层档）语义就是「压过一切」，退出接力。 */}
       <AlertDialogContent
         layerZ={zClassName ? null : undefined}
-        className={cn('z-[121] w-full sm:max-w-md data-[size=default]:max-w-md data-[size=default]:sm:max-w-md', zClassName)}
+        className={cn(
+          'z-[121] w-full gap-0 rounded-2xl border border-border/60 bg-popover p-5 shadow-xl ring-1 ring-foreground/5 data-[size=default]:max-w-sm data-[size=default]:sm:max-w-sm',
+          zClassName,
+        )}
       >
-        <AlertDialogHeader className="mb-6 flex items-center gap-4 text-left">
+        {/* 左侧柔和图标徽章 + 右侧标题/说明，整体更轻、留白更舒展。 */}
+        <div className="flex items-start gap-3.5">
           <AlertDialogMedia
             className={cn(
-              'size-12 rounded-lg',
-              confirmVariant === 'primary' ? 'bg-primary/10' : 'bg-destructive/10'
+              'mb-0 size-10 shrink-0 rounded-full',
+              confirmVariant === 'primary' ? 'bg-primary/10 text-primary' : 'bg-destructive/10 text-destructive',
             )}
           >
             {confirmVariant === 'primary' ? (
-              <RefreshCw className="size-6 text-primary" />
+              <RefreshCw className="size-5" />
             ) : (
-              <AlertTriangle className="size-6 text-destructive" />
+              <AlertTriangle className="size-5" />
             )}
           </AlertDialogMedia>
-          <AlertDialogTitle className="font-serif text-xl font-light uppercase tracking-tight">
-            {title || t('common.confirm')}
-          </AlertDialogTitle>
-        </AlertDialogHeader>
+          <div className="min-w-0 flex-1">
+            <AlertDialogTitle className="text-base font-semibold tracking-tight text-foreground">
+              {title || t('common.confirm')}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="mt-1.5 text-ui-sm leading-relaxed text-muted-foreground">
+              {message || t('admin.confirm_delete_single') + '?'}
+            </AlertDialogDescription>
+          </div>
+        </div>
 
-        <AlertDialogDescription className="mb-6 text-sm leading-relaxed text-foreground">
-          {message || t('admin.confirm_delete_single') + '?'}
-        </AlertDialogDescription>
-
-        <AlertDialogFooter className="mx-0 mb-0 flex flex-row gap-3 border-0 bg-transparent p-0 sm:justify-start">
+        <AlertDialogFooter className="mx-0 mb-0 mt-5 flex flex-row items-center justify-end gap-2 border-0 bg-transparent p-0 sm:justify-end">
           <Button
             autoFocus
             onClick={handleCancel}
             disabled={isDeleting}
-            variant="outline"
-            size="none"
-            className="flex-1 rounded-md px-6 py-3 text-xs"
+            variant="ghost"
+            size="sm"
+            className="h-9 px-4"
           >
             {cancelLabel || t('common.cancel')}
           </Button>
@@ -131,17 +135,17 @@ export function SimpleDeleteDialog({
             onClick={handleConfirm}
             disabled={isDeleting}
             variant={confirmVariant === 'destructive' ? 'destructive' : 'default'}
-            size="none"
-            className="flex-1 rounded-md flex items-center justify-center gap-2 px-6 py-3 text-xs"
+            size="sm"
+            className="flex h-9 min-w-[88px] items-center justify-center gap-2 px-4"
           >
             {isDeleting ? (
               <>
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="size-4 animate-spin" />
                 <span>{pendingLabel || `${confirmLabel || t('common.delete')}...`}</span>
               </>
             ) : (
               <>
-                {confirmIcon === 'refresh' ? <RefreshCw className="w-4 h-4" /> : <Trash2 className="w-4 h-4" />}
+                {confirmIcon === 'refresh' ? <RefreshCw className="size-4" /> : <Trash2 className="size-4" />}
                 <span>{confirmLabel || t('common.delete')}</span>
               </>
             )}

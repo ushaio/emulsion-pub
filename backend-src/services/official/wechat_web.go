@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +40,12 @@ type WeChatWebSession struct {
 	UserName  string            `json:"userName,omitempty"`
 	NickName  string            `json:"nickName,omitempty"`
 	AvatarURL string            `json:"avatarUrl,omitempty"`
-	SavedAt   int64             `json:"savedAt"`
+	// Ticket / SvrTime 是网页后台 `wx.data.ticket` 与 `wx.cgiData.svr_time`，
+	// 调用网页素材上传接口（cgi-bin/filetransfer?action=upload_material）时必须带上。
+	// 它们会随会话轮换，发布前能现抓就现抓；取不到只影响封面自动上传，不影响建草稿。
+	Ticket  string `json:"ticket,omitempty"`
+	SvrTime int64  `json:"svrTime,omitempty"`
+	SavedAt int64  `json:"savedAt"`
 }
 
 // Valid 判断会话是否具备发布的最小条件。
@@ -66,6 +72,10 @@ var (
 	wechatNickNameRe = regexp.MustCompile(`nick_name:\s*["']([^"']*)["']`)
 	// 头像字段在不同页面叫法不一：headimgurl / head_img / round_head_img 等。
 	wechatAvatarRe = regexp.MustCompile(`(?i)(?:headimgurl|head_img|headimg|round_head_img)\s*[:=]\s*["']([^"']+)["']`)
+	// 网页素材上传所需的 ticket / svr_time（来自页面里的 wx.data / wx.cgiData）。
+	// ticket 是 40 位左右的十六进制串；svr_time 是秒级时间戳。
+	wechatTicketRe  = regexp.MustCompile(`(?i)\bticket\s*:\s*["']([0-9a-zA-Z]{16,})["']`)
+	wechatSvrTimeRe = regexp.MustCompile(`(?i)\bsvr_time\s*:\s*["']?(\d{9,12})`)
 )
 
 // parseWeChatAvatar 从后台 HTML 里抽头像地址（取不到返回空串）。
@@ -216,6 +226,15 @@ func (c *WeChatWebClient) CheckAuth(ctx context.Context, session WeChatWebSessio
 	}
 	if nickName != "" {
 		session.NickName = nickName
+	}
+	// 顺手取一次网页素材上传要用的 ticket / svr_time（拿不到不报错）。
+	if m := wechatTicketRe.FindStringSubmatch(string(body)); len(m) > 1 {
+		session.Ticket = m[1]
+	}
+	if m := wechatSvrTimeRe.FindStringSubmatch(string(body)); len(m) > 1 {
+		if v, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+			session.SvrTime = v
+		}
 	}
 	if av := parseWeChatAvatar(string(body)); av != "" {
 		session.AvatarURL = av
@@ -415,16 +434,24 @@ func (s *WeChatWebSessionStore) clearLocked() error {
 	return nil
 }
 
-// UploadImageMaterial 把一张网络图片上传成公众号「永久素材」，返回 media_id。
+// ErrWeChatCoverUnavailable 表示当前会话缺少网页素材上传所需票据，无法自动上传封面。
+// 调用方应把它当作「封面跳过」而不是发布失败。
+var ErrWeChatCoverUnavailable = errors.New("公众号网页版素材接口暂不可用（缺少上传票据）")
+
+// UploadImageMaterial 把一张网络图片通过**网页后台**的素材接口上传，返回可用于草稿封面的文件 id。
 //
-// 为什么必须有这一步：图文草稿的封面靠 `thumb_media_id` 引用素材，
-// 直接给一个图片 URL 是不生效的（旧实现干脆 show_cover_pic0=0，发出去没有封面）。
+// 注意：网页后台（mp.weixin.qq.com + 网页会话）用的不是开放平台那条
+// `cgi-bin/material/add_material`（那条在网页 host 上会 404），而是编辑器自己用的
+// `cgi-bin/filetransfer?action=upload_material`，并且**必须**带上 `ticket` / `ticket_id` /
+// `svr_time`（来自页面 wx.data / wx.cgiData），否则固定返回 `invalid args`。
 //
-// 限制：只接受 http/https 地址（公众号不会去拉本机文件）；5MB 以内、jpg/png。
-// 失败一律返回错误——封面是这次发布的显式要求，静默降级会让用户以为已经带上了。
+// 失败一律返回错误——但发布流程会把「封面失败」降级为「不带封面建草稿」，不阻断发表。
 func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeChatWebSession, imageURL string) (string, error) {
 	if !session.Valid() {
 		return "", errors.New("会话缺少 token 或 cookie，无法上传封面")
+	}
+	if strings.TrimSpace(session.Ticket) == "" || strings.TrimSpace(session.UserName) == "" {
+		return "", ErrWeChatCoverUnavailable
 	}
 	imageURL = strings.TrimSpace(imageURL)
 	parsed, err := url.Parse(imageURL)
@@ -452,20 +479,47 @@ func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeCha
 	if len(data) == 0 {
 		return "", errors.New("封面图内容为空")
 	}
+	// 必须是图片：避免把登录页 / HTML 当成封面传给微信（这类错误最终只会得到看不懂的解析失败）。
+	mimeType := http.DetectContentType(data)
+	if !strings.HasPrefix(mimeType, "image/") {
+		return "", fmt.Errorf("封面地址下载到的不是图片（Content-Type: %s）", mimeType)
+	}
 
+	svr := session.SvrTime
+	if svr == 0 {
+		svr = time.Now().Unix()
+	}
 	query := url.Values{}
-	query.Set("action", "add_material")
-	query.Set("type", "image")
+	query.Set("action", "upload_material")
+	query.Set("f", "json")
+	query.Set("ticket_id", session.UserName)
+	query.Set("ticket", session.Ticket)
+	query.Set("svr_time", strconv.FormatInt(svr, 10))
+	query.Set("scene", "5")
+	query.Set("writetype", "doublewrite")
+	query.Set("groupid", "1")
 	query.Set("token", session.Token)
-	endpoint := c.base() + "/cgi-bin/material/add_material?" + query.Encode()
+	query.Set("lang", "zh_CN")
+	query.Set("seq", strconv.FormatInt(time.Now().UnixMilli(), 10))
+	endpoint := c.base() + "/cgi-bin/filetransfer?" + query.Encode()
+
+	fileName := filepath.Base(parsed.Path)
+	if fileName == "" || fileName == "." || fileName == "/" || fileName == "filetransfer" {
+		ext := ".png"
+		if strings.Contains(mimeType, "jpeg") {
+			ext = ".jpg"
+		}
+		fileName = "cover" + ext
+	}
 
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	fileName := filepath.Base(parsed.Path)
-	if fileName == "" || fileName == "." || fileName == "/" {
-		fileName = "cover.png"
-	}
-	part, err := writer.CreateFormFile("media", fileName)
+	_ = writer.WriteField("id", "WU_FILE_0")
+	_ = writer.WriteField("name", fileName)
+	_ = writer.WriteField("type", mimeType)
+	_ = writer.WriteField("lastModifiedDate", time.Now().UTC().Format("Mon Jan 02 2006 15:04:05")+" GMT+0000")
+	_ = writer.WriteField("size", strconv.Itoa(len(data)))
+	part, err := writer.CreateFormFile("file", fileName)
 	if err != nil {
 		return "", err
 	}
@@ -488,21 +542,47 @@ func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeCha
 		return "", err
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if rerr != nil {
+		return "", fmt.Errorf("读取封面素材返回失败：%w", rerr)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("上传封面素材失败：HTTP %d %s", resp.StatusCode, wechatBodySnippet(raw))
+	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return "", fmt.Errorf("上传封面素材返回空响应（HTTP %d）", resp.StatusCode)
+	}
 
 	var parsedResp struct {
-		MediaID string `json:"media_id"`
+		BaseResp struct {
+			Ret    int    `json:"ret"`
+			ErrMsg string `json:"err_msg"`
+		} `json:"base_resp"`
+		Content string `json:"content"`
+		CdnURL  string `json:"cdn_url"`
 		ErrCode int    `json:"errcode"`
 		ErrMsg  string `json:"errmsg"`
 	}
 	if err := json.Unmarshal(raw, &parsedResp); err != nil {
-		return "", fmt.Errorf("解析封面素材返回失败（可能登录态失效）：%w", err)
+		return "", fmt.Errorf("解析封面素材返回失败：%w（响应：%s）", err, wechatBodySnippet(raw))
 	}
 	if parsedResp.ErrCode != 0 {
 		return "", fmt.Errorf("上传封面素材被拒绝（errcode=%d）：%s", parsedResp.ErrCode, parsedResp.ErrMsg)
 	}
-	if strings.TrimSpace(parsedResp.MediaID) == "" {
-		return "", errors.New("公众号未返回封面 media_id")
+	if parsedResp.BaseResp.Ret != 0 {
+		return "", fmt.Errorf("上传封面素材被拒绝（ret=%d）：%s", parsedResp.BaseResp.Ret, parsedResp.BaseResp.ErrMsg)
 	}
-	return parsedResp.MediaID, nil
+	if strings.TrimSpace(parsedResp.Content) == "" {
+		return "", errors.New("公众号未返回封面文件 id")
+	}
+	return parsedResp.Content, nil
+}
+
+// wechatBodySnippet 截取响应片段用于报错（不包含会话等敏感信息）。
+func wechatBodySnippet(raw []byte) string {
+	s := strings.TrimSpace(string(raw))
+	if len(s) > 200 {
+		s = s[:200]
+	}
+	return s
 }

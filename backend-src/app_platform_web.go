@@ -31,8 +31,11 @@ var platformWebURLs = map[string]string{
 // platformWebLoginURLs 是「登录窗口」专用的登录页地址（覆盖内嵌后台首页 URL）。
 // 有些平台主页是公开的、不强制登录，直接开主页会“看不到登录框”，故单独指定登录页。
 var platformWebLoginURLs = map[string]string{
-	// 官方登录入口：服务端 302 自动跳转到 passport.weibo.com 登录页（无易变参数，不触发 popup 关窗）。
-	"weibo": "https://weibo.com/login.php",
+	// 直接指到 passport 的登录 SPA（标题「登录 - 微博」，进来就是账号密码/扫码登录表单）。
+	// 不要再走 https://weibo.com/login.php：它现在 302 到 passport 的 visitor 页，再被
+	// 跳回 https://weibo.com/newlogin?…&openLoginLayer=0 —— 那是「微博首页 + 登录/注册按钮」，
+	// 并没有打开登录框，用户还得再点一次「登录」，点了又会 window.open 出新窗口。
+	"weibo": "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog&url=https%3A%2F%2Fweibo.com%2F",
 }
 
 var platformWebTitles = map[string]string{"wechat_mp": "微信公众号",

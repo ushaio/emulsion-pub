@@ -1,7 +1,16 @@
 // 构建 Go sidecar：从本仓库自带的 ../backend-src（emulsion-desktop-v3 的 Go 后端 fork，
 // 只多了 Electron sidecar 相关改动，见 backend-src/SIDECAR_MODIFICATIONS.md）编译。
 // 业务逻辑不改，只在包装层加了 -electron-rpc 入口。
+//
+// 目标平台/架构默认取当前宿主（macOS 上就是 darwin/arm64），也可显式覆盖：
+//   node scripts/build-backend.mjs --platform darwin --arch arm64
+//   GOOS=darwin GOARCH=arm64 node scripts/build-backend.mjs
+//
+// Windows 产物是 emulsion-backend.exe，macOS/Linux 是 emulsion-backend（无扩展名）。
+// macOS/Linux 用 wails v3 的 CGO-free 后端：CGO_ENABLED=0 时必须加 -tags purego，
+// 否则 wails 的 buildguard 会直接报错（见 wails v3 internal/buildguard）。
 import { spawnSync } from 'node:child_process'
+import { createPublicKey } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
@@ -9,7 +18,20 @@ import fs from 'node:fs'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const backendSrc = path.resolve(here, '..', 'backend-src')
 const rendererDist = path.resolve(here, '..', 'renderer', 'dist')
-const out = path.resolve(here, '..', 'backend', 'emulsion-backend.exe')
+
+function argValue(name) {
+  const i = process.argv.indexOf(name)
+  return i >= 0 ? process.argv[i + 1] : undefined
+}
+
+const hostPlatform =
+  process.platform === 'win32' ? 'windows' : process.platform === 'darwin' ? 'darwin' : process.platform
+const hostArch = ({ x64: 'amd64', arm64: 'arm64', ia32: '386' })[process.arch] || process.arch
+
+const targetPlatform = argValue('--platform') || process.env.GOOS || hostPlatform
+const targetArch = argValue('--arch') || process.env.GOARCH || hostArch
+const exeSuffix = targetPlatform === 'windows' ? '.exe' : ''
+const out = path.resolve(here, '..', 'backend', `emulsion-backend${exeSuffix}`)
 
 if (!fs.existsSync(path.join(backendSrc, 'main.go'))) {
   console.error(`找不到 backend-src：${backendSrc}`)
@@ -28,15 +50,48 @@ if (fs.existsSync(rendererDist)) {
   process.exit(1)
 }
 
+// macOS / Linux 在 CGO_ENABLED=0 下必须走 purego 后端，否则 wails buildguard 会报
+// “undefined: requires_CGO_ENABLED_1_or_build_tag_purego”。Windows 不需要该标签。
+const buildTags = targetPlatform === 'darwin' || targetPlatform === 'linux' ? ['-tags', 'purego'] : []
+
+// 插件信任公钥：PLUGIN_SIGNING_PUBLIC_KEY 是 PEM，发布流程把它转成 base64(SPKI DER) 后用
+// -ldflags -X 注入 storage_plugins.BundledPluginSigningPublicKey（与 wails3 发布同一套规则）。
+// 未设置时不动，回落到 backend-src 里的内置公钥。旧公钥同理、可选。
+function pemToSpkiBase64(pem) {
+  const text = String(pem || '').trim()
+  if (!text) return ''
+  try {
+    return createPublicKey(text).export({ type: 'spki', format: 'der' }).toString('base64')
+  } catch (e) {
+    console.error(`[build-backend] 插件公钥解析失败：${e.message}`)
+    process.exit(1)
+  }
+}
+const ldflags = []
+if (process.env.PLUGIN_SIGNING_PUBLIC_KEY) {
+  const b64 = pemToSpkiBase64(process.env.PLUGIN_SIGNING_PUBLIC_KEY)
+  if (b64) ldflags.push(`-X mo-gallery-desktop/storage_plugins.BundledPluginSigningPublicKey=${b64}`)
+}
+if (process.env.PLUGIN_SIGNING_LEGACY_PUBLIC_KEY) {
+  const b64 = pemToSpkiBase64(process.env.PLUGIN_SIGNING_LEGACY_PUBLIC_KEY)
+  if (b64) ldflags.push(`-X mo-gallery-desktop/storage_plugins.BundledLegacyPluginSigningPublicKey=${b64}`)
+}
+const ldflagArg = ldflags.length ? ['-ldflags', ldflags.join(' ')] : []
+
 fs.mkdirSync(path.dirname(out), { recursive: true })
-console.log(`[build-backend] go build ${backendSrc} -> ${out}`)
-const r = spawnSync('go', ['build', '-o', out, '.'], {
+console.log(`[build-backend] GOOS=${targetPlatform} GOARCH=${targetArch} go build -> ${out}`)
+const r = spawnSync('go', ['build', ...buildTags, ...ldflagArg, '-o', out, '.'], {
   cwd: backendSrc,
   stdio: 'inherit',
-  env: { ...process.env, CGO_ENABLED: '0' },
+  env: { ...process.env, CGO_ENABLED: '0', GOOS: targetPlatform, GOARCH: targetArch },
 })
 if (r.status !== 0) {
   console.error('[build-backend] 构建失败')
   process.exit(r.status ?? 1)
+}
+if (targetPlatform !== 'windows') {
+  try {
+    fs.chmodSync(out, 0o755)
+  } catch {}
 }
 console.log('[build-backend] 完成')

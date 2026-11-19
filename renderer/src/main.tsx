@@ -1,3 +1,5 @@
+// 副作用导入：给 sonner 的 toast 做全局去重（重复提示只刷新计时，不再叠加）。
+import '@/lib/toast'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { HashRouter, MemoryRouter } from 'react-router-dom'

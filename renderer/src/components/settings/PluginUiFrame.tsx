@@ -285,7 +285,7 @@ export function PluginUiFrame({ plugin, source, onClose, onPersisted, onDirtyCha
             if (level === 'error') toast.error(message)
             else if (level === 'success') toast.success(message)
             else if (level === 'warning') toast.warning(message)
-            else toast(message)
+            else toast.message(message)
             break
           }
           case 'ui.close':

@@ -66,3 +66,54 @@ func TestLegacyAccountWithoutCustomNameLoads(t *testing.T) {
 		t.Fatalf("legacy account changed: %+v", account)
 	}
 }
+
+// 删除必须幂等：残留一条已经从服务端消失的账号时，点「删除 / 退出」不应再报
+// 「账号不存在」把用户卡住，而是当作已删除（界面随后刷新即可清掉这条残留）。
+func TestDeleteAccountIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ops-accounts.json")
+	service := &OpsAccountService{path: path}
+	if _, err := service.Create(OpsPlatformAccount{ID: "a", Platform: "weibo", DisplayName: "占位账号"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Delete("a"); err != nil {
+		t.Fatalf("首次删除失败: %v", err)
+	}
+	if err := service.Delete("a"); err != nil {
+		t.Fatalf("重复删除同一账号应幂等成功，实际报错: %v", err)
+	}
+	if err := service.Delete("ghost"); err != nil {
+		t.Fatalf("删除不存在的账号应幂等成功，实际报错: %v", err)
+	}
+	if len(service.List()) != 0 {
+		t.Fatalf("删除后列表应为空，实际 %+v", service.List())
+	}
+}
+
+// 接入方式要能区分「登录接入 / OAuth / 手动登记」：login 必须被保留（否则登录建号会被降级成
+// 手动登记，界面就显示错、且无法区分是否能用自动能力），未知值才回落到 manual。
+func TestBindMethodLoginPreserved(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ops-accounts.json")
+	service := &OpsAccountService{path: path}
+	created, err := service.Create(OpsPlatformAccount{ID: "a", Platform: "weibo", DisplayName: "登录号", BindMethod: OpsBindMethodLogin})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.BindMethod != OpsBindMethodLogin {
+		t.Fatalf("login 接入方式应保留，实际 %q", created.BindMethod)
+	}
+	created.CustomName = "别名"
+	saved, err := service.Save(*created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.BindMethod != OpsBindMethodLogin {
+		t.Fatalf("编辑保存后 login 应保留，实际 %q", saved.BindMethod)
+	}
+	legacy, err := service.Create(OpsPlatformAccount{ID: "b", Platform: "weibo", DisplayName: "旧值", BindMethod: "wechat"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy.BindMethod != OpsBindMethodManual {
+		t.Fatalf("未知接入方式应回落 manual，实际 %q", legacy.BindMethod)
+	}
+}

@@ -15,7 +15,41 @@
 
 ## [Unreleased]
 
+### feat
+
+94. 补齐 macOS 构建支持：`platformweb` 的 `DebugPort` / `CloseWindow` 原先只在 `platformweb_window_windows.go` 定义，导致 `GOOS=darwin` 编译报未定义。改为在 `platformweb_window_darwin.go` 提供同名实现，转发宿主注入的 `ElectronDebugPort` / `ElectronCloseWindow`（正常 Wails 模式下钩子为 nil，返回“尚未就绪”/不做操作）。Electron 侧据此可用 `-tags purego` + `CGO_ENABLED=0` 交叉编译出 darwin sidecar。
+
 ### fix
+
+93. 修复微博账号头像不显示：sinaimg 图床有防盗链，必须带 `Referer: https://weibo.com/` 才返回 200，否则 403；而界面 `<img>` 用了 `referrerPolicy="no-referrer"`，浏览器发不出该 Referer。改为 `fetchWeiboProfileWithConn` 取到资料后，由后端带 Referer 下载头像并编码成 `data:` URL 存进 `avatarUrl`（顺带规避那条带 `Expires/ssig` 的签名地址过期）。新增 `fetchImageAsDataURL`（限 2 MB、非图片或失败时保留原地址）。
+
+92. 修复「某社媒账号登录态已失效，点『信息更新』仍提示『已更新账号信息：xxx』」：`RefreshAccountInfo` 在权威接口取数失败后会退回读页面表达式，而页面可能是失效前就加载好的旧内容、`$CONFIG.user` 还留着过期昵称 → 误报成功。改为：**有权威取数接口的平台（公众号/小红书/微博/B站/Instagram）接口失败即判为登录失效，不再退回页面表达式**（只有完全没有权威接口的平台才用页面兜底）。同时给微博新增 `FetchProfileWithConn`：先读页面 `$CONFIG.uid`，再请求 `https://weibo.com/ajax/profile/info?uid=…`（不带 uid 会返回 400「缺少必要参数」）；未登录/失效时返回 `{ok:-100,url:…login.php}`，直接判失败；登录判定与信息更新共用它。新增 `parseWeiboProfile` 相关测试（已登录 / ok:-100 失效 / 无数据）。
+
+91. 修复微博账号「信息更新」后 ID 带 `uid:` 前缀（界面显示成 `uid:7392214265`）：旧的取数表达式把类型标签拼进了 handle（`'uid:'+idstr`），B站与通用表达式也有同样写法。改为只存 ID 本体（微博 `idstr`、B站 `mid`、通用 `$CONFIG.uid/idstr` 均为纯值）。不做存量迁移（应用尚未发布，本地旧记录点一次「信息更新」或重新登录即可写回纯数字）。
+
+90. 统一社媒账号的「编辑 / 录入方式」，按各平台特性收敛共同逻辑：① 编辑已有账号时，「社媒账号名称」「账号 ID」对**登录接入 / OAuth** 账号一律只读（由平台登录获取，不可手改），自定义名称/备注仍可维护；手动登记的账号仍可编辑。② 新增接入方式 `login`（应用内登录窗口接入），`createPlatformAccount` 与公众号登录落库都写 `login`（此前公众号写 `wechat`、其余写 `manual`，导致登录账号在编辑页显示成「手动登记」）；`Save`/`Create` 保留 `login`，未知值回落 `manual`。③ 「录入方式」按平台能力呈现：支持登录接入的平台给「登录接入 / 手动登记」两个可选 tab（手动登记仅存资料、不建登录态），X 给「OAuth 授权 / 手动登记」，其余只能手动登记；**编辑已有账号时不再显示可切换 tab**，改为一行只读的接入方式说明。④ 手动登记账号禁用「信息更新」（无登录态），并在按钮/入口给出原因。新增 `TestBindMethodLoginPreserved`。
+
+89. 修复微博登录窗口「刚打开、用户还没操作就提示『已登录，正在读取账号资料』，最后自动建出一条名为『微博账号』的记录」：微博登录页一加载就会下发 `XSRF-TOKEN` / `login_sid_t` / `SSOLoginState` 等名字含 token/sid/sso 的 cookie，被通用「认证类 cookie 变化」判定误判成已登录；但此刻页面并非登录态、取不到昵称，走两轮缓冲后就用「平台名+账号」占了位。给 `platformLoginAdapter` 增加 `RequireProfile`：微博改为**只认页面里真的读到 `$CONFIG.user`（昵称/ID）**才算登录成功，读不到就继续等待，绝不生成占位账号；把「先接口/页面表达式取资料」抽成 `readPlatformProfile` 供登录判定复用。新增 `TestWeiboLoginRequiresProfile`。
+
+88. 修复登录误建/自动创建的占位账号「删不掉」：这类记录可能在别处已被清理，但界面列表还残留一行，用户点「退出登录 / 删除」时后端 `OpsAccountService.Delete` 报「账号不存在」把操作卡住。把 `Delete` 改成**幂等**——记录本来就不存在也返回 nil（顺手清掉可能残留的凭据），前端 `OpsAccountPage` 的「退出/删除」统一走 `deleteAccountRecord`：遇到「账号不存在 / not found」按已删除处理，随后 `load()` 刷新把残留行去掉；退出登录时清理登录态失败也不再阻断移除记录。新增 `TestDeleteAccountIsIdempotent`。
+
+87. 修复微博登录窗口「打开的是微博首页而不是登录页、点登录又弹出新 Electron 窗口」：`platformWebLoginURLs["weibo"]` 原用 `https://weibo.com/login.php`，该地址现在 302 到 passport 的 visitor 页、再跳回 `https://weibo.com/newlogin?…&openLoginLayer=0`（首页 + 登录/注册按钮，登录框并未打开）；改为直接指到 passport 登录 SPA `https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog&url=https%3A%2F%2Fweibo.com%2F`（标题「登录 - 微博」）。同时 `electron/main.cjs` 的登录视图（`openLoginView` 的 `WebContentsView`）与平台网页窗口（`openPlatformWindow` 的 `BrowserWindow`）补上 `setWindowOpenHandler`：页面里 `window.open / target=_blank`（微博首页的「登录/注册」、passport 的第三方/扫码登录）一律在当前窗口内导航，返回 `deny`，不再由 Electron 默认新建 BrowserWindow。新增 `TestWeiboLoginURL_GoesToPassportSignin` 断言登录 URL 走 passport、不再经 `/login.php`。
+
+86. 修复小红书账号「账号 ID」被抓成 `/new/home`：登录窗口打开的是创作平台 `creator.xiaohongshu.com`，登录后页面停在路由 `/new/home`，旧适配器直接把 `location.pathname` 当小红书号写进账号。现改为小红书专属取数：借创作页自带的签名函数（`_webmsxyw`）算 `X-s/X-t`，由 Go 侧 `GET /api/galaxy/user/info`（创作平台「我的信息」）取昵称 / 小红书号(`redId`) / 头像，ID 优先 `redId`、缺失再退回内部 `userId`（兼容数字类型）。为此给 `platformLoginAdapter` 增加 `FetchProfileWithConn`（需要页面上下文才能签名的接口）与 `NoPageFallback`（禁用通用 `defaultProfileExpr` 把 `location.pathname` 当 ID），`RefreshAccountInfo` 与登录监听两条取数链路都优先走它；小红书不再保留页面表达式兜底，取数失败如实报「未能读取到账号信息」而不是写入假 ID。新增 `app_platform_adapter_xiaohongshu_test.go` 覆盖解析与「只有权威接口」的配置约束。
+
+85. 修复公众号发布助手点「重试 / 推送草稿」报「封面设置失败：解析封面素材返回失败（可能登录态失效）：unexpected end of JSON input」（页面反馈）：封面走的是开放平台 `cgi-bin/material/add_material`，该路径在**网页版 host** 上返回 404、空 body，被误报成“登录态失效”。改为用网页后台编辑器自己的 `cgi-bin/filetransfer?action=upload_material&f=json`（必须带 `ticket`/`ticket_id`/`svr_time`，取自页面 `wx.data`/`wx.cgiData`），并校验下载内容确实是图片、检查 HTTP 状态/空响应/`base_resp.ret`，不再把 404 空 body 当成 JSON 解析。发布流程同时调整：先确保该账号的公众号网页实例并现读票据，**封面失败一律降级为「不带封面建草稿」**（草稿照建、编辑页照开），封面 id 不被接受时自动重试一次无封面，封面不再阻断发表；`PublishWeChatWebDraft`（重新发送到草稿）同样降级并返回 `coverWarning`。新增 `services/official/wechat_upload_test.go` 覆盖缺票据、正常上传、空响应三种情况。
+
+84. 修复发布助手在公众号账号下点「推送草稿」把**整个应用**变成微信公众号登录页（页面反馈；与之前小红书的致命回退是同一类问题）：`app_wechat_publish.go` 的 `wechatPublishConn` 原先「找不到带 appmsgid 的页面就挑第一个 page」兜底，而 Electron sidecar 下所有页面共用一个 CDP 端口，那个“第一个 page”就是主窗口本身，`Page.navigate` 把主窗口导航到了 `mp.weixin.qq.com` 登录页。现改为只用 `pickWeChatPublishTarget` 选 `mp.weixin.qq.com` 的 `page`/`webview` 页面（优先命中本次草稿 appmsgid），找不到就如实报错、绝不回退到主窗口；同时 `wechatPublishEnsurePort` 不再把 Electron 的全局端口当成“已有实例”，没有公众号页面时用该账号的持久分区另开一个公众号窗口并等 target 就绪（内嵌 pane / 已开窗口能命中就直接复用）。另新增 Electron 窗口可见性钩子（`platformweb.ElectronWindowVisible` → `electron/main.cjs` 的 `/platform-visible`），让发表二维码弹窗出现时能真正 `hide()` 那个原生窗口、扫完再 `show()`（此前 `SetWindowVisible` 在 Electron 下是空操作）。顺手给 `captureWeChatCookiesAt` 与 `runPlatformLogin` 的「随便挑第一个 page」兜底也加了 Electron 守卫（全局端口下会读到应用自身 cookie，前者导致取不到公众号会话、后者可能误判登录），并补齐单元测试 `app_wechat_publish_target_test.go`、修正因小红书同类修复而过期的 `app_xhs_cdp_test.go` 用例。其余可发布平台仅微信 / 小红书两条 CDP 路线（小红书 `xhsPickPageTarget` 已在此前提交修掉同类兜底），其它平台目前只有登录 / 信息更新、不含发布导航，已复核无同类风险。
+
+83. 修复公众号发布助手点「重试 / 推送草稿」把整个 Go sidecar 打挂（前端弹「Emulsion 后端已退出 code=2」）：`StartWeChatPublish` 的后台流程在失败 / 取消 / 出现二维码 / 成功收尾时用 `application.InvokeSync` 去显示或关闭公众号网页窗口，而 Electron sidecar 没有 Wails 应用 → nil 解引用 panic（goroutine panic 直接终止进程）。新增 `a.setPlatformWindowVisible`（`a.wails == nil` 时直连 `platformweb.SetWindowVisible`）并替换 `app_wechat_publish.go` 全部相关调用；成功关窗改用已有 `a.closePlatformWindow`；`wechatPublishEnsurePort` 的 `InvokeSync` 也加了 sidecar 守卫。现在点重试只会得到正常失败/进行中状态，不再崩后端。
+
+82. 修复内嵌网页右键「在新窗口打开链接」跑到系统浏览器：该菜单项此前直接 `shell.openExternal`。现在与 `window.open` / `target=_blank` 走同一条「应用内开子页签」路径（`RegisterPlatformChildPage` + `emulsion:pane:open-tab`，发到该网页所在窗口），拿不到账号时才退回外部浏览器。
+
+81. 修复 Electron 桌面版「添加账号」偶尔在窗口左上角冒出一块很小的内嵌登录网页：登录网页视图此前固定挂到**主窗口**、且只用渲染层量出的坐标；当登录是在次级小窗口发起、或窗口尺寸变化后，视图会以错误的尺寸/坐标卡在左上角。现在 `electron/main.cjs` 的 `openLoginView` 把视图绑定到「真正发起登录的那个窗口」（从 `StartPlatformLogin` 的 IPC 调用方记录、并用 `PlacePlatformLoginWindow` 的调用方校正），再按该窗口内容区尺寸、用与登录弹窗一致的固定几何自算「洞」矩形，并监听该窗口 resize 实时重算——不再依赖渲染层 rAF 坐标，窗口缩放/多窗口都对齐。
+
+80. 修复 Electron 桌面版「信息更新」报「没有找到该平台的网页页面，请先打开该账号的网页再点」：Electron 的内嵌账号网页是 DOM `<webview>`，在 CDP 里的 target 类型是 `webview`，而 `RefreshAccountInfo` 选 target 时只认 `page`，于是即使账号网页已打开也匹配不到。改为同时接受 `page` 与 `webview`（继续按平台域名过滤，主窗口 `127.0.0.1` 仍被排除），登录后进入账号页点「信息更新」可正常回写昵称/头像。
+
+79. Electron 桌面版「添加账号」不再出现「弹窗空着 + 又弹出一个登录窗口」：登录网页改为挂在主窗口 `contentView` 上的 **WebContentsView**（不是独立顶层窗口，跟着主窗口走），由 `electron/main.cjs` 的 `openLoginView` 创建、读 `login` 标记分流；Go sidecar 在 `PlacePlatformLoginWindow` 时经新增回调 `/platform-login-place` 把视图按弹窗「洞」的矩形 `setBounds`，视觉上落在登录弹窗卡片内部，与前端 Radix 卡片的标题 / 状态行 / 底部按钮对齐。选 WebContentsView 而非 `<webview>` 是因为它的 webContents 仍是普通 `page` CDP target，Go 的登录检测（按平台域名挑 target、读 cookie）一行不用改。`electronOpenPlatform` 增加 `login` 参数区分登录与普通平台网页窗口（小红书草稿窗、已开账号网页窗仍按原样弹独立窗口）。同时修复 sidecar 模式下 `CancelPlatformLogin` / `HideAllPlatformWebViews` / 登录成功关窗仍在用 `application.InvokeSync` 导致 nil 解引用 panic 的问题（`a.closePlatformWindow` 在 `a.wails == nil` 时直接走 `platformweb.CloseWindow` → Electron 关窗），解决「关掉弹窗后登录网页还留在屏幕上」。
 
 78. 发布助手列表工具条的状态筛选页签不再用 `fill` 平分整列：改为按内容宽度紧凑排列，去掉了「全部 / 待发布 / 待确认 / 已发布 / 失败」各项之间被撑开的空白，左侧搜索框与右侧操作按钮的相对位置保持不变。
 

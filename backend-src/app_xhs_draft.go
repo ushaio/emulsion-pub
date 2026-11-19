@@ -343,7 +343,7 @@ func xhsEnsurePortWithOwnership(key string) (int, bool, error) {
 			return port, false, nil
 		}
 		if platformweb.ElectronDebugPort != nil {
-			electronOpenPlatform(key, xhsComposeURL, "小红书 · 图文草稿 · Emulsion", key)
+			electronOpenPlatform(key, xhsComposeURL, "小红书 · 图文草稿 · Emulsion", key, false)
 			deadline := time.Now().Add(25 * time.Second)
 			for time.Now().Before(deadline) {
 				if xhsTargetReady(port) {

@@ -91,7 +91,8 @@ func fetchBilibiliProfile(ctx context.Context, cookies map[string]string) (platf
 	}
 	id := ""
 	if out.Data.Mid != 0 {
-		id = "uid:" + strconv.FormatInt(out.Data.Mid, 10)
+		// 只存 UID 本体，不再加 "uid:" 前缀（与微博统一，界面直接显示数字）。
+		id = strconv.FormatInt(out.Data.Mid, 10)
 	}
 	return platformProfile{Name: out.Data.Uname, Avatar: out.Data.Face, ID: id}, true
 }

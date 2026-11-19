@@ -1,0 +1,99 @@
+name: Release macOS
+
+# 手动触发的 macOS 打包流程（Electron 外壳 + Go sidecar + electron-builder）。
+#
+# 与 wails3 版本的区别：本项目已换成 Electron，不再用 wails3 task build 出 .app，
+# 而是由 scripts/package-macos.sh 调 electron-builder 出 DMG + ZIP。CI 只负责准备
+# 工具链、传 secrets、调用脚本、上传产物；不做 tag / GitHub Release / R2 发布
+# （需要那一步时在脚本产物基础上另加发布 job）。
+#
+# 默认产出**未签名** DMG，仅供内部验证（Gatekeeper 会拦）。要发布时：
+#   1. 配置 secrets：MACOS_CERTIFICATE_P12_BASE64 / MACOS_CERTIFICATE_PASSWORD /
+#      MACOS_SIGNING_IDENTITY / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD
+#   2. 触发时勾选 require_signing。
+on:
+  workflow_dispatch:
+    inputs:
+      require_signing:
+        description: '缺少 Apple 签名/公证凭据时直接失败；关闭则只产出未签名 DMG 供验证'
+        type: boolean
+        default: false
+      upload_artifact:
+        description: '把产物上传为 Actions artifact（保留 7 天）'
+        type: boolean
+        default: true
+
+concurrency:
+  # 与 Windows 发版流程共用同一组：都写 release-assets / 未来的 latest.json，必须串行。
+  group: desktop-release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  macos-package:
+    runs-on: macos-15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.0.2
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend-src/go.mod
+          cache-dependency-path: backend-src/go.sum
+
+      - name: Package macOS (arm64)
+        run: |
+          set -euo pipefail
+          args=(--arch arm64 --output-dir release-assets)
+          if [ "${{ inputs.require_signing }}" = "true" ]; then
+            args+=(--require-signing)
+          fi
+          bash scripts/package-macos.sh "${args[@]}"
+
+      - name: Write job summary
+        if: always()
+        run: |
+          set -euo pipefail
+          {
+            echo "### macOS package"
+            echo ''
+            if ls release-assets/*.dmg >/dev/null 2>&1; then
+              echo '```'
+              ls -lh release-assets/*.dmg release-assets/*.zip 2>/dev/null || true
+              shasum -a 256 release-assets/*.dmg release-assets/*.zip 2>/dev/null || true
+              echo '```'
+            else
+              echo '未产出 DMG（打包失败）。'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifacts
+        if: ${{ inputs.upload_artifact }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulsion-macos-arm64
+          path: |
+            release-assets/*.dmg
+            release-assets/*.zip
+          if-no-files-found: error
+          retention-days: 7

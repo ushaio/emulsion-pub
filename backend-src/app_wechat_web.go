@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
 	"sync"
@@ -50,6 +49,9 @@ type wechatWebPublishInput struct {
 // wechatWebPublishResult 发布结果。
 type wechatWebPublishResult struct {
 	AppMsgID string `json:"appMsgId"`
+	// CoverWarning 非空表示封面没有自动带上（网页素材票据缺失/上传失败），
+	// 草稿已建好但需到后台手动补封面。
+	CoverWarning string `json:"coverWarning,omitempty"`
 }
 
 type wechatWebController struct {
@@ -257,21 +259,28 @@ func (c *wechatWebController) publish(accountID string, input wechatWebPublishIn
 		ContentHTML: input.ContentHTML,
 		Digest:      input.Digest,
 	}
-	// 封面：公众号草稿的封面靠素材 id，必须先把图上传成永久素材。
-	// 用户显式给了封面就一定要带上，失败直接报错，不静默降级。
+	// 封面：网页后台的素材接口要 ticket/票根，拿不到或上传失败时**降级为不带封面建草稿**，
+	// 而不是让整次投递失败（用户可在后台手动补封面）。封面 id 不被接受时同样重试一次。
+	coverWarning := ""
 	if cover := strings.TrimSpace(input.CoverURL); cover != "" {
 		thumb, err := c.client.UploadImageMaterial(ctx, session, cover)
 		if err != nil {
-			return nil, fmt.Errorf("封面设置失败：%w", err)
+			coverWarning = "封面未自动上传，请在后台手动补封面"
+		} else {
+			art.CoverThumbMediaID = thumb
 		}
-		art.CoverThumbMediaID = thumb
 	}
 
 	appMsgID, err := c.client.PublishDraft(ctx, session, art)
+	if err != nil && art.CoverThumbMediaID != "" {
+		art.CoverThumbMediaID = ""
+		coverWarning = "封面未能设置，已先建无封面草稿"
+		appMsgID, err = c.client.PublishDraft(ctx, session, art)
+	}
 	if err != nil {
 		return nil, err
 	}
-	return &wechatWebPublishResult{AppMsgID: appMsgID}, nil
+	return &wechatWebPublishResult{AppMsgID: appMsgID, CoverWarning: coverWarning}, nil
 }
 
 // ─── App 绑定（前端调用；改完需 `wails3 generate bindings`）──────────────

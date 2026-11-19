@@ -2,6 +2,11 @@
 # renderer/dist 与 sidecar 走 extraResources（放在 resources/ 下、asar 之外），
 # 这样 Go 的静态文件服务能直接读盘；electron/main.cjs 的 sidecarExecutable()/rendererWebRoot()
 # 在 app.isPackaged 时指向 process.resourcesPath。
+#
+# 平台差异：
+#   - Windows：sidecar 产物是 backend/emulsion-backend.exe，出 NSIS 安装包。
+#   - macOS：sidecar 产物是 backend/emulsion-backend（无扩展名），出 DMG + ZIP（arm64）。
+# 两平台各用自己的 extraResources，互不影响。
 appId: gallery.mo.emulsion
 productName: Emulsion
 copyright: Copyright © 2026 ushaio
@@ -15,9 +20,8 @@ files:
   - electron/**/*
   - package.json
 
+# 两平台共用：前端静态资源与图标。
 extraResources:
-  - from: backend/emulsion-backend.exe
-    to: backend/emulsion-backend.exe
   - from: renderer/dist
     to: renderer/dist
   - from: build/tray.png
@@ -33,6 +37,9 @@ win:
     - target: nsis
       arch: [x64]
   artifactName: ${productName}-${version}-${arch}.${ext}
+  extraResources:
+    - from: backend/emulsion-backend.exe
+      to: backend/emulsion-backend.exe
 
 nsis:
   oneClick: false
@@ -41,3 +48,20 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Emulsion
+
+mac:
+  # 2048x2048 的 build/icon.png，electron-builder 会据此生成 .icns。
+  icon: build/icon.png
+  category: public.app-category.photography
+  # 架构由命令行决定（scripts/package-macos.sh 传 --arm64 / --x64）；
+  # 这里不写死 arch，避免和 CLI 的 --arch 互相限制。
+  target:
+    - dmg
+    - zip
+  artifactName: ${productName}-${version}-macos-${arch}.${ext}
+  extraResources:
+    - from: backend/emulsion-backend
+      to: backend/emulsion-backend
+
+dmg:
+  title: ${productName} ${version}

@@ -30,7 +30,7 @@ func (a *App) OpenPlatformWindow(platform, accountId string) error {
 	}
 	if a.wails == nil {
 		// Electron sidecar：用 Electron 的独立持久分区打开平台网页窗口。
-		electronOpenPlatform(base, url, title, "platform:"+base)
+		electronOpenPlatform(base, url, title, "platform:"+base, false)
 		return nil
 	}
 	application.InvokeSync(func() {

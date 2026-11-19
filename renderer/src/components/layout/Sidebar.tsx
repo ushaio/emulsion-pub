@@ -9,6 +9,7 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOfficialAuth } from '@/contexts/OfficialAuthContext'
 import {
@@ -259,6 +260,7 @@ export function Sidebar() {
     >
       
 
+      <TooltipProvider delayDuration={200}>
       {/* 导航 */}
       <nav className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-2">
         {visibleNavGroups.map((group, groupIndex) => (
@@ -282,6 +284,30 @@ export function Sidebar() {
               // 固定入口（资源库 / 上传 / AI 助手 / 灵感）不给「隐藏菜单」——与设置页里
               // 置灰的开关保持同一份判定（FIXED_DESKTOP_MENUS）。
               const isFixed = FIXED_DESKTOP_MENUS.includes(menu)
+              const label = t(key, language)
+              // 导航项本体。收起态只显示图标，靠外层 Tooltip 补一个气泡；展开态文字就在
+              // 旁边，不需要再弹提示。`aria-label` 在收起时补上，读屏与原生提示语义一致。
+              const navLink = (
+                <NavLink
+                  to={getMenuDestination(path)}
+                  draggable={false}
+                  aria-label={sidebarCollapsed ? label : undefined}
+                  className={({ isActive }) =>
+                    `desktop-nav-item mb-0.5 flex min-w-0 items-center whitespace-nowrap rounded-md py-2 text-sm transition-colors ${sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} ${
+                      isActive
+                        ? 'font-medium'
+                        : 'hover:opacity-80'
+                    }`
+                  }
+                  style={({ isActive }) => ({
+                    backgroundColor: isActive ? 'var(--accent)' : 'transparent',
+                    color: isActive ? 'var(--accent-foreground)' : 'var(--muted-foreground)',
+                  })}
+                >
+                  <Icon size={18} />
+                  {!sidebarCollapsed && <span className="min-w-0 truncate">{label}</span>}
+                </NavLink>
+              )
               return (
                 <ContextMenu key={path}>
                   {/* 触发器不能 asChild 挂到 NavLink 上：Radix 的 Trigger 总会塞一个
@@ -292,25 +318,14 @@ export function Sidebar() {
                       display:contents 的壳：不生成盒子，布局与改之前完全一致，
                       NavLink 的 style / className 函数原样保留。 */}
                   <ContextMenuTrigger style={{ display: 'contents' }}>
-                    <NavLink
-                      to={getMenuDestination(path)}
-                      draggable={false}
-                      title={sidebarCollapsed ? t(key, language) : undefined}
-                      className={({ isActive }) =>
-                        `desktop-nav-item mb-0.5 flex min-w-0 items-center whitespace-nowrap rounded-md py-2 text-sm transition-colors ${sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} ${
-                          isActive
-                            ? 'font-medium'
-                            : 'hover:opacity-80'
-                        }`
-                      }
-                      style={({ isActive }) => ({
-                        backgroundColor: isActive ? 'var(--accent)' : 'transparent',
-                        color: isActive ? 'var(--accent-foreground)' : 'var(--muted-foreground)',
-                      })}
-                    >
-                      <Icon size={18} />
-                      {!sidebarCollapsed && <span className="min-w-0 truncate">{t(key, language)}</span>}
-                    </NavLink>
+                    {sidebarCollapsed ? (
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <div>{navLink}</div>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" sideOffset={8}>{label}</TooltipContent>
+                      </Tooltip>
+                    ) : navLink}
                   </ContextMenuTrigger>
                   {/* 右键菜单：左侧导航不再挂 hover 图标，「在新窗口打开」与「隐藏菜单」
                       都收进右键菜单。在新窗口打开由 Go 侧 app_menu_window.go 处理（同一路由
@@ -374,48 +389,60 @@ export function Sidebar() {
 
         {sidebarCollapsed ? (
           <div className="flex flex-col items-center gap-1.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={toggleUserMenu}
-              className="transition-all hover:bg-transparent hover:opacity-90 hover:scale-105 focus-visible:ring-1"
-              title={`${userMenuLabel} (${t('admin.cloud_service', language)})`}
-              aria-label={`${t('admin.official_account', language)}: ${
-                officialUser?.username || t('admin.official_account', language)
-              }`}
-              aria-expanded={userMenu.open}
-              aria-haspopup="dialog"
-            >
-              <UserAvatar size={32} />
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  onClick={toggleUserMenu}
+                  className="transition-all hover:bg-transparent hover:opacity-90 hover:scale-105 focus-visible:ring-1"
+                  aria-label={`${t('admin.official_account', language)}: ${
+                    officialUser?.username || t('admin.official_account', language)
+                  }`}
+                  aria-expanded={userMenu.open}
+                  aria-haspopup="dialog"
+                >
+                  <UserAvatar size={32} />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="right" sideOffset={8}>{`${userMenuLabel} (${t('admin.cloud_service', language)})`}</TooltipContent>
+            </Tooltip>
             <div className="flex items-center gap-0.5">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={openSettings}
-                title={t('admin.config', language)}
-                aria-label={t('admin.config', language)}
-                aria-current={settingsActive ? 'page' : undefined}
-                style={{
-                  color: settingsActive ? 'var(--foreground)' : 'var(--muted-foreground)',
-                  backgroundColor: settingsActive ? 'var(--accent)' : 'transparent',
-                }}
-              >
-                <Settings className="size-[14px]" />
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => setShowLogoutConfirm(true)}
-                style={{ color: 'var(--muted-foreground)' }}
-                title={t('admin.official_logout', language)}
-                aria-label={t('admin.official_logout', language)}
-              >
-                <LogOut className="size-[14px]" />
-              </Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={openSettings}
+                    aria-label={t('admin.config', language)}
+                    aria-current={settingsActive ? 'page' : undefined}
+                    style={{
+                      color: settingsActive ? 'var(--foreground)' : 'var(--muted-foreground)',
+                      backgroundColor: settingsActive ? 'var(--accent)' : 'transparent',
+                    }}
+                  >
+                    <Settings className="size-[14px]" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>{t('admin.config', language)}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    onClick={() => setShowLogoutConfirm(true)}
+                    style={{ color: 'var(--muted-foreground)' }}
+                    aria-label={t('admin.official_logout', language)}
+                  >
+                    <LogOut className="size-[14px]" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>{t('admin.official_logout', language)}</TooltipContent>
+              </Tooltip>
             </div>
           </div>
         ) : (
@@ -478,6 +505,8 @@ export function Sidebar() {
           </div>
         )}
       </div>
+
+      </TooltipProvider>
 
       {/* 退出确认：AlertDialog 自带 portal 到 body（遮罩因此落在根层叠上下文，不会被侧栏
           position:relative + z-index:0 的上下文夹住），Escape / 焦点陷阱也由它接管。

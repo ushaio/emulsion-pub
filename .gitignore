@@ -5,8 +5,11 @@ backend-src/frontend/dist/
 backend-src/.tmp/
 backend/*.exe
 backend/*.exe~
+backend/emulsion-backend
 backend/bin/
 release/
+release-assets/
+build/icon.icns
 .tmp/
 *.log
 .DS_Store

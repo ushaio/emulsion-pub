@@ -23,10 +23,10 @@ func TestXhsComposeConnWaitsForStartupAndNavigatesOnce(t *testing.T) {
 			case 1:
 				_, _ = w.Write([]byte(`[]`))
 			case 2:
-				_, _ = w.Write([]byte(`[{"type":"page","url":"about:blank"}]`))
+				_, _ = w.Write([]byte(`[{"type":"page","url":"https://creator.xiaohongshu.com/"}]`))
 			default:
 				_ = json.NewEncoder(w).Encode([]wechatCDPTarget{{
-					Type: "page", URL: "about:blank", WebSocketDebuggerURL: "ws://" + r.Host + "/page",
+					Type: "page", URL: "https://creator.xiaohongshu.com/", WebSocketDebuggerURL: "ws://" + r.Host + "/page",
 				}})
 			}
 			return
@@ -162,10 +162,12 @@ func TestXhsPickPageTargetSkipsIncompleteTargets(t *testing.T) {
 		{ID: "creator", Type: "page", URL: "https://creator.xiaohongshu.com", WebSocketDebuggerURL: "ws://creator"},
 		{ID: "compose", Type: "page", URL: xhsComposeURL, WebSocketDebuggerURL: "ws://compose"},
 	}
+	// 第 4 个用例（只有 about:blank 的 page）必须返回 nil：旧实现会把它当兜底返回，
+	// 但 Electron 下这个“第一个 page”就是主窗口，导航过去会把整个应用变成小红书登录页。
 	for _, tc := range []struct {
 		count int
 		want  string
-	}{{3, ""}, {4, "fallback"}, {5, "creator"}, {6, "compose"}} {
+	}{{3, ""}, {4, ""}, {5, "creator"}, {6, "compose"}} {
 		got := xhsPickPageTarget(targets[:tc.count])
 		if tc.want == "" {
 			if got != nil {

@@ -241,7 +241,7 @@ func (a *App) CancelWeChatPublish(sessionID string) error {
 		return errors.New("发表会话不存在或已过期")
 	}
 	s.finish(wechatPublishCanceled, "已取消发表（草稿仍在后台草稿箱）")
-	application.InvokeSync(func() { _ = platformweb.SetWindowVisible(s.key, true) })
+	a.setPlatformWindowVisible(s.key, true)
 	a.emitWeChatPublish(s)
 	return nil
 }
@@ -254,7 +254,7 @@ func (a *App) runWeChatPublish(parent context.Context, s *wechatPublishSession, 
 
 	fail := func(err error) {
 		if s.finish(wechatPublishFailed, err.Error()) {
-			application.InvokeSync(func() { _ = platformweb.SetWindowVisible(s.key, true) })
+			a.setPlatformWindowVisible(s.key, true)
 			a.emitWeChatPublish(s)
 		}
 	}
@@ -269,42 +269,64 @@ func (a *App) runWeChatPublish(parent context.Context, s *wechatPublishSession, 
 		return
 	}
 
-	// ② 建草稿（接口）。
+	// ② 先确保该账号有一份可调试的公众号网页实例：既要用页面里的 wx.data 取封面上传票据，
+	//    稍后也要在这个页面里点「发表」——绝不把主窗口当兜底（见 wechatPublishEnsurePort）。
+	port, err := wechatPublishEnsurePort(s.key)
+	if err != nil {
+		fail(err)
+		return
+	}
+	conn, err := wechatPublishConn(ctx, port, "")
+	if err != nil {
+		fail(err)
+		return
+	}
+	defer conn.Close()
+
+	// ②.1 尽力从页面取一次素材上传票据（拿不到不影响建草稿，只是封面要后台手动补）。
+	if wd := wechatReadWxData(ctx, conn); wd.Ticket != "" {
+		session.Ticket = wd.Ticket
+		if wd.User != "" {
+			session.UserName = wd.User
+		}
+		if wd.Svr != 0 {
+			session.SvrTime = wd.Svr
+		}
+	}
+
+	// ③ 建草稿（接口）。封面失败降级为「不带封面」，绝不阻断发表；封面 id 不被接受时也重试一次。
 	art := official.WeChatWebArticle{
 		Title:       input.Title,
 		Author:      input.Author,
 		ContentHTML: input.ContentHTML,
 		Digest:      input.Digest,
 	}
+	coverWarning := ""
 	if cover := strings.TrimSpace(input.CoverURL); cover != "" {
-		thumb, err := c.client.UploadImageMaterial(ctx, session, cover)
-		if err != nil {
-			fail(fmt.Errorf("封面设置失败：%w", err))
-			return
+		thumb, cerr := c.client.UploadImageMaterial(ctx, session, cover)
+		if cerr != nil {
+			coverWarning = "封面未自动上传，请在后台手动补封面"
+		} else {
+			art.CoverThumbMediaID = thumb
 		}
-		art.CoverThumbMediaID = thumb
 	}
 	appMsgID, err := c.client.PublishDraft(ctx, session, art)
+	if err != nil && art.CoverThumbMediaID != "" {
+		art.CoverThumbMediaID = ""
+		coverWarning = "封面未能设置，已先建无封面草稿"
+		appMsgID, err = c.client.PublishDraft(ctx, session, art)
+	}
 	if err != nil {
 		fail(err)
 		return
 	}
 	s.setAppMsgID(appMsgID)
-	s.setState(wechatPublishDraftCreated, "草稿已建好，正在打开后台并点发表…")
+	msg := "草稿已建好，正在打开后台并点发表…"
+	if coverWarning != "" {
+		msg = coverWarning + "；" + msg
+	}
+	s.setState(wechatPublishDraftCreated, msg)
 	a.emitWeChatPublish(s)
-
-	// ③ 确保该账号有一份可调试的网页实例。
-	port, err := wechatPublishEnsurePort(s.key)
-	if err != nil {
-		fail(err)
-		return
-	}
-	conn, err := wechatPublishConn(ctx, port, appMsgID)
-	if err != nil {
-		fail(err)
-		return
-	}
-	defer conn.Close()
 
 	// ④ 打开这篇草稿的编辑页（明确带 appmsgid 与 token，直接落到「已有草稿」编辑器）。
 	editURL := fmt.Sprintf(
@@ -352,7 +374,7 @@ func wechatPublishWatch(ctx context.Context, a *App, s *wechatPublishSession, co
 	for {
 		if time.Now().After(deadline) {
 			if s.finish(wechatPublishTimeout, "等待发表结果超时：请到后台「发表记录」确认是否已发出") {
-				application.InvokeSync(func() { _ = platformweb.SetWindowVisible(s.key, true) })
+				a.setPlatformWindowVisible(s.key, true)
 				a.emitWeChatPublish(s)
 			}
 			return
@@ -363,7 +385,7 @@ func wechatPublishWatch(ctx context.Context, a *App, s *wechatPublishSession, co
 			if probe.QR != "" && probe.QR != lastQR {
 				lastQR = probe.QR
 				if !hidden {
-					application.InvokeSync(func() { _ = platformweb.SetWindowVisible(s.key, false) })
+					a.setPlatformWindowVisible(s.key, false)
 					hidden = true
 				}
 				s.setQR(probe.QR)
@@ -372,7 +394,7 @@ func wechatPublishWatch(ctx context.Context, a *App, s *wechatPublishSession, co
 			// 成功：平台 toast 报成功，或页面跳到了「发表记录」。
 			if wechatProbeSucceeded(probe) {
 				if s.finish(wechatPublishPublished, "已发表成功") {
-					application.InvokeSync(func() { platformweb.CloseWindow(s.key) })
+					a.closePlatformWindow(s.key)
 					a.emitWeChatPublish(s)
 				}
 				return
@@ -380,7 +402,7 @@ func wechatPublishWatch(ctx context.Context, a *App, s *wechatPublishSession, co
 			// 失败：平台给出明确错误。
 			if wechatProbeFailed(probe) {
 				if s.finish(wechatPublishFailed, "发表失败："+probe.Toast) {
-					application.InvokeSync(func() { _ = platformweb.SetWindowVisible(s.key, true) })
+					a.setPlatformWindowVisible(s.key, true)
 					a.emitWeChatPublish(s)
 				}
 				return
@@ -543,24 +565,97 @@ func wechatProbeFailed(p wechatPublishProbe) bool {
 	return false
 }
 
-// wechatPublishEnsurePort 取某个账号实例的调试端口；没有实例就先开一个应用内窗口再等它就绪。
+// wechatPublishEnsurePort 取该账号「公众号网页」实例的调试端口，并确保端口上确实有一个公众号页面。
+//
+// 关键：Electron sidecar 下所有网页共用一个 CDP 端口（见 platformweb.ElectronDebugPort），
+// 端口存在**不等于**有一个公众号页面。以前这里拿到全局端口就直接返回，下游再「挑第一个 page」
+// 兜底，选中的其实是主窗口本身，`Page.navigate` 把整个应用导航到了公众号登录页。
+// 现在只复用该账号自己的公众号页面；没有就用它的持久分区（登录态是共享的）开一个公众号窗口，
+// 等它的 target 就绪后再返回。
 func wechatPublishEnsurePort(key string) (int, error) {
 	if port, err := platformweb.DebugPort(key); err == nil && port > 0 {
-		return port, nil
+		// 已经有该账号的公众号页面（内嵌 pane / 已开的窗口）就直接复用。
+		if wechatPublishTargetReady(port) {
+			return port, nil
+		}
+		if platformweb.ElectronDebugPort != nil {
+			// 全局端口上没有公众号页：让 Electron 用该账号的持久分区另开一个公众号网页窗口，
+			// 绝不再把主窗口当兜底导航过去。
+			electronOpenPlatform(key, platformWebURLs["wechat_mp"], "微信公众号 · 发表 · Emulsion", key, false)
+			return wechatPublishWaitTarget(port, 25*time.Second)
+		}
+		// Wails：端口是按实例分配的，窗口刚开时 target 可能还没公布，稍等一会儿。
+		return wechatPublishWaitTarget(port, 20*time.Second)
 	}
 	var openErr error
-	application.InvokeSync(func() {
-		if openErr = ensurePlatformMainWindow(); openErr != nil {
-			return
-		}
-		openErr = platformweb.OpenWindow(key, platformWebURLs["wechat_mp"], 1280, 920, "微信公众号 · 发表 · Emulsion")
-	})
+	// Electron sidecar 没有 Wails 应用：application.InvokeSync 会 nil 解引用 panic，跳过即可
+	//（Electron 下 DebugPort 总是返回全局端口，正常情况下走不到这里）。
+	if platformweb.ElectronDebugPort == nil {
+		application.InvokeSync(func() {
+			if openErr = ensurePlatformMainWindow(); openErr != nil {
+				return
+			}
+			openErr = platformweb.OpenWindow(key, platformWebURLs["wechat_mp"], 1280, 920, "微信公众号 · 发表 · Emulsion")
+		})
+	}
 	if openErr != nil {
 		return 0, openErr
 	}
 	deadline := time.Now().Add(20 * time.Second)
 	for time.Now().Before(deadline) {
 		if port, err := platformweb.DebugPort(key); err == nil && port > 0 {
+			return wechatPublishWaitTarget(port, 15*time.Second)
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	return 0, errors.New("公众号网页窗口还没就绪，请稍后重试")
+}
+
+// pickWeChatPublishTarget 只从该 CDP 端口上的网页 target 里挑「公众号后台」的页面；
+// 优先命中带本次草稿 appmsgid 的页面，其次任意 mp.weixin.qq.com 页面，找不到返回 nil。
+//
+// 注意：**不能**像以前那样「没有公众号页面就挑第一个 page 兜底」——Electron 下所有页面
+// 共用一个 CDP 端口，那个“第一个 page”往往就是主窗口本身，导航过去会把整个应用变成
+// 公众号登录页（与小红书当初的致命回退同一类问题）。
+func pickWeChatPublishTarget(targets []wechatCDPTarget, wantAppMsgID string) *wechatCDPTarget {
+	var first *wechatCDPTarget
+	for i := range targets {
+		t := &targets[i]
+		if (t.Type != "page" && t.Type != "webview") || strings.HasPrefix(t.URL, "devtools://") || t.WebSocketDebuggerURL == "" {
+			continue
+		}
+		if !strings.Contains(t.URL, wechatCDPMatchHost) {
+			continue
+		}
+		if wantAppMsgID != "" && strings.Contains(t.URL, wantAppMsgID) {
+			return t
+		}
+		if first == nil {
+			first = t
+		}
+	}
+	return first
+}
+
+// wechatPublishTargetReady 判断该端口上是否已出现公众号后台页面 target。
+func wechatPublishTargetReady(port int) bool {
+	if port <= 0 {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	targets, err := listCDPTargetsAt(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+	if err != nil {
+		return false
+	}
+	return pickWeChatPublishTarget(targets, "") != nil
+}
+
+// wechatPublishWaitTarget 在超时内等待公众号页面 target 出现；等到返回端口，否则报错。
+func wechatPublishWaitTarget(port int, timeout time.Duration) (int, error) {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if wechatPublishTargetReady(port) {
 			return port, nil
 		}
 		time.Sleep(300 * time.Millisecond)
@@ -569,36 +664,58 @@ func wechatPublishEnsurePort(key string) (int, error) {
 }
 
 // wechatPublishConn 连上该端口上「公众号后台」那个 page target。
-// 优先挑 URL 里已经是这篇草稿（带 wantAppMsgID）的 target，其次任意 mp.weixin 页，再次第一个 page。
+// 只认公众号后台页面；找不到就如实报错，绝不回退到任意（更可能是主窗口的）页面。
 func wechatPublishConn(ctx context.Context, port int, wantAppMsgID string) (*wechatCDPConn, error) {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
 	targets, err := listCDPTargetsAt(ctx, origin)
 	if err != nil {
 		return nil, fmt.Errorf("读取公众号网页调试目标失败: %w", err)
 	}
-	var picked *wechatCDPTarget
-	var fallback *wechatCDPTarget
-	for i := range targets {
-		t := &targets[i]
-		if t.Type != "page" || strings.HasPrefix(t.URL, "devtools://") {
-			continue
-		}
-		if strings.Contains(t.URL, "mp.weixin.qq.com") && wantAppMsgID != "" && strings.Contains(t.URL, wantAppMsgID) {
-			picked = t
-			break
-		}
-		if picked == nil && strings.Contains(t.URL, "mp.weixin.qq.com") {
-			picked = t
-		}
-		if fallback == nil {
-			fallback = t
-		}
-	}
+	picked := pickWeChatPublishTarget(targets, wantAppMsgID)
 	if picked == nil {
-		picked = fallback
-	}
-	if picked == nil || picked.WebSocketDebuggerURL == "" {
-		return nil, errors.New("公众号窗口里的网页还没就绪，请稍后重试")
+		return nil, errors.New("没有找到该公众号账号的网页页面，请打开该账号的公众号后台后重试")
 	}
 	return dialWeChatCDP(ctx, picked.WebSocketDebuggerURL)
+}
+
+// wechatWxDataExpr 从公众号后台页面里读「网页素材上传」要用的票据（wx.data / wx.cgiData）。
+// 这些值随会话轮换，发布前现读一次最准；读不到只是封面自动上传跳过。
+const wechatWxDataExpr = `(function(){
+  try {
+    var w = (typeof wx !== 'undefined' && wx) ? wx : (window.wx || null);
+    var d = (w && w.data) || {};
+    var c = (w && w.cgiData) || {};
+    return JSON.stringify({
+      ticket: d.ticket || '',
+      user: d.user_name || '',
+      svr: Number(c.svr_time || d.svr_time || 0) || 0
+    });
+  } catch (e) { return '{}'; }
+})()`
+
+type wechatWxUploadData struct {
+	Ticket string `json:"ticket"`
+	User   string `json:"user"`
+	Svr    int64  `json:"svr"`
+}
+
+// wechatReadWxData 在页面里取一次上传票据；页面 JS 可能还没就绪，做几轮短重试。
+func wechatReadWxData(ctx context.Context, conn *wechatCDPConn) wechatWxUploadData {
+	deadline := time.Now().Add(4 * time.Second)
+	for {
+		if raw, err := xhsEvalString(ctx, conn, wechatWxDataExpr); err == nil && strings.TrimSpace(raw) != "" {
+			var d wechatWxUploadData
+			if json.Unmarshal([]byte(raw), &d) == nil && d.Ticket != "" {
+				return d
+			}
+		}
+		if time.Now().After(deadline) {
+			return wechatWxUploadData{}
+		}
+		select {
+		case <-ctx.Done():
+			return wechatWxUploadData{}
+		case <-time.After(400 * time.Millisecond):
+		}
+	}
 }

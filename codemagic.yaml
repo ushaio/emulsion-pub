@@ -1,0 +1,306 @@
+# Codemagic CI/CD —— macOS 安装包（DMG）备用构建通道（Electron 版）
+#
+# 为什么有这份配置：GitHub Actions 的 macOS 额度有限（私有仓库 2000 分钟/月，macOS 按 10× 计费），
+# 命中配额时整条发布链路就卡住。Codemagic 个人免费档每月给 500 分钟 macOS M2 额度，
+# 作为备胎在这里出一份 macOS DMG。
+#
+# 迁移自 emulsion-desktop-v3/codemagic.yaml。原文件有两条 workflow：
+#   ① macos-pkg          只出包、永不发版。
+#   ② macos-pkg-release  发版到 R2 + GitHub Release（手动启动）。
+# 两条都依赖本仓库 build/ 下的 release-metadata.mjs / publish-r2.mjs / latest-manifest.mjs
+# （已从 emulsion-desktop-v3 移植，并按 Electron 的版本文件做了适配）与根目录 RELEASE.md。
+#
+# 构建动作全部交给 scripts/package-macos.sh（与 .github/workflows/release-macos.yml 用的是
+# 同一份脚本），所以 GitHub Actions 与 Codemagic 出的包内容一致。
+#
+# ---------------------------------------------------------------------------
+# 接入步骤
+# ---------------------------------------------------------------------------
+# 1. Codemagic 里 Add application → 选 GitHub 仓库 ushaio/emulsion，
+#    构建配置选「codemagic.yaml in repository」。
+# 2. 只出包不需要任何后台变量：插件信任公钥是公开信息（编译期用 ldflags 嵌进发行包），
+#    已直接写在下面 environment.vars 里。
+# 3. 签名 + 公证是可选加强项：要双击即装，就建变量组 macos_signing（六个变量见下），
+#    然后把本 workflow 的 environment.groups 那两行取消注释。**键名与内容一起注释/取消**：
+#    只留 `groups:` 键、底下全注释会被解析成 null，Codemagic 直接拒收整份配置
+#    （`none is not an allowed value`）。
+#    不配也能出包：产物是未签名 DMG，用户从浏览器下载后 macOS 会报「已损坏」，需去掉隔离属性
+#    （xattr -dr com.apple.quarantine）或改走官网 curl 安装。
+#    签名/公证六个变量：MACOS_CERTIFICATE_P12_BASE64 / MACOS_CERTIFICATE_PASSWORD /
+#    MACOS_SIGNING_IDENTITY / APPLE_ID / APPLE_TEAM_ID / APPLE_APP_SPECIFIC_PASSWORD。
+# 4. 版本以 RELEASE.md 顶部第一条 `## vX.Y.Z` 为准，且必须与根 package.json 的 version 一致
+#    （`node build/release-metadata.mjs` 会校验）。发版通道还要建变量组 r2_publish，5 个变量都必填
+#    （脚本已去掉默认桶/域名兜底）：R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY /
+#    R2_DOWNLOAD_BUCKET / R2_PUBLIC_BASE_URL。
+# 5. 注意本通道出的是 **.dmg**；桌面端应用内更新目前只认 .pkg（backend-src/services/core/updater.go
+#    的资产选择表），所以这份 DMG 目前只能当手动下载用。
+
+workflows:
+  macos-pkg:
+    name: macOS DMG (arm64) · 只出包
+
+    # mac_mini_m2 是个人免费档包含的机器（Apple Silicon）；仓库的 macOS 目标本身就是 arm64。
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      # 钉住 Xcode 26.5：默认镜像的 26.6 机器池在高峰期常被挤爆，出包内容与 26.5 一致。
+      xcode: 26.5
+
+      # Node 22：与 Electron 33 及 GitHub 侧 macOS 工作流保持同一大版本。
+      node: 22
+
+      # 只出包这条不需要任何组：不碰 R2、不碰 GitHub Release。想让产物也带签名与公证
+      # （但仍不发布），建好 macos_signing 后把下面两行一起取消注释。
+      # groups:
+      #   - macos_signing
+
+      vars:
+        # 插件信任公钥（Ed25519 公钥，非私钥；与 GitHub 侧的 PLUGIN_SIGNING_PUBLIC_KEY 同值）。
+        # build-backend.mjs 会把它转成 base64(SPKI DER) 用 -ldflags 注入。
+        PLUGIN_SIGNING_PUBLIC_KEY: |
+          -----BEGIN PUBLIC KEY-----
+          MCowBQYDK2VwAyEAYCJklKQnDT/r0t0QVWMFDFe2T5JXnPH7iIXy28M7ycA=
+          -----END PUBLIC KEY-----
+        # 旧信任公钥：有意不设——未设置时按空处理，backend-src 里已有内置回落。
+        # Go 不在 Codemagic 的 environment 可定制列表里，所以下面自己装，版本与 SHA-256 一起钉死。
+        GO_VERSION: "1.26.10"
+        GO_SHA256: "0b5183492292ada170f9b561a834863808dd02edba599e4ad0e89899330020b3"
+        PNPM_VERSION: "11.0.2"
+
+    cache:
+      cache_paths:
+        - $HOME/Library/pnpm
+        - $HOME/go/pkg/mod
+        - $CM_BUILD_DIR/node_modules
+        - $CM_BUILD_DIR/renderer/node_modules
+
+    triggering:
+      events:
+        - push
+        - tag
+      branch_patterns:
+        - pattern: master
+          include: true
+          source: true
+      tag_patterns:
+        # 发布 tag 自动跑一次，顺便当发布包的校验。
+        - pattern: 'v*'
+          include: true
+      cancel_previous_builds: true
+
+    scripts:
+      - name: Install Go (pinned + SHA-256 verified)
+        script: |
+          set -euo pipefail
+          # 装到标准位置并软链进 /usr/local/bin（默认在 PATH 上），后面步骤不必再 export PATH。
+          archive="$HOME/go-download.tar.gz"
+          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz" -o "$archive"
+          echo "${GO_SHA256}  $archive" | shasum -a 256 -c -
+          sudo rm -rf /usr/local/go
+          sudo tar -C /usr/local -xzf "$archive"
+          rm -f "$archive"
+          sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+          sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+          go version
+
+      - name: Install pnpm and check macOS toolchain
+        script: |
+          set -euo pipefail
+          # 镜像自带 pnpm（corepack shim），直接 npm i -g 会因文件已存在 EEXIST；先看版本。
+          if command -v pnpm >/dev/null 2>&1 && [ "$(pnpm --version)" = "$PNPM_VERSION" ]; then
+            echo "pnpm $(pnpm --version) 已由镜像预装，跳过安装"
+          else
+            sudo rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/pnpm.cmd /usr/local/bin/pnpx.cmd
+            npm install -g "pnpm@${PNPM_VERSION}"
+          fi
+          pnpm --version
+          # electron-builder 出 DMG 需要这些 macOS 工具。
+          for tool in codesign hdiutil ditto sips; do
+            command -v "$tool" >/dev/null || { echo "缺少 $tool：请确认构建机器装了完整 Xcode"; exit 1; }
+          done
+          xcode-select -p
+
+      - name: Build macOS DMG
+        script: |
+          set -euo pipefail
+          # scripts/package-macos.sh 自己构建前端 + darwin sidecar + electron-builder 出 DMG/ZIP。
+          args=(--arch arm64 --output-dir release-assets)
+          if [ -n "${MACOS_CERTIFICATE_P12_BASE64:-}" ] && [ -n "${APPLE_ID:-}" ]; then
+            args+=(--require-signing)
+            echo "==> 检测到 Apple 签名/公证凭据：产出已签名并公证的 DMG。"
+          else
+            echo "==> 未检测到 Apple 签名/公证凭据：产出未签名 DMG（仅供验证）。"
+          fi
+          bash scripts/package-macos.sh "${args[@]}"
+
+      - name: Checksums and build summary
+        script: |
+          set -euo pipefail
+          ls -lh release-assets
+          (cd release-assets && shasum -a 256 ./*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          echo ""
+          echo "==> 产物（本次构建的 artifacts 里可下载）："
+          ls -lh release-assets/*.dmg release-assets/*.zip release-assets/SHA256SUMS.txt 2>/dev/null || true
+
+    # `.dmg` 不在 Codemagic「单独列为 artifact」的扩展名白名单里，会被打进
+    # `{project-name}_{version}_artifacts.zip`；构建页拿到的是压缩包，DMG 与 SHA256SUMS 都在里面。
+    artifacts:
+      - release-assets/*.dmg
+      - release-assets/*.zip
+      - release-assets/SHA256SUMS.txt
+
+  # ---------------------------------------------------------------------------
+  # ② 发版：只能手动 / API 启动（没有 triggering 段）。启动即代表「我要发这一版」。
+  # ---------------------------------------------------------------------------
+  macos-pkg-release:
+    name: macOS DMG (arm64) · 发版（R2 + GitHub Release）
+
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+
+    environment:
+      xcode: 26.5
+      node: 22
+
+      groups:
+        # - macos_signing   # 签名 + 公证凭据（可选；建好并打开后产物才签名+公证）
+        - r2_publish        # R2 上传凭据（必需）
+
+      vars:
+        PLUGIN_SIGNING_PUBLIC_KEY: |
+          -----BEGIN PUBLIC KEY-----
+          MCowBQYDK2VwAyEAYCJklKQnDT/r0t0QVWMFDFe2T5JXnPH7iIXy28M7ycA=
+          -----END PUBLIC KEY-----
+        GO_VERSION: "1.26.10"
+        GO_SHA256: "0b5183492292ada170f9b561a834863808dd02edba599e4ad0e89899330020b3"
+        PNPM_VERSION: "11.0.2"
+
+    cache:
+      cache_paths:
+        - $HOME/Library/pnpm
+        - $HOME/go/pkg/mod
+        - $CM_BUILD_DIR/node_modules
+        - $CM_BUILD_DIR/renderer/node_modules
+
+    # 故意没有 triggering 段：没有事件 = 只能手动启动，发版不能由 push/tag 顺手触发。
+
+    scripts:
+      - name: Validate publish credentials
+        script: |
+          set -euo pipefail
+          missing=''
+          [ -n "${R2_ACCOUNT_ID:-}" ] || missing="$missing R2_ACCOUNT_ID"
+          [ -n "${R2_ACCESS_KEY_ID:-}" ] || missing="$missing R2_ACCESS_KEY_ID"
+          [ -n "${R2_SECRET_ACCESS_KEY:-}" ] || missing="$missing R2_SECRET_ACCESS_KEY"
+          [ -n "${R2_DOWNLOAD_BUCKET:-}" ] || missing="$missing R2_DOWNLOAD_BUCKET"
+          [ -n "${R2_PUBLIC_BASE_URL:-}" ] || missing="$missing R2_PUBLIC_BASE_URL"
+          if [ -n "$missing" ]; then
+            echo "✗ 发版所需 R2 凭据不齐，缺少:$missing"
+            echo "  属于变量组 r2_publish；只想出包不发版请改用 macos-pkg。"
+            exit 1
+          fi
+          echo "· 目标桶 ${R2_DOWNLOAD_BUCKET} / 公开域名 ${R2_PUBLIC_BASE_URL}"
+          present=0
+          signing_missing=''
+          check_signing() {
+            if [ -n "$1" ]; then present=$((present + 1)); else signing_missing="$signing_missing $2"; fi
+          }
+          check_signing "${MACOS_CERTIFICATE_P12_BASE64:-}" MACOS_CERTIFICATE_P12_BASE64
+          check_signing "${MACOS_CERTIFICATE_PASSWORD:-}" MACOS_CERTIFICATE_PASSWORD
+          check_signing "${MACOS_SIGNING_IDENTITY:-}" MACOS_SIGNING_IDENTITY
+          check_signing "${APPLE_ID:-}" APPLE_ID
+          check_signing "${APPLE_TEAM_ID:-}" APPLE_TEAM_ID
+          check_signing "${APPLE_APP_SPECIFIC_PASSWORD:-}" APPLE_APP_SPECIFIC_PASSWORD
+          if [ "$present" -gt 0 ] && [ -n "$signing_missing" ]; then
+            echo "✗ 签名/公证凭据只配了一部分，缺少:$signing_missing"
+            echo "  要么补全 macos_signing，要么一项都不配（允许未签名继续发布）。"
+            exit 1
+          fi
+          if [ "$present" -eq 0 ]; then
+            echo "!! 未配置签名/公证凭据：本次产出未签名 DMG，用户下载后会被 Gatekeeper 拦。"
+          else
+            echo "✓ 发版凭据齐备（R2 + Apple 签名/公证）。"
+          fi
+          if [ -z "${GITHUB_TOKEN:-}" ]; then
+            echo "· 未配置 GITHUB_TOKEN：只发 R2，不补 GitHub Release。"
+          fi
+
+      - name: Install Go (pinned + SHA-256 verified)
+        script: |
+          set -euo pipefail
+          archive="$HOME/go-download.tar.gz"
+          curl -fsSL "https://go.dev/dl/go${GO_VERSION}.darwin-arm64.tar.gz" -o "$archive"
+          echo "${GO_SHA256}  $archive" | shasum -a 256 -c -
+          sudo rm -rf /usr/local/go
+          sudo tar -C /usr/local -xzf "$archive"
+          rm -f "$archive"
+          sudo ln -sf /usr/local/go/bin/go /usr/local/bin/go
+          sudo ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+          go version
+
+      - name: Install pnpm and check macOS toolchain
+        script: |
+          set -euo pipefail
+          if command -v pnpm >/dev/null 2>&1 && [ "$(pnpm --version)" = "$PNPM_VERSION" ]; then
+            echo "pnpm $(pnpm --version) 已由镜像预装，跳过安装"
+          else
+            sudo rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx /usr/local/bin/pnpm.cmd /usr/local/bin/pnpx.cmd
+            npm install -g "pnpm@${PNPM_VERSION}"
+          fi
+          pnpm --version
+          for tool in codesign hdiutil ditto sips; do
+            command -v "$tool" >/dev/null || { echo "缺少 $tool：请确认构建机器装了完整 Xcode"; exit 1; }
+          done
+          xcode-select -p
+
+      - name: Build macOS DMG
+        script: |
+          set -euo pipefail
+          # 校验步骤已决定「允许未签名」；脚本在凭据齐全时自动 codesign + 公证。
+          bash scripts/package-macos.sh --arch arm64 --output-dir release-assets
+
+      - name: Checksums and build summary
+        script: |
+          set -euo pipefail
+          ls -lh release-assets
+          (cd release-assets && shasum -a 256 ./*.dmg > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+    artifacts:
+      - release-assets/*.dmg
+      - release-assets/*.zip
+      - release-assets/SHA256SUMS.txt
+
+    publishing:
+      scripts:
+        - name: Attach DMG to GitHub Release (optional)
+          script: |
+            set -euo pipefail
+            if [ -z "${GITHUB_TOKEN:-}" ]; then
+              echo "· 未配置 GITHUB_TOKEN，跳过 GitHub Release（DMG 仍会发到 R2）。"
+              exit 0
+            fi
+            tag="$(node build/release-metadata.mjs --print tag)"
+            repo="${RELEASE_REPO:-ushaio/emulsion}"
+            export GH_TOKEN="$GITHUB_TOKEN"
+            # 只补资产、不建新 Release：新建会把 tag 打上，影响主发版流程的 tag_exists 门禁。
+            if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+              gh release upload "$tag" --repo "$repo" --clobber release-assets/*.dmg release-assets/*.zip
+            else
+              echo "· $tag 还没有 GitHub Release：跳过 GitHub 侧补资产（不发新 Release）。"
+            fi
+
+        - name: Publish DMG to R2
+          script: |
+            set -euo pipefail
+            if [ -z "${R2_ACCESS_KEY_ID:-}" ]; then
+              echo "✗ 未配置 r2_publish 变量组（R2_ACCESS_KEY_ID）"
+              exit 1
+            fi
+            version="$(node build/release-metadata.mjs --print version)"
+            # --merge：releases/latest.json 是各平台共用一份，先读回远端按同 tag 合并再写回。
+            # 远端停在别的 tag 时会失败关闭——新版本必须先由主发版流程把该 tag 推到清单里。
+            node build/publish-r2.mjs \
+              --asset "release-assets/Emulsion-${version}-macos-arm64.dmg" \
+              --platform macos-arm64 \
+              --merge

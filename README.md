@@ -64,10 +64,31 @@ pnpm dev                     # vite(5173) + electron（自动连 sidecar）
 ```bash
 pnpm dist:dir   # 生成 release/win-unpacked（免安装目录，便于快速验证）
 pnpm dist       # 生成 release/Emulsion-<version>-x64.exe（NSIS 安装包）
+
+# macOS（只在 macOS 上执行；默认产出未签名 DMG，arm64）
+pnpm dist:mac   # 等同 bash scripts/package-macos.sh --arch arm64
 ```
-主进程打进 `app.asar`；`renderer/dist` 与 `backend/emulsion-backend.exe` 作为 `extraResources`
-放在 `resources/` 下（Go 的静态服务要直接读盘）。配置见 `electron-builder.yml`。
-（当前未设置应用图标，使用 Electron 默认图标。）
+Windows 上主进程打进 `app.asar`，`renderer/dist` 与 `backend/emulsion-backend.exe` 作为
+`extraResources` 放在 `resources/` 下（Go 的静态服务要直接读盘）；macOS 上 sidecar 是
+`backend/emulsion-backend`（无扩展名）。配置见 `electron-builder.yml`。
+
+macOS 打包脚本 `scripts/package-macos.sh`：构建前端 → 用 `-tags purego` 构建 darwin sidecar →
+electron-builder 出 DMG + ZIP。CI 入口见 `.github/workflows/release-macos.yml`（手动触发，
+默认未签名；要签名/公证就配置 Apple secrets 并勾选 `require_signing`）。
+另有 Codemagic 备用通道 [codemagic.yaml](codemagic.yaml)：`macos-pkg` 只出包、`macos-pkg-release`
+发版到 R2/GitHub Release（手动启动）。发布版本读 [RELEASE.md](RELEASE.md)，脚本在
+[build/release-metadata.mjs](build/release-metadata.mjs)、[build/publish-r2.mjs](build/publish-r2.mjs)、
+[build/latest-manifest.mjs](build/latest-manifest.mjs)。
+
+本地发版到 Cloudflare R2（等价于 CI 的发布步骤，只依赖 Node 内置模块）：
+```bash
+pnpm release:metadata      # 校验 RELEASE.md 与 package.json 版本一致
+pnpm publish:r2:check      # 离线预览：算 sha256、生成 latest.json，不联网
+pnpm publish:r2 -- --asset release-assets/Emulsion-<version>-macos-arm64.dmg --platform macos-arm64 --merge
+```
+R2 凭据不进仓库：默认读工作区根的 `../.secrets/r2-download.env`，需包含 `R2_ACCOUNT_ID` /
+`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` / `R2_DOWNLOAD_BUCKET` / `R2_PUBLIC_BASE_URL`
+（后两个已无默认兜底，必须提供）。
 
 ## 运行截图（Electron 实际运行）
 

@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-
 	"mo-gallery-desktop/platformweb"
 	"mo-gallery-desktop/services/core"
 	"mo-gallery-desktop/services/official"
@@ -77,6 +75,27 @@ type platformProfile struct {
 	Name   string `json:"name"`
 	Avatar string `json:"avatar"`
 	ID     string `json:"id"`
+}
+
+// readPlatformProfile 尽力从当前页面/接口读取昵称/头像/ID（先接口、再页面表达式）。
+func readPlatformProfile(ctx context.Context, adapter *platformLoginAdapter, conn *wechatCDPConn, cookies map[string]string) platformProfile {
+	info := platformProfile{}
+	switch {
+	case adapter.FetchProfileWithConn != nil:
+		if p, ok := adapter.FetchProfileWithConn(ctx, conn, cookies); ok {
+			info = p
+		}
+	case adapter.FetchProfile != nil:
+		if p, ok := adapter.FetchProfile(ctx, cookies); ok {
+			info = p
+		}
+	}
+	if info.Name == "" {
+		if e := adapter.expr(); e != "" {
+			info = conn.evalExpr(ctx, e)
+		}
+	}
+	return info
 }
 
 // evalProfile 尽力从当前登录页读取昵称/头像/ID（通用启发式，失败返回空）。
@@ -147,7 +166,10 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 				dt = &targets[j]
 				break
 			}
-			if dt == nil {
+			// 「第一个 page」兜底只对 Wails 成立（一实例一端口，第一个 page 就是该账号窗口）。
+			// Electron sidecar 下所有页面共用一个端口，第一个 page 往往是主窗口，拿它读 cookie
+			// 会读到应用自身的登录态、误判平台已登录并建出假账号，所以 Electron 下不做这个兜底。
+			if dt == nil && platformweb.ElectronDebugPort == nil {
 				dt = &targets[j]
 			}
 		}
@@ -189,12 +211,31 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			a.applyWechatLoginResult(s.accountID, final.NickName, final.UserName, final.AvatarURL)
 			s.finish(platformLoginSuccess, "")
 			a.emitPlatformLogin(s)
-			application.InvokeSync(func() { platformweb.CloseWindow(s.key) })
+			a.closePlatformWindow(s.key)
 			logLW("login success sid=%s account=%s user=%s", s.id, s.accountID, final.UserName)
 			return
 		}
 		// 通用平台：第一次拿到 cookie 作为基线；之后「认证类 cookie 值变化」即认为登录成功。
 		curURL := dt.URL
+		// 以「能否读到账号资料」为准的平台（微博）：不看 cookie 变化，读不到昵称就继续等。
+		// 这样登录页加载时下发的 CSRF / login_sid 等 cookie 不会被误判成「已登录」，
+		// 也不会在读不到昵称时退化成一条「微博账号」占位记录。
+		if adapter.RequireProfile {
+			if info := readPlatformProfile(ctx, adapter, conn, cookies); info.Name != "" {
+				logLW("profile login platform=%s url=%s name=%q id=%q", s.platform, curURL, info.Name, info.ID)
+				conn.Close()
+				s.setProfile(info.Name, info.ID, info.Avatar)
+				a.createPlatformAccount(s.accountID, s.platform, info.Name, info.ID, info.Avatar)
+				s.finish(platformLoginSuccess, "")
+				a.emitPlatformLogin(s)
+				a.closePlatformWindow(s.key)
+				return
+			}
+			logLW("profile pending platform=%s url=%s cookies=%d", s.platform, curURL, len(cookies))
+			conn.Close()
+			scan(hint)
+			continue
+		}
 		if !gotBaseline {
 			baseline = cookies
 			gotBaseline = true
@@ -222,15 +263,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			scan(hint)
 			continue
 		}
-		info := platformProfile{}
-		if adapter.FetchProfile != nil {
-			if p, ok := adapter.FetchProfile(ctx, cookies); ok {
-				info = p
-			}
-		}
-		if info.Name == "" {
-			info = conn.evalExpr(ctx, adapter.expr())
-		}
+		info := readPlatformProfile(ctx, adapter, conn, cookies)
 		// 登录判定用的是「认证 cookie 变化」，那一刻会话可能还没在服务端生效
 		// （Instagram / X 这类 SPA 尤其明显），立刻取数会拿到空值，账号就被建成占位名。
 		// 这里给两轮缓冲（约 4s）再落定，取不到才退回占位名。
@@ -255,13 +288,13 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 		a.createPlatformAccount(s.accountID, s.platform, name, info.ID, info.Avatar)
 		s.finish(platformLoginSuccess, "")
 		a.emitPlatformLogin(s)
-		application.InvokeSync(func() { platformweb.CloseWindow(s.key) })
+		a.closePlatformWindow(s.key)
 		return
 	}
 	// 轮询用尽仍未登录：写超时终态并关窗，避免留下一个没人看、用户却以为还有效的窗口。
 	if s.finish(platformLoginTimeout, "登录超时，请重试") {
 		a.emitPlatformLogin(s)
-		application.InvokeSync(func() { platformweb.CloseWindow(s.key) })
+		a.closePlatformWindow(s.key)
 	}
 }
 
@@ -295,7 +328,7 @@ func (a *App) applyWechatLoginResult(accountId, nick, user, avatar string) {
 	}
 	if _, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
 		ID: accountId, Platform: "wechat_mp", DisplayName: name, Handle: user,
-		AvatarURL: avatar, BindMethod: "wechat", Connected: true,
+		AvatarURL: avatar, BindMethod: "login", Connected: true,
 	}); err == nil {
 		a.emitEvent("ops:accounts-changed", nil)
 	}
@@ -308,7 +341,7 @@ func (a *App) createPlatformAccount(accountId, platform, name, handle, avatar st
 	}
 	if _, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
 		ID: accountId, Platform: platform, DisplayName: name, Handle: handle,
-		AvatarURL: avatar, BindMethod: "manual", Connected: true,
+		AvatarURL: avatar, BindMethod: "login", Connected: true,
 	}); err == nil {
 		a.emitEvent("ops:accounts-changed", nil)
 	}

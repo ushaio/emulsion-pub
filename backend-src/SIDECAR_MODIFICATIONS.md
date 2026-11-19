@@ -52,10 +52,22 @@
     （Electron 模式返回 Electron CDP 端口 / 交给 Electron 关窗）。
 
 13. **`app_platform_login.go`**：`startPlatformLogin` 在 sidecar 模式打开 Electron 平台窗口并沿用
-    `runPlatformLogin`；`PlacePlatformLoginWindow` 在 sidecar 模式直接返回（弹窗是独立窗口）。
+    `runPlatformLogin`（`electronOpenPlatform(..., true)` 标记为登录窗口）。`PlacePlatformLoginWindow`
+    在 sidecar 模式不再直接返回：经 `electron_rpc.go` 新增的 `electronPlacePlatformLogin` 回调
+    （`/platform-login-place`）把矩形转发给 Electron；`electron/main.cjs` 用挂在主窗口 `contentView`
+    上的 **WebContentsView**（不是独立顶层窗口）承载登录网页，按「洞」矩形 `setBounds`，视觉上嵌在
+    登录弹窗卡片内部。选 WebContentsView 而非 `<webview>` 是因为它的 webContents 仍是普通 `page`
+    CDP target，`runPlatformLogin` 的域名匹配与 cookie 读取逻辑无需改动。另新增 `a.closePlatformWindow`，
+    并给 `CancelPlatformLogin` / `HideAllPlatformWebViews` / `app_platform_login_watch.go` 的收尾关窗
+    在 `a.wails == nil` 时直连 `platformweb`（`application.InvokeSync` 在 sidecar 无 Wails 应用，
+    会 nil 解引用 panic，曾导致「关掉弹窗后登录网页还在」）——正常关闭 / 成功 / 超时都真正关窗。
 
 14. **`app_platform_login_watch.go`**：CDP target 改为按平台域名挑选（Electron CDP 端口会同时暴露
     主窗口等 target），新增 `hostFromURL`。
+
+16. **`app_platform_refresh.go`**：`RefreshAccountInfo` 选 CDP target 同时接受 `page` 与 `webview`
+    （Electron 的内嵌账号网页是 DOM `<webview>`，target 类型为 `webview`；只认 `page` 会报
+    「没有找到该平台的网页页面」），仍按平台域名过滤、排除主窗口。
 
 15. **`app_platform_webview.go`**：内嵌 pane 相关方法（`AttachPlatformWebView`/`UpdatePlatformWebViewBounds`/
     `DetachPlatformWebView`/`ClosePlatformWebView`/`SetPlatformWebViewVisible`/`SetPlatformWindowVisible`/

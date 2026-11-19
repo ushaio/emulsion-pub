@@ -322,7 +322,7 @@ function PhotoJournalContent() {
   const notify = useCallback((message: string, type?: 'success' | 'error' | 'info') => {
     if (type === 'error') toast.error(message)
     else if (type === 'success') toast.success(message)
-    else toast(message)
+    else toast.message(message)
   }, [])
 
   // 在系统文件管理器里定位这篇文章的目录（文件夹是正文与素材的唯一真相）

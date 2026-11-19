@@ -279,13 +279,13 @@ func electronRegisterWindowClose(key string, fn func()) {
 func electronOpenWindow(key, title, url string, width, height, minWidth, minHeight int) {
 	go func() {
 		_, _ = electronPostCallback("/window", map[string]any{
-			"kind":     "window",
-			"key":      key,
-			"title":    title,
-			"url":      url,
-			"width":    width,
-			"height":   height,
-			"minWidth": minWidth,
+			"kind":      "window",
+			"key":       key,
+			"title":     title,
+			"url":       url,
+			"width":     width,
+			"height":    height,
+			"minWidth":  minWidth,
 			"minHeight": minHeight,
 		})
 	}()
@@ -301,19 +301,49 @@ func electronHideToTray() {
 }
 
 // electronOpenPlatform 让 Electron 用「每账号独立持久分区」打开平台网页窗口。
-func electronOpenPlatform(platform, url, title, key string) {
+//
+// login=true 表示这是「绑定新账号」的登录网页：Electron 会把它做成主窗口的无边框 owned
+// 子窗口（不进任务栏），再由 electronPlacePlatformLogin 摆进登录弹窗的「洞」里，
+// 看起来就是一个应用内弹窗，而不是另弹一个顶层窗口。login=false 是普通的平台网页窗口。
+func electronOpenPlatform(platform, url, title, key string, login bool) {
 	go func() {
 		_, _ = electronPostCallback("/platform", map[string]any{
 			"platform": platform,
 			"url":      url,
 			"title":    title,
 			"key":      key,
+			"login":    login,
+		})
+	}()
+}
+
+// electronPlacePlatformLogin 把 Electron 承载的登录网页窗口摆到主窗口客户区里的矩形
+// （x/y/w/h 为 CSS px，相对主窗口内容区左上角；dpr 仅供对齐，Electron 侧以 DIP 处理）。
+// 前端随「洞」的尺寸/位置变化（打开、缩放、拖动）低频调用，Electron 换算成屏幕坐标后
+// setBounds 并在首次摆放时显示窗口。
+func electronPlacePlatformLogin(key string, x, y, w, h int, dpr float64) {
+	go func() {
+		_, _ = electronPostCallback("/platform-login-place", map[string]any{
+			"key": key,
+			"x":   x,
+			"y":   y,
+			"w":   w,
+			"h":   h,
+			"dpr": dpr,
 		})
 	}()
 }
 
 func electronClosePlatform(key string) {
 	go func() { _, _ = electronPostCallback("/platform-close", map[string]any{"key": key}) }()
+}
+
+// electronSetPlatformVisible 显示 / 隐藏 Electron 承载的平台网页窗口。
+// 公众号发表时二维码要盖在原生网页窗口之上：先 hide() 这个 BrowserWindow，扫完 / 失败再 show()。
+func electronSetPlatformVisible(key string, visible bool) {
+	go func() {
+		_, _ = electronPostCallback("/platform-visible", map[string]any{"key": key, "visible": visible})
+	}()
 }
 
 // ── 内嵌平台 pane 注册（Electron WebContentsView 模式）──────────────────────────
@@ -531,6 +561,7 @@ func runElectronRPCServer(app *App, addr, callback, webRoot string) {
 		}
 	}
 	platformweb.ElectronCloseWindow = func(key string) { electronClosePlatform(key) }
+	platformweb.ElectronWindowVisible = func(key string, visible bool) { electronSetPlatformVisible(key, visible) }
 
 	electronEventSink = r.pushEvent
 

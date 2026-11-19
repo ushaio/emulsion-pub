@@ -255,6 +255,10 @@ func CloseWindow(key string) {
 // WebView2，页面脚本、正在进行的请求都继续跑），弹窗结束再 `Show` 回来。
 // 必须在 UI 线程调用。
 func SetWindowVisible(key string, visible bool) error {
+	if ElectronWindowVisible != nil {
+		ElectronWindowVisible(key, visible)
+		return nil
+	}
 	mu.Lock()
 	p := winKeys[key]
 	if p == nil {

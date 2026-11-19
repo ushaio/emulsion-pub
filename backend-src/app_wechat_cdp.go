@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"github.com/coder/websocket"
+
+	"mo-gallery-desktop/platformweb"
 )
 
 // 公众号会话捕获：走该账号 WebView2 实例自带的 CDP（DevTools）端点。
@@ -64,7 +66,10 @@ func captureWeChatCookiesAt(ctx context.Context, port int) (map[string]string, s
 			dialTarget = t
 		}
 	}
-	if dialTarget == nil {
+	// 「随便挑第一个 page」的兜底只对 Wails 成立（一个实例一个端口，读哪个 target 都是该实例
+	// 的 cookie）。Electron sidecar 下所有页面共用一个 CDP 端口，第一个 page 往往是主窗口，
+	// 从这里读会拿到应用自身的 cookie —— 所以 Electron 下没找到公众号页面就直接判定“还没读到”。
+	if dialTarget == nil && platformweb.ElectronDebugPort == nil {
 		for i := range targets {
 			if targets[i].Type == "page" {
 				dialTarget = &targets[i]

@@ -17,6 +17,17 @@ type platformLoginAdapter struct {
 	// FetchProfile 可选：用该平台接口 + cookie 直接请求账号信息（比页面 JS 抓取可靠）。
 	// 返回 ok=false 表示取数失败，调用方回退到页面表达式。
 	FetchProfile func(ctx context.Context, cookies map[string]string) (platformProfile, bool)
+	// FetchProfileWithConn 可选：和 FetchProfile 一样走接口取数，但有些平台（小红书创作平台）
+	// 的接口要求页面内签名函数算 X-s/X-t，必须带上该账号页面的 CDP 连接才能完成。
+	// 有它时优先用它；返回 ok=false 表示取数失败，调用方回退到页面表达式。
+	FetchProfileWithConn func(ctx context.Context, c *wechatCDPConn, cookies map[string]string) (platformProfile, bool)
+	// NoPageFallback 为 true 时，即便 ProfileExpr 为空也不再退回通用页面表达式。
+	// 用于「只有权威接口可信、页面猜测只会得到错值」的平台（如小红书）；取数失败就如实返回空。
+	NoPageFallback bool
+	// RequireProfile 为 true 时，登录判定**不看 cookie 变化**，只以「能否从页面读到账号昵称」为准：
+	// 读不到就一直等待，绝不把「登录页本身下发的 cookie」误当成登录成功，也不建占位账号。
+	// 微博这种登录页会自带下发 XSRF-TOKEN / login_sid_t 等含 token/sid 的 cookie，通用判定会误报。
+	RequireProfile bool
 	// LoginHint 是这个平台「等用户登录时」显示的一句提示。各平台登录方式不同
 	// （微信系扫码、小红书/抖音短信验证码、Instagram/X 账号密码 + 风控验证），
 	// 所以文案必须按平台给，不能对所有平台都写「等待扫码登录」。空则用通用文案。
@@ -43,6 +54,9 @@ func (a *platformLoginAdapter) isAuth(name string) bool {
 func (a *platformLoginAdapter) expr() string {
 	if a.ProfileExpr != "" {
 		return a.ProfileExpr
+	}
+	if a.NoPageFallback {
+		return ""
 	}
 	return defaultProfileExpr
 }

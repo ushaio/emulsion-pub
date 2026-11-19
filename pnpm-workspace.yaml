@@ -12,3 +12,10 @@ allowBuilds:
 
 overrides:
   prosemirror-model: 1.25.11
+  # micromark-util-character@2.0.0 的 unicodePunctuation 用 /\p{P}/u，漏掉了
+  # \p{S}（Unicode 符号类）。directive 属性语法（remark-directive）靠它识别
+  # 属性名后的 `=`，而 `=` 属于 Sm；在 2.0.0 里识别不到，导致
+  # `::media{kind="gallery" images="…"}` 这类带属性的指令整行解析失败、
+  # 在编辑器里原样显示成源文本（媒体卡/文字样式全部失效）。2.1.0 起修正为
+  # /\p{P}|\p{S}/u，锁定到 2.1.1。
+  micromark-util-character: 2.1.1

@@ -30,9 +30,14 @@ app.setName('Emulsion')
 if (process.platform === 'win32') app.setAppUserModelId('gallery.mo.emulsion')
 
 // 打包后（electron-builder）资源在 resources/ 下；开发时在后端同级目录。
+// Windows 产物带 .exe，macOS/Linux 无扩展名。
+function backendBinaryName() {
+  return process.platform === 'win32' ? 'emulsion-backend.exe' : 'emulsion-backend'
+}
 function sidecarExecutable() {
-  if (app.isPackaged) return path.join(process.resourcesPath, 'backend', 'emulsion-backend.exe')
-  return path.join(__dirname, '..', 'backend', 'emulsion-backend.exe')
+  const name = backendBinaryName()
+  if (app.isPackaged) return path.join(process.resourcesPath, 'backend', name)
+  return path.join(__dirname, '..', 'backend', name)
 }
 function rendererWebRoot() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'renderer', 'dist')
@@ -49,6 +54,11 @@ const REQUEST_CLOSE_ID = 4269026070
 const SAVE_CAPTURED_FILE_ID = 4106869635
 // FNV-1a-32("main.App.RegisterPlatformChildPage")：为新标签页（window.open / target=_blank）登记子页签。
 const REGISTER_CHILD_PAGE_ID = 2768320992
+// FNV-1a-32("main.App.StartPlatformLogin") / PlacePlatformLoginWindow：用于把登录网页视图绑定到
+// 「真正发起这次登录的那个渲染窗口」，而不是无脑挂到主窗口（否则从次级小窗发起时，视图会
+// 以那个小窗的坐标被贴到主窗口左上角，出现「左上角一块内嵌网页」）。
+const START_PLATFORM_LOGIN_ID = 1853472869
+const PLACE_PLATFORM_LOGIN_WINDOW_ID = 3839236608
 
 // 生产固定端口：保证页面 origin 稳定（否则每次随机端口 = 新 origin = localStorage 全丢，
 // 引导「已进入」状态、偏好、缓存等跨启动就留不住）。dev 用另一个固定端口给 vite 代理。
@@ -215,11 +225,32 @@ function startCallbackServer() {
           res.end('{"ok":true}')
           return
         }
-        if (req.url.startsWith('/platform-close')) {
+        if (req.url.startsWith('/platform-visible')) {
+          // 显示 / 隐藏某个平台网页窗口（公众号发表时把原生窗口藏起来，让 HTML 二维码弹窗可见）。
           const body = JSON.parse(buf || '{}')
           const key = String(body.key || '')
           const win = platformWindows.get(key)
+          if (win && !win.isDestroyed()) {
+            if (body.visible === false) win.hide()
+            else win.show()
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end('{"ok":true}')
+          return
+        }
+        if (req.url.startsWith('/platform-close')) {
+          const body = JSON.parse(buf || '{}')
+          const key = String(body.key || '')
+          closeLoginView(key)
+          const win = platformWindows.get(key)
           if (win && !win.isDestroyed()) win.close()
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end('{"ok":true}')
+          return
+        }
+        if (req.url.startsWith('/platform-login-place')) {
+          const body = JSON.parse(buf || '{}')
+          placePlatformLoginWindow(body)
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end('{"ok":true}')
           return
@@ -264,6 +295,16 @@ function startCallbackServer() {
 
 /** 平台网页窗口：外部站点 + 每个 key 独立持久分区（登录态跨启动保留）。 */
 const platformWindows = new Map()
+/** 登录网页视图：key → { view: WebContentsView, win: BrowserWindow }（挂在发起登录的那个窗口里，按弹窗「洞」摆位）。 */
+const loginViews = new Map()
+/** accountId → 发起登录的 BrowserWindow（从 StartPlatformLogin 的 IPC 调用方记录，供开窗时正确挂载）。 */
+const loginOwnerByAccount = new Map()
+/** sessionId → accountId（从 StartPlatformLogin 结果记录，供 PlacePlatformLoginWindow 校正挂载窗口）。 */
+const loginAccountBySession = new Map()
+/** accountId → loginViews 的 key（Adopt 时按账号找到视图）。 */
+const loginKeyByAccount = new Map()
+/** 登录窗口的「洞」矩形可能先于窗口创建到达（Go 开窗与前端摆位是两条异步链路），先暂存，窗口一建好就套用。 */
+const pendingLoginPlacement = new Map()
 
 // ── 内嵌平台 pane ──
 // 现在用 DOM 里的 <webview partition=...> 渲染（见 renderer/src/components/wechat-web/PlatformWebPane.tsx）：
@@ -297,6 +338,11 @@ async function paneClear(key) {
 }
 function openPlatformWindow(spec) {
   const key = String(spec.key || `platform:${spec.platform || 'unknown'}`)
+  // 登录网页走「主窗口内的 WebContentsView」，不是独立顶层窗口。
+  if (spec.login) {
+    openLoginView(key, spec)
+    return
+  }
   const existing = platformWindows.get(key)
   if (existing && !existing.isDestroyed()) {
     if (spec.url) existing.loadURL(String(spec.url))
@@ -321,13 +367,21 @@ function openPlatformWindow(spec) {
       sandbox: true,
     },
   })
+  // 平台网页里的 window.open / target=_blank 同样不新开 Electron 窗口：在当前窗口内导航。
+  // （登录窗口用的是 WebContentsView，handler 见 openLoginView。）
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      try { void win.loadURL(url) } catch {}
+    }
+    return { action: 'deny' }
+  })
   win.once('ready-to-show', () => win.show())
   win.loadURL(String(spec.url))
   platformWindows.set(key, win)
   win.on('closed', () => {
     if (platformWindows.get(key) === win) platformWindows.delete(key)
   })
-  console.log(`[platform] opened key=${key} url=${spec.url}`)
+  console.log(`[platform] opened key=${key} login=false url=${spec.url}`)
   if (process.env.EMULSION_CAPTURE_SECONDARY) {
     win.webContents.once('did-finish-load', () => {
       setTimeout(async () => {
@@ -341,6 +395,136 @@ function openPlatformWindow(spec) {
       }, 8000)
     })
   }
+}
+
+// 登录网页：用 WebContentsView 挂在主窗口里（不是独立顶层窗口），再按登录弹窗的「洞」摆位。
+//
+// 为什么不是独立 BrowserWindow：那样在用户眼里就是「又开了一个窗口」，跟弹窗卡片是分离的。
+// WebContentsView 是主窗口 contentView 的子视图，跟着主窗口走、不会跑到桌面别处，视觉上就
+// 落在弹窗卡片内部。它的 webContents 是普通 page target，Go 的登录检测（按平台域名挑 CDP
+// target、读 cookie）完全不用改。
+//
+// 注意：WebContentsView 是原生合成层、永远盖在同窗口 HTML 之上，所以只精确覆盖「洞」区域；
+// 卡片标题 / 状态行 / 底部按钮都在洞外，照常可见可点。
+function loginAccountIdFromKey(key) {
+  const i = key.indexOf('#')
+  return i >= 0 ? key.slice(i + 1) : ''
+}
+
+// 登录弹窗的固定几何（与 PlatformLoginDialog 的 className 对齐）：
+//   DialogContent: h-[min(780px,86vh)] w-[min(1080px,92vw)] p-0 gap-0
+//   header h-12(48) + footer h-11(44) + 中间 flex-1「洞」
+// 直接用「发起窗口」的内容区尺寸算「洞」矩形，不依赖渲染层量出来的坐标——窗口缩放、从次级
+// 窗口发起都能对齐；渲染层的 rAF 在后台/拖拽缩放时可能掉帧，会让视图卡在旧的尺寸/位置。
+function computeLoginHole(win) {
+  const [W, H] = win.getContentSize()
+  const cardW = Math.min(1080, Math.round(0.92 * W))
+  const cardH = Math.min(780, Math.round(0.86 * H))
+  const cardX = Math.round((W - cardW) / 2)
+  const cardY = Math.round((H - cardH) / 2)
+  const HEADER = 48
+  const FOOTER = 44
+  return { x: cardX, y: cardY + HEADER, width: Math.max(1, cardW), height: Math.max(1, cardH - HEADER - FOOTER) }
+}
+
+function applyLoginHole(entry) {
+  if (!entry || entry.view.webContents.isDestroyed() || !entry.win || entry.win.isDestroyed()) return
+  const [W, H] = entry.win.getContentSize()
+  if (W < 100 || H < 100) return
+  entry.view.setBounds(computeLoginHole(entry.win))
+}
+
+function openLoginView(key, spec) {
+  const accountId = loginAccountIdFromKey(key)
+  // 优先挂到「发起这次登录的窗口」：从 StartPlatformLogin 的 IPC 调用方记录；未知时退回当前焦点窗口 / 主窗口。
+  const owner = (accountId && loginOwnerByAccount.get(accountId)) || BrowserWindow.getFocusedWindow() || mainWindow
+  if (!owner || owner.isDestroyed()) return
+  const existing = loginViews.get(key)
+  if (existing && !existing.view.webContents.isDestroyed()) {
+    if (spec.url) existing.view.webContents.loadURL(String(spec.url))
+    rebindLoginView(existing, owner)
+    return
+  }
+  const view = new WebContentsView({
+    webPreferences: {
+      // 与账号 pane 同一持久分区：登录拿到的 cookie，该账号后续的内嵌网页直接复用。
+      partition: `persist:platform-${key}`,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  })
+  // 登录页里的 window.open / target=_blank 一律在当前登录视图内导航，绝不新开 Electron 窗口。
+  // 微博首页的「登录/注册」、passport 的第三方/扫码登录都会 window.open；没有这个 handler 时
+  // Electron 默认会真的建一个 BrowserWindow，看起来就是「又弹出了一个新的 Electron 窗口」。
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      try { void view.webContents.loadURL(url) } catch {}
+    }
+    return { action: 'deny' }
+  })
+  owner.contentView.addChildView(view)
+  view.setBounds({ x: -10000, y: -10000, width: 100, height: 100 })
+  view.webContents.loadURL(String(spec.url))
+  const entry = { view, win: owner, key, onResize: null }
+  loginViews.set(key, entry)
+  if (accountId) loginKeyByAccount.set(accountId, key)
+  view.webContents.on('destroyed', () => {
+    if ((loginViews.get(key) || {}).view === view) loginViews.delete(key)
+  })
+  // 立刻按发起窗口算好的「洞」摆好，并跟随窗口缩放重算（原生层驱动，不依赖渲染层 rAF）。
+  applyLoginHole(entry)
+  entry.onResize = () => { if (loginViews.get(key) === entry) applyLoginHole(entry) }
+  owner.on('resize', entry.onResize)
+  console.log(`[platform] opened key=${key} login=true url=${spec.url} owner=${owner.id}`)
+}
+
+// 把登录视图迁到新窗口（caller window 变了时），并重算「洞」。
+function rebindLoginView(entry, win) {
+  if (!win || win.isDestroyed() || entry.win === win) return
+  const old = entry.win
+  try { if (old && !old.isDestroyed() && entry.onResize) old.removeListener('resize', entry.onResize) } catch {}
+  try { if (old && !old.isDestroyed()) old.contentView.removeChildView(entry.view) } catch {}
+  try { win.contentView.addChildView(entry.view) } catch {}
+  entry.win = win
+  entry.onResize = () => { if (loginViews.get(entry.key) === entry) applyLoginHole(entry) }
+  win.on('resize', entry.onResize)
+  applyLoginHole(entry)
+}
+
+// 前端每次「洞」变化都会调；Electron 下直接用发起窗口的固定几何重算，忽略前端传来的坐标
+// （原生层自算，窗口缩放/多窗口都稳；前端坐标只在 Wails 版用）。
+function placePlatformLoginWindow(spec) {
+  const key = String((spec && spec.key) || '')
+  const entry = loginViews.get(key)
+  if (!entry || entry.view.webContents.isDestroyed()) return
+  applyLoginHole(entry)
+}
+
+// 根据 PlacePlatformLoginWindow 的 IPC 调用方校正视图挂载窗口：谁调用就挂到谁的 contentView。
+// 解决「从次级小窗发起登录、视图却贴到主窗口左上角」——渲染层矩形是相对调用方窗口的。
+function adoptLoginView(sessionId, win) {
+  if (!win || win.isDestroyed() || !sessionId) return
+  const accountId = loginAccountBySession.get(sessionId)
+  if (!accountId) return
+  const key = loginKeyByAccount.get(accountId)
+  if (!key) return
+  const entry = loginViews.get(key)
+  if (!entry || entry.view.webContents.isDestroyed()) return
+  rebindLoginView(entry, win)
+}
+
+// 关闭并销毁某个登录网页视图（取消 / 成功 / 超时都会走到这里）。
+function closeLoginView(key) {
+  const entry = loginViews.get(key)
+  loginViews.delete(key)
+  pendingLoginPlacement.delete(key)
+  if (!entry) return
+  const accountId = loginAccountIdFromKey(key)
+  if (accountId) loginKeyByAccount.delete(accountId)
+  try { if (entry.win && !entry.win.isDestroyed() && entry.onResize) entry.win.removeListener('resize', entry.onResize) } catch {}
+  try { if (entry.win && !entry.win.isDestroyed()) entry.win.contentView.removeChildView(entry.view) } catch {}
+  try { if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close() } catch {}
 }
 
 // 打开/聚焦 Go 侧请求的次级窗口（菜单窗口、存储源表单窗口）。
@@ -594,6 +778,9 @@ async function spawnSidecarAt(port) {
 // 清掉上一次遗留的 sidecar（Electron 崩溃 / 终端被关时子进程可能没被回收）：它会占住固定端口
 // 并持有本地库锁，导致新实例 ECONNREFUSED / 库被占用。只针对本工程自己的 emulsion-backend.exe。
 function killStaleSidecars() {
+  // 只有 Windows 用 taskkill 按映像名清理；macOS/Linux 依赖进程退出信号与端口占用回退，
+  // 不能用 pkill -f（会误杀同名的其它进程）。
+  if (process.platform !== 'win32') return
   try {
     require('child_process').execSync('taskkill /F /IM emulsion-backend.exe', { stdio: 'ignore', windowsHide: true })
   } catch {
@@ -843,7 +1030,17 @@ ipcMain.handle('emulsion:call', async (event, { object, method, windowName, args
     const opts = args || {}
     const methodId = typeof opts.methodID === 'number' ? opts.methodID : Number(opts.methodID)
     const realArgs = Array.isArray(opts.args) ? opts.args : []
-    return rpcCall(methodId, realArgs)
+    // 摆位调用方就是发起登录的那个窗口：先据此把登录网页视图挂到正确窗口，再转发给 Go。
+    if (methodId === PLACE_PLATFORM_LOGIN_WINDOW_ID && realArgs[0] != null) {
+      adoptLoginView(String(realArgs[0]), callerWindow)
+    }
+    const result = await rpcCall(methodId, realArgs)
+    // 记录发起登录的窗口（accountId/sessionId → window），供 /platform 开窗时直接挂对窗口。
+    if (methodId === START_PLATFORM_LOGIN_ID && result && result.accountId) {
+      loginOwnerByAccount.set(String(result.accountId), callerWindow)
+      if (result.sessionId) loginAccountBySession.set(String(result.sessionId), String(result.accountId))
+    }
+    return result
   }
   return handleRuntime(object, method, args, callerWindow)
 })
@@ -964,6 +1161,22 @@ function cmText(zh, en) {
   return String(app.getLocale() || 'zh').toLowerCase().startsWith('zh') ? zh : en
 }
 
+// 在应用内为某个 <webview> 的账号开一个子页签（window.open / target=_blank / 右键「在新窗口打开链接」
+// 都走这条）。返回 true 表示已按应用内页签处理；false 表示拿不到账号（调用方再退回外部浏览器）。
+function openInAppTab(contents, url) {
+  const accountKey = webviewAccounts.get(contents.id) || ''
+  if (!accountKey || !/^https?:/i.test(String(url || ''))) return false
+  rpcCall(REGISTER_CHILD_PAGE_ID, [accountKey, url])
+    .then((page) => {
+      if (page && page.key) {
+        const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
+        if (hostWin && !hostWin.isDestroyed()) hostWin.webContents.send('emulsion:pane:open-tab', { page })
+      }
+    })
+    .catch((e) => console.error('[pane] open child page failed', e))
+  return true
+}
+
 // 内嵌 <webview> 的浏览器式右键菜单（Electron 不提供默认菜单，需宿主自己构建）。
 // 依据点击上下文给出：后退/前进/刷新、链接、图片（复制/另存为/采集）、编辑（剪贴板）、
 // 在浏览器打开当前页、开发期「检查元素」。
@@ -982,7 +1195,7 @@ function handleWebviewContextMenu(contents, params) {
 
   const linkURL = String(params.linkURL || '')
   if (linkURL) {
-    template.push({ label: cmText('在新窗口打开链接', 'Open link in new window'), click: () => { void shell.openExternal(linkURL) } })
+    template.push({ label: cmText('在新窗口打开链接', 'Open link in new window'), click: () => { if (!openInAppTab(contents, linkURL)) { try { void shell.openExternal(linkURL) } catch {} } } })
     template.push({ label: cmText('复制链接地址', 'Copy link address'), click: () => clipboard.writeText(linkURL) })
     template.push({ type: 'separator' })
   }
@@ -1040,19 +1253,9 @@ app.on('web-contents-created', (_event, contents) => {
     contents.on('destroyed', () => webviewAccounts.delete(contents.id))
     // window.open / target=_blank：不弹无主原生窗口，改为在应用内开一个新页签。
     contents.setWindowOpenHandler(({ url }) => {
-      const accountKey = webviewAccounts.get(contents.id) || ''
-      if (accountKey && /^https?:/i.test(url)) {
-        rpcCall(REGISTER_CHILD_PAGE_ID, [accountKey, url])
-          .then((page) => {
-            if (page && page.key && mainWindow && !mainWindow.isDestroyed()) {
-              mainWindow.webContents.send('emulsion:pane:open-tab', { page })
-            }
-          })
-          .catch((e) => console.error('[pane] open child page failed', e))
-        return { action: 'deny' }
-      }
-      // 没登记账号（极少见）：外部浏览器打开，避免留下无主窗口。
-      if (/^https?:/i.test(url)) {
+      // window.open / target=_blank / 右键「在新窗口打开链接」统一走应用内页签；
+      // 拿不到账号（极少见）才退回外部浏览器，避免留下无主窗口。
+      if (!openInAppTab(contents, url) && /^https?:/i.test(url)) {
         try {
           void shell.openExternal(url)
         } catch {}

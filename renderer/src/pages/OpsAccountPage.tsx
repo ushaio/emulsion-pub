@@ -126,6 +126,45 @@ function addBlockedReason(slug?: string): string {
   return PLATFORM_ADD_DISABLED[slug] ?? ''
 }
 
+/** 后端已经找不到这条账号记录（例如登录误建的占位账号在别处被清理，界面还残留一行）。 */
+function isAccountMissingError(cause: unknown): boolean {
+  const message = cause instanceof Error ? cause.message : String(cause ?? '')
+  return /账号不存在|not\s*found|does not exist|no such account/i.test(message)
+}
+
+/**
+ * 删除账号记录：后端已没有这条时视为「已删除」，不再把「账号不存在」抛给用户。
+ * 这样残留条目点「删除 / 退出」能正常清掉，而不是卡在一条删不掉的报错上。
+ */
+async function deleteAccountRecord(id: string): Promise<void> {
+  try {
+    await DeleteOpsAccount(id)
+  } catch (cause) {
+    if (!isAccountMissingError(cause)) throw cause
+  }
+}
+
+/** 该平台是否已实现「应用内登录接入」：有网页版入口且未被暂时禁用新增。 */
+function platformSupportsLogin(slug?: string): boolean {
+  if (!slug) return false
+  return Boolean(PLATFORM_WEB_URL[slug]) && !addBlockedReason(slug)
+}
+
+type EntryKind = 'login' | 'manual' | 'oauth'
+
+/**
+ * 账号实际的接入方式：
+ * - oauth：走平台 OAuth（当前只有 X）；
+ * - login：平台支持登录接入，且这条记录来自登录（显式 login，或旧数据里已带 handle 的登录账号）；
+ * - manual：手工登记，仅存资料、没有登录态，不能用信息更新 / 自动发布。
+ */
+function accountEntryKind(account: { platform?: string; bindMethod?: string; handle?: string } | null | undefined): EntryKind {
+  if (!account) return 'manual'
+  if (account.bindMethod === 'oauth') return 'oauth'
+  if (platformSupportsLogin(account.platform) && (account.bindMethod === 'login' || Boolean(account.handle))) return 'login'
+  return 'manual'
+}
+
 /** 只有「公开客户端 OAuth」这一档能在本机完成授权；其余两档置灰并引用平台自己的原因。 */
 function canAuthorize(platform: PlatformDescriptor | null): boolean {
   return platform?.authKind === 'pkce'
@@ -489,7 +528,13 @@ export function OpsAccountPage() {
   const openCreate = (platform?: string) => {
     setProbe({ kind: 'idle', text: '' })
     setAuth(null)
-    setDraft({ ...EMPTY_DRAFT, platform: platform ?? EMPTY_DRAFT.platform })
+    const nextPlatform = platform ?? EMPTY_DRAFT.platform
+    setDraft({
+      ...EMPTY_DRAFT,
+      platform: nextPlatform,
+      // 支持登录接入的平台默认走「登录接入」；否则只能是手动登记。
+      bindMethod: platformSupportsLogin(nextPlatform) ? 'login' : 'manual',
+    })
   }
   const openEdit = (account: Account) => {
     setProbe({ kind: 'idle', text: '' })
@@ -502,9 +547,13 @@ export function OpsAccountPage() {
   // 只会变成列表里的垃圾条目；要再用这个号，重新「添加账号」登录一次即可。
   const handleLogoutAccount = async (account: Account) => {
     try {
-      await LogoutPlatformAccount(account.platform ?? 'other', account.id ?? '')
+      try {
+        await LogoutPlatformAccount(account.platform ?? 'other', account.id ?? '')
+      } catch {
+        /* 清登录态失败不阻断移除记录：记录本身可能是已失效的残留 */
+      }
       usePlatformWebViews.getState().markClosed(`${account.platform ?? 'other'}#${account.id}`)
-      await DeleteOpsAccount(account.id ?? '')
+      await deleteAccountRecord(account.id ?? '')
       toast.success(isZh ? '已退出并移除该账号' : 'Signed out and removed')
       if (selectedAccountId === account.id) setSelectedAccountId(null)
       await load()
@@ -516,6 +565,10 @@ export function OpsAccountPage() {
 
   // 「信息更新」：读取当前已打开网页里的账号信息，回写客户端显示。
   const handleRefreshInfo = async (account: Account) => {
+    if (accountEntryKind(account) === 'manual') {
+      toast.error(isZh ? '手动登记的账号没有登录态，无法信息更新' : 'Manual entry has no session; refresh is unavailable')
+      return
+    }
     try {
       const updated = await RefreshAccountInfo(account.platform ?? 'other', account.id ?? '')
       toast.success(isZh ? `已更新账号信息${updated?.displayName ? '：' + updated.displayName : ''}` : 'Account info updated')
@@ -587,7 +640,18 @@ export function OpsAccountPage() {
   // 授权模式下账号由回调写入，页脚的「保存」不该可用——否则会存下一条没有凭据的空壳。
   const isOauthDraft = draft?.bindMethod === 'oauth' && oauthAvailable
   const isWechatDraft = draft?.platform === 'wechat_mp'
-  const canSave = Boolean(draft && draft.platform && (isWechatDraft || draft.displayName.trim()) && (!isOauthDraft || draft.id))
+  const isLoginDraft = draft?.bindMethod === 'login' && platformSupportsLogin(draft?.platform)
+  // 编辑已有账号时：登录接入 / OAuth 的昵称与 ID 由平台决定，不允许手改；手动登记仍可编辑。
+  const identityLocked = Boolean(draft?.id) && accountEntryKind(draft) !== 'manual'
+  const canSave = Boolean(
+    draft &&
+      draft.platform &&
+      (isOauthDraft
+        ? Boolean(draft.id)
+        : isLoginDraft && !draft.id
+          ? true
+          : isWechatDraft || draft.displayName.trim()),
+  )
 
   /** 轮询回环授权结果。成功时账号已由 Go 侧写入，这里只负责刷新与收尾。 */
   useEffect(() => {
@@ -674,8 +738,9 @@ export function OpsAccountPage() {
     if (!draft || !canSave || saving) return
     setSaving(true)
     try {
-      // 新增账号且平台有网页版：不预先保存空壳，直接开登录窗口，登录成功后才由 Go 侧创建账号。
-      if (!draft.id && PLATFORM_WEB_URL[draft.platform]) {
+      // 新建「登录接入」账号：不预先保存空壳，直接开登录窗口，登录成功后才由 Go 侧创建账号。
+      // 「手动登记」不走这里——它只保存一条资料记录，不建立登录态。
+      if (!draft.id && isLoginDraft) {
         const plat = draft.platform
         setDraft(null)
         try {
@@ -732,7 +797,7 @@ export function OpsAccountPage() {
           /* 清理失败不阻断删除 */
         }
       }
-      await DeleteOpsAccount(pendingDelete.id)
+      await deleteAccountRecord(pendingDelete.id)
       usePlatformWebViews.getState().markClosed(`${pendingDelete.platform ?? 'other'}#${pendingDelete.id}`)
       if (selectedAccountId === pendingDelete.id) setSelectedAccountId(null)
       toast.success(isZh ? '已删除账号' : 'Account removed')
@@ -1046,7 +1111,16 @@ export function OpsAccountPage() {
                           size="icon-sm"
                           variant="ghost"
                           className="text-muted-foreground"
-                          title={isZh ? '信息更新' : 'Refresh info'}
+                          disabled={accountEntryKind(selectedAccount) === 'manual'}
+                          title={
+                            accountEntryKind(selectedAccount) === 'manual'
+                              ? isZh
+                                ? '手动登记的账号没有登录态，无法信息更新'
+                                : 'Manual entry has no session; refresh unavailable'
+                              : isZh
+                                ? '信息更新'
+                                : 'Refresh info'
+                          }
                           aria-label={isZh ? '信息更新' : 'Refresh info'}
                           onClick={() => void handleRefreshInfo(selectedAccount)}
                         >
@@ -1320,11 +1394,16 @@ export function OpsAccountPage() {
                   onChange={(value) => {
                     const nextPlatform = typeof value === 'string' ? value : (value[0] ?? '')
                     const descriptor = platforms.find((platform) => platform.slug === nextPlatform) ?? null
-                    // 换平台时把不再可用的绑定方式降级回手动，免得留下一个保存不了的组合。
+                    // 换平台时把绑定方式收敛到该平台支持的范围：X → OAuth；支持登录接入 → 登录接入；
+                    // 其余 → 手动登记。避免留下保存不了的组合。
                     setDraft({
                       ...draft,
                       platform: nextPlatform,
-                      bindMethod: canAuthorize(descriptor) ? draft.bindMethod : 'manual',
+                      bindMethod: canAuthorize(descriptor)
+                        ? 'oauth'
+                        : platformSupportsLogin(nextPlatform)
+                          ? 'login'
+                          : 'manual',
                     })
                   }}
                   placeholder={isZh ? '选择平台' : 'Pick a platform'}
@@ -1333,54 +1412,82 @@ export function OpsAccountPage() {
                 />
               </Field>
 
-              {isWechatDraft ? (
+              {draft.id ? (
+                // 编辑已有账号：接入方式固定，不再展示可切换的 tab；昵称/ID 由平台决定（只读）。
+                <div className="rounded-lg border border-border p-3 text-caption leading-relaxed text-muted-foreground">
+                  {isZh ? '接入方式：' : 'Entry method: '}
+                  <span className="font-medium text-foreground">
+                    {accountEntryKind(draft) === 'login'
+                      ? isZh
+                        ? '登录接入'
+                        : 'Sign-in'
+                      : accountEntryKind(draft) === 'oauth'
+                        ? 'OAuth'
+                        : isZh
+                          ? '手动登记'
+                          : 'Manual'}
+                  </span>
+                  {' — '}
+                  {accountEntryKind(draft) === 'manual'
+                    ? isZh
+                      ? '手动登记仅保存资料，不使用信息更新 / 自动发布等能力。'
+                      : 'Manual entries are records only; auto refresh / publish are unavailable.'
+                    : isZh
+                      ? '账号名称与 ID 由平台决定，此处只读；可修改下方自定义名称、备注等。'
+                      : 'Name and ID come from the platform and are read-only; edit the custom name / notes below.'}
+                </div>
+              ) : isWechatDraft ? (
                 <div className="rounded-lg border border-border p-3 text-caption leading-relaxed text-muted-foreground">
                   {isZh
-                    ? draft.id
-                      ? '公众号信息由扫码登录自动获取，此处仅供查看；如需更换登录态，可删除后重新添加。'
-                      : '公众号通过应用内登录窗口扫码登录，昵称 / 账号ID / 头像自动获取，无需手动填写。点「保存」即打开登录窗口，登录成功后才会添加账号。'
-                    : draft.id
-                      ? 'WeChat account info is captured via sign-in and shown here read-only. Remove and re-add to switch the signed-in account.'
-                      : 'WeChat: sign in via the in-app login window; nickname / account ID / avatar are captured automatically. Saving opens the window; the account is added only after sign-in.'}
+                    ? '公众号通过应用内登录窗口扫码登录，昵称 / 账号ID / 头像自动获取，无需手动填写。点「保存」即打开登录窗口，登录成功后才会添加账号。'
+                    : 'WeChat: sign in via the in-app login window; nickname / account ID / avatar are captured automatically. Saving opens the window; the account is added only after sign-in.'}
                 </div>
-              ) : (
-              <Field label={isZh ? '录入方式' : 'Entry method'}>
-                <SegmentedTabs
-                  value={draft.bindMethod === 'oauth' ? 'oauth' : 'manual'}
-                  options={[
-                    { value: 'manual', label: isZh ? '手动登记' : 'Manual' },
-                    {
-                      value: 'oauth',
-                      // 只有「公开客户端 OAuth」这一档能真的在客户端完成授权。其余两档
-                      // 的标签直接说明卡在哪，而不是统一写「OAuth」再置灰——置灰的选项
-                      // 里，名字本身就是它唯一能传达的信息。
-                      label: oauthAvailable
-                        ? isZh
-                          ? 'OAuth 授权'
-                          : 'OAuth'
-                        : activePlatform?.authKind === 'server'
-                          ? isZh
-                            ? '需服务端接入'
-                            : 'Server required'
-                          : isZh
-                            ? '不可授权'
-                            : 'Unavailable',
-                      disabled: !oauthAvailable,
-                      title: oauthAvailable ? undefined : activePlatform?.authHint || undefined,
-                    },
-                  ]}
-                  onChange={(value) => setDraft({ ...draft, bindMethod: value })}
-                  size="sm"
-                  semantic="radio"
-                  ariaLabel={isZh ? '录入方式' : 'Entry method'}
-                />
-                {/* 接入方式由平台自己声明（Go 侧 opsPlatforms 的 authHint），前端不再各写一份。 */}
-                {activePlatform?.authHint && (
+              ) : oauthAvailable ? (
+                <Field label={isZh ? '录入方式' : 'Entry method'}>
+                  <SegmentedTabs
+                    value={draft.bindMethod === 'oauth' ? 'oauth' : 'manual'}
+                    options={[
+                      { value: 'oauth', label: isZh ? 'OAuth 授权' : 'OAuth' },
+                      { value: 'manual', label: isZh ? '手动登记' : 'Manual' },
+                    ]}
+                    onChange={(value) => setDraft({ ...draft, bindMethod: value })}
+                    size="sm"
+                    semantic="radio"
+                    ariaLabel={isZh ? '录入方式' : 'Entry method'}
+                  />
+                  {activePlatform?.authHint && (
+                    <p className="mt-1.5 text-caption leading-relaxed text-muted-foreground">{activePlatform.authHint}</p>
+                  )}
+                </Field>
+              ) : platformSupportsLogin(draft.platform) ? (
+                <Field label={isZh ? '录入方式' : 'Entry method'}>
+                  <SegmentedTabs
+                    value={draft.bindMethod === 'login' ? 'login' : 'manual'}
+                    options={[
+                      { value: 'login', label: isZh ? '登录接入' : 'Sign in' },
+                      { value: 'manual', label: isZh ? '手动登记' : 'Manual' },
+                    ]}
+                    onChange={(value) => setDraft({ ...draft, bindMethod: value })}
+                    size="sm"
+                    semantic="radio"
+                    ariaLabel={isZh ? '录入方式' : 'Entry method'}
+                  />
                   <p className="mt-1.5 text-caption leading-relaxed text-muted-foreground">
-                    {activePlatform.authHint}
+                    {draft.bindMethod === 'login'
+                      ? isZh
+                        ? '通过应用内登录窗口登录，昵称 / ID / 头像自动获取，可使用信息更新与自动发布。'
+                        : 'Sign in via the in-app window; name / ID / avatar are auto-filled and refresh & publish are available.'
+                      : isZh
+                        ? '手动登记仅保存资料，不建立登录态，无法使用信息更新 / 自动发布；需要这些能力请选「登录接入」。'
+                        : 'Manual entries save info only (no session); refresh / auto-publish are unavailable. Choose "Sign in" for those.'}
                   </p>
-                )}
-              </Field>
+                </Field>
+              ) : (
+                <Field label={isZh ? '录入方式' : 'Entry method'}>
+                  <p className="text-caption leading-relaxed text-muted-foreground">
+                    {isZh ? '该平台暂不支持应用内登录接入，只能手动登记（仅保存资料）。' : 'Sign-in is not available for this platform; manual entry only (info saved, no session).'}
+                  </p>
+                </Field>
               )}
 
               {draft.id && (
@@ -1448,8 +1555,14 @@ export function OpsAccountPage() {
                   onChange={(event) => setDraft({ ...draft, displayName: event.target.value })}
                   className={inputClass}
                   style={inputStyle}
+                  disabled={identityLocked}
                   placeholder={isZh ? '社媒平台上的账号名称' : 'Account name on the social platform'}
                 />
+                {identityLocked && (
+                  <p className="mt-1.5 text-caption leading-relaxed text-muted-foreground">
+                    {isZh ? '由平台登录自动获取，不可修改。' : 'Captured from the platform sign-in; read-only.'}
+                  </p>
+                )}
               </Field>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1459,6 +1572,7 @@ export function OpsAccountPage() {
                     onChange={(event) => setDraft({ ...draft, handle: event.target.value })}
                     className={inputClass}
                     style={inputStyle}
+                    disabled={identityLocked}
                     placeholder={activePlatform?.idHint || (isZh ? '账号 ID' : 'Handle')}
                   />
                 </Field>
