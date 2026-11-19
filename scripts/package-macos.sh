@@ -33,6 +33,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 ARCH=''
+GOARCH=''
 OUTPUT_DIR="$REPO_ROOT/release-assets"
 SKIP_INSTALL='false'
 REQUIRE_SIGNING='false'
@@ -78,11 +79,17 @@ if [ -z "$ARCH" ]; then
     *) die "无法识别本机架构：$(uname -m)" ;;
   esac
 fi
-case "$ARCH" in
-  arm64) GOARCH='arm64' ;;
-  x64|amd64) ARCH='x64'; GOARCH='amd64' ;;
-  *) die "--arch 只支持 arm64 / x64" ;;
-esac
+if [ "$ARCH" = 'arm64' ] || [ "$ARCH" = 'aarch64' ]; then
+  ARCH='arm64'
+  GOARCH='arm64'
+elif [ "$ARCH" = 'x64' ] || [ "$ARCH" = 'amd64' ] || [ "$ARCH" = 'x86_64' ]; then
+  ARCH='x64'
+  GOARCH='amd64'
+else
+  die "--arch 只支持 arm64 / x64（收到：$ARCH）"
+fi
+[ -n "$GOARCH" ] || die "无法确定 GOARCH（ARCH=$ARCH）"
+log "目标架构：ARCH=$ARCH GOARCH=$GOARCH"
 
 # ---------------------------------------------------------------------------
 # 签名 / 公证凭据
