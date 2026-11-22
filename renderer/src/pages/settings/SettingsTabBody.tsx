@@ -86,7 +86,11 @@ export function SettingsTabBody({
       ) : (
         // 换标签时正文整体淡入 + 上移 4px：先告诉用户「这一屏已经换过了」，
         // 顺带盖住各面板首帧量出高度时的细小跳动。降低动效偏好下退化为直接出现。
-        <motion.div key={tab} {...riseIn} className={BODY_COLUMN}>
+        //
+        // 「关于」页是唯一不按表单排版的标签：它自己是一条居中中轴，宽度上限由自己定。
+        // 这里不给它 `max-w-5xl`，否则中轴落在「1024 阅读列」的中心而不是正文区的中心
+        // （1024 列在本层是贴左的，窗口越宽偏得越多）。其余标签仍用 BODY_COLUMN。
+        <motion.div key={tab} {...riseIn} className={tab === 'about' ? 'w-full' : BODY_COLUMN}>
           {tab === 'site' && <SiteTab config={config} updateConfig={updateConfig} />}
           {tab === 'personal-profile' && <PersonalProfileTab />}
           {tab === 'appearance' && <AppearanceTab />}

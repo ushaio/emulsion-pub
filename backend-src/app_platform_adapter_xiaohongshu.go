@@ -26,7 +26,10 @@ func init() {
 		FetchProfileWithConn: fetchXhsProfile,
 		// 禁用通用页面表达式兜底（那会把 location.pathname 当成 ID）。
 		NoPageFallback: true,
-		LoginHint:      "请用手机号验证码或扫码登录",
+		// 登录态检测只用本机 cookie 判断，**不发任何网络请求**（避免惊动小红书风控、影响随后的发布）：
+		// web_session 是唯一登录凭据，手动退出后会被清空（行可能还在但值为空，通用判定已忽略空值）。
+		AuthCookie: func(name string) bool { return strings.EqualFold(name, "web_session") },
+		LoginHint:  "请用手机号验证码或扫码登录",
 	}
 }
 

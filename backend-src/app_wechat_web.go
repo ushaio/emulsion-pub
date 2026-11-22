@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"mo-gallery-desktop/db"
 	"mo-gallery-desktop/platformweb"
 	"mo-gallery-desktop/services/official"
 	"mo-gallery-desktop/services/ops"
@@ -293,4 +295,75 @@ func (a *App) ListWeChatWebAccounts() ([]wechatWebStatus, error) {
 // PublishWeChatWebDraft 把文章发布到指定公众号账号的草稿箱（Go 侧重放，仅建草稿）。
 func (a *App) PublishWeChatWebDraft(accountId string, input wechatWebPublishInput) (*wechatWebPublishResult, error) {
 	return getWeChatWeb(a).publish(accountId, input)
+}
+
+// ListWechatPublishedArticles 拉取指定公众号账号的「已发表」文章列表（只读，不打开窗口）。
+func (a *App) ListWechatPublishedArticles(accountId string, begin int, count int) ([]official.WeChatPublishedArticle, error) {
+	accountId = strings.TrimSpace(accountId)
+	if accountId == "" {
+		return nil, errors.New("请先选择要查看的公众号账号")
+	}
+	c := getWeChatWeb(a)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// 用该账号分区里的**实时 cookie** 重新校验一次登录并换新 token（后台 token 会轮换，
+	// 直接用落盘的旧 token 拉列表会被当成未登录返回登录页 HTML）。
+	cookies, err := electronPlatformCookies(ctx, c.accountKey(accountId))
+	if err != nil || len(cookies) == 0 {
+		return nil, errors.New("读不到该公众号的登录 cookie，请先打开公众号后台或重新登录该账号")
+	}
+	session, err := c.client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
+	if err != nil {
+		return nil, fmt.Errorf("校验公众号登录态失败：%w", err)
+	}
+	if !session.Valid() {
+		return nil, errors.New("公众号登录态已失效，请重新登录该公众号账号")
+	}
+	_ = c.vault.SaveFor(accountId, session)
+	items, err := c.client.ListPublished(ctx, session, begin, count)
+	if err != nil {
+		return nil, err
+	}
+	if db.DraftsDB != nil {
+		records := make([]db.WechatPublishedArticleRecord, 0, len(items))
+		now := time.Now().UnixMilli()
+		for _, item := range items {
+			records = append(records, db.WechatPublishedArticleRecord{
+				ID:          accountId + "|" + item.Link,
+				AccountID:   accountId,
+				AppMsgID:    item.AppMsgID,
+				Title:       item.Title,
+				Link:        item.Link,
+				Cover:       item.Cover,
+				PublishedAt: item.PublishedAt,
+				FetchedAt:   now,
+			})
+		}
+		_ = db.ReplaceWechatPublishedArticles(db.DraftsDB, accountId, records)
+	}
+	return items, nil
+}
+
+// LoadWechatPublishedArticles 读取本地缓存的已发表文章（不访问网络）。
+func (a *App) LoadWechatPublishedArticles(accountId string) ([]official.WeChatPublishedArticle, error) {
+	accountId = strings.TrimSpace(accountId)
+	if accountId == "" || db.DraftsDB == nil {
+		return []official.WeChatPublishedArticle{}, nil
+	}
+	records, err := db.ListWechatPublishedArticleRecords(db.DraftsDB, accountId)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]official.WeChatPublishedArticle, 0, len(records))
+	for _, record := range records {
+		out = append(out, official.WeChatPublishedArticle{
+			AppMsgID:    record.AppMsgID,
+			Title:       record.Title,
+			Link:        record.Link,
+			Cover:       record.Cover,
+			PublishedAt: record.PublishedAt,
+		})
+	}
+	return out, nil
 }

@@ -28,6 +28,11 @@ type platformLoginAdapter struct {
 	// 读不到就一直等待，绝不把「登录页本身下发的 cookie」误当成登录成功，也不建占位账号。
 	// 微博这种登录页会自带下发 XSRF-TOKEN / login_sid_t 等含 token/sid 的 cookie，通用判定会误报。
 	RequireProfile bool
+	// VerifyLoggedIn 可选：不打开页面时，用已保存的 cookie + 账号 handle 确认登录是否仍有效
+	// （登录态检测用）。返回 (ok, verified)：verified=false 表示当前无法下结论，检测回落到
+	// cookie 名启发式；RequireProfile 平台在没有 verified 结论时按「未知」处理，绝不凭残留 cookie 报已登录。
+	// accountID 用于定位该账号的持久化分区（微博按域名精确取 cookie 时必须）。
+	VerifyLoggedIn func(ctx context.Context, accountID string, cookies map[string]string, handle string) (ok bool, verified bool)
 	// LoginHint 是这个平台「等用户登录时」显示的一句提示。各平台登录方式不同
 	// （微信系扫码、小红书/抖音短信验证码、Instagram/X 账号密码 + 风控验证），
 	// 所以文案必须按平台给，不能对所有平台都写「等待扫码登录」。空则用通用文案。

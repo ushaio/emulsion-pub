@@ -31,13 +31,18 @@
  */
 import { useState, type CSSProperties } from 'react'
 import {
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Heart,
-  Home,
   Image as ImageIcon,
+  Menu,
   MessageCircle,
-  ShoppingBag,
+  Pencil,
+  Plus,
+  Search,
+  Share2,
+  Star,
   User,
 } from 'lucide-react'
 
@@ -75,13 +80,7 @@ const SAMPLE_RIGHT = [
  * 参考实现里它们是样式表背景图，DOM 里只有空 div）。
  */
 const FEED_TABS = ['关注', '发现', '附近']
-const FEED_CHANNELS = ['推荐', '穿搭', '旅行', '动漫', '直播']
-const FEED_BOTTOM_TABS = [
-  { label: '首页', icon: Home },
-  { label: '购物', icon: ShoppingBag },
-  { label: '消息', icon: MessageCircle },
-  { label: '我', icon: User },
-]
+const FEED_CHANNELS = ['推荐', '直播', '短剧', '穿搭', '旅行', '动漫']
 
 /** 状态条：时间 + 信号 / 电量（装饰，对应参考里的手机系统条）。 */
 function PhoneStatusBar() {
@@ -194,7 +193,6 @@ export function XhsNotePreview({
   images,
   accountName,
   accountAvatarUrl,
-  metaLabel,
   view = 'note',
   className,
 }: XhsNotePreviewProps) {
@@ -212,23 +210,30 @@ export function XhsNotePreview({
   if (view === 'cover') {
     return (
       <div {...themeAttrs} className={cn('xhs-cover', className)}>
-        {/* 手机外壳：参考实现里状态条 / 顶部分类 / 频道 / 底部 tab 都是样式表背景图（DOM 的
-            `.topbar`、`.bottom` 是空 div），只留空条就剩一张白卡、看不出「在信息流里」的样子，
-            所以这里按参考截图的同一份文案与顺序把它们画成静态结构（不可交互）。 */}
+        {/* 手机外壳：照小红书草稿窗口的「封面预览」——状态条 / 顶部分类 / 频道 / 两列瀑布流 / 底部 tab。 */}
         <PhoneStatusBar />
-        <div className="xhs-cover__tabs" aria-hidden="true">
-          {FEED_TABS.map((tab) => (
-            <span key={tab} className={cn('xhs-cover__tab', tab === '发现' && 'is-active')}>
-              {tab}
-            </span>
-          ))}
+
+        {/* 顶部：菜单 + 关注/发现/附近 + 搜索 */}
+        <div className="xhs-cover__topbar" aria-hidden="true">
+          <Menu className="xhs-cover__topbar-icon" />
+          <div className="xhs-cover__tabs">
+            {FEED_TABS.map((tab) => (
+              <span key={tab} className={cn('xhs-cover__tab', tab === '发现' && 'is-active')}>
+                {tab}
+              </span>
+            ))}
+          </div>
+          <Search className="xhs-cover__topbar-icon" />
         </div>
+
+        {/* 频道：推荐 / 直播 / 短剧 / 穿搭 / 旅行 / 动漫 + 展开 */}
         <div className="xhs-cover__channels" aria-hidden="true">
           {FEED_CHANNELS.map((channel) => (
             <span key={channel} className={cn('xhs-cover__channel', channel === '推荐' && 'is-active')}>
               {channel}
             </span>
           ))}
+          <ChevronDown className="xhs-cover__channel-more" />
         </div>
 
         <div className="xhs-cover__content custom-scrollbar">
@@ -242,54 +247,51 @@ export function XhsNotePreview({
               avatarUrl={accountAvatarUrl}
             />
             {SAMPLE_LEFT.map((sample) => (
-              <SingleNote
-                key={sample.title}
-                title={sample.title}
-                name="用户名"
-                ratio={sample.ratio}
-                sample
-              />
+              <SingleNote key={sample.title} title={sample.title} name="用户名" ratio={sample.ratio} sample />
             ))}
           </div>
           <div className="xhs-cover__col">
             {SAMPLE_RIGHT.map((sample, sampleIndex) => (
-              <SingleNote
-                key={`${sample.title}-${sampleIndex}`}
-                title={sample.title}
-                name="用户名"
-                ratio={sample.ratio}
-                sample
-              />
+              <SingleNote key={`${sample.title}-${sampleIndex}`} title={sample.title} name="用户名" ratio={sample.ratio} sample />
             ))}
           </div>
         </div>
 
+        {/* 底部 tab：首页 / 市集 / 发布(+) / 消息 / 我 */}
         <div className="xhs-cover__bottom" aria-hidden="true">
-          {FEED_BOTTOM_TABS.map(({ label, icon: Icon }) => (
-            <span key={label} className={cn('xhs-cover__bottom-item', label === '首页' && 'is-active')}>
-              <Icon />
-              {label}
-            </span>
-          ))}
+          <span className="xhs-cover__bottom-item">首页</span>
+          <span className="xhs-cover__bottom-item">市集</span>
+          <span className="xhs-cover__bottom-add">
+            <Plus />
+          </span>
+          <span className="xhs-cover__bottom-item">消息</span>
+          <span className="xhs-cover__bottom-item">我</span>
         </div>
+        <div className="xhs-cover__home" aria-hidden="true" />
       </div>
     )
   }
 
   return (
     <div {...themeAttrs} className={cn('xhs-note', className)}>
-      {/* `.note-preview-header`：`.phone-top` 空条 + `.phone-nav` 头像与昵称 */}
-      <div className="xhs-note__top" aria-hidden="true" />
+      {/* 手机状态条：时间 + 信号 / 电量（照小红书草稿窗口的预览） */}
+      <PhoneStatusBar />
+
+      {/* 顶部导航：返回 + 头像 / 昵称 + 关注 + 分享 */}
       <div className="xhs-note__nav">
+        <ChevronLeft className="xhs-note__back" aria-hidden="true" />
         <Avatar name={accountName} url={accountAvatarUrl} className="xhs-avatar" />
         <span className="xhs-note__nickname">{accountName || '小红书账号'}</span>
+        <span className="xhs-note__follow" aria-hidden="true">关注</span>
+        <Share2 className="xhs-note__share" aria-hidden="true" />
       </div>
 
-      {/* 图片区 */}
+      {/* 图片区：3:4 + 右上角「1/6」+ 左右箭头（悬停显示） */}
       <div className="xhs-note__media">
         {count > 0 ? (
           <>
             <img src={images[current]} alt="" className="xhs-note__img" />
+            <span className="xhs-note__badge">{current + 1}/{count}</span>
             {count > 1 ? (
               <>
                 <Button
@@ -321,24 +323,18 @@ export function XhsNotePreview({
         )}
       </div>
 
-      {/* 圆点在图片下方，再下面一行是「1/3」 */}
+      {/* 圆点在图片下方 */}
       {count > 1 ? (
-        <>
-          <div className="xhs-note__dots" aria-hidden="true">
-            {images.map((image, dotIndex) => (
-              <span
-                key={`${image}-${dotIndex}`}
-                className={cn('xhs-note__dot', dotIndex === current && 'xhs-note__dot--active')}
-              />
-            ))}
-          </div>
-          <span className="xhs-note__index">
-            {current + 1}/{count}
-          </span>
-        </>
+        <div className="xhs-note__dots" aria-hidden="true">
+          {images.map((image, dotIndex) => (
+            <span
+              key={`${image}-${dotIndex}`}
+              className={cn('xhs-note__dot', dotIndex === current && 'xhs-note__dot--active')}
+            />
+          ))}
+        </div>
       ) : null}
 
-      {/* `.title` → `.info > p` → `.cmts` 里的「编辑于 …」 */}
       <h2 className="xhs-note__title">{title || '未命名'}</h2>
       {hasBody ? (
         <div className="xhs-note__info">
@@ -347,13 +343,29 @@ export function XhsNotePreview({
           ))}
         </div>
       ) : null}
-      {metaLabel ? <div className="xhs-note__cmts">编辑于 {metaLabel}</div> : null}
 
-      {/* `.input`：头像 + 空胶囊（参考 DOM 里胶囊中只有头像，文案由样式表给） */}
-      <div className="xhs-note__input" aria-hidden="true">
-        <Avatar name={accountName} url={accountAvatarUrl} className="xhs-avatar" />
-        <span className="xhs-note__input-pill" />
+      {/* 底部互动条：说点什么 + 点赞 / 收藏 / 评论 */}
+      <div className="xhs-note__actions" aria-hidden="true">
+        <span className="xhs-note__input-pill">
+          <Pencil className="xhs-note__input-icon" />
+          <span>说点什么…</span>
+        </span>
+        <span className="xhs-note__action">
+          <Heart />
+          <span>点赞</span>
+        </span>
+        <span className="xhs-note__action">
+          <Star />
+          <span>收藏</span>
+        </span>
+        <span className="xhs-note__action">
+          <MessageCircle />
+          <span>评论</span>
+        </span>
       </div>
+
+      {/* 底部 home indicator */}
+      <div className="xhs-note__home" aria-hidden="true" />
     </div>
   )
 }

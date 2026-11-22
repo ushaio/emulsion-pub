@@ -75,6 +75,31 @@ type EnterProps = {
 }
 
 /**
+ * 右侧抽屉面板（宽度 0 ↔ width）的显隐 props，配合 `<AnimatePresence>` 使用。
+ *
+ * 为什么动宽度而不是位移：这类面板是真列、本来就占布局宽度，展开时左栏要让出空间；
+ * 位移动画只能做成覆盖层，会把旁边的内容盖住。面板内部用固定宽度包一层，动画期间
+ * 内容被裁切而不是跟着重排（否则标题、网页视图会一路挤变形）。
+ */
+export function useDrawerPane(width: number) {
+  const reduceMotion = useReducedMotion()
+  if (reduceMotion) {
+    return {
+      initial: false,
+      animate: { width },
+      exit: { width },
+      transition: { duration: 0 },
+    }
+  }
+  return {
+    initial: { width: 0, opacity: 0 },
+    animate: { width, opacity: 1 },
+    exit: { width: 0, opacity: 0 },
+    transition: { duration: 0.22, ease: EASE_OUT_EXPO },
+  }
+}
+
+/**
  * 内容首次出现时「淡入 + 上移 4px」的入场 props，供 `<motion.article>` /
  * `<motion.div>` 直接展开使用（原来 ai-workspace.css 的 `ai-workspace-enter`）。
  */

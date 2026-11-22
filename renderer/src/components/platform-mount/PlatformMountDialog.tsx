@@ -1,16 +1,16 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Loader2, MessageCircle, Plus, X } from 'lucide-react'
+import { Check, Layers, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Events } from '@wailsio/runtime'
 import { loadPublishAccounts, type PublishAccountOption } from '@/lib/social/accounts'
 import { Button } from '@/components/ui/button'
+import { PlatformMark } from '@/components/ui/PlatformMark'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
@@ -143,10 +143,10 @@ export function PlatformMountDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
-          <DialogTitle>挂载到平台</DialogTitle>
-          <DialogDescription>
-            选好每篇文章要发到哪些账号；发布在「发布助手」里进行（公众号封面、扫码确认都在那里）。
-          </DialogDescription>
+          <DialogTitle className="flex items-center gap-2">
+            <Layers className="size-4 text-muted-foreground" aria-hidden />
+            挂载到平台
+          </DialogTitle>
         </DialogHeader>
 
         {/* 账号条：只负责「有哪些账号可挂」与「加一个账号」 */}
@@ -154,7 +154,7 @@ export function PlatformMountDialog({
           {MOUNT_PLATFORMS.map((platform) => (
             <div key={platform} className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <MessageCircle className="size-3.5" aria-hidden />
+                <PlatformMark platform={platform} size={14} />
                 {MOUNT_PLATFORM_LABEL[platform]}
               </span>
               {accountsByPlatform[platform].map((account) => (
@@ -213,7 +213,10 @@ export function PlatformMountDialog({
                       className="max-w-36 truncate px-3 py-2 text-center font-medium"
                       title={`${MOUNT_PLATFORM_LABEL[account.platform]} · ${account.name}`}
                     >
-                      {account.name}
+                      <span className="inline-flex items-center gap-1">
+                        <PlatformMark platform={account.platform} size={12} />
+                        {account.name}
+                      </span>
                     </th>
                   ))}
                   {accounts.length === 0 ? (
@@ -244,7 +247,11 @@ export function PlatformMountDialog({
                             >
                               {busyKey === key ? (
                                 <Loader2 className="size-3 animate-spin" />
-                              ) : null}
+                              ) : mounted ? (
+                                <Check className="size-3" />
+                              ) : (
+                                <Plus className="size-3" />
+                              )}
                               {mounted ? '已挂载' : '挂载'}
                             </Button>
                           </td>
@@ -265,10 +272,6 @@ export function PlatformMountDialog({
             </p>
           ) : null}
         </div>
-
-        <p className="text-xs text-muted-foreground">
-          挂载只是「打算发到哪」；文章内容改动后无需重新挂载，发布助手读的是最新正文。
-        </p>
       </DialogContent>
     </Dialog>
   )

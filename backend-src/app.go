@@ -62,7 +62,12 @@ type App struct {
 	localDownloadMu     sync.Mutex
 	// fileDialogMu 串行化「选择照片」原生对话框：Wails 绑定调用是并发的，
 	// 连点会真的叠出多个系统对话框（见 SelectFiles）。
-	fileDialogMu        sync.Mutex
+	fileDialogMu sync.Mutex
+	// wechatRefreshMu / wechatRefreshAt 给公众号抓取加静默期：那条通道每个号要翻页打
+	// 后台接口，短时间重复刷新会把会话打进 ret=200013 的限频窗口。
+	wechatRefreshMu     sync.Mutex
+	wechatRefreshAt     time.Time
+	wechatLimitedUntil  time.Time
 	Proxy               *core.ProxyClient
 	Auth                *official.AuthService
 	OfficialAuth        *official.OfficialAuthService
@@ -2537,7 +2542,22 @@ func (a *App) RefreshInspirationFeeds(force bool) ([]content.InspirationFeedItem
 	if a.Inspiration == nil {
 		return nil, errors.New("灵感订阅服务未初始化")
 	}
-	return a.Inspiration.Refresh(force)
+	items, feedErr := a.Inspiration.Refresh(force)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	wechatItems, wechatErr := a.refreshWechatInspirationIfDue(ctx, force)
+	if len(wechatItems) > 0 {
+		if merged, err := a.Inspiration.MergeItems(wechatItems); err == nil {
+			items = merged
+		}
+	}
+	if wechatErr != nil {
+		return items, wechatErr
+	}
+	if feedErr != nil && len(items) == 0 {
+		return items, feedErr
+	}
+	return items, nil
 }
 
 // ListInspirationFeedItems 读本地缓存，不联网。断网时灵感页靠它出内容。

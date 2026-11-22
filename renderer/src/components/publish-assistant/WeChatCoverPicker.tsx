@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -46,14 +46,6 @@ export function WeChatCoverPicker({
       <div className="flex items-center gap-2">
         <span className="text-label text-muted-foreground">封面</span>
         {saving ? <span className="text-label-sm text-muted-foreground">保存中…</span> : null}
-        {value ? (
-          <img
-            src={value}
-            alt=""
-            className="ml-1 size-7 rounded-sm border border-border object-cover"
-            loading="lazy"
-          />
-        ) : null}
       </div>
 
       {candidates.length > 0 ? (
@@ -70,7 +62,7 @@ export function WeChatCoverPicker({
                 aria-label={active ? '取消这张封面' : '用这张图做封面'}
                 onClick={() => onChange(active ? '' : url)}
                 className={cn(
-                  'size-14 overflow-hidden rounded-md border bg-muted transition-colors',
+                  'relative size-14 overflow-hidden rounded-md border bg-muted transition-colors',
                   active
                     ? 'border-primary ring-2 ring-primary/40'
                     : 'border-border hover:border-muted-foreground/60',
@@ -82,6 +74,11 @@ export function WeChatCoverPicker({
                   className="size-full object-cover"
                   loading="lazy"
                 />
+                {active ? (
+                  <span className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                    <Check className="size-3" aria-hidden />
+                  </span>
+                ) : null}
               </button>
             )
           })}

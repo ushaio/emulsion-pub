@@ -17,13 +17,59 @@
 
 ### feat
 
-96. **运营账号新增「检测登录状态」（免开窗）**：`/accounts` 页头新增「检测登录状态」按钮，一键检测所有平台账号当前是否仍登录。桌面端不集中存 token，登录态按账号落在独立浏览器分区 `persist:platform-<平台#账号ID>`；Go 侧新增 `App.CheckOpsAccountLogins`（`app_platform_detect.go`），逐个账号经 Electron 主进程新增的 `/platform-cookies` 回调（`session.fromPartition(...).cookies.get()`）**不打开任何窗口**读取已持久化的登录 cookie，再用各平台登录适配器的 `isAuth` 规则判定已登录/未登录（新增适配器钩子 `VerifyLoggedIn`：微博改为用该账号分区自己的 session（按域名精确带 cookie）请求 `/ajax/statuses/mymblog?uid=<handle>`，200 才算仍登录、403 即已退出——`/ajax/profile/info` 是**公开资料**接口，未登录（只剩游客 SUB）也返回 `ok:1`，不能用来判登录；微博 SUB 又会按 `.weibo.com` / `.weibo.cn` / `.sina.com.cn` 存多份，必须由 session 按域名精确附带。请求经 Electron 主进程新增的 `/platform-fetch` 回调（`session.fromPartition(...).fetch(..., { credentials: 'include' })`）。小红书改为带 cookie 请求 `/api/galaxy/user/info`，HTTP 401 即未登录，避免退出后 `web_session` 残留或值为空误报；通用 cookie 判定也改为忽略空值认证 cookie）；手动登记与无网页入口的平台显示「仅登记」，OAuth（X）按本机令牌的已授权/未授权显示。前端在账号卡片 / 宫格 / 分栏行上打状态点（绿 / 红 / 灰），点击后先显示检测动画，完成后弹窗逐账号展示结果（不用 toast 汇总）。发布助手的草稿 / 发布 / 推送草稿 / 批量操作统一在 `publishOne` 入口先调 `CheckOpsAccountLogin`（复用同一套单账号检测）拦下未登录账号。绑定 `CheckOpsAccountLogins` / `CheckOpsAccountLogin` 已同步。
+100. **灵感订阅流：支持订阅任意公众号 + 页面精简**（`pages/InspirationPage.tsx`、`services/content/inspiration.go`、`services/official/wechat_web.go`、`app_wechat_inspiration.go`）：新增「订阅公众号」——用已登录的公众号账号作查询通道，按名称搜索（`cgi-bin/searchbiz`）并订阅，刷新时用 `cgi-bin/appmsg?action=list_ex&fakeid=…` 拉该号最近 10 篇并入订阅流（与 RSS 条目并列、可收藏/已读/打开原文）。订阅源管理从页面大卡片收进「来源」弹窗，工具栏统一为「来源 / 刷新 / 搜索 / 视图」，首屏内容更靠前；列表条目对公众号来源显示公众号图标。同时删除灵感页头的「Zine 工作台」按钮。
+
+99. **公众号已发表文章缓存到本地 SQLite**（`db/wechat_published_local.go`、`app_wechat_web.go`、`PublishAssistantPanel.tsx`）：拉取结果写入 `drafts.db` 的 `WechatPublishedArticle` 表（账号 / appMsgId / 标题 / 链接 / 封面 / 发布时间，仅索引记录、不存正文；拉取时按 `begin/count` 自动翻页拉全量，不再只取前 20 条），进页面或切账号时先读缓存直接显示，点「拉取」再访问网络刷新并覆盖缓存。绑定 `LoadWechatPublishedArticles`。
+
+98. **发布助手·公众号「已发布」Tab 新增「拉取」已发表文章**（`publish-assistant/PublishAssistantPanel.tsx`、`ArticleWebPane.tsx`、`app_wechat_web.go`、`services/official/wechat_web.go`）：拉取公众号后台「已发表」列表（该接口返回的是 HTML 页面，解析页面内 `publish_page` 的 `publish_list → publish_info → appmsgex`，取标题 / 时间 / 链接；用账号分区实时 cookie 重新校验登录并换新 token）。只读、不导入（「拉取」按钮放在该 Tab 顶部工具栏；拉回的文章与本账号下已挂载的文章**合并进同一个列表**）；点列表项在右侧用 `<webview>`（沿用该账号持久分区）像浏览器一样打开文章页。绑定 `ListWechatPublishedArticles`。
+
+97. **发布助手小红书「笔记预览 / 封面预览」UI 对齐小红书草稿窗口的真实预览**（`components/xhs-preview/XhsNotePreview.tsx`、`index.css`）：笔记预览补上手机状态条、返回 / 关注 / 分享导航、图片右上角「1/6」角标、红色分页圆点、底部「说点什么… + 点赞 / 收藏 / 评论」互动条与 home indicator，去掉「编辑于 …」行、轮播箭头改为悬停显示；封面预览补上顶部菜单 / 搜索、频道（推荐 / 直播 / 短剧 / 穿搭 / 旅行 / 动漫 + 展开）、底部「首页 / 市集 / 发布(+) / 消息 / 我」与 home indicator，卡片标题改为两行截断。
+
+96. **运营账号新增「检测登录状态」（免开窗）**：`/accounts` 页头新增「检测登录状态」按钮，一键检测所有平台账号当前是否仍登录。桌面端不集中存 token，登录态按账号落在独立浏览器分区 `persist:platform-<平台#账号ID>`；Go 侧新增 `App.CheckOpsAccountLogins`（`app_platform_detect.go`），逐个账号经 Electron 主进程新增的 `/platform-cookies` 回调（`session.fromPartition(...).cookies.get()`）**不打开任何窗口**读取已持久化的登录 cookie，再用各平台登录适配器的 `isAuth` 规则判定已登录/未登录（新增适配器钩子 `VerifyLoggedIn`：微博改为用该账号分区自己的 session（按域名精确带 cookie）请求 `/ajax/statuses/mymblog?uid=<handle>`，200 才算仍登录、403 即已退出——`/ajax/profile/info` 是**公开资料**接口，未登录（只剩游客 SUB）也返回 `ok:1`，不能用来判登录；微博 SUB 又会按 `.weibo.com` / `.weibo.cn` / `.sina.com.cn` 存多份，必须由 session 按域名精确附带。请求经 Electron 主进程新增的 `/platform-fetch` 回调（`session.fromPartition(...).fetch(..., { credentials: 'include' })`）。小红书只读本机 `web_session` cookie 判定（退出后该 cookie 值为空即未登录；不发任何网络请求，避免惊动风控影响随后的发布）；通用 cookie 判定也改为忽略空值认证 cookie）；手动登记与无网页入口的平台显示「仅登记」，OAuth（X）按本机令牌的已授权/未授权显示。前端在账号卡片 / 宫格 / 分栏行上打状态点（绿 / 红 / 灰），点击后先显示检测动画，完成后弹窗逐账号展示结果（不用 toast 汇总）。发布助手的草稿 / 发布 / 推送草稿 / 批量操作统一在 `publishOne` 入口先调 `CheckOpsAccountLogin`（复用同一套单账号检测）拦下未登录账号。绑定 `CheckOpsAccountLogins` / `CheckOpsAccountLogin` 已同步。
 
 95. 更新器支持**各平台版本不一致**：`releases/latest.json` 是多平台共用的一份，但 macOS 可能先发 0.9.4 而 Windows 仍停在 0.9.2。`buildUpdateInfo` 改为先按 `runtime.GOOS/GOARCH` 选中本平台资产，再用**资产名里的版本**（`emulsion-<version>-<platform...>`，新增 `versionFromAssetName`）作为 `LatestVersion`/`UpdateAvailable` 的依据，`tag_name` 只作清单最高版本展示；本平台没有资产时不提示更新。`selectReleaseAsset` 的 darwin 分支补上 `.dmg`（及 universal dmg）后缀，Electron 的 macOS 包才能被选中。
 
 94. 补齐 macOS 构建支持：`platformweb` 的 `DebugPort` / `CloseWindow` 原先只在 `platformweb_window_windows.go` 定义，导致 `GOOS=darwin` 编译报未定义。改为在 `platformweb_window_darwin.go` 提供同名实现，转发宿主注入的 `ElectronDebugPort` / `ElectronCloseWindow`（正常 Wails 模式下钩子为 nil，返回“尚未就绪”/不做操作）。Electron 侧据此可用 `-tags purego` + `CGO_ENABLED=0` 交叉编译出 darwin sidecar。
 
 ### fix
+
+120. **公众号拉取撞上 ret=200013 限频**（`app.go`、`app_wechat_inspiration.go`、`services/official/wechat_web.go`）：公众号抓取原先每次调用都真的去打后台接口（每个号还要翻 3 页），连刷两次就进限频窗口，而工具栏的 force 刷新绕过了 RSS 那条 15 分钟缓存，越刷越糟。现在：①非强制刷新对公众号通道加 15 分钟静默期（与 RSS 缓存同口径）；②撞到 `200013` 后在客户端记 10 分钟冷静期，期间连 force 刷新也直接返回「请等几分钟再试」而不发请求；③一轮里某个号被限频就停下，不再把后面的号继续打下去；④把 200013 映射成具体文案（`official.ErrWeChatFreqControl` + `IsWeChatFreqControl`），界面不再只看到裸 ret 码。
+
+119. **灵感订阅流支持「只拉一个来源」**（`app_wechat_inspiration.go`、`services/content/inspiration.go`、`renderer/src/pages/InspirationPage.tsx`、绑定 `RefreshInspirationSource`）：全量刷新要把每个源都打一遍外网，订阅一多又慢又容易撞公众号接口的频率控制。新增 `App.RefreshInspirationSource(id)`：公众号走抓取通道只取该号，RSS 走 `InspirationService.RefreshSource` 只抓该 feed，结果都并进缓存；列表上方的筛选行新增「拉取」按钮，拉的就是来源列当前选中的那一个（未选来源时禁用并提示先选）。
+
+118. **公众号订阅只有「迷雾寻海」能拉到文章**（`services/official/wechat_web.go`、`app_wechat_inspiration.go`、`services/content/inspiration.go`）：抓取入口一直只有公开主页（`mp/homepage`），而主页栏目由作者在后台自行编排，只有配过栏目的号才有——其余公众号一条都进不来，只在各自订阅上留下「主页里没有文章列表」的 `LastError`。现按原设计补回「超链接 → 查找文章」索引接口（`cgi-bin/appmsg?action=list_ex&fakeid=…`，返回近期文章，任意被微信索引到的号都有）作为主来源，最多翻 3 页（每页 5 条）；主页接口降为历史归档补充，两者按链接合并去重。页与页、号与号之间统一留 1.5s 间隔，避开该接口的 `ret=200013` 频率控制。同时去掉三处兜底：刷新不再「只要拿到过东西就吞掉首个错误」（单号失败只写该订阅的 `LastError`，登录通道不可用这类整体性错误才向上返回）；主页扫描由「连续两个空栏目才停」改为「首个无列表栏目即停」；另删除 RSS 刷新里给旧版本 URL 做的自动改址迁移。
+
+117. **订阅流丢掉旧文章**（`services/content/inspiration.go`）：每源保底同时充当了上限，`20` 条把公众号这类总量几十篇的源砍掉一大半（「迷雾寻海」实抓 43 篇只显示 20 篇）。现改为每源 60 条、全局 400 条；年龄窗口只作用于超出的额外条目。
+
+116. **灵感列表日期补年份**（`InspirationPage.tsx`）：条目时间原先只显示「几月几日」，公众号旧文（如 2017 年）会被看成今年的；现改为凡非当年的条目都带年份，当年条目仍用短格式。
+
+115. **公众号订阅只拿到几条的问题**（`services/official/wechat_web.go`、`app_wechat_inspiration.go`）：主页一页里有多段 `appmsg_list`（栏目内的不同分组），原先只解析第一段、且只抓 `hid=1` 一个栏目，于是「迷雾寻海」只出 3 条；现解析页面内全部 `appmsg_list` 并按链接去重，再逐个栏目（`hid=1..10`，连续两个空栏目即停）合并，同一账号实测从 3 条提升到 43 条。
+
+114. **灵感公众号条目不显示缩略图，改为右侧网页视图阅读**（`pages/InspirationPage.tsx`、`components/webview/ArticleWebPane.tsx`）：微信文章图片按来源站校验，外链取不到（卡片会留白），所以公众号条目不再渲染缩略图；点击公众号条目改在右侧 420px 面板内用 `<webview>` 加载文章页（与发布助手同一套视图，组件从 `publish-assistant/ArticleWebPane` 提到共享的 `components/webview/`），RSS 条目仍走系统浏览器。订阅流页改为「左列表 + 右预览」两列。
+
+113. **修复公众号订阅拉到了却被清空**（`services/content/inspiration.go`、`InspirationPage.tsx`）：`evictFeedItems` 的「每源保底」原先也受 30 天时间窗口约束，公众号这类低频源（如「迷雾寻海」最新一篇是 2017 年）抓到后会被立刻淘汰，表现为点刷新无任何变化；现改为按条数保底（每源最新 20 条不看年龄），年龄窗口只作用于额外条目。收藏仍最高优先；全局仍封顶 200 条。手动「刷新」成功后补一条 toast 反馈（含公众号条数）。
+
+112. **任意公众号订阅改用主页数据并修正刷新反馈**（`services/official/wechat_web.go`、`app_wechat_inspiration.go`、`services/content/inspiration.go`、`app.go`、`InspirationPage.tsx`）：公众号后台 `cgi-bin/appmsg?action=list_ex&fakeid=…` 会被平台 `ret=200013 freq control` 限频；改为用 Electron 账号分区 `session.fetch` 抓该公众号公开主页 `mp/homepage?__biz=…`（微信客户端 UA，避开 Go 直连触发的验证页）解析页内 `appmsg_list`（标题 / 封面 / 链接 / 摘要 / 发布时间）。实测「迷雾寻海」可拿到文章。拉取失败会把错误写回订阅 `lastError` 并弹出提示，不再静默；多个公众号订阅时，单个主页无列表只记在该订阅上，不影响其它公众号导入。
+
+111. **灵感订阅流新增来源分类筛选**（`InspirationPage.tsx`）：订阅流页顶部加「来源分类：全部 / RSS / 公众号 / 小红书」切换，按 `feedKind` 过滤条目与计数；小红书分类为空态占位（暂未开放）。
+
+110. **灵感「来源」弹窗按来源分类**（`InspirationPage.tsx`）：弹窗内改为三个 Tab——RSS 订阅 / 微信公众号 / 小红书；RSS 与公众号各自管理自己的订阅列表与添加入口，小红书先作为分类占位（「暂未开放」），后续再实现。
+
+109. **灵感：订阅与拉取解耦**（`InspirationPage.tsx`、`app.go`）：点「订阅」成功即写入订阅记录并立刻回读订阅列表（状态不再停留在「未订阅」），数据拉取作为独立步骤，单个源 429/失败不会回滚订阅；`RefreshInspirationFeeds` 只有在「一篇都没拉到」时才返回错误，已缓存/其它源有条目时不再抛全局「订阅源拉取失败」。
+
+108. **修复灵感「来源」弹窗内容溢出**（`InspirationPage.tsx`）：弹窗限制 `max-h-[85vh]` 并改为「头部固定 + 内容区内部滚动」，订阅/推荐/公众号搜索结果过多时不再超出窗口。
+
+107. **公众号封面选择交互优化**（`publish-assistant/WeChatCoverPicker.tsx`、`PublishPreviewPane.tsx`）：选中的候选图右上角显示勾选标记；去掉封面 label 右侧的缩略图，预览列「封面」按钮也改为图标（有封面时高亮）不再显示缩略图。
+
+106. **「挂载到平台」弹窗 UI 优化**（`platform-mount/PlatformMountDialog.tsx`）：标题加图标；平台名称改用对应品牌图标（`PlatformMark`），账号列表头也带平台图标；挂载按钮补「加号 / 对勾」状态图标。删掉顶部说明段和底部「挂载只是…」提示两段冗余文案。
+
+105. 收紧发布助手「按发布状态筛选」Tab 的横向间距（`PublishAssistantPanel.tsx` 里该 `SegmentedTabs` 的 `[role=tab]` 内边距 `px-1.5` → `px-1`），各状态项不再显得松散。
+
+104. **修复深色主题下 Tooltip 悬停文字是黑色（看不清）**（`components/ui/tooltip.tsx`）：`TooltipContent` 原来用反色的 `bg-foreground text-background`（深色模式下变成白底黑字），现改为跟随主题的 `bg-popover text-popover-foreground` + `border-border`，箭头同步；发布助手「待扫码确认：查看详情」等悬浮提示在明暗主题下都清晰。
+
+103. **发布助手草稿卡片精简操作按钮**（`publish-assistant/PublishDraftCard.tsx`）：把「去后台确认 / 去创作页」「再次存草稿 / 重新保存草稿」「撤销已发表」收进「更多操作」菜单，卡片内只留主操作（保存草稿 / 发布 / 已发表）+ 更多 + 取消挂载；「去后台确认」与原有「打开后台」合并为同一菜单项。解决按钮太多把文章标题挤得显示不出来的问题。
+
+102. **修复发布助手小红书存草稿 / 发布报「取上传许可失败 / 上传许可里没有 uploadTempPermits（old channel closed）」**（`PublishAssistantPanel.tsx`、`app_platform_adapter_xiaohongshu.go`）：小红书「接口直连」（`PublishXhsNoteViaApi`）已因平台新增 `X-S-Common` 等风控头被服务端拒绝（`request reject! cause: old channel closed!`）；发布助手的小红书保存草稿 / 发布改回 CDP 驱动创作页（`PublishXhsDraft`：图片走 `DOM.setFileInputFiles`、标题正文走页面原生输入，签名与上传完全交给小红书页面自己完成，不再自拼签名请求）。同时小红书登录态检测只读本机 `web_session` cookie，不再调 `/api/galaxy/user/info`。
 
 101. 社媒发布流程统一为「先保存草稿 → 再发布」：微信公众号卡片主按钮改为「保存草稿」（走 `PublishWeChatWebDraft`，只建草稿、无扫码，返回并显示 `appMsgId` 作为远程 ID），草稿建好后出现「发布（扫码）」走完整发表；小红书改用接口路（`PublishXhsNoteViaApi`）：主按钮「保存草稿」以 `status=draft` 提交并显示 `note_id` 作为远程 ID，草稿建好后「发布」通过接口提交发布。移除小红书「一键发布（不存草稿）」的绕过入口与「接口直存草稿（实验）」次级入口。
 

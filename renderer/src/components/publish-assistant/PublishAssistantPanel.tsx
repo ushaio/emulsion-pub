@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, Loader2, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, X } from 'lucide-react'
+import { ChevronDown, Download, Loader2, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Events } from '@wailsio/runtime'
@@ -10,6 +10,7 @@ import { loadPublishAccounts, type PublishAccountOption } from '@/lib/social/acc
 import { CheckOpsAccountLogin } from '@/../bindings/mo-gallery-desktop/app'
 import { PublishDraftCard } from '@/components/publish-assistant/PublishDraftCard'
 import { PublishPreviewPane } from '@/components/publish-assistant/PublishPreviewPane'
+import { ArticleWebPane } from '@/components/webview/ArticleWebPane'
 import { PLATFORM_ACCENT, PlatformMark } from '@/components/ui/PlatformMark'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { Button } from '@/components/ui/button'
@@ -40,8 +41,8 @@ import {
 } from '@/components/ui/input-group'
 import { Skeleton } from '@/components/ui/skeleton'
 import { getAllDraftsFromDB, getDraftRecord, saveDraftRecord } from '@/lib/db/client-db'
-import { PublishWeChatWebDraft, wechatWebPublishInput } from '@/lib/wechat-web'
-import { PublishXhsNoteViaApi, ProbeXhsApi, xhsDraftInput } from '@/lib/xhs-draft'
+import { ListWechatPublishedArticles, LoadWechatPublishedArticles, PublishWeChatWebDraft, wechatWebPublishInput, type WechatPublishedArticle } from '@/lib/wechat-web'
+import { PublishXhsDraft, ProbeXhsApi, xhsDraftInput } from '@/lib/xhs-draft'
 import { draftSnapshotOf, type DraftPublishSnapshot } from '@/lib/article-sync/publish-draft'
 import { publishContentOf } from '@/lib/article-sync/platform-content'
 import {
@@ -125,6 +126,13 @@ function matchesFilter(status: MountStatus, filter: StatusFilter): boolean {
   }
 }
 
+function formatArticleDate(seconds: number): string {
+  if (!seconds) return ''
+  const date = new Date(seconds * 1000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 /** 列表顺序：需要动手的在前（失败 → 待确认 → 待发布 → 已发布），同组按最近改动。 */
 const STATUS_ORDER: Record<MountStatus, number> = {
   failed: 0,
@@ -157,6 +165,11 @@ export function PublishAssistantPanel() {
   const [selectedDraftKey, setSelectedDraftKey] = useState('')
   const [confirmBatchOpen, setConfirmBatchOpen] = useState(false)
   const [batch, setBatch] = useState<{ done: number; total: number } | null>(null)
+  /** 从公众号后台拉回来的「已发表」文章（只读列表）。 */
+  const [publishedArticles, setPublishedArticles] = useState<WechatPublishedArticle[]>([])
+  const [loadingPublished, setLoadingPublished] = useState(false)
+  /** 右侧正在用网页视图查看的已发表文章。 */
+  const [viewingArticle, setViewingArticle] = useState<WechatPublishedArticle | null>(null)
 
   const loadAccounts = useCallback(loadPublishAccounts, [])
 
@@ -231,6 +244,26 @@ export function PublishAssistantPanel() {
     () => accounts.find((account) => accountKey(account) === selected) ?? null,
     [accounts, selected],
   )
+
+  useEffect(() => {
+    setViewingArticle(null)
+    const account = current
+    if (!account || account.platform !== 'wechat_mp') {
+      setPublishedArticles([])
+      return
+    }
+    let cancelled = false
+    LoadWechatPublishedArticles(account.accountId)
+      .then((list) => {
+        if (!cancelled) setPublishedArticles((list ?? []) as WechatPublishedArticle[])
+      })
+      .catch(() => {
+        if (!cancelled) setPublishedArticles([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [current?.accountId, current?.platform])
 
   /** 当前账号下挂着这篇文章的那条记录。 */
   const mountOf = useCallback(
@@ -439,8 +472,9 @@ export function PublishAssistantPanel() {
         // 平台上限（标题 20 字 / 正文 1000 字）由 Go 侧截断并在 message 里说明。
         if (!content.body.trim()) throw new Error('正文为空，没有可填入的内容')
         if (latestSnapshot.images.length === 0) throw new Error('小红书图文笔记至少要一张图，请在文章中添加图片后再试')
-        // 小红书走接口：保存草稿 / 发布都借页面签名调内部接口（PublishXhsNoteViaApi）。
-        const publishFn = PublishXhsNoteViaApi
+        // 小红书没有开放发布接口：走 CDP 把图片 / 标题 / 正文填进该账号的创作页（PublishXhsDraft）。
+        // 不用「接口直连」——小红书已要求 X-S-Common 等风控头，自拼签名请求会被判 old channel closed。
+        const publishFn = PublishXhsDraft
         const filled = await publishFn(
           account.accountId,
           new xhsDraftInput({
@@ -518,6 +552,22 @@ export function PublishAssistantPanel() {
       }
     } catch (cause) {
       toast.error(errorMessage(cause), { id: tid })
+    }
+  }, [current])
+
+  const pullPublishedArticles = useCallback(async () => {
+    const account = current
+    if (!account || account.platform !== 'wechat_mp') return
+    setLoadingPublished(true)
+    try {
+      const list = await ListWechatPublishedArticles(account.accountId, 0, 20)
+      setPublishedArticles(list ?? [])
+      if (!list || list.length === 0) toast.info('没有拉到已发表文章')
+      else toast.success(`已拉取 ${list.length} 篇已发表文章`)
+    } catch (cause) {
+      toast.error(errorMessage(cause))
+    } finally {
+      setLoadingPublished(false)
     }
   }, [current])
 
@@ -843,7 +893,7 @@ export function PublishAssistantPanel() {
                   options={filterOptions}
                   onChange={setFilter}
                   ariaLabel="按发布状态筛选"
-                  className="col-span-2 row-start-2 min-w-0 [&_[role=tab]]:gap-1 [&_[role=tab]]:px-1.5 @min-[680px]/publish-list:col-span-1 @min-[680px]/publish-list:col-start-2 @min-[680px]/publish-list:row-start-1 @min-[680px]/publish-list:justify-self-start"
+                  className="col-span-2 row-start-2 min-w-0 [&_[role=tab]]:gap-1 [&_[role=tab]]:px-1 @min-[680px]/publish-list:col-span-1 @min-[680px]/publish-list:col-start-2 @min-[680px]/publish-list:row-start-1 @min-[680px]/publish-list:justify-self-start"
                   itemAttributes={(value) => ({ 'aria-label': `${FILTER_TABS.find((tab) => tab.value === value)?.label} ${statusCounts[value]}` })}
                 />
 
@@ -862,6 +912,19 @@ export function PublishAssistantPanel() {
                         <Plus aria-hidden />
                       )}
                       登录
+                    </Button>
+                  ) : null}
+                  {filter === 'published' && current.platform === 'wechat_mp' ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="gap-1.5"
+                      disabled={loadingPublished}
+                      title="拉取公众号已发表文章"
+                      onClick={() => void pullPublishedArticles()}
+                    >
+                      {loadingPublished ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
+                      {loadingPublished ? '拉取中…' : '拉取'}
                     </Button>
                   ) : null}
                   <Button
@@ -908,7 +971,7 @@ export function PublishAssistantPanel() {
               </div>
 
               <div className="min-h-0 flex-1 overflow-auto p-4">
-                  {visibleRows.length === 0 ? (
+                  {visibleRows.length === 0 && !(filter === 'published' && current.platform === 'wechat_mp' && publishedArticles.length > 0) ? (
                     <Empty className="m-auto">
                       <EmptyHeader>
                         <EmptyMedia variant="icon">
@@ -918,9 +981,11 @@ export function PublishAssistantPanel() {
                           {rows.length === 0 ? '这个账号下还没有挂载的文章' : '没有符合筛选条件的文章'}
                         </EmptyTitle>
                         <EmptyDescription>
-                          {rows.length === 0
-                            ? '到「文章创作」里用「挂载到平台」把要发的文章指派给这个账号，再回来发布。'
-                            : '换个状态筛选或清空搜索关键字试试。'}
+                          {filter === 'published' && current.platform === 'wechat_mp'
+                            ? '点顶部「拉取」从公众号读取已发表文章，或到「文章创作」把文章挂载到该账号。'
+                            : rows.length === 0
+                              ? '到「文章创作」里用「挂载到平台」把要发的文章指派给这个账号，再回来发布。'
+                              : '换个状态筛选或清空搜索关键字试试。'}
                         </EmptyDescription>
                       </EmptyHeader>
                       {rows.length === 0 ? (
@@ -933,6 +998,37 @@ export function PublishAssistantPanel() {
                     </Empty>
                   ) : (
                     <ul className="flex flex-col gap-2">
+                      {filter === 'published' && current.platform === 'wechat_mp'
+                        ? publishedArticles.map((article) => (
+                            <li
+                              key={`pub-${article.appMsgId}-${article.link}`}
+                              className={cn(
+                                'overflow-hidden rounded-lg border bg-card transition-colors',
+                                viewingArticle?.link === article.link ? 'border-primary/60 bg-muted/40' : 'border-border',
+                              )}
+                            >
+                              <button
+                                type="button"
+                                className="flex w-full items-center gap-3 p-2.5 text-left hover:bg-muted/60"
+                                onClick={() => setViewingArticle(article)}
+                              >
+                                {article.cover ? (
+                                  <img src={article.cover} alt="" className="size-12 shrink-0 rounded-md border border-border object-cover" referrerPolicy="no-referrer" />
+                                ) : (
+                                  <span className="size-12 shrink-0 rounded-md border border-border bg-muted" />
+                                )}
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-ui font-medium" title={article.title}>
+                                    {article.title || '（无标题）'}
+                                  </span>
+                                  <span className="mt-1 block text-label-sm text-muted-foreground">
+                                    {formatArticleDate(article.publishedAt)} · 公众号已发表
+                                  </span>
+                                </span>
+                              </button>
+                            </li>
+                          ))
+                        : null}
                       {visibleRows.map((row) => (
                         <PublishDraftCard
                           key={`${row.draft.key}#${row.mount.accountId}`}
@@ -943,7 +1039,7 @@ export function PublishAssistantPanel() {
                           accountReady={current.ready}
                           busy={busyKeys.has(`${accountKey(current)}:${row.draft.key}`)}
                           selected={previewDraft?.draft.key === row.draft.key}
-                          onSelect={() => setSelectedDraftKey(row.draft.key)}
+                          onSelect={() => { setViewingArticle(null); setSelectedDraftKey(row.draft.key) }}
                           onPublish={() => void publishOne(row, { draftOnly: true })}
                           onResendDraft={() => void publishOne(row, { draftOnly: true })}
                           onPublishNow={() => void publishNow(row)}
@@ -964,6 +1060,21 @@ export function PublishAssistantPanel() {
 
         {/* 没有选中账号时不渲染预览列：右侧只剩一个空态，不如把宽度让给中间的空态。 */}
         {current ? (
+          viewingArticle ? (
+            <aside className="flex w-[420px] shrink-0 flex-col border-l border-border">
+              <div className="flex min-h-12 items-center gap-2 border-b border-border px-4 py-2">
+                <span className="min-w-0 flex-1 truncate text-ui font-medium" title={viewingArticle.title || '已发表文章'}>
+                  {viewingArticle.title || '已发表文章'}
+                </span>
+                <Button size="icon-sm" variant="ghost" aria-label="关闭预览" title="关闭预览" onClick={() => setViewingArticle(null)}>
+                  <X aria-hidden />
+                </Button>
+              </div>
+              <div className="min-h-0 flex-1">
+                <ArticleWebPane key={viewingArticle.link} url={viewingArticle.link} instanceKey={accountKey(current)} />
+              </div>
+            </aside>
+          ) : (
           <PublishPreviewPane
             draft={
               previewDraft
@@ -997,6 +1108,7 @@ export function PublishAssistantPanel() {
               if (previewDraft) void changeCover(previewDraft.draft, url)
             }}
           />
+          )
         ) : null}
       </div>
 

@@ -1147,6 +1147,28 @@ body.mo-fullscreen-preview .desktop-title-bar {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.xhs-note__back {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--xhs-fg);
+}
+.xhs-note__follow {
+  margin-left: auto;
+  padding: 2px 10px;
+  border: 1px solid #ff2442;
+  border-radius: 9999px;
+  color: #ff2442;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+.xhs-note__share {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--xhs-fg);
+}
 .xhs-avatar {
   width: 22px;
   height: 22px;
@@ -1177,6 +1199,18 @@ body.mo-fullscreen-preview .desktop-title-bar {
   height: 100%;
   object-fit: cover;
 }
+.xhs-note__badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
 .xhs-note__empty {
   display: flex;
   height: 100%;
@@ -1203,7 +1237,10 @@ body.mo-fullscreen-preview .desktop-title-bar {
   background: rgba(0, 0, 0, 0.32);
   color: #fff;
   transform: translateY(-50%);
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
+.xhs-note:hover .xhs-note__arrow { opacity: 1; }
 .xhs-note__arrow:hover {
   background: rgba(0, 0, 0, 0.5);
   color: #fff;
@@ -1218,16 +1255,16 @@ body.mo-fullscreen-preview .desktop-title-bar {
   padding: 8px 0 0;
 }
 .xhs-note__dot {
-  width: 5px;
-  height: 5px;
+  width: 4px;
+  height: 4px;
   border-radius: 9999px;
-  background: var(--xhs-fg-2);
-  opacity: 0.35;
-  transition: width 0.18s ease;
+  background: rgba(0, 0, 0, 0.18);
+  transition: background 0.18s ease;
 }
 .xhs-note__dot--active {
-  width: 12px;
-  background: var(--xhs-fg);
+  width: 4px;
+  height: 4px;
+  background: #ff2442;
   opacity: 1;
 }
 .xhs-note__index {
@@ -1262,18 +1299,55 @@ body.mo-fullscreen-preview .desktop-title-bar {
   font-size: 12px;
   line-height: 18px;
 }
-/* 评论入口：头像 + 空胶囊（参考里胶囊里的文字来自样式表，DOM 中没有文本节点） */
-.xhs-note__input {
+/* 底部互动条：说点什么… + 点赞 / 收藏 / 评论（照小红书笔记详情页） */
+.xhs-note__actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px 16px;
+  gap: 10px;
+  padding: 10px 14px 6px;
 }
 .xhs-note__input-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   height: 32px;
   flex: 1;
+  padding: 0 12px;
   border-radius: 9999px;
   background: var(--xhs-input-bg);
+  color: var(--xhs-fg-2);
+  font-size: 12px;
+}
+.xhs-note__input-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.xhs-note__action {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  color: var(--xhs-fg);
+  font-size: 11px;
+  line-height: 1;
+}
+.xhs-note__action svg {
+  width: 18px;
+  height: 18px;
+}
+/* 底部 home indicator */
+.xhs-note__home {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+.xhs-note__home::after {
+  content: '';
+  width: 120px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--xhs-fg);
 }
 
 /* ── 封面预览：`.cover > .topbar + .content(.left / .right) + .bottom` ──────────
@@ -1287,8 +1361,9 @@ body.mo-fullscreen-preview .desktop-title-bar {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--xhs-line);
-  border-radius: 12px;
+  border-radius: 20px;
   background: var(--xhs-bg);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
 }
 
 /* 状态条：时间 + 信号格 + 电量 */
@@ -1328,13 +1403,25 @@ body.mo-fullscreen-preview .desktop-title-bar {
   opacity: 0.7;
 }
 
-/* 顶部分类：关注 / 发现 / 附近，当前项加粗 + 短下划线 */
-.xhs-cover__tabs {
+/* 顶部：菜单 + 关注 / 发现 / 附近 + 搜索 */
+.xhs-cover__topbar {
   display: flex;
   flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 14px 10px;
+}
+.xhs-cover__topbar-icon {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--xhs-fg);
+}
+.xhs-cover__tabs {
+  display: flex;
+  flex: 1;
   justify-content: center;
-  gap: 22px;
-  padding: 2px 0 10px;
+  gap: 20px;
 }
 .xhs-cover__tab {
   color: var(--xhs-fg-2);
@@ -1354,7 +1441,7 @@ body.mo-fullscreen-preview .desktop-title-bar {
   width: 16px;
   height: 2px;
   border-radius: 1px;
-  background: var(--xhs-fg);
+  background: #ff2442;
   transform: translateX(-50%);
 }
 
@@ -1377,31 +1464,57 @@ body.mo-fullscreen-preview .desktop-title-bar {
   color: var(--xhs-fg);
   font-weight: 600;
 }
+.xhs-cover__channel-more {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--xhs-fg-2);
+}
 
-/* 底部 tab：首页 / 购物 / 消息 / 我 */
+/* 底部 tab：首页 / 市集 / 发布(+) / 消息 / 我 */
 .xhs-cover__bottom {
   display: flex;
-  height: 48px;
+  height: 52px;
   flex-shrink: 0;
   align-items: center;
   justify-content: space-around;
   border-top: 1px solid var(--xhs-line);
+  padding: 0 8px;
 }
 .xhs-cover__bottom-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
   color: var(--xhs-fg-2);
-  font-size: 9px;
-  line-height: 11px;
+  font-size: 13px;
+  line-height: 18px;
 }
-.xhs-cover__bottom-item svg {
-  width: 18px;
-  height: 18px;
-  stroke-width: 1.6;
+.xhs-cover__bottom-add {
+  display: flex;
+  width: 34px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #ff2442;
+  color: #fff;
 }
-.xhs-cover__bottom-item.is-active { color: var(--xhs-fg); }
+.xhs-cover__bottom-add svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.5;
+}
+.xhs-cover__home {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  padding: 4px 0 8px;
+}
+.xhs-cover__home::after {
+  content: '';
+  width: 120px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--xhs-fg);
+}
 
 .xhs-cover__content {
   display: flex;
@@ -1441,14 +1554,16 @@ body.mo-fullscreen-preview .desktop-title-bar {
   background: var(--xhs-blank);
 }
 .xhs-card__title {
+  display: -webkit-box;
   margin-top: 8px;
   overflow: hidden;
   color: var(--xhs-fg);
   font-size: 13px;
   font-weight: 500;
   line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
 }
 .xhs-card__meta {
   display: flex;

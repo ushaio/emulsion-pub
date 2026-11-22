@@ -10,14 +10,28 @@
  */
 import {
   ListWeChatWebAccounts,
+  ListWechatPublishedArticles,
+  LoadWechatPublishedArticles,
   PublishWeChatWebDraft,
 } from '@/../bindings/mo-gallery-desktop/app'
 import { wechatWebPublishInput } from '@/../bindings/mo-gallery-desktop/models'
 import type { wechatWebPublishResult, wechatWebStatus } from '@/../bindings/mo-gallery-desktop/models'
 
+export interface WechatPublishedArticle {
+  appMsgId: number
+  title: string
+  link: string
+  cover?: string
+  publishedAt: number
+  readNum: number
+  likeNum: number
+}
+
 export type { wechatWebStatus, wechatWebPublishResult }
 export {
   ListWeChatWebAccounts,
+  ListWechatPublishedArticles,
+  LoadWechatPublishedArticles,
   PublishWeChatWebDraft,
   wechatWebPublishInput,
 }

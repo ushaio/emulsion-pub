@@ -4,13 +4,11 @@ import {
   Check,
   CircleAlert,
   Clock,
-  ExternalLink,
   Image as ImageIcon,
   MoreHorizontal,
   RotateCw,
   Send,
   Trash2,
-  Undo2,
 } from 'lucide-react'
 
 import {
@@ -121,7 +119,6 @@ export function PublishDraftCard({
   busy,
   selected,
   onSelect,
-  onPublish,
   onResendDraft,
   onPublishNow,
   onProbeApi,
@@ -227,35 +224,7 @@ export function PublishDraftCard({
                 <Check aria-hidden />
                 已发表
               </Button>
-              <Button size="sm" variant="ghost" className="gap-1.5" onClick={onOpenBackend}>
-                <ExternalLink aria-hidden />
-                {isWechat ? '去后台确认' : '去创作页'}
-              </Button>
             </>
-          ) : null}
-
-          {/* 草稿已建 / 待确认 / 已发表后，仍允许把当前内容**再次发送到草稿**（可重复）。 */}
-          {awaiting || status === 'published' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="gap-1.5"
-              disabled={busy}
-              title={isWechat ? '重新建一份草稿（可重复）' : '重新把当前内容填进创作页草稿（可重复）'}
-              onClick={onResendDraft}
-            >
-              <RotateCw aria-hidden />
-              {isWechat ? '重新发送到草稿' : '再次存草稿'}
-            </Button>
-          ) : null}
-
-          {canUndoManualPublished(mount) ? (
-            <Button size="sm" variant="outline" className="gap-1.5" disabled={busy}
-              title="撤销本地已发表标记，恢复之前的工作流状态；不撤回平台内容"
-              onClick={onUndoPublished}>
-              <Undo2 aria-hidden />
-              撤销已发表
-            </Button>
           ) : null}
 
           {!isWechat && awaiting ? (
@@ -304,13 +273,18 @@ export function PublishDraftCard({
               <DropdownMenuItem onSelect={onSelect}>在右侧预览这篇</DropdownMenuItem>
               <DropdownMenuItem onSelect={onCopyText}>复制标题与正文</DropdownMenuItem>
               <DropdownMenuItem onSelect={onOpenBackend}>
-                打开该账号后台（{MOUNT_PLATFORM_LABEL[platform]}）
+                {isWechat ? '去后台确认' : '去创作页'}（{MOUNT_PLATFORM_LABEL[platform]}）
               </DropdownMenuItem>
-              {isWechat && !needsPush ? (
+              {awaiting || status === 'published' ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={onPublish}>重新保存草稿</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onResendDraft}>
+                    {isWechat ? '重新保存草稿' : '再次存草稿'}
+                  </DropdownMenuItem>
                 </>
+              ) : null}
+              {canUndoManualPublished(mount) ? (
+                <DropdownMenuItem onSelect={onUndoPublished}>撤销已发表</DropdownMenuItem>
               ) : null}
               {!isWechat ? (
                 <>

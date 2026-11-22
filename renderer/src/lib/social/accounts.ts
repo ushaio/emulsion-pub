@@ -13,6 +13,16 @@ export function socialAccountName(account: AccountNames | null | undefined, fall
   return account?.customName?.trim() || account?.displayName?.trim() || account?.handle?.trim() || fallback
 }
 
+/** 一次「账号登录状态检测」的结果（对应 Go 侧 CheckOpsAccountLogins）。 */
+export interface OpsAccountLoginStatus {
+  accountId: string
+  platform: string
+  /** logged_in | logged_out | no_login | unknown */
+  status: 'logged_in' | 'logged_out' | 'no_login' | 'unknown' | string
+  message?: string
+  checkedAt?: string
+}
+
 export interface PublishAccountOption {
   platform: MountPlatform
   accountId: string

@@ -18,6 +18,7 @@
 import React, { useEffect, useRef } from 'react'
 
 import { AttachPlatformWebView, DetachPlatformWebView, SetPlatformPageTitle } from '@/../bindings/mo-gallery-desktop/app'
+import { embeddedUserAgent } from '@/lib/desktop/embedded-user-agent'
 import { registerWebview, webviewPartition, type WebviewElement } from '@/lib/desktop/webview-registry'
 import { usePlatformWebViews } from '@/store/platform-webviews'
 
@@ -42,6 +43,8 @@ export const PlatformWebPane = React.memo(function PlatformWebPane({ instanceKey
     const el = document.createElement('webview') as WebviewElement
     // 属性必须在插入 DOM 前设好；partition 尤其要在 src 之前，否则首帧会落到默认会话。
     el.setAttribute('partition', webviewPartition(instanceKey))
+    // 同一账号分区里的所有内嵌页共用一条浏览器 UA（理由见 embedded-user-agent.ts）。
+    el.setAttribute('useragent', embeddedUserAgent())
     el.setAttribute('src', url)
     el.setAttribute('allowpopups', 'true')
     el.setAttribute('style', 'display:flex;width:100%;height:100%;border:0')

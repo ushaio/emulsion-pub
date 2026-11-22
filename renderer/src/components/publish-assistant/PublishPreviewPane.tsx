@@ -153,11 +153,7 @@ export function PublishPreviewPane({
                   className="gap-1.5 text-muted-foreground"
                   title="公众号封面：没有封面的草稿发出去是一张灰图"
                 >
-                  {mount.coverUrl ? (
-                    <img src={mount.coverUrl} alt="" className="size-4 rounded-sm object-cover" />
-                  ) : (
-                    <ImageIcon aria-hidden />
-                  )}
+                  <ImageIcon aria-hidden className={mount.coverUrl ? 'text-primary' : undefined} />
                   封面
                 </Button>
               </PopoverTrigger>

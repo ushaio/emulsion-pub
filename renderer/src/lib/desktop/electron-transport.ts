@@ -36,6 +36,11 @@ type EmulsionBridge = {
     registerGuest: (webContentsId: number, accountKey: string) => void
     onOpenNewTab: (cb: (payload: { page?: { key: string; accountKey: string; url: string } }) => void) => () => void
   }
+  /** 右侧文章网页视图：正文提取（AI 提炼的输入）与导出 PDF。 */
+  article?: {
+    read: (payload: { webContentsId: number }) => Promise<unknown>
+    exportPdf: (payload: { webContentsId: number; title?: string }) => Promise<unknown>
+  }
 }
 
 declare global {

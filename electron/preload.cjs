@@ -66,4 +66,12 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
       return () => ipcRenderer.removeListener('emulsion:pane:open-tab', handler)
     },
   },
+  /**
+   * 右侧文章网页视图：正文提取与导出 PDF。
+   * `read` 返回的文章文档是导出文件名与将来 AI 内容提炼的共同输入。
+   */
+  article: {
+    read: (payload) => ipcRenderer.invoke('emulsion:article:read', payload),
+    exportPdf: (payload) => ipcRenderer.invoke('emulsion:article:export-pdf', payload),
+  },
 })

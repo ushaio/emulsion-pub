@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -348,6 +349,493 @@ func (c *WeChatWebClient) PublishDraft(ctx context.Context, session WeChatWebSes
 		return "", errors.New("公众号未返回 appMsgId（草稿可能已建，请到后台确认）")
 	}
 	return string(parsed.AppMsgID), nil
+}
+
+// WeChatPublishedArticle 是公众号「已发表」列表里的一篇文章（多图文会展开成多条）。
+type WeChatPublishedArticle struct {
+	AppMsgID    int64  `json:"appMsgId"`
+	Title       string `json:"title"`
+	Link        string `json:"link"`
+	Cover       string `json:"cover,omitempty"`
+	PublishedAt int64  `json:"publishedAt"`
+	ReadNum     int64  `json:"readNum"`
+	LikeNum     int64  `json:"likeNum"`
+}
+
+type wechatPublishInfo struct {
+	SentInfo struct {
+		Time int64 `json:"time"`
+	} `json:"sent_info"`
+	AppMsgEx []struct {
+		AppMsgID   int64  `json:"appmsgid"`
+		Title      string `json:"title"`
+		Link       string `json:"link"`
+		Cover      string `json:"cover"`
+		CreateTime int64  `json:"create_time"`
+	} `json:"appmsgex"`
+}
+
+func wechatFirstNonZero(values ...int64) int64 {
+	for _, v := range values {
+		if v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+// ListPublished 拉取「已发表」列表（网页后台 cgi-bin/appmsgpublish，只读）。
+func (c *WeChatWebClient) ListPublished(ctx context.Context, session WeChatWebSession, begin, count int) ([]WeChatPublishedArticle, error) {
+	if !session.Valid() {
+		return nil, errors.New("会话缺少 token 或 cookie，无法拉取已发表文章")
+	}
+	if begin < 0 {
+		begin = 0
+	}
+	if count <= 0 || count > 20 {
+		count = 20
+	}
+	out := make([]WeChatPublishedArticle, 0, count)
+	for page := 0; page < 100; page++ {
+		items, listLen, total, err := c.fetchPublishedPage(ctx, session, begin, count)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, items...)
+		if listLen < count {
+			break
+		}
+		begin += count
+		if total > 0 && begin >= total {
+			break
+		}
+	}
+	return out, nil
+}
+
+// fetchPublishedPage 拉一页「已发表」列表；返回扁平后的文章、本页 publish_list 条数与 total_count。
+func (c *WeChatWebClient) fetchPublishedPage(ctx context.Context, session WeChatWebSession, begin, count int) ([]WeChatPublishedArticle, int, int, error) {
+	query := url.Values{}
+	query.Set("sub", "list")
+	query.Set("search_field", "null")
+	query.Set("begin", strconv.Itoa(begin))
+	query.Set("count", strconv.Itoa(count))
+	query.Set("query", "")
+	query.Set("type", "101_1")
+	query.Set("free_publish_type", "1")
+	query.Set("sub_action", "list_ex")
+	query.Set("token", session.Token)
+	query.Set("lang", "zh_CN")
+	endpoint := c.base() + "/cgi-bin/appmsgpublish?" + query.Encode()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	applySession(req, session)
+	req.Header.Set("Referer", c.base()+"/cgi-bin/home?t=home/index&lang=zh_CN&token="+url.QueryEscape(session.Token))
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
+
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+
+	htmlBody := string(body)
+	if !strings.Contains(htmlBody, "publish_page") {
+		return nil, 0, 0, errors.New("公众号返回的页面里没有已发表列表（登录态可能已失效，或被风控拦截）")
+	}
+	rawPage, err := extractWeChatPublishPage(htmlBody)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	var page struct {
+		TotalCount  int `json:"total_count"`
+		PublishList []struct {
+			PublishInfo string `json:"publish_info"`
+		} `json:"publish_list"`
+	}
+	if err := json.Unmarshal([]byte(rawPage), &page); err != nil {
+		return nil, 0, 0, fmt.Errorf("解析公众号已发表列表失败：%w", err)
+	}
+
+	out := make([]WeChatPublishedArticle, 0, len(page.PublishList))
+	for _, item := range page.PublishList {
+		if strings.TrimSpace(item.PublishInfo) == "" {
+			continue
+		}
+		var info wechatPublishInfo
+		if err := json.Unmarshal([]byte(html.UnescapeString(item.PublishInfo)), &info); err != nil {
+			continue
+		}
+		for _, ex := range info.AppMsgEx {
+			out = append(out, WeChatPublishedArticle{
+				AppMsgID:    ex.AppMsgID,
+				Title:       ex.Title,
+				Link:        ex.Link,
+				Cover:       ex.Cover,
+				PublishedAt: wechatFirstNonZero(ex.CreateTime, info.SentInfo.Time),
+			})
+		}
+	}
+	return out, len(page.PublishList), page.TotalCount, nil
+}
+
+// extractWeChatPublishPage 从「已发表」页面脚本里的 `publish_page = {...};` 抠出那个 JSON 对象。
+func extractWeChatPublishPage(body string) (string, error) {
+	const marker = "publish_page = "
+	idx := strings.Index(body, marker)
+	if idx < 0 {
+		return "", errors.New("页面里没有 publish_page 数据")
+	}
+	rest := body[idx+len(marker):]
+	end := strings.Index(rest, "};")
+	if end < 0 {
+		return "", errors.New("publish_page 数据不完整")
+	}
+	return rest[:end+1], nil
+}
+
+// WeChatOfficialAccount 是「搜索公众号」返回的一条账号。
+type WeChatOfficialAccount struct {
+	FakeID    string `json:"fakeId"`
+	NickName  string `json:"nickName"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
+	Signature string `json:"signature,omitempty"`
+}
+
+// WeChatAccountArticle 是某个公众号的一篇文章（超链接检索接口返回）。
+type WeChatAccountArticle struct {
+	Aid        int64  `json:"aid"`
+	Title      string `json:"title"`
+	Link       string `json:"link"`
+	Cover      string `json:"cover,omitempty"`
+	Digest     string `json:"digest,omitempty"`
+	CreateTime int64  `json:"createTime"`
+}
+
+// wechatBackendGet 用公众号后台会话发一次同源 GET（返回 JSON）。
+func (c *WeChatWebClient) wechatBackendGet(ctx context.Context, session WeChatWebSession, endpoint string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	applySession(req, session)
+	req.Header.Set("Referer", c.base()+"/cgi-bin/home?t=home/index&lang=zh_CN&token="+url.QueryEscape(session.Token))
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
+	resp, err := c.httpClient().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+}
+
+// SearchOfficialAccounts 用公众号后台的「超链接→搜索公众号」接口按名称搜索账号。
+func (c *WeChatWebClient) SearchOfficialAccounts(ctx context.Context, session WeChatWebSession, query string, begin, count int) ([]WeChatOfficialAccount, error) {
+	if !session.Valid() {
+		return nil, errors.New("会话缺少 token 或 cookie")
+	}
+	if count <= 0 || count > 20 {
+		count = 5
+	}
+	values := url.Values{}
+	values.Set("action", "search_biz")
+	values.Set("begin", strconv.Itoa(begin))
+	values.Set("count", strconv.Itoa(count))
+	values.Set("query", query)
+	values.Set("token", session.Token)
+	values.Set("lang", "zh_CN")
+	body, err := c.wechatBackendGet(ctx, session, c.base()+"/cgi-bin/searchbiz?"+values.Encode())
+	if err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		BaseResp struct {
+			Ret    flexString `json:"ret"`
+			ErrMsg string     `json:"err_msg"`
+		} `json:"base_resp"`
+		List []struct {
+			FakeID    string `json:"fakeid"`
+			NickName  string `json:"nickname"`
+			AvatarURL string `json:"round_head_img"`
+			Signature string `json:"signature"`
+		} `json:"list"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("解析公众号搜索结果失败：%w", err)
+	}
+	if s := string(parsed.BaseResp.Ret); s != "" && s != "0" {
+		return nil, fmt.Errorf("搜索公众号被拒绝：ret=%s %s", s, parsed.BaseResp.ErrMsg)
+	}
+	out := make([]WeChatOfficialAccount, 0, len(parsed.List))
+	for _, item := range parsed.List {
+		if item.FakeID == "" {
+			continue
+		}
+		out = append(out, WeChatOfficialAccount{
+			FakeID: item.FakeID, NickName: item.NickName, AvatarURL: item.AvatarURL, Signature: item.Signature,
+		})
+	}
+	return out, nil
+}
+
+// ErrWeChatFreqControl 表示公众号后台接口触发了频率控制（ret=200013）。
+//
+// 该限制按会话/IP 计，没有「等一下重试就能过」的保证，通常要静默几分钟；调用方应当
+// 立刻停下这一轮、不要继续打后续请求，否则只会把窗口拖长。
+var ErrWeChatFreqControl = errors.New("微信接口限频（ret=200013 freq control），请等几分钟再试")
+
+// IsWeChatFreqControl 判断错误是否由频率控制引起。
+func IsWeChatFreqControl(err error) bool {
+	return errors.Is(err, ErrWeChatFreqControl)
+}
+
+// ListAccountArticles 用公众号后台的「超链接 → 查找文章」接口按 fakeid 列出某个公众号的文章。
+//
+// 这是微信自己的文章索引：覆盖各号的近期文章；更早的历史只有该号公开主页才有（见
+// ParseWeChatHomepageArticles），两者互补，不是替代关系。
+//
+// 接口要求后台会话（cookie + token），并且对频率敏感：短时间连续请求会返回
+// ret=200013（freq control），调用方必须自己节流。count 上限也很小（一般 5～20）。
+// 返回本页文章与索引里的总数（总数用于让调用方判断还要不要翻页）。
+func (c *WeChatWebClient) ListAccountArticles(ctx context.Context, session WeChatWebSession, fakeID string, begin, count int) ([]WeChatAccountArticle, int, error) {
+	if !session.Valid() {
+		return nil, 0, errors.New("会话缺少 token 或 cookie")
+	}
+	if strings.TrimSpace(fakeID) == "" {
+		return nil, 0, errors.New("缺少公众号 fakeid")
+	}
+	if count <= 0 || count > 20 {
+		count = 5
+	}
+	values := url.Values{}
+	values.Set("action", "list_ex")
+	// type=9 是图文消息；query 留空表示「这个号的全部文章」。
+	values.Set("type", "9")
+	values.Set("fakeid", fakeID)
+	values.Set("begin", strconv.Itoa(begin))
+	values.Set("count", strconv.Itoa(count))
+	values.Set("token", session.Token)
+	values.Set("lang", "zh_CN")
+	values.Set("f", "json")
+	values.Set("ajax", "1")
+	values.Set("random", "0.1")
+	body, err := c.wechatBackendGet(ctx, session, c.base()+"/cgi-bin/appmsg?"+values.Encode())
+	if err != nil {
+		return nil, 0, err
+	}
+	var parsed struct {
+		BaseResp struct {
+			Ret    flexString `json:"ret"`
+			ErrMsg string     `json:"err_msg"`
+		} `json:"base_resp"`
+		Total flexString `json:"app_msg_cnt"`
+		List  []struct {
+			Aid        int64      `json:"aid"`
+			Title      string     `json:"title"`
+			Link       string     `json:"link"`
+			Cover      string     `json:"cover"`
+			Digest     string     `json:"digest"`
+			CreateTime flexString `json:"create_time"`
+		} `json:"app_msg_list"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, 0, fmt.Errorf("解析公众号文章列表失败：%w", err)
+	}
+	if ret := string(parsed.BaseResp.Ret); ret != "" && ret != "0" {
+		if ret == "200013" {
+			return nil, 0, ErrWeChatFreqControl
+		}
+		return nil, 0, fmt.Errorf("公众号文章列表被拒绝：ret=%s %s", ret, parsed.BaseResp.ErrMsg)
+	}
+	out := make([]WeChatAccountArticle, 0, len(parsed.List))
+	for _, item := range parsed.List {
+		link := html.UnescapeString(item.Link)
+		if link == "" {
+			continue
+		}
+		out = append(out, WeChatAccountArticle{
+			Aid:        item.Aid,
+			Title:      html.UnescapeString(item.Title),
+			Link:       link,
+			Cover:      html.UnescapeString(item.Cover),
+			Digest:     html.UnescapeString(item.Digest),
+			CreateTime: parseWeChatEpoch(string(item.CreateTime)),
+		})
+	}
+	total, _ := strconv.Atoi(string(parsed.Total))
+	return out, total, nil
+}
+
+// parseWeChatEpoch 把接口里可能以字符串给出的秒级时间戳转成 int64；空值对应 0。
+func parseWeChatEpoch(raw string) int64 {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0
+	}
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return value
+}
+
+// wechatHomepageArticleItem 是主页 appmsg_list 里的一条。
+type wechatHomepageArticleItem struct {
+	AppMsgID int64  `json:"appmsgid"`
+	Title    string `json:"title"`
+	Link     string `json:"link"`
+	Cover    string `json:"cover"`
+	Digest   string `json:"digest"`
+	SendTime int64  `json:"sendtime"`
+}
+
+// ParseWeChatHomepageArticles 从公众号公开主页 HTML 里解析文章列表。
+//
+// 一个主页栏目的页面里会同时出现多段 `appmsg_list`（栏目内的不同分组），只取第一段会漏掉
+// 大部分文章，所以这里解析所有数组并按链接去重。
+func ParseWeChatHomepageArticles(body string) ([]WeChatAccountArticle, error) {
+	if !strings.Contains(body, `"appmsg_list"`) {
+		return nil, errors.New("公众号主页里没有文章列表（该号可能未开通主页，或被验证页拦截）")
+	}
+	arrays := extractJSONArrays(body, `"appmsg_list"`)
+	seen := make(map[string]bool)
+	out := make([]WeChatAccountArticle, 0)
+	for _, raw := range arrays {
+		var list []wechatHomepageArticleItem
+		if err := json.Unmarshal([]byte(raw), &list); err != nil {
+			continue
+		}
+		for _, item := range list {
+			link := html.UnescapeString(item.Link)
+			if link == "" || seen[link] {
+				continue
+			}
+			seen[link] = true
+			out = append(out, WeChatAccountArticle{
+				Aid:        item.AppMsgID,
+				Title:      html.UnescapeString(item.Title),
+				Link:       link,
+				Cover:      html.UnescapeString(item.Cover),
+				Digest:     html.UnescapeString(item.Digest),
+				CreateTime: item.SendTime,
+			})
+		}
+	}
+	if len(out) == 0 {
+		return nil, errors.New("公众号主页里没有可解析的文章")
+	}
+	return out, nil
+}
+
+// extractJSONArrays 取出 key 之后出现的每一段 JSON 数组（同一 key 在页面里会重复多次）。
+func extractJSONArrays(body, key string) []string {
+	var out []string
+	idx := 0
+	for {
+		at := strings.Index(body[idx:], key)
+		if at < 0 {
+			return out
+		}
+		idx += at + len(key)
+		raw, next, err := scanJSONArray(body, idx)
+		if err != nil {
+			return out
+		}
+		out = append(out, raw)
+		idx = next
+	}
+}
+
+// scanJSONArray 从 from 之后第一个 `[` 开始做括号配对，返回数组原文与结束位置。
+func scanJSONArray(body string, from int) (string, int, error) {
+	startRel := strings.Index(body[from:], "[")
+	if startRel < 0 {
+		return "", from, errors.New("页面里没有数组")
+	}
+	start := from + startRel
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(body); i++ {
+		ch := body[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return body[start : i+1], i + 1, nil
+			}
+		}
+	}
+	return "", from, errors.New("JSON 数组不完整")
+}
+
+// extractJSONArray 从页面脚本里按 key 取出后面的 JSON 数组（括号配对，字符串内的括号不计数）。
+func extractJSONArray(body, key string) (string, error) {
+	idx := strings.Index(body, key)
+	if idx < 0 {
+		return "", errors.New("页面里没有 " + key)
+	}
+	startRel := strings.Index(body[idx:], "[")
+	if startRel < 0 {
+		return "", errors.New("页面里 " + key + " 不是数组")
+	}
+	start := idx + startRel
+	depth := 0
+	inString := false
+	escaped := false
+	for i := start; i < len(body); i++ {
+		ch := body[i]
+		if inString {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if ch == '\\' {
+				escaped = true
+				continue
+			}
+			if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		switch ch {
+		case '"':
+			inString = true
+		case '[':
+			depth++
+		case ']':
+			depth--
+			if depth == 0 {
+				return body[start : i+1], nil
+			}
+		}
+	}
+	return "", errors.New("JSON 数组不完整")
 }
 
 // ─── 会话保险箱（加密落盘） ──────────────────────────────────────────

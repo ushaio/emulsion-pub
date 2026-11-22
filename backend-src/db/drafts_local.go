@@ -54,6 +54,9 @@ func ConnectLocalDrafts(configDir string) error {
 		return err
 	}
 	DraftsDB = database
+	if err := MigrateWechatPublishedArticles(database); err != nil {
+		return err
+	}
 	return nil
 }
 

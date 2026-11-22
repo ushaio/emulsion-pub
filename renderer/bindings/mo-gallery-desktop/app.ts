@@ -1932,6 +1932,20 @@ export function ListOpsAccounts(): $CancellablePromise<ops$0.OpsPlatformAccount[
 }
 
 /**
+ * CheckOpsAccountLogins 逐账号读取已持久化的登录 cookie 判定当前登录态（不打开任何窗口）。
+ */
+export function CheckOpsAccountLogins(): $CancellablePromise<any[]> {
+    return $Call.ByID(3221379762);
+}
+
+/**
+ * CheckOpsAccountLogin 检测单个运营账号的登录态（发布前复用同一套判定）。
+ */
+export function CheckOpsAccountLogin(accountID: string): $CancellablePromise<any> {
+    return $Call.ByID(4294717877, accountID);
+}
+
+/**
  * ListOpsPlans 读回内容日历上的排期（按日期升序）。from / to 为空表示不限。
  */
 export function ListOpsPlans($from: string, to: string): $CancellablePromise<ops$0.OpsPlanDTO[]> {
@@ -2286,6 +2300,20 @@ export function PublishWeChatWebDraft(accountId: string, input: $models.wechatWe
 }
 
 /**
+ * ListWechatPublishedArticles 拉取指定公众号账号的「已发表」文章列表（只读）。
+ */
+export function ListWechatPublishedArticles(accountId: string, begin: number, count: number): $CancellablePromise<any[]> {
+    return $Call.ByID(923809456, accountId, begin, count);
+}
+
+/**
+ * LoadWechatPublishedArticles 读取本地缓存的公众号已发表文章（不访问网络）。
+ */
+export function LoadWechatPublishedArticles(accountId: string): $CancellablePromise<any[]> {
+    return $Call.ByID(2475627656, accountId);
+}
+
+/**
  * PublishXhsDraft 把一篇挂载文章填进该账号的小红书图文编辑页。
  * 
  * 窗口策略：该账号的实例（内嵌 pane 或应用内窗口）已经存在就直接用它；没有就开一个应用内
@@ -2386,6 +2414,15 @@ export function RefreshAccountInfo(platform: string, accountId: string): $Cancel
  */
 export function RefreshInspirationFeeds(force: boolean): $CancellablePromise<content$0.InspirationFeedItem[]> {
     return $Call.ByID(2944161693, force).then(($result: any) => {
+        return $$createType168($result);
+    });
+}
+
+/**
+ * RefreshInspirationSource 只拉一个订阅源：公众号走抓取通道，RSS 走服务层的单源刷新。
+ */
+export function RefreshInspirationSource(id: string): $CancellablePromise<content$0.InspirationFeedItem[]> {
+    return $Call.ByID(421426213, id).then(($result: any) => {
         return $$createType168($result);
     });
 }
@@ -3065,6 +3102,20 @@ export function SubscribeInspirationFeed(feedURL: string): $CancellablePromise<c
     return $Call.ByID(2590713185, feedURL).then(($result: any) => {
         return $$createType241($result);
     });
+}
+
+/**
+ * SearchWechatAccounts 按名称搜索公众号（用已登录公众号账号做查询通道）。
+ */
+export function SearchWechatAccounts(query: string): $CancellablePromise<any[]> {
+    return $Call.ByID(2154811127, query);
+}
+
+/**
+ * SubscribeWechatAccount 保存一个公众号订阅。
+ */
+export function SubscribeWechatAccount(fakeID: string, nickname: string, avatarURL: string): $CancellablePromise<any> {
+    return $Call.ByID(424646436, fakeID, nickname, avatarURL);
 }
 
 /**

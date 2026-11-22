@@ -34,6 +34,11 @@ type InspirationSubscription struct {
 	AddedAt     time.Time `json:"addedAt"`
 	LastFetched time.Time `json:"lastFetched,omitempty"`
 	LastError   string    `json:"lastError,omitempty"`
+
+	// 公众号订阅：Kind="wechat" 时用 FakeID 作为查询键，条目由 App 层用公众号会话拉取。
+	Kind      string `json:"kind,omitempty"`
+	FakeID    string `json:"fakeId,omitempty"`
+	AvatarURL string `json:"avatarUrl,omitempty"`
 }
 
 type InspirationFeedItem struct {
@@ -51,6 +56,8 @@ type InspirationFeedItem struct {
 	// FetchedAt 是首次抓到这条的时间。有些源不给 pubDate，淘汰时只能用它代替
 	// PublishedAt 排序，否则零值时间会被当成「很久以前」直接清掉。
 	FetchedAt time.Time `json:"fetchedAt,omitempty"`
+	// FeedKind 让前端区分来源类型（"wechat" 显示公众号图标）。
+	FeedKind string `json:"feedKind,omitempty"`
 	// Read / Bookmarked 是本机状态，随条目一起落盘。收藏的条目永不淘汰，
 	// 见 evictFeedItems 与用户决议「留档优先于时间窗口」。
 	Read         bool      `json:"read"`
@@ -229,6 +236,71 @@ func (s *InspirationService) Unsubscribe(id string) error {
 	return fmt.Errorf("订阅不存在: %s", id)
 }
 
+// SubscribeWechat 保存一个公众号订阅（条目由 App 层用公众号会话拉取后 MergeItems 进来）。
+func (s *InspirationService) SubscribeWechat(fakeID, nickname, avatarURL string) (*InspirationSubscription, error) {
+	fakeID = strings.TrimSpace(fakeID)
+	if fakeID == "" {
+		return nil, errors.New("缺少公众号 fakeId")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.subscriptions {
+		if s.subscriptions[i].Kind == "wechat" && s.subscriptions[i].FakeID == fakeID {
+			if nickname != "" {
+				s.subscriptions[i].Title = nickname
+			}
+			if avatarURL != "" {
+				s.subscriptions[i].AvatarURL = avatarURL
+			}
+			return &s.subscriptions[i], s.save()
+		}
+	}
+	now := time.Now()
+	url := "wechat://" + fakeID
+	item := InspirationSubscription{
+		ID:        core.StableFeedID(url),
+		URL:       url,
+		Title:     nickname,
+		Kind:      "wechat",
+		FakeID:    fakeID,
+		AvatarURL: avatarURL,
+		AddedAt:   now,
+	}
+	s.subscriptions = append(s.subscriptions, item)
+	if err := s.save(); err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+// MergeItems 把外部（公众号）抓到的条目并进缓存，保留已读 / 收藏状态。
+func (s *InspirationService) MergeItems(incoming []InspirationFeedItem) ([]InspirationFeedItem, error) {
+	if len(incoming) == 0 {
+		return s.ListFeedItems(), nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.items = evictFeedItems(mergeFeedItems(s.items, incoming), time.Now())
+	if err := s.saveItems(); err != nil {
+		return nil, err
+	}
+	return append([]InspirationFeedItem{}, s.items...), nil
+}
+
+// SetSubscriptionFetchResult 记录某个订阅最近一次拉取的时间与错误（公众号来源用）。
+func (s *InspirationService) SetSubscriptionFetchResult(id, errMsg string, at time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.subscriptions {
+		if s.subscriptions[i].ID == id {
+			s.subscriptions[i].LastFetched = at
+			s.subscriptions[i].LastError = errMsg
+			return s.save()
+		}
+	}
+	return nil
+}
+
 // Refresh fetches all subscriptions. One failing source does not hide healthy
 // sources; its error is retained on the subscription for the UI to explain.
 //
@@ -253,17 +325,10 @@ func (s *InspirationService) Refresh(force bool) ([]InspirationFeedItem, error) 
 	fetched := make([]InspirationFeedItem, 0)
 	var firstErr error
 	for _, source := range sources {
-		feed, err := fetchFeed(source.URL)
-		if err != nil {
-			// Older builds could save a homepage before feed discovery was added.
-			// Re-discover it on refresh and transparently migrate the saved URL.
-			if canonical, title, siteURL, description, discoverErr := discoverFeed(firstFeedValue(source.SiteURL, source.URL)); discoverErr == nil && canonical != source.URL {
-				feed, err = fetchFeed(canonical)
-				if err == nil {
-					source.URL, source.Title, source.SiteURL, source.Description = canonical, title, siteURL, description
-				}
-			}
+		if source.Kind == "wechat" {
+			continue
 		}
+		feed, err := fetchFeed(source.URL)
 		s.mu.Lock()
 		for i := range s.subscriptions {
 			if s.subscriptions[i].ID == source.ID {
@@ -313,6 +378,60 @@ func (s *InspirationService) Refresh(force bool) ([]InspirationFeedItem, error) 
 	return append([]InspirationFeedItem{}, s.items...), firstErr
 }
 
+// RefreshSource 只抓一个 RSS/Atom 源，并把结果并进缓存。
+//
+// 与 Refresh 的区别只在范围：全量刷新会把每个源都打一遍外网，订阅多时又慢又容易撞
+// 频率限制；用户只关心某一路来源时走这里。
+func (s *InspirationService) RefreshSource(id string) ([]InspirationFeedItem, error) {
+	s.mu.Lock()
+	var source InspirationSubscription
+	found := false
+	for _, sub := range s.subscriptions {
+		if sub.ID == id {
+			source = sub
+			found = true
+			break
+		}
+	}
+	s.mu.Unlock()
+	if !found {
+		return nil, errors.New("订阅不存在")
+	}
+	if source.Kind == "wechat" {
+		return nil, errors.New("公众号订阅由抓取通道刷新")
+	}
+	feed, err := fetchFeed(source.URL)
+	s.mu.Lock()
+	for i := range s.subscriptions {
+		if s.subscriptions[i].ID != id {
+			continue
+		}
+		s.subscriptions[i].LastFetched = time.Now()
+		if err != nil {
+			s.subscriptions[i].LastError = err.Error()
+		} else {
+			s.subscriptions[i].LastError = ""
+		}
+		break
+	}
+	_ = s.save()
+	if err != nil {
+		s.mu.Unlock()
+		return append([]InspirationFeedItem{}, s.items...), err
+	}
+	for i := range feed {
+		feed[i].FeedID = source.ID
+		feed[i].FeedTitle = source.Title
+		feed[i].SourceSiteURL = source.SiteURL
+		feed[i].FetchedAt = time.Now()
+	}
+	s.items = evictFeedItems(mergeFeedItems(s.items, feed), time.Now())
+	_ = s.saveItems()
+	merged := append([]InspirationFeedItem{}, s.items...)
+	s.mu.Unlock()
+	return merged, nil
+}
+
 // mergeFeedItems 把新抓到的条目并进缓存：同 ID 覆盖内容字段，但保留本机状态
 // （已读、收藏、收藏时间）。否则每次刷新都会把已读标记与收藏清空。
 func mergeFeedItems(existing, incoming []InspirationFeedItem) []InspirationFeedItem {
@@ -346,8 +465,12 @@ const (
 	//
 	// 只有全局上限是不够的：一个每天更十篇的源能把一周只更两篇的源彻底挤出窗口，
 	// 订阅了 5 个源结果只看得见 1 个。保底配额让慢源至少留得下最近几条。
-	inspirationMaxItems     = 200
-	inspirationPerFeedFloor = 20
+	//
+	// 保底同时是「每个源最多留多少条」：公众号主页这类源总量就几十篇，保底给小了
+	// 等于把订阅来的文章丢掉一大半（用户订阅了就是要看全）。60 条能覆盖这类源，
+	// 全局 400 留得下 6 个满额源。
+	inspirationMaxItems     = 400
+	inspirationPerFeedFloor = 60
 	inspirationMaxAge       = 30 * 24 * time.Hour
 )
 
@@ -355,6 +478,10 @@ const (
 //
 // 收藏放在第一步而不是最后一步：用户明确留档的条目不该被时间窗口或配额挤掉，
 // 哪怕源站已经把它删了。
+//
+// 保底按**条数**而不是按时间窗口算：公众号这类低频源可能整年只更几篇，若保底也受
+// inspirationMaxAge 约束，订阅一个久未更新的号会一条都留不下（拉到却没显示）。
+// sorted 是新的在前，所以每源最先遇到的就是它最新的几条。
 func evictFeedItems(items []InspirationFeedItem, now time.Time) []InspirationFeedItem {
 	if len(items) == 0 {
 		return []InspirationFeedItem{}
@@ -374,10 +501,10 @@ func evictFeedItems(items []InspirationFeedItem, now time.Time) []InspirationFee
 		}
 	}
 	for i, item := range sorted {
-		if keep[i] || perFeed[item.FeedID] >= inspirationPerFeedFloor {
-			continue
+		if kept >= inspirationMaxItems {
+			break
 		}
-		if now.Sub(feedItemTime(item)) > inspirationMaxAge {
+		if keep[i] || perFeed[item.FeedID] >= inspirationPerFeedFloor {
 			continue
 		}
 		keep[i] = true

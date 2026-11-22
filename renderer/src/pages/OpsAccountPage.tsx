@@ -23,7 +23,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useSearchParams } from 'react-router-dom'
-import { Columns3, LayoutGrid, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Columns3, LayoutGrid, Loader2, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Browser, Events } from '@wailsio/runtime'
 import { toast } from 'sonner'
 
@@ -52,7 +52,7 @@ import {
 } from '@/components/ui/empty'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { socialAccountName } from '@/lib/social/accounts'
+import { socialAccountName, type OpsAccountLoginStatus } from '@/lib/social/accounts'
 import {
   InputGroup,
   InputGroupAddon,
@@ -71,6 +71,7 @@ import { t as translate } from '@/lib/i18n'
 import { Field, inputClass, inputStyle } from '@/pages/settings/shared'
 import {
   BeginOpsAccountAuth,
+  CheckOpsAccountLogins,
   ClosePlatformWebView,
   DeleteOpsAccount,
   GetOpsAccountAuthStatus,
@@ -239,6 +240,11 @@ export function OpsAccountPage() {
   // 公众号账号的登录态（按账号ID）。公众号与其它平台同构：账号记录就是 OpsPlatformAccount，
   // 这里只额外叠一层「会话是否可用于发布」的展示。
   const [wechatStatuses, setWechatStatuses] = useState<Record<string, wechatWebStatus>>({})
+
+  // 「检测登录状态」的结果（按账号 ID）。用一次性检测写入，不做轮询。
+  const [loginStatuses, setLoginStatuses] = useState<Record<string, OpsAccountLoginStatus>>({})
+  const [checkingLogins, setCheckingLogins] = useState(false)
+  const [loginDialogOpen, setLoginDialogOpen] = useState(false)
 
   const [draft, setDraft] = useState<DraftState | null>(null)
   const [saving, setSaving] = useState(false)
@@ -516,6 +522,28 @@ export function OpsAccountPage() {
     const timer = window.setInterval(() => void refreshWechatStatuses(), 4000)
     return () => window.clearInterval(timer)
   }, [refreshWechatStatuses])
+
+  // 一键检测所有平台账号的登录态：Go 侧逐账号读取其持久化分区的登录 cookie 判定，不开窗口。
+  // 先显示检测动画，检测结束（且动画至少可见一小段）后再切换到结果弹窗。
+  const checkAccountLogins = useCallback(async () => {
+    setCheckingLogins(true)
+    const startedAt = Date.now()
+    try {
+      const list = await CheckOpsAccountLogins()
+      const next: Record<string, OpsAccountLoginStatus> = {}
+      for (const status of list ?? []) {
+        if (status?.accountId) next[status.accountId] = status as OpsAccountLoginStatus
+      }
+      const elapsed = Date.now() - startedAt
+      if (elapsed < 700) await new Promise((resolve) => setTimeout(resolve, 700 - elapsed))
+      setLoginStatuses(next)
+      setCheckingLogins(false)
+      setLoginDialogOpen(true)
+    } catch (err) {
+      setCheckingLogins(false)
+      toast.error(err instanceof Error ? err.message : String(err))
+    }
+  }, [])
 
   useEffect(() => {
     void GetOpsAccountRedirectURI()
@@ -823,6 +851,33 @@ export function OpsAccountPage() {
     return true
   }
 
+  const loginStatusMeta = (status?: OpsAccountLoginStatus) => {
+    if (!status) return null
+    switch (status.status) {
+      case 'logged_in':
+        return { dot: 'bg-emerald-500', label: isZh ? '已登录' : 'Signed in' }
+      case 'logged_out':
+        return { dot: 'bg-rose-500', label: isZh ? '未登录' : 'Signed out' }
+      case 'no_login':
+        return { dot: 'bg-muted-foreground/40', label: isZh ? '仅登记' : 'Manual' }
+      default:
+        return { dot: 'bg-amber-500', label: isZh ? '未知' : 'Unknown' }
+    }
+  }
+
+  const renderLoginDot = (account: Account, className = '') => {
+    const status = loginStatuses[account.id]
+    const meta = loginStatusMeta(status)
+    if (!meta) return null
+    return (
+      <span
+        className={`inline-block size-2 shrink-0 rounded-full ${meta.dot} ${className}`}
+        title={status?.message ? `${meta.label} · ${status.message}` : meta.label}
+        aria-label={meta.label}
+      />
+    )
+  }
+
   /**
    * 宫格里的账号块：「具体平台」的宫格与「全部平台 · 宫格视图」共用同一块，
    * 免得两处各写一份、改样式时漏掉一处。
@@ -845,7 +900,10 @@ export function OpsAccountPage() {
           <PlatformMark platform={account.platform ?? 'other'} size={20} />
         )}
       </span>
-      <span className="w-full truncate text-center text-ui-sm">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
+      <span className="flex w-full items-center justify-center gap-1 text-ui-sm">
+        {renderLoginDot(account)}
+        <span className="truncate text-center">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
+      </span>
       {/* 操作常态隐藏：一排灰图标常驻会把「头像 + 名字」这个主角压下去，
           悬停 / 键盘聚焦时才浮到卡片右上角。 */}
       <span className="pointer-events-none absolute right-0.5 top-0.5 flex items-center gap-0.5 rounded-md bg-background/85 opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 group-focus-within/tile:pointer-events-auto group-focus-within/tile:opacity-100">
@@ -904,6 +962,20 @@ export function OpsAccountPage() {
     />
   )
 
+  const headerActions = (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={() => void checkAccountLogins()}
+      disabled={checkingLogins}
+      title={isZh ? '检测各平台账号的登录状态（不打开窗口）' : 'Check sign-in status of each platform account (no window opened)'}
+    >
+      {checkingLogins ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
+      <span>{isZh ? '检测登录状态' : 'Check sign-in'}</span>
+    </Button>
+  )
+
   // 发布助手自带完整的账号栏 / 列表 / 预览三栏布局，不塞进账号管理的右栏里；
   // 整页切换也就顺带让内嵌网页（原生窗口）在离开时被卸载，不会压在助手上。
   if (activeTab === 'publish') {
@@ -917,7 +989,7 @@ export function OpsAccountPage() {
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
       {/* 页头不再挂「添加账号」：分栏后每个平台表头右侧自带 + 按钮，页头那颗是重复入口。 */}
-      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'}>{tabSwitcher}</PageHeader>
+      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={headerActions}>{tabSwitcher}</PageHeader>
 
       <div className="flex min-h-0 flex-1">
         {/* 左栏：平台，纵向排列 */}
@@ -996,7 +1068,7 @@ export function OpsAccountPage() {
                             </span>
                           )}
                           <span className="min-w-0 flex-1 truncate">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
-                          {account.connected || sessionBound ? (
+                          {loginStatuses[account.id] ? renderLoginDot(account) : account.connected || sessionBound ? (
                             <ShieldCheck className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                           ) : null}
                         </button>
@@ -1333,6 +1405,7 @@ export function OpsAccountPage() {
                                   <span className="block truncate text-label text-muted-foreground">{account.handle}</span>
                                 ) : null}
                               </span>
+                              {renderLoginDot(account)}
                             </button>
                             <span className="flex shrink-0 items-center opacity-60 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
                               <Button
@@ -1370,6 +1443,73 @@ export function OpsAccountPage() {
           )}
         </main>
       </div>
+
+      <Dialog open={checkingLogins}>
+        <DialogContent
+          className="sm:max-w-sm"
+          showCloseButton={false}
+          onInteractOutside={(event) => event.preventDefault()}
+          onEscapeKeyDown={(event) => event.preventDefault()}
+        >
+          <DialogHeader>
+            <DialogTitle className="text-center">{isZh ? '正在检测登录状态…' : 'Checking sign-in status…'}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-3 py-4 text-center">
+            <span className="flex size-14 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
+            </span>
+            <p className="text-label text-muted-foreground">
+              {isZh ? '正在逐个读取各平台账号的本机登录态（不打开窗口）' : "Reading each account's local session (no window opened)"}
+            </p>
+            <span className="flex items-center gap-1.5" aria-hidden>
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="size-1.5 animate-pulse rounded-full bg-primary/70" style={{ animationDelay: `${i * 150}ms` }} />
+              ))}
+            </span>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={loginDialogOpen} onOpenChange={setLoginDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{isZh ? '登录状态检测结果' : 'Sign-in status'}</DialogTitle>
+          </DialogHeader>
+          <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+            {accounts.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{isZh ? '还没有账号。' : 'No accounts yet.'}</p>
+            ) : (
+              accounts.map((account) => {
+                const status = loginStatuses[account.id]
+                const meta = loginStatusMeta(status)
+                return (
+                  <div key={account.id} className="flex items-center gap-2 rounded-md border border-border/60 px-3 py-2">
+                    <span className={`flex size-7 shrink-0 items-center justify-center rounded-md ${PLATFORM_ACCENT[account.platform ?? 'other'] ?? PLATFORM_ACCENT.other}`}>
+                      <PlatformMark platform={account.platform ?? 'other'} size={14} />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-ui-sm">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</div>
+                      <div className="truncate text-label text-muted-foreground">{platformName.get(account.platform ?? 'other') ?? account.platform}</div>
+                    </div>
+                    <span
+                      className={`flex shrink-0 items-center gap-1.5 text-label ${status?.status === 'logged_in' ? 'text-emerald-600 dark:text-emerald-400' : status?.status === 'logged_out' ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}`}
+                      title={status?.message || undefined}
+                    >
+                      <span className={`size-2 rounded-full ${meta?.dot ?? 'bg-muted-foreground/40'}`} />
+                      {meta?.label ?? (isZh ? '未检测' : 'Not checked')}
+                    </span>
+                  </div>
+                )
+              })
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={() => setLoginDialogOpen(false)}>
+              {isZh ? '关闭' : 'Close'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={draft !== null} onOpenChange={(open) => (open ? undefined : setDraft(null))}>
         <DialogContent className="sm:max-w-md">

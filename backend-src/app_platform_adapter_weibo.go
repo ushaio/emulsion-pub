@@ -28,7 +28,43 @@ func init() {
 		// 未登录/失效则返回 {ok:-100,url:login.php}。因此需要页面上下文读 uid，用 FetchProfileWithConn。
 		// 这样既不会 400，也不会像读页面那样读到失效前缓存的旧昵称而误报成功。
 		FetchProfileWithConn: fetchWeiboProfileWithConn,
-		LoginHint:            "请用账号密码或扫码登录",
+		// 登录态检测（不打开窗口）：账号记录里的 handle 就是微博 UID。不能用
+		// /ajax/profile/info —— 它是**公开资料**接口，未登录（只剩游客 SUB）也返回 ok:1，
+		// 会把已退出的账号误判成已登录。改用 /ajax/statuses/mymblog（"我的微博"）：
+		// 登录有效返回 200 + data，已退出返回 403 {"ok":0,"当前账号已退出…"}。
+		// 必须用该账号分区自己的 session 发请求（electronPlatformFetch）：微博的 SUB 会按
+		// .weibo.com / .weibo.cn / .sina.com.cn 存多份，自拼 Cookie 头会把别的子域副本也带上。
+		VerifyLoggedIn: func(ctx context.Context, accountID string, cookies map[string]string, handle string) (bool, bool) {
+			uid := strings.TrimSpace(handle)
+			if uid == "" {
+				return false, false
+			}
+			status, body, err := electronPlatformFetch(ctx, "weibo#"+accountID, "https://weibo.com/ajax/statuses/mymblog?uid="+uid+"&page=1&feature=0", map[string]string{
+				"User-Agent":       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0 Safari/537.36",
+				"Referer":          "https://weibo.com/",
+				"Accept":           "application/json, text/plain, */*",
+				"X-Requested-With": "XMLHttpRequest",
+			})
+			if err != nil {
+				logLW("weibo detect account=%s uid=%s err=%v", accountID, uid, err)
+				return false, false
+			}
+			logLW("weibo detect account=%s uid=%s status=%d body=%.60s", accountID, uid, status, string(body))
+			switch status {
+			case http.StatusOK:
+				return true, true
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return false, true
+			}
+			var out struct {
+				OK int `json:"ok"`
+			}
+			if json.Unmarshal(body, &out) == nil && out.OK == -100 {
+				return false, true
+			}
+			return false, false
+		},
+		LoginHint: "请用账号密码或扫码登录",
 	}
 }
 
@@ -45,6 +81,16 @@ func fetchWeiboProfileWithConn(ctx context.Context, conn PlatformConn, cookies m
 	}
 	uid = strings.TrimSpace(uid)
 	if uid == "" {
+		return platformProfile{}, false
+	}
+	return fetchWeiboProfileByUID(ctx, uid, cookies, true)
+}
+
+// fetchWeiboProfileByUID 用给定 uid + cookie 请求 /ajax/profile/info 判定登录是否有效。
+// 已登录返回 ok:1；失效/未登录返回 ok:-100 或跳 login.php，均视为取数失败。
+// embedAvatar=true 时把头像下载成 data URL（登录建档用）；检测登录态传 false，省一次图片请求。
+func fetchWeiboProfileByUID(ctx context.Context, uid string, cookies map[string]string, embedAvatar bool) (platformProfile, bool) {
+	if strings.TrimSpace(uid) == "" || len(cookies) == 0 {
 		return platformProfile{}, false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://weibo.com/ajax/profile/info?uid="+uid, nil)
@@ -73,10 +119,10 @@ func fetchWeiboProfileWithConn(ctx context.Context, conn PlatformConn, cookies m
 	if !ok {
 		return platformProfile{}, false
 	}
-	// 微博头像在 sinaimg 图床有防盗链：必须带 Referer: https://weibo.com 才返回 200，否则 403；
-	// 而浏览器里 <img referrerPolicy="no-referrer"> 发不出这个 Referer。这里由后端带 Referer 下载后
-	// 转成 data URL 存下来——既绕过防盗链，也不怕那条带 Expires/ssig 的签名地址过期。
-	if p.Avatar != "" {
+	if embedAvatar && p.Avatar != "" {
+		// 微博头像在 sinaimg 图床有防盗链：必须带 Referer: https://weibo.com 才返回 200，否则 403；
+		// 而浏览器里 <img referrerPolicy="no-referrer"> 发不出这个 Referer。这里由后端带 Referer 下载后
+		// 转成 data URL 存下来——既绕过防盗链，也不怕那条带 Expires/ssig 的签名地址过期。
 		if embedded := fetchImageAsDataURL(ctx, p.Avatar, "https://weibo.com/"); embedded != "" {
 			p.Avatar = embedded
 		}

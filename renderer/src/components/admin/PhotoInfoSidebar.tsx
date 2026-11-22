@@ -470,12 +470,31 @@ export function PhotoInfoSidebar({
         }
         title={
           <div>
-            <h2
-              className="break-words text-sm font-semibold leading-snug"
-              style={{ color: "var(--foreground)" }}
-            >
-              {photo.title || t("admin.untitled_photo")}
-            </h2>
+            {/* 标题行：文件名占左侧单行显示（超长省略，悬停看全名），可见性开关（显示/隐藏在画廊）贴齐行尾 */}
+            <div className="flex items-start gap-1.5">
+              <h2
+                className="min-w-0 flex-1 truncate text-sm font-semibold leading-snug"
+                title={photo.title || t("admin.untitled_photo")}
+                style={{ color: "var(--foreground)" }}
+              >
+                {photo.title || t("admin.untitled_photo")}
+              </h2>
+              {/* 上提 4px：按钮 28px 比标题行盒（19.25px）高，视觉上与首行文字居中对齐 */}
+              <div className="-mt-1">
+                <LibraryQuickMark
+                  icon={photo.showFlag ? Eye : EyeOff}
+                  filled={false}
+                  danger
+                  active={!photo.showFlag}
+                  title={
+                    photo.showFlag
+                      ? t("admin.hide_in_gallery")
+                      : t("admin.show_in_gallery")
+                  }
+                  onClick={() => onToggleShow(photo.id)}
+                />
+              </div>
+            </div>
             {/* 资源 id（UUID）不再展示：它只对调试有意义，挂在标题下方既占位又容易被误当文件名。
                 资源地址/存储路径仍可在下方「文件信息」里复制。 */}
 
@@ -630,7 +649,7 @@ export function PhotoInfoSidebar({
         }
         marks={
           /* 快捷标记行（参考稿 .quick 骨架，与本地资源库一致）：
-             精选 ♥ → 评分 ★×5 → 颜色圆点 → 弹性空隙 → 隐藏（激活态由按钮自身表达）。 */
+             精选 ♥ → 评分 ★×5 → 颜色圆点。可见性开关已上移到标题行行尾。 */
           <div className="flex items-center gap-1">
             <LibraryQuickMark
               icon={Heart}
@@ -652,19 +671,6 @@ export function PhotoInfoSidebar({
               value={photo.colorLabel ?? ""}
               label="颜色标记"
               onChange={(v) => void saveMeta({ colorLabel: v })}
-            />
-            <span className="flex-1" />
-            <LibraryQuickMark
-              icon={photo.showFlag ? Eye : EyeOff}
-              filled={false}
-              danger
-              active={!photo.showFlag}
-              title={
-                photo.showFlag
-                  ? t("admin.hide_in_gallery")
-                  : t("admin.show_in_gallery")
-              }
-              onClick={() => onToggleShow(photo.id)}
             />
           </div>
         }

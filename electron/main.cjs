@@ -285,6 +285,40 @@ function startCallbackServer() {
           res.end('{"ok":true}')
           return
         }
+        if (req.url.startsWith('/platform-cookies')) {
+          // 免开窗读取某账号持久化分区的 cookie（Go 侧据此判定登录态）。
+          const body = JSON.parse(buf || '{}')
+          const key = String(body.key || '')
+          try {
+            const ses = session.fromPartition(`persist:platform-${key}`)
+            const list = await ses.cookies.get({})
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, cookies: list.map((c) => ({ name: c.name, value: c.value, domain: c.domain })) }))
+          } catch (e) {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) }))
+          }
+          return
+        }
+        if (req.url.startsWith('/platform-fetch')) {
+          // 用某账号持久化分区的 session 发一次请求：cookie 由 session 按域名/路径精确附带，
+          // 避免自拼 Cookie 头把别的子域副本带上（微博 SUB 有 .weibo.com/.weibo.cn/.sina.com.cn 多份）。
+          const body = JSON.parse(buf || '{}')
+          const key = String(body.key || '')
+          const url = String(body.url || '')
+          const headers = body.headers && typeof body.headers === 'object' ? body.headers : {}
+          try {
+            const ses = session.fromPartition(`persist:platform-${key}`)
+            const resp = await ses.fetch(url, { method: String(body.method || 'GET'), headers, credentials: 'include' })
+            const text = await resp.text()
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, status: resp.status, body: text }))
+          } catch (e) {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) }))
+          }
+          return
+        }
         if (req.url.startsWith('/platform')) {
           const body = JSON.parse(buf || '{}')
           openPlatformWindow(body)
@@ -1193,6 +1227,146 @@ ipcMain.on('emulsion:pane:register', (event, payload) => {
   } catch {}
 })
 
+// ── 文章文档：正文提取 + 导出 PDF ─────────────────────────────────────────────
+// 右侧网页视图里读文章。两件事共用一份「文章文档」：导出 PDF 拿它的标题当文件名，
+// 将来的 AI 内容提炼直接吃同一个 { title, byline, publishedAt, url, text }，
+// 不必再写第二套抓取逻辑。
+//
+// 正文取微信文章的 #js_content；其它站点退到 <article>/rich_media_content/body。
+// 脚本用 String.raw 保留 \n 这类转义，好让注入到 guest 里的代码原样执行。
+const ARTICLE_EXTRACT_SCRIPT = String.raw`(() => {
+  const meta = (key) => {
+    const el = document.querySelector('meta[name="' + key + '"]') || document.querySelector('meta[property="' + key + '"]')
+    return el ? String(el.getAttribute('content') || '').trim() : ''
+  }
+  const textOf = (selector) => {
+    const el = document.querySelector(selector)
+    return el ? String(el.textContent || '').trim() : ''
+  }
+  const root =
+    document.querySelector('#js_content') ||
+    document.querySelector('article') ||
+    document.querySelector('.rich_media_content') ||
+    document.body
+  // 取页面里那个元素的 innerText：按真实布局断段，且天然跳过 display:none 的
+  // script/style/隐藏区块。克隆到游离节点上取 innerText 会退化成 textContent，段落会挤成一团。
+  const text = root ? String(root.innerText || '').replace(/\n{3,}/g, '\n\n').trim() : ''
+  return {
+    url: location.href,
+    title: meta('og:title') || document.title || '',
+    byline: meta('author') || textOf('#js_name') || '',
+    publishedAt: meta('article:published_time') || textOf('#publish_time') || '',
+    text,
+  }
+})()`
+
+/**
+ * 打印前把整篇的图片全部催到位。
+ *
+ * 微信文章的正文图是懒加载：真实地址写在 `data-src`，由 IntersectionObserver 在滚动到
+ * 视口附近时才写进 `src` 并发请求。用户刚打开文章、没往下滚时，绝大部分图连请求都还没发，
+ * 此时 printToPDF 只会在原位打印出占位图/加载态。
+ *
+ * 所以：先把 data-src 扶正、loading 改 eager，分段滚一遍触发观察器，再等所有图落地
+ *（load 与 error 都算落地，坏图不该把导出卡住），最后把滚动位置还原。
+ */
+const ARTICLE_PREPARE_PRINT_SCRIPT = String.raw`(async () => {
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+  const promote = () => {
+    document.querySelectorAll('img').forEach((img) => {
+      const real =
+        img.getAttribute('data-src') ||
+        img.getAttribute('data-original') ||
+        img.getAttribute('data-lazy-src') ||
+        img.getAttribute('data-actualsrc')
+      if (real && img.getAttribute('src') !== real) img.setAttribute('src', real)
+      img.setAttribute('loading', 'eager')
+    })
+  }
+
+  const startY = window.scrollY
+  promote()
+
+  const pageHeight = Math.max(
+    document.documentElement.scrollHeight,
+    document.body ? document.body.scrollHeight : 0
+  )
+  const step = Math.max(320, Math.floor(window.innerHeight * 0.8))
+  for (let y = 0; y <= pageHeight; y += step) {
+    window.scrollTo(0, y)
+    await wait(80)
+  }
+  window.scrollTo(0, 0)
+  await wait(80)
+
+  promote()
+
+  const images = Array.from(document.images)
+  await Promise.all(
+    images.map((img) => {
+      if (img.complete) return null
+      return new Promise((resolve) => {
+        const done = () => {
+          img.removeEventListener('load', done)
+          img.removeEventListener('error', done)
+          resolve(null)
+        }
+        img.addEventListener('load', done)
+        img.addEventListener('error', done)
+      })
+    })
+  )
+
+  window.scrollTo(0, startY)
+  return {
+    imageTotal: images.length,
+    imageLoaded: images.filter((img) => img.complete && img.naturalWidth > 0).length,
+  }
+})()`
+
+/** 按 webContents.id 找回渲染层那个 <webview> 的 guest；拿不到就是还没 dom-ready。 */
+function guestContentsOf(webContentsId) {
+  const id = Number(webContentsId)
+  if (!Number.isFinite(id)) throw new Error('缺少 webContentsId')
+  const contents = webContents.fromId(id)
+  if (!contents || contents.isDestroyed()) throw new Error('网页视图尚未就绪')
+  return contents
+}
+
+function suggestPdfFilename(title) {
+  const base = String(title || '')
+    .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80)
+  const name = base || '文章'
+  return /\.pdf$/i.test(name) ? name : `${name}.pdf`
+}
+
+ipcMain.handle('emulsion:article:read', async (event, payload) => {
+  if (!isTrustedSender(event)) throw new Error('untrusted sender')
+  const contents = guestContentsOf(payload && payload.webContentsId)
+  return contents.executeJavaScript(ARTICLE_EXTRACT_SCRIPT, true)
+})
+
+ipcMain.handle('emulsion:article:export-pdf', async (event, payload) => {
+  if (!isTrustedSender(event)) throw new Error('untrusted sender')
+  const contents = guestContentsOf(payload && payload.webContentsId)
+  const hostWin = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  const { canceled, filePath } = await dialog.showSaveDialog(hostWin, {
+    title: cmText('导出为 PDF', 'Export as PDF'),
+    defaultPath: suggestPdfFilename((payload && payload.title) || contents.getTitle()),
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  })
+  if (canceled || !filePath) return { canceled: true }
+  // 打印前把整篇图片催一遍：微信的图都是懒加载，没滚到就不发请求，
+  // 直接打印会得到一版满是占位/加载态的 PDF（见 ARTICLE_PREPARE_PRINT_SCRIPT）。
+  const stats = await contents.executeJavaScript(ARTICLE_PREPARE_PRINT_SCRIPT, true)
+  const pdf = await contents.printToPDF({ printBackground: true, pageSize: 'A4' })
+  require('fs').writeFileSync(filePath, pdf)
+  return { filePath, imageTotal: stats.imageTotal, imageLoaded: stats.imageLoaded }
+})
+
 function suggestCaptureFilename(rawUrl, contentType) {
   let base = '素材'
   try {
@@ -1369,8 +1543,65 @@ function handleWebviewContextMenu(contents, params) {
   Menu.buildFromTemplate(template).popup({ window: hostWin })
 }
 
+/** 开关某个 webContents 的独立 DevTools 窗口。 */
+function toggleDevTools(contents) {
+  if (contents.isDevToolsOpened()) contents.closeDevTools()
+  else contents.openDevTools({ mode: 'detach' })
+}
+
+// 应用自身窗口（主界面、次级窗口、原生弹层）的开发期右键菜单。
+// Electron 的 webContents 不含浏览器默认菜单（那是浏览器前端自己实现的），
+// 而 Wails/WebView2 默认就把 Edge 的菜单（含「检查」）暴露出来，所以这里补上：
+// 只在开发模式注册，正式包不挂处理器 —— 用户侧右键保持无菜单，也不暴露调试入口。
+function handleAppContextMenu(contents, params) {
+  const hostWin = BrowserWindow.fromWebContents(contents) || mainWindow
+  if (!hostWin || hostWin.isDestroyed()) return
+  const template = []
+
+  if (params.isEditable) {
+    const f = params.editFlags || {}
+    template.push({ label: cmText('撤销', 'Undo'), enabled: !!f.canUndo, click: () => contents.undo() })
+    template.push({ label: cmText('重做', 'Redo'), enabled: !!f.canRedo, click: () => contents.redo() })
+    template.push({ type: 'separator' })
+    template.push({ label: cmText('剪切', 'Cut'), enabled: !!f.canCut, click: () => contents.cut() })
+    template.push({ label: cmText('复制', 'Copy'), enabled: !!f.canCopy, click: () => contents.copy() })
+    template.push({ label: cmText('粘贴', 'Paste'), enabled: !!f.canPaste, click: () => contents.paste() })
+    template.push({ label: cmText('全选', 'Select all'), enabled: !!f.canSelectAll, click: () => contents.selectAll() })
+  } else if (String(params.selectionText || '').trim()) {
+    template.push({ label: cmText('复制', 'Copy'), click: () => contents.copy() })
+  }
+  if (template.length) template.push({ type: 'separator' })
+
+  // 检查元素：直接定位到右键处的那一行 DOM，等价于浏览器右键的「检查」。
+  template.push({ label: cmText('检查元素', 'Inspect element'), click: () => { try { contents.inspectElement(params.x, params.y) } catch {} } })
+  template.push({
+    label: cmText('开发者工具', 'DevTools'),
+    accelerator: 'F12',
+    click: () => toggleDevTools(contents),
+  })
+
+  Menu.buildFromTemplate(template).popup({ window: hostWin })
+}
+
+/** 给应用窗口挂开发期右键菜单 + F12 / Ctrl(Cmd)+Shift+I 开关 DevTools。 */
+function attachDevWindowTools(contents) {
+  contents.on('context-menu', (_evt, params) => handleAppContextMenu(contents, params))
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    const accel = input.control || input.meta
+    const isToggle =
+      input.key === 'F12' ||
+      (accel && input.shift && String(input.key).toLowerCase() === 'i')
+    if (!isToggle) return
+    event.preventDefault()
+    toggleDevTools(contents)
+  })
+}
+
 app.on('web-contents-created', (_event, contents) => {
   try {
+    // 应用自己的窗口（不是内嵌网页）只在开发模式下补右键菜单与调试快捷键。
+    if (contents.getType() === 'window' && isDev) attachDevWindowTools(contents)
     if (contents.getType() !== 'webview') return
     contents.on('context-menu', (_evt, params) => handleWebviewContextMenu(contents, params))
     contents.on('destroyed', () => webviewAccounts.delete(contents.id))
