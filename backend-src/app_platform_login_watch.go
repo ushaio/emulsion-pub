@@ -50,7 +50,11 @@ func logLW(format string, args ...any) {
 }
 
 // listCDPTargetsAt 列出某个 CDP 端口上的 page target。
+// Electron 模式下统一走主进程「平台调试桥」（只列平台视图），不再连全局 remote-debugging-port。
 func listCDPTargetsAt(ctx context.Context, origin string) ([]wechatCDPTarget, error) {
+	if platformweb.ElectronDebugPort != nil {
+		return electronPlatformTargets(ctx)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, origin+"/json", nil)
 	if err != nil {
 		return nil, err

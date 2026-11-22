@@ -23,6 +23,8 @@
 
 ### fix
 
+99. 安全加固（S1-B2，方案 B）：Electron 模式下 `listCDPTargetsAt` 统一改走主进程平台调试桥，从而公众号发布/网页会话、小红书图文草稿与发布、平台信息更新、adapters 等所有 `app_*.go` 的页面自动化都经原生桥（`webContents.debugger`）执行，不再依赖全局 CDP 端口；Wails/WebView2 路径不变。
+
 98. 安全加固（S1-B1，方案 B）：Electron 主进程新增「平台调试桥」——用 `webContents.debugger` 只对平台视图（登录视图 / 平台窗口 / 内嵌 pane）执行 CDP 方法，经 `-electron-callback` 的 `/platform-debug-targets`、`/platform-debug-send` 暴露给 Go；Go 侧新增 `electronPlatformConn`（实现 `PlatformConn`），登录判定改走原生桥。此阶段全局 `remote-debugging-port` 仍在（其它链路后续阶段迁移完再移除）。
 
 97. 安全加固（S1 起步，方案 B）：新增 `PlatformConn` 接口（`backend-src/platform_conn.go`）抽象「驱动单个平台网页」的连接，把 `wechatCDPConn` 及其上层调用点（登录检测、信息更新、公众号发布、小红书草稿、adapters）改为面向接口编程；本次为纯重构、行为不变，为后续用 Electron 原生桥（`webContents.debugger`）替换全局 CDP 调试端口做准备。
