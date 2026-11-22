@@ -68,10 +68,10 @@ const PLACE_PLATFORM_LOGIN_WINDOW_ID = 3839236608
 // 生产固定端口：保证页面 origin 稳定（否则每次随机端口 = 新 origin = localStorage 全丢，
 // 引导「已进入」状态、偏好、缓存等跨启动就留不住）。dev 用另一个固定端口给 vite 代理。
 const PROD_PORT = 47811
-// Electron CDP 端口：供 Go sidecar 的平台登录检测复用（对齐原 WebView2 的 DebugPort）。
-// 必须在 app ready 之前开启。
+// 平台网页自动化（登录/发布/采集）已改走主进程「平台调试桥」（webContents.debugger），
+// 不再对全局开启 remote-debugging-port（避免主渲染器被本地任意进程接管）。
+// CDP_PORT 仅作为 ElectronDebugPort 的正值哨兵注入 Go，用于「平台实例是否就绪」的判定。
 const CDP_PORT = 47812
-app.commandLine.appendSwitch('remote-debugging-port', String(CDP_PORT))
 
 /** @type {Tray | null} */
 let tray = null
