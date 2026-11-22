@@ -17,6 +17,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -572,15 +573,31 @@ func runElectronRPCServer(app *App, addr, callback, webRoot string) {
 	}
 
 	rpcMux := http.NewServeMux()
+	// 本地 RPC 鉴权：主进程每次启动随机生成 token 经 EMULSION_RPC_TOKEN 注入；/rpc 与
+	// /window-closed 必须携带正确 Bearer，且 Host 必须是本机监听地址，避免任意本地进程
+	// 或跨源网页直接调用后端方法（见 docs/SECURITY-REVIEW.md S2）。
+	rpcToken := os.Getenv("EMULSION_RPC_TOKEN")
+	expectedHost := addr
+	authorized := func(req *http.Request) bool {
+		if rpcToken == "" || req.Host != expectedHost {
+			return false
+		}
+		return subtle.ConstantTimeCompare([]byte(req.Header.Get("Authorization")), []byte("Bearer "+rpcToken)) == 1
+	}
 	rpcMux.HandleFunc("/health", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		fmt.Fprintf(w, `{"ok":true,"methods":%d}`, len(r.methods))
 	})
 	rpcMux.HandleFunc("/rpc", func(w http.ResponseWriter, req *http.Request) {
+		if !authorized(req) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
 		if req.Method != http.MethodPost {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		req.Body = http.MaxBytesReader(w, req.Body, 8<<20)
 		var body struct {
 			ID   uint32            `json:"id"`
 			Args []json.RawMessage `json:"args"`
@@ -614,6 +631,10 @@ func runElectronRPCServer(app *App, addr, callback, webRoot string) {
 			rpcMux.ServeHTTP(w, req)
 			return
 		case "/window-closed":
+			if !authorized(req) {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
 			var body struct {
 				Key string `json:"key"`
 			}
@@ -636,7 +657,13 @@ func runElectronRPCServer(app *App, addr, callback, webRoot string) {
 		log.Fatalf("[electron-rpc] 监听 %s 失败: %v", addr, lerr)
 	}
 	log.Printf("[electron-rpc] 已启动 %s（%d 个方法），webRoot=%q，回调 %s", addr, len(r.methods), webRoot, callback)
-	if serr := http.Serve(ln, final); serr != nil {
+	// 显式设置超时，避免慢连接/超大请求占用后端（RPC 带鉴权，未授权请求在 handler 内直接 401）。
+	srv := &http.Server{
+		Handler:           final,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+	}
+	if serr := srv.Serve(ln); serr != nil {
 		log.Fatalf("[electron-rpc] 服务退出: %v", serr)
 	}
 }

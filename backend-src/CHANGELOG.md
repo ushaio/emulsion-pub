@@ -23,6 +23,8 @@
 
 ### fix
 
+96. 安全加固（T0，见 `docs/SECURITY-REVIEW.md`）：① 侧车 RPC 加随机 Bearer token 鉴权——主进程每次启动生成 `EMULSION_RPC_TOKEN` 注入 sidecar，请求带 `Authorization`，Go 侧 `/rpc`、`/window-closed` 校验 token 与 Host（不一致即 401），并给 HTTP 服务补 `ReadHeaderTimeout`/`ReadTimeout` 与 8MB 请求体上限；② Electron 主窗口加导航锁（`will-navigate`/`will-redirect` 只放行应用自身 origin，外链交给 `shell.openExternal` 且仅 http/https），并设置 `setWindowOpenHandler`；③ `emulsion:call` / `emulsion:env` / `capture:set-enabled` / `pane:register` / 原生弹层 IPC 校验 `senderFrame` 必须来自应用自身 origin；④ `Browser.Open` 只放行 http/https，避免 `file://` 拉起本地程序；⑤ 默认拒绝摄像头/麦克风/定位/USB/串口/投屏等高危网页权限；⑥ Go 构建加 `-ldflags "-s -w"` 与 `-trimpath` 剥离符号/DWARF 与本机路径。缓解「本地进程或跨源页面直接调后端 RPC」「主窗口被导航到外部站点后借 preload 桥调 RPC」等风险。
+
 93. 修复微博账号头像不显示：sinaimg 图床有防盗链，必须带 `Referer: https://weibo.com/` 才返回 200，否则 403；而界面 `<img>` 用了 `referrerPolicy="no-referrer"`，浏览器发不出该 Referer。改为 `fetchWeiboProfileWithConn` 取到资料后，由后端带 Referer 下载头像并编码成 `data:` URL 存进 `avatarUrl`（顺带规避那条带 `Expires/ssig` 的签名地址过期）。新增 `fetchImageAsDataURL`（限 2 MB、非图片或失败时保留原地址）。
 
 92. 修复「某社媒账号登录态已失效，点『信息更新』仍提示『已更新账号信息：xxx』」：`RefreshAccountInfo` 在权威接口取数失败后会退回读页面表达式，而页面可能是失效前就加载好的旧内容、`$CONFIG.user` 还留着过期昵称 → 误报成功。改为：**有权威取数接口的平台（公众号/小红书/微博/B站/Instagram）接口失败即判为登录失效，不再退回页面表达式**（只有完全没有权威接口的平台才用页面兜底）。同时给微博新增 `FetchProfileWithConn`：先读页面 `$CONFIG.uid`，再请求 `https://weibo.com/ajax/profile/info?uid=…`（不带 uid 会返回 400「缺少必要参数」）；未登录/失效时返回 `{ok:-100,url:…login.php}`，直接判失败；登录判定与信息更新共用它。新增 `parseWeiboProfile` 相关测试（已登录 / ok:-100 失效 / 无数据）。

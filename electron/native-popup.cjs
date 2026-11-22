@@ -137,8 +137,10 @@ function closePopup(id, result) {
  */
 function registerNativePopup(options) {
   const pageUrlFor = (options && options.pageUrlFor) || (() => 'about:blank')
+  const isTrusted = (options && options.isTrusted) || (() => true)
 
   ipcMain.handle('emulsion:popup:open', (event, spec) => {
+    if (!isTrusted(event)) return null
     const owner = BrowserWindow.fromWebContents(event.sender) || null
     // 同一 owner 只保留一个弹层：开新之前先关掉旧的（菜单型浮层本就互斥）。
     for (const [oldId, old] of popups) {

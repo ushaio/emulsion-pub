@@ -69,7 +69,8 @@ function pemToSpkiBase64(pem) {
     process.exit(1)
   }
 }
-const ldflags = []
+// 默认剥离符号表与 DWARF（-s -w），降低二进制被反编译定位校验点的便利度。
+const ldflags = ['-s', '-w']
 if (process.env.PLUGIN_SIGNING_PUBLIC_KEY) {
   const b64 = pemToSpkiBase64(process.env.PLUGIN_SIGNING_PUBLIC_KEY)
   if (b64) ldflags.push(`-X mo-gallery-desktop/storage_plugins.BundledPluginSigningPublicKey=${b64}`)
@@ -82,7 +83,7 @@ const ldflagArg = ldflags.length ? ['-ldflags', ldflags.join(' ')] : []
 
 fs.mkdirSync(path.dirname(out), { recursive: true })
 console.log(`[build-backend] GOOS=${targetPlatform} GOARCH=${targetArch} go build -> ${out}`)
-const r = spawnSync('go', ['build', ...buildTags, ...ldflagArg, '-o', out, '.'], {
+const r = spawnSync('go', ['build', '-trimpath', ...buildTags, ...ldflagArg, '-o', out, '.'], {
   cwd: backendSrc,
   stdio: 'inherit',
   env: { ...process.env, CGO_ENABLED: '0', GOOS: targetPlatform, GOARCH: targetArch },

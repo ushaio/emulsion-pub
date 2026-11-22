@@ -19,9 +19,14 @@ const { registerNativePopup } = require('./native-popup.cjs')
 const net = require('net')
 const http = require('http')
 const { spawn } = require('child_process')
+const crypto = require('crypto')
 
 const isDev = process.env.EMULSION_DEV === '1'
 const DEV_URL = process.env.EMULSION_DEV_URL || 'http://127.0.0.1:5173'
+
+// 本地 RPC 鉴权 token：每次启动随机生成，经 env 注入 Go sidecar；主进程发出的 RPC 请求带 Bearer。
+// 目的是让 /rpc 不再是「本机任何进程都能调」的无鉴权接口（见 docs/SECURITY-REVIEW.md S2）。
+const RPC_TOKEN = crypto.randomBytes(32).toString('hex')
 
 // Windows 任务栏 / Alt-Tab / 悬浮提示里显示的应用名与分组标识。
 // 不显式设置时，运行时可能沿用 Electron 默认名，且窗口标题会被页面 <title> 覆盖，
@@ -106,7 +111,7 @@ function postJson(port, urlPath, body, timeoutMs = 120000) {
   return new Promise((resolve, reject) => {
     const payload = Buffer.from(JSON.stringify(body ?? {}))
     const req = http.request(
-      { host: '127.0.0.1', port, path: urlPath, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length }, timeout: timeoutMs },
+      { host: '127.0.0.1', port, path: urlPath, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length, Authorization: `Bearer ${RPC_TOKEN}` }, timeout: timeoutMs },
       (res) => {
         let buf = ''
         res.setEncoding('utf8')
@@ -146,6 +151,14 @@ async function rpcCall(methodId, args) {
 
 function pageOrigin() {
   return isDev ? DEV_URL : `http://127.0.0.1:${sidecarPort}`
+}
+// 判定某个 URL 是否属于应用自身 origin（生产是本地 sidecar 端口，dev 是 vite）。
+function isAppOrigin(raw) {
+  try {
+    return new URL(raw).origin === new URL(pageOrigin()).origin
+  } catch {
+    return false
+  }
 }
 function joinPageUrl(pathAndHash) {
   const p = String(pathAndHash || '/')
@@ -660,7 +673,10 @@ async function handleRuntime(object, method, args, win) {
       if (method === 2) return { windows: true, darkMode: true }
       return null
     case 9: // Browser
-      if (method === 0 && args?.url) await shell.openExternal(String(args.url))
+      // 只放行 http/https，避免 file:// 等 scheme 被用来拉起本地程序。
+      if (method === 0 && typeof args?.url === 'string' && /^https?:\/\//i.test(args.url)) {
+        try { await shell.openExternal(args.url) } catch {}
+      }
       return null
     case 10: // CancelCall
       return null
@@ -762,7 +778,7 @@ async function spawnSidecarAt(port) {
   if (process.env.EMULSION_CONFIG) args.push('-config', process.env.EMULSION_CONFIG)
   if (process.env.EMULSION_AUTOMATION === '1') args.push('-automation')
 
-  sidecar = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, EMULSION_CDP_PORT: String(CDP_PORT) } })
+  sidecar = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, EMULSION_CDP_PORT: String(CDP_PORT), EMULSION_RPC_TOKEN: RPC_TOKEN } })
   sidecar.stdout.on('data', (d) => process.stdout.write(`[sidecar] ${d}`))
   sidecar.stderr.on('data', (d) => process.stderr.write(`[sidecar] ${d}`))
   sidecar.on('exit', (code) => {
@@ -870,6 +886,38 @@ function createMainWindow() {
       webviewTag: true,
     },
   })
+
+  // 主窗口只允许在应用自身 origin 内导航；外链交系统浏览器（仅 http/https），避免 preload 桥暴露给外部站点。
+  const mainWc = mainWindow.webContents
+  mainWc.on('will-navigate', (event, url) => {
+    if (isAppOrigin(url)) return
+    event.preventDefault()
+    if (/^https?:\/\//i.test(url)) {
+      try { void shell.openExternal(url) } catch {}
+    }
+  })
+  mainWc.on('will-redirect', (event, url) => {
+    if (!isAppOrigin(url)) event.preventDefault()
+  })
+  mainWc.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      try { void shell.openExternal(url) } catch {}
+    }
+    return { action: 'deny' }
+  })
+  // 拒绝高危网页权限；其余放行，避免影响正常功能。
+  const deniedPermissions = new Set([
+    'media', 'geolocation', 'midi', 'midiSysex', 'hid', 'serial', 'usb',
+    'display-capture', 'speaker-selection', 'idle-detection',
+  ])
+  try {
+    mainWc.session.setPermissionRequestHandler((_wc, permission, callback) => {
+      callback(!deniedPermissions.has(permission))
+    })
+    mainWc.session.setPermissionCheckHandler((_wc, permission) => !deniedPermissions.has(permission))
+  } catch (e) {
+    console.warn('[security] permission handler 设置失败', e)
+  }
 
   // 页面里的 <title> 会覆盖窗口标题（任务栏、Alt-Tab、悬浮提示都读它）。
   // 锁定为应用名，避免 document.title 变化把任务栏名字改回去。
@@ -1024,7 +1072,17 @@ app.on('before-quit', () => {
 })
 
 // IPC：渲染层 transport 的唯一入口
-ipcMain.handle('emulsion:call', async (event, { object, method, windowName, args }) => {
+// 只接受「应用自身 origin」的 frame 发来的调用，避免被导航出去的外部页面借 preload 桥调后端。
+function isTrustedSender(event) {
+  const url = event.senderFrame && event.senderFrame.url
+  return typeof url === 'string' && isAppOrigin(url)
+}
+ipcMain.handle('emulsion:call', async (event, payload) => {
+  if (!isTrustedSender(event)) {
+    console.warn('[security] 拒绝来自非应用源的 IPC 调用')
+    throw new Error('untrusted sender')
+  }
+  const { object, method, windowName, args } = payload || {}
   const callerWindow = BrowserWindow.fromWebContents(event.sender) || mainWindow
   if (object === 0) {
     const opts = args || {}
@@ -1045,24 +1103,30 @@ ipcMain.handle('emulsion:call', async (event, { object, method, windowName, args
   return handleRuntime(object, method, args, callerWindow)
 })
 
-ipcMain.handle('emulsion:env', async () => ENV)
+ipcMain.handle('emulsion:env', async (event) => {
+  if (!isTrustedSender(event)) throw new Error('untrusted sender')
+  return ENV
+})
 
 // 原生弹层：浮层做成独立原生窗口，压在 contentView 里的平台网页之上（见 native-popup.cjs）。
 // pageOrigin() 延迟读 sidecarPort，注册时机早于 startSidecar 也没问题（真正开窗时端口已就绪）。
 nativePopup = registerNativePopup({
   pageUrlFor: (id) => `${pageOrigin()}/#/__native_popup__?id=${id}`,
+  isTrusted: (event) => isTrustedSender(event),
 })
 
 // ── Electron 网页采集 ───────────────────────────────────────────────────────
 // 网页在 <webview> 里，没有 WebView2 的采集通道。改为：右键媒体 → 主进程用该账号 session
 //（带登录 cookie）下载到临时文件 → 交给 Go SavePlatformCapturedFile 入库到「采集箱」。
-ipcMain.handle('emulsion:capture:set-enabled', (_e, enabled) => {
+ipcMain.handle('emulsion:capture:set-enabled', (event, enabled) => {
+  if (!isTrustedSender(event)) return false
   captureEnabledInMain = Boolean(enabled)
   return true
 })
 
 // 渲染层在 webview dom-ready 后登记它的 webContents.id → 账号根键，供 new-tab 归组。
-ipcMain.on('emulsion:pane:register', (_e, payload) => {
+ipcMain.on('emulsion:pane:register', (event, payload) => {
+  if (!isTrustedSender(event)) return
   try {
     const id = payload && payload.webContentsId
     const accountKey = String((payload && payload.accountKey) || '')
