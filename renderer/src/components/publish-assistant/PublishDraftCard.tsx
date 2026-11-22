@@ -74,8 +74,6 @@ export interface PublishDraftCardProps {
   onResendDraft: () => void
   /** 小红书「一键发布」：在创作页点发布（卡片内会先弹确认）。 */
   onPublishNow: () => void
-  /** 小红书「接口直存草稿（实验）」：借页面签名 + 调内部接口。 */
-  onPublishApi: () => void
   /** 小红书「接口直连自检」：探测签名/接口是否可用。 */
   onProbeApi: () => void
   onMarkPublished: () => void
@@ -126,7 +124,6 @@ export function PublishDraftCard({
   onPublish,
   onResendDraft,
   onPublishNow,
-  onPublishApi,
   onProbeApi,
   onMarkPublished,
   onUndoPublished,
@@ -143,7 +140,7 @@ export function PublishDraftCard({
   // 两个平台的主操作都是「把这篇交到平台侧」，只是落地方式不同：公众号走接口建草稿后
   // 由 Go 侧点发表并弹二维码；小红书走 CDP 把图片 / 标题 / 正文填进图文编辑页。
   const pushLabel =
-    status === 'failed' ? (isWechat ? '重试' : '重试存草稿') : isWechat ? '推送草稿' : '存草稿'
+    status === 'failed' ? (isWechat ? '重试' : '重试保存草稿') : '保存草稿'
   const PushIcon = status === 'failed' ? RotateCw : Send
 
   return (
@@ -211,7 +208,7 @@ export function PublishDraftCard({
               disabled={busy || (isWechat && !accountReady)}
               aria-busy={busy}
               title={isWechat && !accountReady ? '该公众号账号还没登录' : undefined}
-              onClick={onPublish}
+              onClick={onResendDraft}
             >
               {busy ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <PushIcon key="idle" aria-hidden />}
               {busy ? '处理中…' : pushLabel}
@@ -220,6 +217,12 @@ export function PublishDraftCard({
 
           {awaiting ? (
             <>
+              {isWechat ? (
+                <Button size="sm" variant="default" className="gap-1.5" disabled={busy} onClick={onPublishNow}>
+                  <Send aria-hidden />
+                  发布（扫码）
+                </Button>
+              ) : null}
               <Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={onMarkPublished}>
                 <Check aria-hidden />
                 已发表
@@ -255,7 +258,7 @@ export function PublishDraftCard({
             </Button>
           ) : null}
 
-          {!isWechat && status !== 'published' ? (
+          {!isWechat && awaiting ? (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button
@@ -264,17 +267,17 @@ export function PublishDraftCard({
                   className="gap-1.5"
                   disabled={busy}
                   aria-busy={busy}
-                  title="填好图片与正文后在创作页点「发布」（不可撤销）"
+                  title="通过接口提交并发布这篇小红书笔记（不可撤销）"
                 >
                   {busy ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <Send key="idle" aria-hidden />}
-                  {busy ? '处理中…' : '一键发布'}
+                  {busy ? '处理中…' : '发布'}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
                 <AlertDialogHeader>
-                  <AlertDialogTitle>直接发布这篇小红书笔记？</AlertDialogTitle>
+                  <AlertDialogTitle>发布这篇小红书笔记？</AlertDialogTitle>
                   <AlertDialogDescription>
-                    会把图片、标题与正文填进小红书创作页并点「发布」。发布不可撤销，确认后请勿重复点击。
+                    会通过接口提交并发布这篇小红书笔记。发布不可撤销，确认后请勿重复点击。
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
@@ -306,13 +309,12 @@ export function PublishDraftCard({
               {isWechat && !needsPush ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={onPublish}>重新推送草稿</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={onPublish}>重新保存草稿</DropdownMenuItem>
                 </>
               ) : null}
               {!isWechat ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem disabled={busy} onSelect={onPublishApi}>接口直存草稿（实验）</DropdownMenuItem>
                   <DropdownMenuItem onSelect={onProbeApi}>接口直连自检</DropdownMenuItem>
                 </>
               ) : null}

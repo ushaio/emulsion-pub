@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { Events } from '@wailsio/runtime'
 import { loadPublishAccounts, type PublishAccountOption } from '@/lib/social/accounts'
+import { CheckOpsAccountLogin } from '@/../bindings/mo-gallery-desktop/app'
 import { PublishDraftCard } from '@/components/publish-assistant/PublishDraftCard'
 import { PublishPreviewPane } from '@/components/publish-assistant/PublishPreviewPane'
 import { PLATFORM_ACCENT, PlatformMark } from '@/components/ui/PlatformMark'
@@ -40,7 +41,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { getAllDraftsFromDB, getDraftRecord, saveDraftRecord } from '@/lib/db/client-db'
 import { PublishWeChatWebDraft, wechatWebPublishInput } from '@/lib/wechat-web'
-import { PublishXhsDraft, PublishXhsNoteViaApi, ProbeXhsApi, xhsDraftInput } from '@/lib/xhs-draft'
+import { PublishXhsNoteViaApi, ProbeXhsApi, xhsDraftInput } from '@/lib/xhs-draft'
 import { draftSnapshotOf, type DraftPublishSnapshot } from '@/lib/article-sync/publish-draft'
 import { publishContentOf } from '@/lib/article-sync/platform-content'
 import {
@@ -370,6 +371,13 @@ export function PublishAssistantPanel() {
         toast.error(`${MOUNT_PLATFORM_LABEL[account.platform]}「${account.name}」还没有登录`)
         return null
       }
+      // 草稿 / 发布前先确认该账号当前确实是登录状态（复用账号页的登录态检测：读该账号
+      // 分区里的实时会话判定，不打开窗口）。未登录直接拦下，避免建草稿/发布到失效会话。
+      const login = await CheckOpsAccountLogin(account.accountId).catch(() => null)
+      if (!login || login.status !== 'logged_in') {
+        toast.error(`${MOUNT_PLATFORM_LABEL[account.platform]}「${account.name}」登录已失效，请先到「社媒平台」页重新登录该账号`)
+        return null
+      }
       // 连点「发布」不该建出两份草稿：按钮的 disabled 依赖下一帧的 state，这里用 ref 挡住。
       const accountPrefix = `${accountKey(account)}:`
       const operationKey = `${accountPrefix}${draft.key}`
@@ -431,8 +439,8 @@ export function PublishAssistantPanel() {
         // 平台上限（标题 20 字 / 正文 1000 字）由 Go 侧截断并在 message 里说明。
         if (!content.body.trim()) throw new Error('正文为空，没有可填入的内容')
         if (latestSnapshot.images.length === 0) throw new Error('小红书图文笔记至少要一张图，请在文章中添加图片后再试')
-        // xhsApi=true 走「借页面签名 + 调接口」；否则走 CDP 操作创作页（两套并列）。
-        const publishFn = opts?.xhsApi ? PublishXhsNoteViaApi : PublishXhsDraft
+        // 小红书走接口：保存草稿 / 发布都借页面签名调内部接口（PublishXhsNoteViaApi）。
+        const publishFn = PublishXhsNoteViaApi
         const filled = await publishFn(
           account.accountId,
           new xhsDraftInput({
@@ -454,7 +462,7 @@ export function PublishAssistantPanel() {
         }
         if (!filled) throw new Error('小红书没有返回处理结果，请到窗口确认')
         const nextStatus = filled.saved ? 'draft' : 'awaiting_confirm'
-        await setMountState(draft, { status: nextStatus, message: filled.message })
+        await setMountState(draft, { status: nextStatus, remoteId: filled.noteUrl || mount.remoteId, message: filled.message })
         if (filled.saved) toast.success(`已存入小红书草稿：${draft.title}`)
         else toast.info(filled.message || '内容已填入，请到小红书窗口确认保存')
         return nextStatus
@@ -487,14 +495,6 @@ export function PublishAssistantPanel() {
   const publishNow = useCallback(
     async (row: Row) => {
       await publishOne(row, { xhsPublish: true })
-    },
-    [publishOne],
-  )
-
-  /** 小红书「接口直存草稿（实验）」：借页面签名 + 调内部接口，不点 DOM。 */
-  const publishViaApi = useCallback(
-    async (row: Row) => {
-      await publishOne(row, { xhsApi: true })
     },
     [publishOne],
   )
@@ -944,10 +944,9 @@ export function PublishAssistantPanel() {
                           busy={busyKeys.has(`${accountKey(current)}:${row.draft.key}`)}
                           selected={previewDraft?.draft.key === row.draft.key}
                           onSelect={() => setSelectedDraftKey(row.draft.key)}
-                          onPublish={() => void publishOne(row)}
+                          onPublish={() => void publishOne(row, { draftOnly: true })}
                           onResendDraft={() => void publishOne(row, { draftOnly: true })}
                           onPublishNow={() => void publishNow(row)}
-                          onPublishApi={() => void publishViaApi(row)}
                           onProbeApi={() => void probeXhsApi()}
                           onMarkPublished={() => void changeManualPublished(row.draft, false)}
                           onUndoPublished={() => void changeManualPublished(row.draft, true)}

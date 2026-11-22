@@ -17,11 +17,15 @@
 
 ### feat
 
+96. **运营账号新增「检测登录状态」（免开窗）**：`/accounts` 页头新增「检测登录状态」按钮，一键检测所有平台账号当前是否仍登录。桌面端不集中存 token，登录态按账号落在独立浏览器分区 `persist:platform-<平台#账号ID>`；Go 侧新增 `App.CheckOpsAccountLogins`（`app_platform_detect.go`），逐个账号经 Electron 主进程新增的 `/platform-cookies` 回调（`session.fromPartition(...).cookies.get()`）**不打开任何窗口**读取已持久化的登录 cookie，再用各平台登录适配器的 `isAuth` 规则判定已登录/未登录（新增适配器钩子 `VerifyLoggedIn`：微博改为用该账号分区自己的 session（按域名精确带 cookie）请求 `/ajax/statuses/mymblog?uid=<handle>`，200 才算仍登录、403 即已退出——`/ajax/profile/info` 是**公开资料**接口，未登录（只剩游客 SUB）也返回 `ok:1`，不能用来判登录；微博 SUB 又会按 `.weibo.com` / `.weibo.cn` / `.sina.com.cn` 存多份，必须由 session 按域名精确附带。请求经 Electron 主进程新增的 `/platform-fetch` 回调（`session.fromPartition(...).fetch(..., { credentials: 'include' })`）。小红书改为带 cookie 请求 `/api/galaxy/user/info`，HTTP 401 即未登录，避免退出后 `web_session` 残留或值为空误报；通用 cookie 判定也改为忽略空值认证 cookie）；手动登记与无网页入口的平台显示「仅登记」，OAuth（X）按本机令牌的已授权/未授权显示。前端在账号卡片 / 宫格 / 分栏行上打状态点（绿 / 红 / 灰），点击后先显示检测动画，完成后弹窗逐账号展示结果（不用 toast 汇总）。发布助手的草稿 / 发布 / 推送草稿 / 批量操作统一在 `publishOne` 入口先调 `CheckOpsAccountLogin`（复用同一套单账号检测）拦下未登录账号。绑定 `CheckOpsAccountLogins` / `CheckOpsAccountLogin` 已同步。
+
 95. 更新器支持**各平台版本不一致**：`releases/latest.json` 是多平台共用的一份，但 macOS 可能先发 0.9.4 而 Windows 仍停在 0.9.2。`buildUpdateInfo` 改为先按 `runtime.GOOS/GOARCH` 选中本平台资产，再用**资产名里的版本**（`emulsion-<version>-<platform...>`，新增 `versionFromAssetName`）作为 `LatestVersion`/`UpdateAvailable` 的依据，`tag_name` 只作清单最高版本展示；本平台没有资产时不提示更新。`selectReleaseAsset` 的 darwin 分支补上 `.dmg`（及 universal dmg）后缀，Electron 的 macOS 包才能被选中。
 
 94. 补齐 macOS 构建支持：`platformweb` 的 `DebugPort` / `CloseWindow` 原先只在 `platformweb_window_windows.go` 定义，导致 `GOOS=darwin` 编译报未定义。改为在 `platformweb_window_darwin.go` 提供同名实现，转发宿主注入的 `ElectronDebugPort` / `ElectronCloseWindow`（正常 Wails 模式下钩子为 nil，返回“尚未就绪”/不做操作）。Electron 侧据此可用 `-tags purego` + `CGO_ENABLED=0` 交叉编译出 darwin sidecar。
 
 ### fix
+
+101. 社媒发布流程统一为「先保存草稿 → 再发布」：微信公众号卡片主按钮改为「保存草稿」（走 `PublishWeChatWebDraft`，只建草稿、无扫码，返回并显示 `appMsgId` 作为远程 ID），草稿建好后出现「发布（扫码）」走完整发表；小红书改用接口路（`PublishXhsNoteViaApi`）：主按钮「保存草稿」以 `status=draft` 提交并显示 `note_id` 作为远程 ID，草稿建好后「发布」通过接口提交发布。移除小红书「一键发布（不存草稿）」的绕过入口与「接口直存草稿（实验）」次级入口。
 
 100. 安全加固（S1-B4，方案 B，完成）：移除 Electron 全局 `remote-debugging-port`。平台网页自动化（登录、信息更新、公众号发布、小红书草稿/发布、采集相关）全部经主进程「平台调试桥」（`webContents.debugger`，仅限平台视图）执行；`CDP_PORT` 仅作为 `ElectronDebugPort` 的正值哨兵注入 Go，不再监听调试端口。至此不再存在可被本地任意进程接管的全局 CDP 调试端口。
 
