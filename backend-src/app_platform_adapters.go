@@ -20,7 +20,7 @@ type platformLoginAdapter struct {
 	// FetchProfileWithConn 可选：和 FetchProfile 一样走接口取数，但有些平台（小红书创作平台）
 	// 的接口要求页面内签名函数算 X-s/X-t，必须带上该账号页面的 CDP 连接才能完成。
 	// 有它时优先用它；返回 ok=false 表示取数失败，调用方回退到页面表达式。
-	FetchProfileWithConn func(ctx context.Context, c *wechatCDPConn, cookies map[string]string) (platformProfile, bool)
+	FetchProfileWithConn func(ctx context.Context, c PlatformConn, cookies map[string]string) (platformProfile, bool)
 	// NoPageFallback 为 true 时，即便 ProfileExpr 为空也不再退回通用页面表达式。
 	// 用于「只有权威接口可信、页面猜测只会得到错值」的平台（如小红书）；取数失败就如实返回空。
 	NoPageFallback bool

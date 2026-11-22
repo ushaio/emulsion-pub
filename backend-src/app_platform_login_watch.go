@@ -78,7 +78,7 @@ type platformProfile struct {
 }
 
 // readPlatformProfile 尽力从当前页面/接口读取昵称/头像/ID（先接口、再页面表达式）。
-func readPlatformProfile(ctx context.Context, adapter *platformLoginAdapter, conn *wechatCDPConn, cookies map[string]string) platformProfile {
+func readPlatformProfile(ctx context.Context, adapter *platformLoginAdapter, conn PlatformConn, cookies map[string]string) platformProfile {
 	info := platformProfile{}
 	switch {
 	case adapter.FetchProfileWithConn != nil:

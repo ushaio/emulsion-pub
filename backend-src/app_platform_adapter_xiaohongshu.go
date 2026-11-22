@@ -36,7 +36,7 @@ const xhsSelfInfoPath = "/api/galaxy/user/info"
 
 // fetchXhsProfile 借创作页签名后 GET 「我的信息」，得到昵称 / 小红书号 / 头像。
 // 任何一步失败都返回 ok=false（不提供兜底假数据）。
-func fetchXhsProfile(ctx context.Context, conn *wechatCDPConn, cookies map[string]string) (platformProfile, bool) {
+func fetchXhsProfile(ctx context.Context, conn PlatformConn, cookies map[string]string) (platformProfile, bool) {
 	if conn == nil || len(cookies) == 0 {
 		return platformProfile{}, false
 	}

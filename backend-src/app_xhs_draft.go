@@ -410,7 +410,7 @@ func xhsCloseOwnedWindow(key string, port int) {
 
 // xhsComposeConn 等待该账号的 CDP 服务与 page target 就绪，再导航到图文发布页。
 // 只重试建连：导航及后续上传、存草稿或发布都不重放。
-func xhsComposeConn(ctx context.Context, port int) (*wechatCDPConn, error) {
+func xhsComposeConn(ctx context.Context, port int) (PlatformConn, error) {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
 	readyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -430,7 +430,7 @@ func xhsComposeConn(ctx context.Context, port int) (*wechatCDPConn, error) {
 
 // xhsWaitPageConn 覆盖 WebView2 异步启动的三个阶段：端口未监听、target 未出现、
 // target 已公布但 WebSocket 尚不可连接。等待受调用方取消与就绪超时共同约束。
-func xhsWaitPageConn(ctx context.Context, origin string) (*wechatCDPConn, wechatCDPTarget, error) {
+func xhsWaitPageConn(ctx context.Context, origin string) (PlatformConn, wechatCDPTarget, error) {
 	var lastErr error
 	waitError := func() error {
 		if lastErr != nil {
@@ -450,7 +450,7 @@ func xhsWaitPageConn(ctx context.Context, origin string) (*wechatCDPConn, wechat
 			if target == nil {
 				err = errors.New("尚无可连接的网页调试目标")
 			} else {
-				var conn *wechatCDPConn
+				var conn PlatformConn
 				conn, err = dialWeChatCDP(attemptCtx, target.WebSocketDebuggerURL)
 				if err == nil {
 					cancel()
@@ -538,7 +538,7 @@ const xhsProbeExpr = `(function(){
 })()`
 
 // xhsEvalString 在页面里跑一段返回字符串的表达式。
-func xhsEvalString(ctx context.Context, conn *wechatCDPConn, expr string) (string, error) {
+func xhsEvalString(ctx context.Context, conn PlatformConn, expr string) (string, error) {
 	raw, err := conn.call(ctx, "Runtime.evaluate", map[string]any{
 		"expression":    expr,
 		"returnByValue": true,
@@ -574,7 +574,7 @@ func xhsEvalString(ctx context.Context, conn *wechatCDPConn, expr string) (strin
 // xhsWaitProbe 轮询页面状态直到满足条件或超时；返回最后一次读到的状态。
 //
 // 不用固定的「等 N 秒」：小红书的首屏与图片上传都是异步渲染，机器不同耗时差别很大。
-func xhsWaitProbe(ctx context.Context, conn *wechatCDPConn, done func(xhsProbe) bool, timeout time.Duration) (xhsProbe, error) {
+func xhsWaitProbe(ctx context.Context, conn PlatformConn, done func(xhsProbe) bool, timeout time.Duration) (xhsProbe, error) {
 	deadline := time.Now().Add(timeout)
 	var last xhsProbe
 	var lastHref string
@@ -608,7 +608,7 @@ func xhsWaitProbe(ctx context.Context, conn *wechatCDPConn, done func(xhsProbe) 
 // 走 CDP 的 `DOM.setFileInputFiles`：它直接给渲染进程一份真实路径，页面自己走自己的上传流程
 // （校验、压缩、切片都交给小红书），比在页面里拼 base64 或 fetch 本地 HTTP 都干净 ——
 // 创作页是 https，去 fetch 本机 http 端口会被混合内容策略拦掉。
-func xhsUploadImages(ctx context.Context, conn *wechatCDPConn, files []string) error {
+func xhsUploadImages(ctx context.Context, conn PlatformConn, files []string) error {
 	objectID, err := xhsUploadObject(ctx, conn)
 	if err != nil {
 		return err
@@ -627,7 +627,7 @@ func xhsUploadImages(ctx context.Context, conn *wechatCDPConn, files []string) e
 }
 
 // xhsUploadObject 只在无控件或明确已脱离文档时重新定位，重试不包含上传动作。
-func xhsUploadObject(ctx context.Context, conn *wechatCDPConn) (string, error) {
+func xhsUploadObject(ctx context.Context, conn PlatformConn) (string, error) {
 	for attempt := 0; attempt < 3; attempt++ {
 		objectID, err := xhsFindUploadObject(ctx, conn)
 		if err != nil {
@@ -649,7 +649,7 @@ func xhsUploadObject(ctx context.Context, conn *wechatCDPConn) (string, error) {
 	return "", errors.New("没找到可用的小红书图片上传入口，请确认已打开图文编辑页")
 }
 
-func xhsFindUploadObject(ctx context.Context, conn *wechatCDPConn) (string, error) {
+func xhsFindUploadObject(ctx context.Context, conn PlatformConn) (string, error) {
 	raw, err := conn.call(ctx, "Runtime.evaluate", map[string]any{
 		"expression":    xhsImageUploadExpr,
 		"returnByValue": false,
@@ -704,7 +704,7 @@ func xhsFindUploadObject(ctx context.Context, conn *wechatCDPConn) (string, erro
 	return objectID, nil
 }
 
-func xhsReleaseObject(ctx context.Context, conn *wechatCDPConn, objectID string) {
+func xhsReleaseObject(ctx context.Context, conn PlatformConn, objectID string) {
 	releaseCtx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	_, _ = conn.call(releaseCtx, "Runtime.releaseObject", map[string]any{"objectId": objectID})
@@ -714,7 +714,7 @@ func xhsReleaseObject(ctx context.Context, conn *wechatCDPConn, objectID string)
 //
 // 必须用原生 value setter + `input` / `change` 事件：小红书是 React 受控输入，直接改 `el.value`
 // 会被下一次渲染覆盖，等于没填。
-func xhsFillTitle(ctx context.Context, conn *wechatCDPConn, title string) error {
+func xhsFillTitle(ctx context.Context, conn PlatformConn, title string) error {
 	if title == "" {
 		return nil
 	}
@@ -745,7 +745,7 @@ func xhsFillTitle(ctx context.Context, conn *wechatCDPConn, title string) error 
 // 分成两步：先把光标放到正文编辑区末尾（JS），再用 `Input.insertText` 真正「打字」进去。
 // 直接改 contenteditable 的 innerHTML 不会被富文本编辑器接管（它的内部模型还是空的，
 // 一发布就被覆盖），而 insertText 走的是真实输入事件，编辑器与 React 状态都会跟着更新。
-func xhsFillBody(ctx context.Context, conn *wechatCDPConn, body string) error {
+func xhsFillBody(ctx context.Context, conn PlatformConn, body string) error {
 	if body == "" {
 		return nil
 	}
@@ -783,7 +783,7 @@ func xhsFillBody(ctx context.Context, conn *wechatCDPConn, body string) error {
 //
 // 按钮文案各版本不同（「暂存离开」「存草稿」「保存草稿」都见过），所以按文本正则找，
 // 找不到就返回 false —— 前端据此提示「你自己在窗口里点保存」而不是谎报已保存。
-func xhsSaveDraft(ctx context.Context, conn *wechatCDPConn) (bool, string) {
+func xhsSaveDraft(ctx context.Context, conn PlatformConn) (bool, string) {
 	expr := `(function(){
   var btns=[].slice.call(document.querySelectorAll('button,[role="button"]')).filter(function(b){return b.offsetParent !== null;});
   for (var i=0;i<btns.length;i++){
@@ -852,7 +852,7 @@ const xhsPublishOutcomeExpr = `(function(){
 //
 // 发布是账号侧不可撤销的动作：调用方（前端）必须先用确认弹窗拿到用户明确同意，再传 mode=publish。
 // 这里点不到按钮或等不到回执就返回 false —— 前端据此提示「请到窗口确认」，不谎报已发布。
-func xhsPublishNote(ctx context.Context, conn *wechatCDPConn) (bool, string, string) {
+func xhsPublishNote(ctx context.Context, conn PlatformConn) (bool, string, string) {
 	label, err := xhsEvalString(ctx, conn, xhsClickPublishExpr)
 	if err != nil || strings.TrimSpace(label) == "" {
 		return false, "", ""

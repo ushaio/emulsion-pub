@@ -69,7 +69,7 @@ type xhsSignResult struct {
 //
 // path 对 GET 要带 query，对 POST 只给路径；body 对 POST 是「与发送完全一致」的 JSON 字符串。
 // 支持多个历史上见过的函数名，并在都没有时明确报错（页面没加载完 / 已改版 / 需登录）。
-func xhsPageSign(ctx context.Context, conn *wechatCDPConn, path, body string) (map[string]string, error) {
+func xhsPageSign(ctx context.Context, conn PlatformConn, path, body string) (map[string]string, error) {
 	expr := fmt.Sprintf(`(function(){
   var names=["_webmsxyw","_web_mss_xyw","webmsxyw","_xhsSign","window._webmsxyw"];
   var found=[];
@@ -146,7 +146,7 @@ func xhsHTTP(ctx context.Context, method, url string, body []byte, cookies map[s
 }
 
 // xhsSignedRequest 签名后再发请求：签名函数在页面里算，HTTP 由 Go 发。
-func xhsSignedRequest(ctx context.Context, conn *wechatCDPConn, method, pathWithQuery, bodyJSON string, cookies map[string]string) (int, []byte, error) {
+func xhsSignedRequest(ctx context.Context, conn PlatformConn, method, pathWithQuery, bodyJSON string, cookies map[string]string) (int, []byte, error) {
 	headers, err := xhsPageSign(ctx, conn, pathWithQuery, bodyJSON)
 	if err != nil {
 		return 0, nil, err
@@ -243,7 +243,7 @@ func xhsDig(v any, keys ...string) any {
 }
 
 // xhsUploadOne 上传一张本机图片，返回提交笔记用的 image_info 片段。
-func xhsUploadOne(ctx context.Context, conn *wechatCDPConn, cookies map[string]string, filePath string) (map[string]any, error) {
+func xhsUploadOne(ctx context.Context, conn PlatformConn, cookies map[string]string, filePath string) (map[string]any, error) {
 	info, err := os.Stat(filePath)
 	if err != nil {
 		return nil, err
@@ -333,7 +333,7 @@ func xhsUploadOne(ctx context.Context, conn *wechatCDPConn, cookies map[string]s
 }
 
 // xhsPostNote 提交笔记（草稿或发布）。返回 note id 与原始响应片段。
-func xhsPostNote(ctx context.Context, conn *wechatCDPConn, cookies map[string]string, title, desc string, images []map[string]any, publish bool) (bool, string, string, int, error) {
+func xhsPostNote(ctx context.Context, conn PlatformConn, cookies map[string]string, title, desc string, images []map[string]any, publish bool) (bool, string, string, int, error) {
 	body, err := xhsNoteBody(title, desc, images, publish)
 	if err != nil {
 		return false, "", "", 0, err

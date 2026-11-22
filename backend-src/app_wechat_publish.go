@@ -367,7 +367,7 @@ func (a *App) runWeChatPublish(parent context.Context, s *wechatPublishSession, 
 }
 
 // wechatPublishWatch 轮询页面，推进「扫码 → 完成」的状态机，直到终态或超时。
-func wechatPublishWatch(ctx context.Context, a *App, s *wechatPublishSession, conn *wechatCDPConn) {
+func wechatPublishWatch(ctx context.Context, a *App, s *wechatPublishSession, conn PlatformConn) {
 	deadline := time.Now().Add(3 * time.Minute)
 	var lastQR string
 	hidden := false
@@ -507,7 +507,7 @@ const wechatClickPublishExpr = `(function(){
   return '';
 })()`
 
-func wechatReadProbe(ctx context.Context, conn *wechatCDPConn) (wechatPublishProbe, error) {
+func wechatReadProbe(ctx context.Context, conn PlatformConn) (wechatPublishProbe, error) {
 	var probe wechatPublishProbe
 	value, err := xhsEvalString(ctx, conn, wechatPublishProbeExpr)
 	if err != nil {
@@ -523,7 +523,7 @@ func wechatReadProbe(ctx context.Context, conn *wechatCDPConn) (wechatPublishPro
 }
 
 // wechatWaitProbe 轮询页面状态直到满足条件或超时；返回最后一次读到的状态。
-func wechatWaitProbe(ctx context.Context, conn *wechatCDPConn, done func(wechatPublishProbe) bool, timeout time.Duration) (wechatPublishProbe, error) {
+func wechatWaitProbe(ctx context.Context, conn PlatformConn, done func(wechatPublishProbe) bool, timeout time.Duration) (wechatPublishProbe, error) {
 	deadline := time.Now().Add(timeout)
 	var last wechatPublishProbe
 	var lastHref string
@@ -665,7 +665,7 @@ func wechatPublishWaitTarget(port int, timeout time.Duration) (int, error) {
 
 // wechatPublishConn 连上该端口上「公众号后台」那个 page target。
 // 只认公众号后台页面；找不到就如实报错，绝不回退到任意（更可能是主窗口的）页面。
-func wechatPublishConn(ctx context.Context, port int, wantAppMsgID string) (*wechatCDPConn, error) {
+func wechatPublishConn(ctx context.Context, port int, wantAppMsgID string) (PlatformConn, error) {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
 	targets, err := listCDPTargetsAt(ctx, origin)
 	if err != nil {
@@ -700,7 +700,7 @@ type wechatWxUploadData struct {
 }
 
 // wechatReadWxData 在页面里取一次上传票据；页面 JS 可能还没就绪，做几轮短重试。
-func wechatReadWxData(ctx context.Context, conn *wechatCDPConn) wechatWxUploadData {
+func wechatReadWxData(ctx context.Context, conn PlatformConn) wechatWxUploadData {
 	deadline := time.Now().Add(4 * time.Second)
 	for {
 		if raw, err := xhsEvalString(ctx, conn, wechatWxDataExpr); err == nil && strings.TrimSpace(raw) != "" {

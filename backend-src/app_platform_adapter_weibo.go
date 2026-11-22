@@ -34,7 +34,7 @@ func init() {
 
 // fetchWeiboProfileWithConn 先从页面拿当前登录 UID（$CONFIG.uid），再带 cookie 请求
 // /ajax/profile/info?uid=… —— 接口只在登录有效时返回 ok:1，失效时 ok:-100，作为权威判据。
-func fetchWeiboProfileWithConn(ctx context.Context, conn *wechatCDPConn, cookies map[string]string) (platformProfile, bool) {
+func fetchWeiboProfileWithConn(ctx context.Context, conn PlatformConn, cookies map[string]string) (platformProfile, bool) {
 	if conn == nil || len(cookies) == 0 {
 		return platformProfile{}, false
 	}

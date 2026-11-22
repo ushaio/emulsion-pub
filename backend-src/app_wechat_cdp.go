@@ -105,7 +105,7 @@ type wechatCDPConn struct {
 	nextID int
 }
 
-func dialWeChatCDP(ctx context.Context, wsURL string) (*wechatCDPConn, error) {
+func dialWeChatCDP(ctx context.Context, wsURL string) (PlatformConn, error) {
 	conn, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("连接公众号 devtools 失败: %w", err)
