@@ -150,7 +150,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 		}
 		portMisses = 0
 		origin := fmt.Sprintf("http://127.0.0.1:%d", port)
-		targets, err := listCDPTargetsAt(ctx, origin)
+		targets, err := loginListTargets(ctx, s.key, origin)
 		if err != nil {
 			logLW("targets err port=%d: %v", port, err)
 			continue

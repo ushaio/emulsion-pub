@@ -106,6 +106,10 @@ type wechatCDPConn struct {
 }
 
 func dialWeChatCDP(ctx context.Context, wsURL string) (PlatformConn, error) {
+	// Electron 模式：目标以 "electron:<key>" 表示，连接走主进程平台调试桥，不再开全局 CDP 端口。
+	if strings.HasPrefix(wsURL, "electron:") {
+		return newElectronPlatformConn(strings.TrimPrefix(wsURL, "electron:")), nil
+	}
 	conn, _, err := websocket.Dial(ctx, wsURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("连接公众号 devtools 失败: %w", err)

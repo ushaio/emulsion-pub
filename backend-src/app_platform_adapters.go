@@ -74,6 +74,10 @@ func adapterFor(platform string) *platformLoginAdapter {
 // evalExpr 在页面上执行 JS 表达式并把返回的 JSON 解析成 platformProfile（通用工具）。
 // awaitPromise=true：表达式可以是 async IIFE（页面内 fetch 需要），非 Promise 的返回值不受影响。
 func (c *wechatCDPConn) evalExpr(ctx context.Context, expr string) platformProfile {
+	return platformEvalExpr(ctx, c, expr)
+}
+
+func platformEvalExpr(ctx context.Context, c PlatformConn, expr string) platformProfile {
 	raw, err := c.call(ctx, "Runtime.evaluate", map[string]any{
 		"expression":    expr,
 		"returnByValue": true,

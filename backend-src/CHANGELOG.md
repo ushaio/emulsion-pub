@@ -23,6 +23,8 @@
 
 ### fix
 
+98. 安全加固（S1-B1，方案 B）：Electron 主进程新增「平台调试桥」——用 `webContents.debugger` 只对平台视图（登录视图 / 平台窗口 / 内嵌 pane）执行 CDP 方法，经 `-electron-callback` 的 `/platform-debug-targets`、`/platform-debug-send` 暴露给 Go；Go 侧新增 `electronPlatformConn`（实现 `PlatformConn`），登录判定改走原生桥。此阶段全局 `remote-debugging-port` 仍在（其它链路后续阶段迁移完再移除）。
+
 97. 安全加固（S1 起步，方案 B）：新增 `PlatformConn` 接口（`backend-src/platform_conn.go`）抽象「驱动单个平台网页」的连接，把 `wechatCDPConn` 及其上层调用点（登录检测、信息更新、公众号发布、小红书草稿、adapters）改为面向接口编程；本次为纯重构、行为不变，为后续用 Electron 原生桥（`webContents.debugger`）替换全局 CDP 调试端口做准备。
 
 96. 安全加固（T0，见 `docs/SECURITY-REVIEW.md`）：① 侧车 RPC 加随机 Bearer token 鉴权——主进程每次启动生成 `EMULSION_RPC_TOKEN` 注入 sidecar，请求带 `Authorization`，Go 侧 `/rpc`、`/window-closed` 校验 token 与 Host（不一致即 401），并给 HTTP 服务补 `ReadHeaderTimeout`/`ReadTimeout` 与 8MB 请求体上限；② Electron 主窗口加导航锁（`will-navigate`/`will-redirect` 只放行应用自身 origin，外链交给 `shell.openExternal` 且仅 http/https），并设置 `setWindowOpenHandler`；③ `emulsion:call` / `emulsion:env` / `capture:set-enabled` / `pane:register` / 原生弹层 IPC 校验 `senderFrame` 必须来自应用自身 origin；④ `Browser.Open` 只放行 http/https，避免 `file://` 拉起本地程序；⑤ 默认拒绝摄像头/麦克风/定位/USB/串口/投屏等高危网页权限；⑥ Go 构建加 `-ldflags "-s -w"` 与 `-trimpath` 剥离符号/DWARF 与本机路径。缓解「本地进程或跨源页面直接调后端 RPC」「主窗口被导航到外部站点后借 preload 桥调 RPC」等风险。

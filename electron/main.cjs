@@ -13,7 +13,7 @@
 // -electron-callback /window 回调到这里开「同源的第二个 BrowserWindow」；窗口关闭时
 // 回 POST /window-closed，让 Go 侧的菜单槽位表能更新。
 
-const { app, BrowserWindow, WebContentsView, ipcMain, clipboard, shell, dialog, nativeTheme, Menu, Tray, nativeImage, session } = require('electron')
+const { app, BrowserWindow, WebContentsView, ipcMain, clipboard, shell, dialog, nativeTheme, Menu, Tray, nativeImage, session, webContents } = require('electron')
 const path = require('path')
 const { registerNativePopup } = require('./native-popup.cjs')
 const net = require('net')
@@ -224,6 +224,23 @@ function startCallbackServer() {
           res.end('{"ok":true}')
           return
         }
+        if (req.url.startsWith('/platform-debug-targets')) {
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ ok: true, data: listPlatformDebugTargets() }))
+          return
+        }
+        if (req.url.startsWith('/platform-debug-send')) {
+          const body = JSON.parse(buf || '{}')
+          try {
+            const result = await platformDebugSend(String(body.key || ''), String(body.method || ''), body.params)
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: true, result }))
+          } catch (e) {
+            res.writeHead(200, { 'Content-Type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, error: String(e && e.message ? e.message : e) }))
+          }
+          return
+        }
         if (req.url.startsWith('/platform-pane')) {
           const body = JSON.parse(buf || '{}')
           if (req.url.startsWith('/platform-pane-attach')) paneAttach(body)
@@ -318,6 +335,48 @@ const loginAccountBySession = new Map()
 const loginKeyByAccount = new Map()
 /** 登录窗口的「洞」矩形可能先于窗口创建到达（Go 开窗与前端摆位是两条异步链路），先暂存，窗口一建好就套用。 */
 const pendingLoginPlacement = new Map()
+
+// ── 平台网页调试桥（S1 方案 B）─────────────────────────────────────────────
+// Go 侧不再连全局 CDP 端口，而是经 -electron-callback 调用这里，由主进程对该 key 对应的
+// 平台 webContents 用 webContents.debugger 执行 CDP 方法（只限平台视图，主渲染器不暴露）。
+function resolvePlatformWebContents(key) {
+  const lv = loginViews.get(key)
+  if (lv && lv.view && !lv.view.webContents.isDestroyed()) return lv.view.webContents
+  const win = platformWindows.get(key)
+  if (win && !win.isDestroyed()) return win.webContents
+  for (const [id, accKey] of webviewAccounts) {
+    if (accKey === key) {
+      const wc = webContents.fromId(Number(id))
+      if (wc && !wc.isDestroyed()) return wc
+    }
+  }
+  return null
+}
+
+function listPlatformDebugTargets() {
+  const keys = new Set()
+  for (const k of loginViews.keys()) keys.add(k)
+  for (const k of platformWindows.keys()) keys.add(k)
+  for (const accKey of webviewAccounts.values()) keys.add(accKey)
+  const out = []
+  for (const key of keys) {
+    const wc = resolvePlatformWebContents(key)
+    if (!wc) continue
+    let url = ''
+    let title = ''
+    try { url = wc.getURL() } catch {}
+    try { title = wc.getTitle() } catch {}
+    out.push({ key, id: key, type: 'page', title, url })
+  }
+  return out
+}
+
+async function platformDebugSend(key, method, params) {
+  const wc = resolvePlatformWebContents(key)
+  if (!wc) throw new Error(`平台网页不存在或已关闭: ${key}`)
+  if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
+  return await wc.debugger.sendCommand(method, params || {})
+}
 
 // ── 内嵌平台 pane ──
 // 现在用 DOM 里的 <webview partition=...> 渲染（见 renderer/src/components/wechat-web/PlatformWebPane.tsx）：
