@@ -127,8 +127,8 @@ export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotific
     setDetailId((current) => (current === activity.id ? null : current))
   }
 
-  if (!visible) return null
-
+  // 入口常驻：标题栏的通知按钮不因登录态消失（未连接 MO 云时弹层给出提示），
+  // 侧面/位置稳定，未读角标仍只在真有活动时出现。
   const unread = activities.length
   const buttonLabel = unread > 0 ? `${label} (${unread})` : label
   const detail = detailId ? activities.find((activity) => activity.id === detailId) ?? null : null
@@ -179,7 +179,7 @@ export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotific
             <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={() => onOpenChange(false)} aria-label="Close"><X /></Button>
           </div>
           <div className="mt-2 flex max-h-[300px] flex-col gap-1 overflow-y-auto">
-            {loading ? <div className="flex items-center gap-2 px-1 py-4 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" /> {language === 'zh' ? '正在加载通知' : 'Loading notifications'}</div> : failed ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂时无法获取通知' : 'Notifications are unavailable'}</p> : activities.length === 0 ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂无通知' : 'No notifications'}</p> : activities.map((activity) => {
+            {!visible ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '连接 MO 云后可查看云活动通知' : 'Connect MO Cloud to see cloud notifications'}</p> : loading ? <div className="flex items-center gap-2 px-1 py-4 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" /> {language === 'zh' ? '正在加载通知' : 'Loading notifications'}</div> : failed ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂时无法获取通知' : 'Notifications are unavailable'}</p> : activities.length === 0 ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂无通知' : 'No notifications'}</p> : activities.map((activity) => {
               const ActivityIcon = activityIcon(activity.kind)
               return (
                 <Button
