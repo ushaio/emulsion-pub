@@ -38,7 +38,10 @@ export function useStoryPhotoDnD({
   const handleItemDragStart = useCallback((event: DragEvent, itemId: string, type: 'photo' | 'pending') => {
     setDraggedItemId(itemId)
     setDraggedItemType(type)
-    event.dataTransfer.effectAllowed = 'move'
+    // 同一份拖拽要服务两种落点：瓦片之间排序是 move，拖进正文是 copy（素材仍留在面板）。
+    // 源必须同时允许两者，否则落点设的 dropEffect 与 effectAllowed 不匹配时，
+    // 浏览器会把光标打成禁用（no-drop），看起来像「拖不进去」。
+    event.dataTransfer.effectAllowed = 'copyMove'
     event.dataTransfer.setData('text/plain', `${type}:${itemId}`)
     setTimeout(() => {
       ;(event.target as HTMLElement).style.opacity = '0.5'

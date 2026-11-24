@@ -46,6 +46,7 @@ import { useStoryPhotoDnD } from '@/pages/admin-logs/stories/useStoryPhotoDnD'
 import { applySavedOrder, isMilkdownStoryReady } from '@/pages/admin-logs/stories/utils'
 import { EditorEmptyState } from '@/pages/admin-logs/shared/EditorEmptyState'
 import { CollapsibleListPane } from '@/pages/admin-logs/shared/CollapsibleListPane'
+import { CollapsibleSidePane } from '@/pages/admin-logs/shared/CollapsibleSidePane'
 import { useDirtyLeaveGuard, useSaveShortcut } from '@/pages/admin-logs/shared/useDirtyLeaveGuard'
 import { registerUnsavedFlush } from '@/lib/desktop/app-close-guard'
 import { registerArticlePageContext, registerArticlePageWriter } from '@/lib/ai-assistant/page/context'
@@ -897,11 +898,15 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
         <main className={cn('min-w-0 flex-1 overflow-hidden', storyEditMode === 'editor' && '-ml-px')}>
           {storyEditMode === 'editor' && currentStory ? (
           <StoryEditorView
-           sidePanel={storyEditMode === 'editor' && currentStory && !isPhotoPanelCollapsed && !readOnly ? (
-             <aside className="-ml-px w-[340px] shrink-0 overflow-hidden xl:w-[390px]">
+           sidePanel={
+            <CollapsibleSidePane
+              open={storyEditMode === 'editor' && !!currentStory && !isPhotoPanelCollapsed && !readOnly}
+              className="-ml-px"
+              innerClassName="w-[340px] xl:w-[390px]"
+            >
+           {storyEditMode === 'editor' && currentStory ? (
           <StoryPhotoPanel
             disabled={isAiTaskLocked || !isMilkdownStoryReady(currentStory)}
-            isCollapsed={isPhotoPanelCollapsed}
             isImmersiveMode={isImmersiveMode}
             currentStory={currentStory}
             editorContent={getEditorContent(currentStory)}
@@ -919,9 +924,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
             t={t}
             notify={notify}
             onAddPhotos={() => setMaterialLibrarySource(token ? 'cloud' : 'local-library')}
-            onInsertPhotoMarkdown={handleInsertPhotoMarkdown}
             onInsertGalleryMarkdown={handleInsertGalleryMarkdown}
-            onInsertPendingPlaceholder={handleInsertPendingPlaceholder}
             onOpenPasteUploadSettings={() => setShowPasteUploadSettings(true)}
             onUploadPending={() => setShowUploadSettings(true)}
             onRemovePhoto={handleRemovePhoto}
@@ -944,8 +947,9 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
             onOpenMenuPhoto={setOpenMenuPhotoId}
             onOpenMenuPending={setOpenMenuPendingId}
           />
-             </aside>
            ) : null}
+            </CollapsibleSidePane>
+          }
 
           token={token}
           currentStory={currentStory}
@@ -989,6 +993,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
           onPasteFiles={handlePasteFiles}
           onOpenMaterialLibrary={() => setMaterialLibrarySource(token ? 'cloud' : 'local-library')}
           onInsertPhotoMarkdown={handleInsertPhotoMarkdown}
+          onInsertPendingPlaceholder={handleInsertPendingPlaceholder}
           onInsertGalleryMarkdown={handleInsertGalleryMarkdown}
           onOpenPasteUploadSettings={() => setShowPasteUploadSettings(true)}
           onRemovePhoto={handleRemovePhoto}

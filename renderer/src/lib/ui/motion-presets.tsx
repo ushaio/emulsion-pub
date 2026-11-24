@@ -8,6 +8,7 @@
  */
 import { motion, useReducedMotion } from 'motion/react'
 import type { ComponentProps } from 'react'
+import { useCallback, useState } from 'react'
 
 /** 旧样式表用的同一条缓动：cubic-bezier(0.16, 1, 0.3, 1)。 */
 export const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const
@@ -72,6 +73,33 @@ type EnterProps = {
   initial: MotionDivProps['initial']
   animate: MotionDivProps['animate']
   transition: MotionDivProps['transition']
+}
+
+/**
+ * 量出一个按类名定宽的元素的渲染宽度（px），窗口/断点变化时同步更新。
+ *
+ * 折叠左栏与素材面板的宽度写在类名里（w-[340px] xl:w-[380px|390px]），抽屉动画要的却是
+ * 像素：把 340/390 在 JS 里再抄一份，断点一改两处就脱钩。所以直接量内层那个定宽元素，
+ * 动画只消费量到的数。`null` 表示尚未量到 —— 此时由调用方先按 CSS 宽度渲染，避免在首帧
+ * 写死 0。
+ *
+ * 用回调 ref（而不是 useRef + effect）：被 AnimatePresence 条件挂载的面板也能在挂上节点时
+ * 立刻量。React 19 的回调 ref 允许返回清理函数，节点卸载时顺带断开 observer。
+ */
+export function useMeasuredWidth<T extends HTMLElement>(): [
+  (node: T | null) => void | (() => void),
+  number | null,
+] {
+  const [width, setWidth] = useState<number | null>(null)
+  const ref = useCallback((node: T | null) => {
+    if (!node) return
+    const update = () => setWidth(node.getBoundingClientRect().width)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+  return [ref, width]
 }
 
 /**

@@ -76,6 +76,8 @@ interface StoryEditorViewProps {
   onPasteFiles: (files: File[]) => void
   onOpenMaterialLibrary: () => void
   onInsertPhotoMarkdown: (photo: PhotoDto) => void
+  /** 待传项拖进正文：插入占位卡，上传成功后原位替换为真实图片 */
+  onInsertPendingPlaceholder: (pending: PendingImage) => void
   onInsertGalleryMarkdown: (photoIds: string[]) => void
   onOpenPasteUploadSettings: () => void
   onRemovePhoto: (photoId: string) => void
@@ -144,6 +146,7 @@ export function StoryEditorView({
   onPasteFiles,
   onOpenMaterialLibrary,
   onInsertPhotoMarkdown,
+  onInsertPendingPlaceholder,
   onInsertGalleryMarkdown,
   onOpenPasteUploadSettings,
   onRemovePhoto,
@@ -169,6 +172,62 @@ export function StoryEditorView({
   const materialCount = currentStory.photos?.length || 0
   const language = usePreferences((state) => state.language)
   const editorReady = isMilkdownStoryReady(currentStory)
+
+  /**
+   * 素材面板拖进正文：面板瓦片 dragstart 写 `text/plain = "<photo|pending>:<id>"`，
+   * 这里在捕获阶段接住并交给父级的插入能力 —— 拖进来直接是一张图卡，而不是一串
+   * `photo:<id>` 文本。不加描边、不加提示，保持原生拖放的手感。
+   * 外部文件拖入与编辑器内部拖拽都不会让 `draggedItemType` 有值，因此直接放行。
+   */
+  const isMaterialDrag = draggedItemType !== null
+
+  const handleMaterialDragOver = (event: React.DragEvent) => {
+    if (!isMaterialDrag) return
+    // 必须 preventDefault，否则浏览器不接受这次 drop。
+    event.preventDefault()
+    if (readOnly || !editorReady) {
+      // 这里没有真能落地的编辑器：拦下来并明确禁用，别让 ProseMirror 画出会落空的横条。
+      event.stopPropagation()
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none'
+      return
+    }
+    // 编辑态**不** stopPropagation：让这次 dragover 继续传到 ProseMirror，
+    // 它才会画出落点横条（drop 仍在捕获阶段截走，正文不会变成文本）。
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+  }
+
+  const handleMaterialDrop = (event: React.DragEvent) => {
+    if (!isMaterialDrag) return
+    const raw = event.dataTransfer?.getData('text/plain') ?? ''
+    const sep = raw.indexOf(':')
+    const type = raw.slice(0, sep)
+    const id = raw.slice(sep + 1)
+    // 不是素材载荷：什么都不做，交给浏览器 / ProseMirror 的原链路。
+    if (sep < 0 || (type !== 'photo' && type !== 'pending') || !id) return
+    const point = { left: event.clientX, top: event.clientY }
+    // drop 阶段 dataTransfer 是只读（protected）模式，clearData 不生效 —— ProseMirror
+    // 照样读得到 text/plain，会把 `photo:<id>` 当文本插进正文（还会和插入的卡片拼在一起）。
+    // 所以这次 drop 必须截断，不能放行。
+    event.preventDefault()
+    event.stopPropagation()
+    // 但编辑器收不到 drop，落点横条就不会自己收回（它是 view.dom 的 drop / dragleave 监听
+    // 驱动的）。这里补一次 dragleave，让横条收起，不至于一直挂在页面上。
+    const editorDom = (event.currentTarget as HTMLElement | null)?.querySelector<HTMLElement>('.ProseMirror')
+    editorDom?.dispatchEvent(new DragEvent('dragleave', { bubbles: true }))
+    if (readOnly || !editorReady) return
+    // 插入排到本次事件之后：ProseMirror 的拖拽收尾先跑完，再按同一坐标定位插入，
+    // 这样图片才落在横条画出的位置上，而不是上一次光标处。
+    window.setTimeout(() => {
+      editorRef.current?.setSelectionAtPoint(point, { snap: 'block' })
+      if (type === 'photo') {
+        const photo = currentStory.photos?.find((item) => item.id === id)
+        if (photo) onInsertPhotoMarkdown(photo)
+        return
+      }
+      const pending = pendingImages.find((image) => image.id === id)
+      if (pending) onInsertPendingPlaceholder(pending)
+    }, 0)
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden">
@@ -247,7 +306,14 @@ export function StoryEditorView({
         t={t}
       >
 <div className="relative flex min-h-0 flex-1 gap-0 overflow-hidden">
-          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]', isImmersiveMode && 'shadow-none')}>
+          <div
+            className={cn(
+              'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]',
+              isImmersiveMode && 'shadow-none',
+            )}
+            onDragOverCapture={handleMaterialDragOver}
+            onDropCapture={handleMaterialDrop}
+          >
             <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
               {editorReady ? <NarrativeMilkdownEditor
                 contentVersion={`${editorSessionId}-${editorRevision ?? 0}`}

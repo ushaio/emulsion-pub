@@ -11,7 +11,6 @@ import {
   MoreVertical,
   HardDrive,
   Star,
-  ImagePlus,
   Trash2,
 } from 'lucide-react'
 import { resolveAssetUrl } from '@/lib/api/core'
@@ -29,7 +28,6 @@ export type { PendingImage }
 
 interface StoryPhotoPanelProps {
   disabled: boolean
-  isCollapsed: boolean
   isImmersiveMode: boolean
   currentStory: StoryDto | null
   editorContent: string
@@ -47,10 +45,7 @@ interface StoryPhotoPanelProps {
   t: (key: string) => string
   notify: (message: string, type?: 'success' | 'error' | 'info') => void
   onAddPhotos: () => void
-  onInsertPhotoMarkdown: (photo: PhotoDto) => void
   onInsertGalleryMarkdown: (photoIds: string[]) => void
-  /** 把待传项作为占位卡插入正文（上传成功后原位替换为真实图片） */
-  onInsertPendingPlaceholder: (pending: PendingImage) => void
   onRemovePhoto: (photoId: string) => void
   onRemovePendingImage: (id: string) => void
   onSetCover: (photoId: string) => void
@@ -114,7 +109,6 @@ function StoryPhotoPanelBoundary({
  */
 function StoryPhotoPanelImpl({
   disabled,
-  isCollapsed,
   isImmersiveMode,
   currentStory,
   editorContent,
@@ -132,8 +126,6 @@ function StoryPhotoPanelImpl({
   t,
   notify,
   onAddPhotos,
-  onInsertPhotoMarkdown,
-  onInsertPendingPlaceholder,
   onRemovePhoto,
   onRemovePendingImage,
   onSetCover,
@@ -257,10 +249,6 @@ function StoryPhotoPanelImpl({
     const nextPhoto = visiblePhotos[previewIndex + 1] ?? visiblePhotos[previewIndex - 1] ?? null
     setPreviewPhotoId(nextPhoto ? nextPhoto.id : null)
     onRemovePhoto(previewPhoto.id)
-  }
-
-  if (isCollapsed) {
-    return null
   }
 
   return (
@@ -457,18 +445,6 @@ function StoryPhotoPanelImpl({
                         <Button
                           onClick={(event) => {
                             event.stopPropagation()
-                            onInsertPhotoMarkdown(photo)
-                          }}
-                          variant="unstyled"
-                          size="none"
-                          className="rounded bg-black/60 p-1 text-white hover:text-amber-400"
-                          title={t('admin.insert_photo')}
-                        >
-                          <ImagePlus className="h-3 w-3" />
-                        </Button>
-                        <Button
-                          onClick={(event) => {
-                            event.stopPropagation()
                             if (isPhotoInserted(photo)) {
                               notify(t('story.material_in_use'), 'info')
                               return
@@ -637,20 +613,6 @@ function StoryPhotoPanelImpl({
                             <Star className="h-3 w-3" />
                           </Button>
                         ) : null}
-                        {/* 插入正文占位：待传项也能排进文章，上传成功后原位变成真图。
-                            与已上传照片的「插入照片」同位同形，学习成本为零。 */}
-                        <Button
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            onInsertPendingPlaceholder(pending)
-                          }}
-                          variant="unstyled"
-                          size="none"
-                          className="rounded bg-black/60 p-1 text-white hover:text-amber-400"
-                          title={t('admin.insert_photo')}
-                        >
-                          <ImagePlus className="h-3 w-3" />
-                        </Button>
                         <Button
                           onClick={(event) => {
                             event.stopPropagation()
