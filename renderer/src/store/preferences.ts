@@ -34,6 +34,14 @@ const GLASS_LEGACY_KEYS = [
 
 export type LibraryImageSearchScheme = 'semantic' | 'phash'
 
+/**
+ * 大图浏览（双击素材打开的那层黑面）占多大：
+ * - `window`：整个应用窗口（标题栏以下全部，改动前的行为）。
+ * - `browse-area`：只占浏览区域那一列 —— 左侧来源栏与右侧信息栏保持可见。
+ * 整个资源库共用一份，云端 / 本地 / 微信三处同吃。
+ */
+export type LibraryLightboxScope = 'window' | 'browse-area'
+
 interface AdminPreferences {
   photoColumns: number
   photoGridSize: number
@@ -57,6 +65,11 @@ interface AdminPreferences {
    * 描述框跟着这块区域一起变高，能显示更多行文字。
    */
   libraryDetailsFooterHeight: number
+  /**
+   * 大图浏览的占位范围：整个应用窗口，还是只占浏览区域那一列。
+   * 取值定义见 `LibraryLightboxScope`，设置入口在「资源库 › 个性化」。
+   */
+  libraryLightboxScope: LibraryLightboxScope
   language: 'zh' | 'en'
   theme: 'light' | 'dark' | 'system'
   /**
@@ -105,6 +118,7 @@ interface AdminPreferences {
   setLibraryShowTypeBadge: (show: boolean) => void
   setLibraryImageSearchScheme: (scheme: LibraryImageSearchScheme) => void
   setLibraryDetailsFooterHeight: (n: number) => void
+  setLibraryLightboxScope: (scope: LibraryLightboxScope) => void
   setLanguage: (lang: 'zh' | 'en') => void
   setTheme: (theme: 'light' | 'dark' | 'system') => void
   setNightPalette: (palette: NightPalette) => void
@@ -130,6 +144,8 @@ export const usePreferences = create<AdminPreferences>()(
       libraryImageSearchScheme: 'semantic',
       // 默认高度与拖动前的观感一致（单行描述 + 两行操作按钮）。
       libraryDetailsFooterHeight: 132,
+      // 默认大图浏览仍铺满整个应用窗口（改动前就是这样），「仅浏览区域」由用户显式选择。
+      libraryLightboxScope: 'window',
       // 默认语言跟随系统：只有中文系统给中文，其余一律英文（用户手动切换后以存档为准）。
       language: detectSystemLocale(),
       theme: 'system',
@@ -168,6 +184,7 @@ export const usePreferences = create<AdminPreferences>()(
       setLibraryShowTypeBadge: (libraryShowTypeBadge) => set({ libraryShowTypeBadge }),
       setLibraryImageSearchScheme: (libraryImageSearchScheme) => set({ libraryImageSearchScheme }),
       setLibraryDetailsFooterHeight: (libraryDetailsFooterHeight) => set({ libraryDetailsFooterHeight }),
+      setLibraryLightboxScope: (libraryLightboxScope) => set({ libraryLightboxScope }),
       setLanguage: (lang) => set({ language: lang }),
       setTheme: (theme) => set({ theme }),
       setNightPalette: (nightPalette) => set({ nightPalette }),

@@ -6,6 +6,9 @@ import {
 import { localLibraryApi } from '@/features/library/local/api'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { useInBrowseArea } from '@/components/ui/browse-area'
+import { lightboxBoundedZClass } from '@/lib/ui/overlay-layers'
+import { usePreferences } from '@/store/preferences'
 import { cn } from '@/lib/utils'
 import { formatTimecode, isAudioAsset, isVideoAsset } from '@/features/library/local/types'
 import type { LocalAsset, LocalAssetClip } from '@/features/library/local/types'
@@ -66,6 +69,11 @@ export function MediaPlayerFrame({
   const timelineRef = useRef<HTMLDivElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const draggingTimelineRef = useRef(false)
+
+  // 与大图预览同一份设置：收进浏览区，还是铺满整个应用窗口（见 PhotoPreviewFrame）。
+  const inBrowseArea = useInBrowseArea()
+  const lightboxScope = usePreferences((state) => state.libraryLightboxScope)
+  const bounded = lightboxScope === 'browse-area' && inBrowseArea
 
   const [durationMs, setDurationMs] = useState(target.durationMs ?? 0)
   const [currentTimeMs, setCurrentTimeMs] = useState(0)
@@ -499,7 +507,13 @@ export function MediaPlayerFrame({
   return (
     // 与大图预览（PhotoPreviewFrame）同一个理由：满视口的底不能用带透明度的黑，
     // 否则整窗每帧都要和背后 Acrylic 桌面重新合成，掉一帧就是一整片闪。
-    <div className="fixed inset-x-0 bottom-0 top-9 z-[70] flex flex-col bg-black text-white" role="dialog" aria-modal="true" aria-label={title}>
+    // 收进浏览区时改 `absolute inset-0`：这一层就渲染在浏览区那一列（`<main class="relative">`）里。
+    <div
+      className={`${bounded ? `absolute inset-0 ${lightboxBoundedZClass}` : 'fixed inset-x-0 bottom-0 top-9 z-[70]'} flex flex-col bg-black text-white`}
+      role="dialog"
+      aria-modal={bounded ? undefined : true}
+      aria-label={title}
+    >
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4">
         <div className="flex min-w-0 items-center gap-2.5">
           {isAudio ? <Music size={16} className="shrink-0 text-white/60" /> : <Film size={16} className="shrink-0 text-white/60" />}

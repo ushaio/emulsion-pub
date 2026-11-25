@@ -80,6 +80,8 @@ function DialogContent({
   showCloseButton = true,
   layerZ,
   style,
+  portal = true,
+  overlayClassName,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
@@ -89,6 +91,14 @@ function DialogContent({
    * 见 lib/ui/overlay-layers.ts 的「嵌套浮层的层级接力」。
    */
   layerZ?: number | null
+  /**
+   * 是否挂 Portal。默认挂到 body；传 false 时弹窗留在调用方的 React 树里，
+   * 于是 `absolute` 一类的定位按最近的定位祖先算 —— 浏览区里那些「只盖住内容列」
+   * 的满块面板需要它（见 features/library 的裁剪 / AI 改图）。
+   */
+  portal?: boolean
+  /** 遮罩额外的类名，用来在非 Portal 模式下把遮罩也收进同一个定位祖先。 */
+  overlayClassName?: string
 }) {
   const enclosingZ = useEnclosingOverlayZ()
   const contentZ = resolveOverlayZ(layerZ, enclosingZ)
@@ -98,9 +108,9 @@ function DialogContent({
   // 的 computed z-index 复制到 data-radix-popper-content-wrapper 上，内联最稳。
   const scrimZ = layerZ === undefined && contentZ !== null ? contentZ - 1 : null
 
-  return (
-    <DialogPortal>
-      <DialogOverlay style={scrimZ === null ? undefined : { zIndex: scrimZ }} />
+  const content = (
+    <>
+      <DialogOverlay className={overlayClassName} style={scrimZ === null ? undefined : { zIndex: scrimZ }} />
       <DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
@@ -139,8 +149,10 @@ function DialogContent({
           </DialogPrimitive.Close>
         )}
       </DialogPrimitive.Content>
-    </DialogPortal>
+    </>
   )
+
+  return portal ? <DialogPortal>{content}</DialogPortal> : content
 }
 
 function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {

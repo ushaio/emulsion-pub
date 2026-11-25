@@ -1,10 +1,12 @@
 import { ContextMenuItem } from '@/components/ui/ContextMenu'
+import type { ReactNode } from 'react'
 import { Copy, FileText, FolderSearch2, Info } from 'lucide-react'
 import { PhotoPreviewFrame } from '@/components/admin/PhotoPreviewFrame'
 import { isPhotoAsset, isPlayableAsset, isEditableImageAsset } from '@/features/library/local/types'
 import type { LocalAsset, LocalAssetClip } from '@/features/library/local/types'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
 import { MediaPlayerFrame } from './MediaPlayerFrame'
+import { parentFolderPath } from './workbench-shared'
 
 interface Props {
   asset: LocalAsset
@@ -22,7 +24,7 @@ interface Props {
   onEdit?: (asset: LocalAsset) => void
   /** Opens the AI repaint panel (same format gate as the editor). */
   onRepaint?: (asset: LocalAsset) => void
-  /** Suppressed while the editor is stacked on top, so Escape does not close both. */
+  /** Suppressed while the crop view is active, so Escape does not close both. */
   keysEnabled?: boolean
   /** Del 键触发删除确认弹窗。 */
   onDelete?: (asset: LocalAsset) => void
@@ -30,6 +32,8 @@ interface Props {
   onClipboard?: (asset: LocalAsset) => void
   onProperties?: (asset: LocalAsset) => void
   onOpenInFileManager?: (asset: LocalAsset) => void
+  /** 同一外壳里的另一个视图（裁剪）：给了就取代预览的顶栏与正文。 */
+  overlay?: ReactNode
 }
 
 function formatBytes(value: number) {
@@ -39,7 +43,7 @@ function formatBytes(value: number) {
   return `${(value / 1024 ** 3).toFixed(2)} GB`
 }
 
-export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrevious, onNext, hasPrevious = false, hasNext = false, initialClip = null, onClipsChanged, onEdit, onRepaint, keysEnabled = true, onDelete, onClipboard, onProperties, onOpenInFileManager }: Props) {
+export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrevious, onNext, hasPrevious = false, hasNext = false, initialClip = null, onClipsChanged, onEdit, onRepaint, keysEnabled = true, onDelete, onClipboard, onProperties, onOpenInFileManager, overlay }: Props) {
   const isPhoto = isPhotoAsset(asset)
 
   const contextMenu = onClipboard || onProperties || onOpenInFileManager ? (
@@ -86,7 +90,7 @@ export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrev
   // remount 重置状态。视频播放器仍挂 key —— 那里要的是 <video> 元素彻底换掉。
   return <PhotoPreviewFrame
     title={asset.displayTitle || asset.fileName}
-    subtitle={asset.relativePath}
+    subtitle={parentFolderPath(asset.relativePath) || undefined}
     originalSrc={isPhoto ? (isRaw ? asset.previewUrl : asset.originalUrl) : undefined}
     originalOrientation={originalOrientation}
     previewSrc={isPhoto && !isRaw && (asset.previewStatus === 'ready' || asset.mimeType === 'image/gif') ? asset.previewUrl : undefined}
@@ -99,11 +103,12 @@ export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrev
     keysEnabled={keysEnabled}
     preferOriginal
     contextMenu={contextMenu}
+    overlay={overlay}
     onDelete={onDelete ? () => onDelete(asset) : undefined}
     onPrevious={onPrevious}
     onNext={onNext}
     hasPrevious={hasPrevious}
     hasNext={hasNext}
-    fallback={!isPhoto ? <div className="flex max-w-md flex-col items-center gap-3 text-center text-white/70"><FileText size={54} strokeWidth={1.2} className="opacity-80" /><div className="text-sm font-medium uppercase tracking-widest">{asset.format}</div><div className="break-all text-xs text-white/50">{asset.displayTitle || asset.fileName}</div><div className="text-xs text-white/50">{formatBytes(asset.byteSize)}</div></div> : previewPending ? <div className="text-sm text-white/60">{copy.generatingPreview}</div> : undefined}
+    fallback={!isPhoto ? <div className="flex max-w-md flex-col items-center gap-3 text-center text-muted-foreground"><FileText size={54} strokeWidth={1.2} className="opacity-80" /><div className="text-sm font-medium uppercase tracking-widest">{asset.format}</div><div className="break-all text-xs text-muted-foreground">{asset.displayTitle || asset.fileName}</div><div className="text-xs text-muted-foreground">{formatBytes(asset.byteSize)}</div></div> : previewPending ? <div className="text-sm text-muted-foreground">{copy.generatingPreview}</div> : undefined}
   />
 }

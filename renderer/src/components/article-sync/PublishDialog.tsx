@@ -21,6 +21,7 @@ import {
 } from '@/lib/article-sync/index'
 import { useArticleSync } from '@/store/article-sync'
 import { SyncDrawer } from './SyncDrawer'
+import { PublishMountSection } from './PublishMountSection'
 
 type VisibilityMap = Partial<Record<RemoteTarget, Visibility>>
 
@@ -418,6 +419,10 @@ export function PublishDialog({
               {t('admin.articleSync.pending_uploads_hint').replace('{count}', String(pendingCount))}
             </p>
           ) : null}
+
+          {/* 发布目标与「发到哪些社媒账号」是两件事：上面选发到站点 / 官网，
+              这里选这篇同时挂到哪些平台账号下（可多选，只记意图，发布在发布助手）。 */}
+          <PublishMountSection draftKey={draftKey} disabled={busy} t={t} />
 
           {publishProgress ? (
             <p className="font-mono text-label-sm text-muted-foreground">

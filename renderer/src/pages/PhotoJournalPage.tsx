@@ -27,7 +27,6 @@ import { DraftListView, type LocalStoryDraft } from '@/pages/admin-logs/drafts/D
 import { EditorEmptyState } from '@/pages/admin-logs/shared/EditorEmptyState'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { useDataRevision } from '@/hooks/useDataRevision'
@@ -53,16 +52,13 @@ import {
   type RemoteTarget,
 } from '@/lib/article-sync/index'
 import {
-  BookText,
   BookOpen,
   FileArchive,
   Kanban,
   Plus,
-  ChevronDown,
   Send,
 } from 'lucide-react'
 import { BoardTab, type BoardDraftOption } from '@/pages/admin-logs/board/BoardTab'
-import { PlatformMountDialog } from '@/components/platform-mount/PlatformMountDialog'
 
 type JournalSubTab = 'blog' | 'stories' | 'drafts' | 'board'
 
@@ -85,14 +81,15 @@ function JournalSubTabNav({
   activeSubTab: JournalSubTab
   onTabClick: (tab: JournalSubTab) => void
   totalDrafts: number
-  /** 未连接站点时叙事/博客列表（云端内容）不可用，仅保留本地与看板 */
+  /** 未连接站点时叙事列表（云端内容）不可用，仅保留本地与看板 */
   connected: boolean
   t: (key: string) => string
 }) {
+  // 博客页签暂时收起：博客编辑器仍在（本地草稿里已有的博客文章照样能打开），
+  // 只是不再从这里进入远端博客列表。
   const remoteOptions = connected
     ? [
       { value: 'stories' as const, icon: BookOpen, label: t('nav.story'), title: t('admin.double_click_refresh') },
-      { value: 'blog' as const, icon: BookText, label: t('admin.blog'), title: t('admin.double_click_refresh') },
     ]
     : []
   return (
@@ -168,7 +165,6 @@ function PhotoJournalContent() {
   // 发布弹窗：显式目标 + 可见性（R6）。
   const [publishKey, setPublishKey] = useState<string | null>(null)
   // 公众号发布弹窗（P1-a：应用内登录 + 发到草稿箱）。
-  const [wechatDialogOpen, setWechatDialogOpen] = useState(false)
   // 冲突处理：有冲突就直接摊开「云端 vs 本地」的渲染差异，中间不再套一层列表面板，
   // 裁决按钮全部在 diff 底部那一栏。允许点 X 关掉（顶部仍留指示），新增冲突会重新弹出
   // （显示数 > 已忽略数）。
@@ -868,31 +864,17 @@ function PhotoJournalContent() {
           actions={
             // 本地优先（R4）：新建入口恒定可用，且一律落到「本地」页签的编辑器。
             <div className="flex items-center gap-2">
-              {/* 发布矩阵（P1-a）：三平台账号状态 + 文章 × 平台发布。 */}
-              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setWechatDialogOpen(true)}>
+              {/* 发布助手是真正执行发布的地方；挂载到哪个账号已经细化到每篇文章的
+                  右键菜单里（见 DraftListView 的「挂载到平台」）。 */}
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => navigate('/accounts?tab=publish')}>
                 <Send />
-                <span>发布矩阵</span>
+                <span>前往发布助手</span>
               </Button>
-              {/* 新建：一枚主按钮展开下拉，选叙事 / 博客，替代原来并排的两枚实心按钮。 */}
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="default" size="sm" className="gap-1.5" aria-label={t('admin.articleSync.new_article')}>
-                    <Plus />
-                    <span>{t('admin.articleSync.new_article')}</span>
-                    <ChevronDown className="opacity-70" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-40">
-                  <DropdownMenuItem onSelect={() => handleCreateArticle('stories')}>
-                    <BookOpen />
-                    {t('ui.create_story')}
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => handleCreateArticle('blog')}>
-                    <BookText />
-                    {t('ui.create_blog')}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              {/* 新建：博客入口收起后只剩叙事一种，下拉就没有意义了，直接一枚按钮。 */}
+              <Button variant="default" size="sm" className="gap-1.5" onClick={() => handleCreateArticle('stories')}>
+                <Plus />
+                <span>{t('ui.create_story')}</span>
+              </Button>
             </div>
           }
         >
@@ -1044,13 +1026,6 @@ function PhotoJournalContent() {
         onConflict={handlePublishConflict}
         onOpenConnect={openConnectDialog}
         t={t}
-      />
-
-      {/* 挂载到平台：这里只决定「这篇发到哪个账号」，真正发布在「发布助手」页。 */}
-      <PlatformMountDialog
-        open={wechatDialogOpen}
-        onOpenChange={setWechatDialogOpen}
-        drafts={boardDrafts}
       />
 
       {/* 冲突处理：直接摊开「云端 vs 本地」的渲染差异，裁决按钮就在弹窗底部（不再有列表面板）。 */}

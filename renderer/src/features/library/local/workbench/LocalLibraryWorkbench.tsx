@@ -57,7 +57,7 @@ import { AI_PROMPT_ESSAY_INTERVIEW, AI_PROMPT_ESSAY_ONE_CLICK, interpolateAiProm
 import { DeleteAssetsDialog } from '@/features/library/local/dialogs/DeleteAssetsDialog'
 import { LocalAssetRepaint } from './LocalAssetRepaint'
 import { LocalLibraryPreview } from './LocalLibraryPreview'
-import { LocalImageEditor } from './LocalImageEditor'
+import { LocalImageCropView } from './LocalImageCropView'
 import { LocalLibraryGuide, LOCAL_LIBRARY_GUIDE_SEEN_KEY } from '@/features/library/local/entry/LocalLibraryGuide'
 import { MoveFolderDialog } from '@/features/library/local/dialogs/MoveFolderDialog'
 import { AssetFileOperationDialog } from '@/features/library/local/dialogs/AssetFileOperationDialog'
@@ -368,8 +368,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     // `query` 每点一次入口就换一次身份，白跑一轮查询（已经在「所有资源」里再点一次也会重拉）。
     if (collectionIds.length > 0) setCollectionIds([])
     // 「在画廊中查看照片」留下的 personId 是人物流程的临时条件：不撤掉的话，接着点「收藏」
-    // 查的就是「这个人的收藏」，几乎必然是空的，看起来像点了没反应。
-    if (filters.personId) setFilters({ ...filters, personId: undefined })
+    // 查的就是「这个人的收藏」，几乎必然是空的，看起来像点了没反应。personUnnamed 是同一类条件的
+    // 另一形态（「所有待命名的人」），一起撤。
+    if (filters.personId || filters.personUnnamed) setFilters({ ...filters, personId: undefined, personUnnamed: undefined })
   }
 
   /**
@@ -2355,6 +2356,16 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const previewNext = useCallback(() => {
     if (previewNeighbors.next) setPreviewAsset(previewNeighbors.next)
   }, [previewNeighbors.next, setPreviewAsset])
+  // 当前图一上屏就把左右两张的 src 也读进内存：大图里按方向键翻页时，下一张
+  // 已经在缓存里解码过，切过去是即时的，不会看到一次等图的过程。
+  useEffect(() => {
+    if (!previewAsset) return
+    for (const neighbor of [previewNeighbors.previous, previewNeighbors.next]) {
+      if (!neighbor) continue
+      const image = new Image()
+      image.src = neighbor.originalUrl
+    }
+  }, [previewAsset, previewNeighbors.previous, previewNeighbors.next])
   const currentPathRootSegments = useMemo(
     () => snapshot.rootPath.split(/[\\/]+/).filter(Boolean).map((segment, index) => index === 0 ? segment.replace(/:$/, '') : segment),
     [snapshot.rootPath],
@@ -2663,7 +2674,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             </div>
           </div>
         </aside>
-        <main data-local-library-import-folder={canImportIntoCurrentView ? folder : undefined} data-file-drop-target={canImportIntoCurrentView ? 'drop' : undefined} className="relative col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">
+        <main data-library-browse-region="" data-local-library-import-folder={canImportIntoCurrentView ? folder : undefined} data-file-drop-target={canImportIntoCurrentView ? 'drop' : undefined} className="relative col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">
           <LibraryToolbar data-local-library-guide="toolbar">
             <LibraryTagSearchInput
               value={search}
@@ -2817,6 +2828,23 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
               <NearDuplicatePanel onClose={() => setNearDupOpen(false)} />
             </div>
           )}
+          {/* 大图 / 播放器预览渲染在浏览区这一列里：设置选「仅浏览区域」时它按
+              `absolute inset-0` 铺满这一块，左右两栏仍看得见（见 LocalLibraryPreview）。 */}
+          {previewAsset && <LocalLibraryPreview asset={previewAsset} copy={copy} onClose={() => { setPreviewAsset(null); setPreviewClip(null) }} onOpenSystem={openSystem}
+            onClipboard={(asset) => void copyAssetToClipboard(asset)}
+            onProperties={(asset) => { selectAsset(asset); setPreviewAsset(null); setPreviewClip(null) }}
+            onOpenInFileManager={(asset) => void openAssetInFileManager(asset)}
+            hasPrevious={Boolean(previewNeighbors.previous)} hasNext={Boolean(previewNeighbors.next)}
+            onEdit={setEditAsset} keysEnabled={!editAsset && !repaintAsset && !deleteAsset}
+            onRepaint={setRepaintAsset}
+            onDelete={(asset) => { selectAsset(asset); setDeleteAsset(asset) }}
+            initialClip={previewClip ? { startMs: previewClip.startMs, endMs: previewClip.endMs, title: previewClip.title } : null}
+            onPrevious={() => { setPreviewClip(null); if (previewNeighbors.previous) setPreviewAsset(previewNeighbors.previous) }} onNext={() => { setPreviewClip(null); void previewNext() }}
+            /* 裁剪是同一块外壳里的另一个视图：不叠新浮层，切过去外壳不动。 */
+            overlay={editAsset ? <LocalImageCropView key={editAsset.id} asset={editAsset} copy={copy} onClose={() => setEditAsset(null)} onSaved={finishImageEdit} /> : undefined} />}
+          {/* AI 改图与大图预览同一层级、同一个定位祖先：占位范围跟着「大图浏览」
+              那条设置走，收进模式下面板只盖住这一列，不会突然铺满整个应用窗口。 */}
+          {repaintAsset && <LocalAssetRepaint key={repaintAsset.id} asset={repaintAsset} copy={copy} t={t} onClose={() => setRepaintAsset(null)} onDerived={finishRepaint} />}
         </main>
 
         <div className="col-start-3 row-start-2 min-h-0 overflow-hidden">
@@ -2847,18 +2875,6 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       </div>
 
       {dropTargetFolder !== null && <div className="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed bg-background/90 backdrop-blur" style={{ borderColor: 'var(--primary)' }}><div className="text-center"><Upload size={30} className="mx-auto mb-3" style={{ color: 'var(--primary)' }} /><p className="text-sm font-medium">{copy.drop}</p><p className="mt-1 text-xs" style={{ color: 'var(--muted-foreground)' }}>{dropTargetFolder || copy.root}</p></div></div>}
-      {previewAsset && <LocalLibraryPreview asset={previewAsset} copy={copy} onClose={() => { setPreviewAsset(null); setPreviewClip(null) }} onOpenSystem={openSystem}
-        onClipboard={(asset) => void copyAssetToClipboard(asset)}
-        onProperties={(asset) => { selectAsset(asset); setPreviewAsset(null); setPreviewClip(null) }}
-        onOpenInFileManager={(asset) => void openAssetInFileManager(asset)}
-        hasPrevious={Boolean(previewNeighbors.previous)} hasNext={Boolean(previewNeighbors.next)}
-        onEdit={setEditAsset} keysEnabled={!editAsset && !repaintAsset && !deleteAsset}
-        onRepaint={setRepaintAsset}
-        onDelete={(asset) => { selectAsset(asset); setDeleteAsset(asset) }}
-        initialClip={previewClip ? { startMs: previewClip.startMs, endMs: previewClip.endMs, title: previewClip.title } : null}
-        onPrevious={() => { setPreviewClip(null); if (previewNeighbors.previous) setPreviewAsset(previewNeighbors.previous) }} onNext={() => { setPreviewClip(null); void previewNext() }} />}
-      {editAsset && <LocalImageEditor key={editAsset.id} asset={editAsset} copy={copy} onClose={() => setEditAsset(null)} onSaved={finishImageEdit} />}
-      {repaintAsset && <LocalAssetRepaint key={repaintAsset.id} asset={repaintAsset} copy={copy} t={t} onClose={() => setRepaintAsset(null)} onDerived={finishRepaint} />}
       {organizationEditor && <OrganizationEditorDialog target={organizationEditor} groups={collectionGroups} copy={copy} busy={organizationBusy} onClose={() => setOrganizationEditor(null)} onSubmit={(value) => void saveOrganization(value)} />}
       {organizationDelete && <DeleteOrganizationDialog copy={copy} busy={organizationBusy} title={organizationDelete.kind === 'tag' ? copy.deleteTagTitle : organizationDelete.kind === 'collection' ? copy.deleteCollectionTitle : copy.deleteCollectionGroupTitle} body={organizationDelete.kind === 'tag' ? copy.deleteTagBody : organizationDelete.kind === 'collection' ? copy.deleteCollectionBody : organizationDelete.nonEmpty ? copy.deleteCollectionGroupBody : copy.deleteEmptyCollectionGroupBody} dangerousLabel={organizationDelete.kind === 'group' && organizationDelete.nonEmpty ? copy.deleteGroupContents : copy.confirmPermanent} onClose={() => setOrganizationDelete(null)} onConfirm={() => void deleteOrganization(Boolean(organizationDelete.nonEmpty))} />}
       {pendingCollectionDrop && <AddToCollectionConfirmDialog assetCount={pendingCollectionDrop.assetIds.length} collectionName={collections.find((item) => item.id === pendingCollectionDrop.collectionId)?.name ?? ''} copy={copy} busy={organizationBusy} onConfirm={() => void confirmCollectionDrop()} onClose={() => { if (!organizationBusy) setPendingCollectionDrop(null) }} />}

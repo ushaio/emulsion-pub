@@ -823,6 +823,12 @@ export class AssetQuery {
      * the user moved out of the group (the tombstone rows) do not count.
      */
     "personId"?: string;
+
+    /**
+     * PersonUnnamed 取所有「还没起名」的分组，是 PersonID 的并按：这些分组在人物视图里
+     * 各自待命名，在筛选面板里是同一个「待命名」。两者同时给时按「并且」收窄，界面上互斥。
+     */
+    "personUnnamed"?: boolean;
     "ratingMin"?: number | null;
     "ratingMax"?: number | null;
     "colorLabels"?: string[];

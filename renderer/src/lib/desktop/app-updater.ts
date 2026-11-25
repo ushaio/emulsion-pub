@@ -51,7 +51,41 @@ function installMode(value: string): UpdateAsset['installMode'] {
 
 export async function checkForUpdates(currentVersion: string, force = false): Promise<UpdateInfo> {
   const info = requireWailsResult(await appApi().CheckForUpdates(currentVersion, force), 'CheckForUpdates')
-  return { ...info, asset: info.asset ? { ...info.asset, installMode: installMode(info.asset.installMode) } : undefined }
+  // 兜底：更新与否最终以「远端版本 > 本机版本」为准。后端也会比一次，但它手里的
+  // currentVersion 可能来自旧构建的元数据（历史上出现过安装包 0.9.7、后端仍自报
+  // 0.9.3 的情况），那样会把 0.9.6 当成新版本推给用户。前端手里这个 version 是
+  // 编译时打进界面的版本，和安装包同源，所以再拦一道：远端不比自己新就不提示。
+  const newer = compareVersions(info.latestVersion, currentVersion) > 0
+  return {
+    ...info,
+    asset: info.asset ? { ...info.asset, installMode: installMode(info.asset.installMode) } : undefined,
+    updateAvailable: info.updateAvailable && newer,
+  }
+}
+
+/** 解析 `v0.9.7` / `0.9.7-beta.1` / `0.9.7.1`；解析不了返回 null。 */
+function parseVersion(value: string): { parts: number[]; prerelease: string } | null {
+  const normalized = String(value || '').trim().replace(/^v/, '')
+  const core = normalized.split('-')[0]
+  const parts = core.split('.').map(Number)
+  if (parts.length < 3 || parts.length > 4 || parts.some((n) => !Number.isInteger(n) || n < 0)) return null
+  while (parts.length < 4) parts.push(0)
+  return { parts, prerelease: normalized.split('-').slice(1).join('-') }
+}
+
+/** 与 Go 侧 compareVersions 同语义：左大返回 1，右大返回 -1，相等 0；解析失败按相等处理。 */
+function compareVersions(left: string, right: string): number {
+  const a = parseVersion(left)
+  const b = parseVersion(right)
+  if (!a || !b) return 0
+  for (let i = 0; i < 4; i += 1) {
+    if (a.parts[i] < b.parts[i]) return -1
+    if (a.parts[i] > b.parts[i]) return 1
+  }
+  if (a.prerelease === b.prerelease) return 0
+  if (!a.prerelease) return 1
+  if (!b.prerelease) return -1
+  return a.prerelease < b.prerelease ? -1 : 1
 }
 
 export async function isDevelopmentBuild() {

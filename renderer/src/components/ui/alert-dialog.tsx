@@ -52,6 +52,7 @@ function AlertDialogOverlay({
 
 function AlertDialogContent({
   className,
+  overlayClassName,
   size = "default",
   layerZ,
   style,
@@ -59,6 +60,12 @@ function AlertDialogContent({
   ...props
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
+  /**
+   * 遮罩额外的类名。与 DialogContent 的同名参数一致：需要连遮罩一起抬到顶层时
+   * （例如退出确认要压过系统设置弹窗），content 与 overlay 得同时写 z 类 ——
+   * 只抬 content 会出现「弹窗在上面、遮罩还在底下」的分层。
+   */
+  overlayClassName?: string
   /**
    * 本对话框的数值层级。给了之后，内部再打开的浮层会比它高一档；传 null 表示退出
    * 这套接力、以 className 里的 z 为准。见 lib/ui/overlay-layers.ts。
@@ -71,7 +78,10 @@ function AlertDialogContent({
 
   return (
     <AlertDialogPortal>
-      <AlertDialogOverlay style={scrimZ === null ? undefined : { zIndex: scrimZ }} />
+      <AlertDialogOverlay
+        className={overlayClassName}
+        style={scrimZ === null ? undefined : { zIndex: scrimZ }}
+      />
       <AlertDialogPrimitive.Content
         data-slot="alert-dialog-content"
         data-size={size}

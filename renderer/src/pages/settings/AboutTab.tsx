@@ -265,8 +265,10 @@ export function AboutTab() {
         </p>
         <p className="mt-3 text-[11.5px] text-muted-foreground">
           <span className="font-mono">v{version}</span>
-          {/* 渠道只在开发构建时才有信息量：正式版恒为「正式发行版」，写出来等于没说。 */}
-          {developmentBuild && <span> · 开发构建</span>}
+          {/* 渠道标记只在 dev 运行时出现：正式包一律不显示。判据用前端编译期的
+              import.meta.env.DEV（Vite dev server 为 true，打包后的 dist 恒为 false），
+              不再跟着后端 IsDevBuild 走——后端构建标记一旦配错，就会把这个词泄漏给用户。 */}
+          {import.meta.env.DEV && <span> · 开发构建</span>}
         </p>
       </header>
 

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
-import { Check, Crop as CropIcon, FlipHorizontal, FlipVertical, Loader2, Redo2, RotateCcw, RotateCw, Undo2, X } from 'lucide-react'
+import { Check, ChevronDown, Crop as CropIcon, FlipHorizontal, FlipVertical, Loader2, Redo2, RotateCcw, RotateCw, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { localLibraryApi, parseLocalLibraryError } from '@/features/library/local/api'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
@@ -100,8 +100,11 @@ const ROTATE_CURSOR_LEFT = rotateCursorUrl(true)
  * Aspect presets. The value is a pixel ratio; normalized crop rectangles derive
  * their own ratio from it because the two axes are normalized independently.
  * The label is derived from the key (`65-24` → `65:24`); `note` is a copy key
- * for the parenthetical hint shown after the ratio, because raw numbers like
- * 2.35:1 or 65:24 mean nothing to most people.
+ * for the hint shown after the ratio, because raw numbers like 2.35:1 or 65:24
+ * mean nothing to most people.
+ *
+ * 带 note 的三个是宽银幕 / 宽幅，日常裁图几乎用不到，全画出来会把工具条挤成两行：
+ * 工具条只放 `COMMON_ASPECTS`，这三个收进紧跟在 9:16 后面的「更多」下拉。
  */
 const ASPECT_PRESETS: Array<{ key: string; value: number | null; note: 'theater' | 'cinema' | 'xpan' | null }> = [
   { key: 'free', value: null, note: null },
@@ -114,6 +117,9 @@ const ASPECT_PRESETS: Array<{ key: string; value: number | null; note: 'theater'
   { key: '2.35-1', value: 2.35, note: 'cinema' },
   { key: '65-24', value: 65 / 24, note: 'xpan' },
 ]
+
+const COMMON_ASPECTS = ASPECT_PRESETS.filter((preset) => preset.note === null)
+const WIDESCREEN_ASPECTS = ASPECT_PRESETS.filter((preset) => preset.note !== null)
 
 const HANDLES: Array<{ key: string; left: string; top: string; cursor: string }> = [
   { key: 'nw', left: '0%', top: '0%', cursor: 'nwse-resize' },
@@ -186,7 +192,10 @@ function percent(value: number) {
 }
 
 /**
- * Full-screen image editor for library photos. The canvas redraws the image with
+ * 大图浏览外壳里的「裁剪」视图（不是独立浮层）：占位范围、底色与层级都由
+ * `PhotoPreviewFrame` 提供，这里只填它的工作区，所以切进切出不重建外壳、不跳变。
+ *
+ * The canvas redraws the image with
  * the pending rotation, free angle and flips baked in at display resolution, and
  * the crop rectangle is expressed as fractions of that same post-transform
  * frame, which is exactly the coordinate space the backend expects — so the
@@ -198,7 +207,8 @@ function percent(value: number) {
  * opens up are cut away rather than left empty — the same thing the backend
  * does, which is what keeps the preview and the saved file identical.
  */
-export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
+export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
+  const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -230,6 +240,12 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
   const [drag, setDrag] = useState<DragState | null>(null)
   /** Which side of the pivot the pointer is on; the rotate cursor mirrors with it. */
   const [cursorOnLeft, setCursorOnLeft] = useState(false)
+
+  // 切进裁剪视图后把焦点交给这块工作区：原来那层 Dialog 负责焦点，现在只剩同一块外壳，
+  // 不接管的话焦点会落到 body，Esc / Ctrl+Z 都还得先点一下才生效。
+  useEffect(() => {
+    rootRef.current?.focus({ preventScroll: true })
+  }, [])
 
   // 撤销/重做历史：index 始终指向「当前状态」所在的快照，每次实际发生变更后
   // 把新状态压栈（与栈顶相同则去重），撤销 = 应用 index-1，重做 = 应用 index+1。
@@ -373,7 +389,12 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
   // which changes what a pixel ratio means in normalized space. Re-clamping here
   // keeps a locked ratio honest instead of letting it drift on every turn, and
   // the constraint keeps the crop inside the footprint the rotation leaves.
+  //
+  // 旋转手势进行中不在这里动手：手势里每一步都按「起始裁剪框」重新约束（见 onMove），
+  // 这个 effect 若同时按当前裁剪框再拟一遍，一帧里就有两个写入者互相覆盖 —— 裁剪框
+  // 连同里面的九宫格就会来回跳。松手时 drag 变回 null，这里再收一次尾即可。
   useEffect(() => {
+    if (drag?.mode === 'rotate') return
     if (display.width <= 0 || display.height <= 0) return
     const ratio = aspect ? normalizedRatio(aspect, display.width, display.height) : null
     setCrop((current) => {
@@ -388,7 +409,7 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
       const fitted = ratio ? fitInsideBounds(current, ratio, minimums.width, minimums.height) : current
       return constrainedCrop(fitted, freeTurn, aspect)
     })
-  }, [aspect, display.width, display.height, minimums.width, minimums.height, freeTurn, rotation, angle, flipH, flipV, frameWidth, frameHeight])
+  }, [aspect, display.width, display.height, minimums.width, minimums.height, freeTurn, rotation, angle, flipH, flipV, frameWidth, frameHeight, drag])
 
   useEffect(() => {
     if (!drag) return
@@ -443,7 +464,14 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
   useEffect(() => {
     if (saveDialogOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
-      // Esc 关闭由 Dialog 承担，这里只留撤销/重做。
+      // Esc 直接回大图浏览（同一块外壳里的视图切换，不是关掉整个浮层）；
+      // 保存中不放行，避免请求飞出去之后面板先消失。
+      if (event.key === 'Escape' && !saving && !drag) {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+        return
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey || drag || saving) return
       const key = event.key.toLowerCase()
       if (key === 'z' && !event.shiftKey) {
@@ -579,89 +607,129 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
     }
   }
 
+  // 工具条上「更多」下拉触发器要显示的宽银幕档位（没选中任何宽银幕档时为 undefined）。
+  const activeWidescreen = WIDESCREEN_ASPECTS.find((preset) => preset.value === aspect)
+
+  // 旋转 / 翻转是最高频的四个动作，图标本身已经约定俗成，文字标签只会把这一组
+  // 撑成一排字块；只留图标（悬停与读屏都还有 label）。
   const toolButton = (label: string, icon: React.ReactNode, onClick: () => void, active = false) => (
     // 编辑器是固定黑底：ghost 的 hover 前景色是主题色（浅色主题下接近黑），
     // 这里统一覆盖回白色，保持原来的深色工具条观感。
-    <Button type="button" variant="ghost" size="sm" onClick={onClick} disabled={saving || loadFailed}
-      aria-pressed={active} title={label}
-      className={cn('gap-1.5 px-2.5 text-[11px] hover:bg-white/10',
-        active ? 'text-emerald-300 hover:text-emerald-300' : 'text-white/75 hover:text-white')}>
+    <Button type="button" variant="ghost" size="icon-xs" onClick={onClick} disabled={saving || loadFailed}
+      aria-pressed={active} aria-label={label} title={label}
+      className={cn('hover:bg-foreground/10',
+        active ? 'text-emerald-600 hover:text-emerald-600 dark:text-emerald-400 dark:hover:text-emerald-400' : 'text-foreground hover:text-foreground')}>
       {icon}
-      <span className="hidden sm:inline">{label}</span>
     </Button>
   )
 
   return (
-    /* 满视口编辑器：遮罩、Esc 与焦点约束交给 Dialog，z-index 按约定放在最后一段。 */
-    <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent
-        showCloseButton={false}
-        aria-describedby={undefined}
-        onEscapeKeyDown={(event) => { if (saveDialogOpen || saving) event.preventDefault() }}
-        className="fixed inset-x-0 bottom-0 top-9 z-[75] flex h-auto max-h-none w-full sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-none bg-black p-0 text-white ring-0 outline-none data-open:animate-none data-closed:animate-none"
-      >
-      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4">
+    /* 裁剪视图：外壳（占位范围、底色、层级）由大图浏览的 PhotoPreviewFrame 提供，
+       这里只负责填满它的工作区 —— 切进切出都不会重建那块外壳。 */
+    <div ref={rootRef} tabIndex={-1} className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background text-foreground outline-none">
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <CropIcon size={17} className="shrink-0 text-white/60" />
+          <CropIcon size={17} className="shrink-0 text-muted-foreground" />
           <div className="min-w-0">
-            <DialogTitle className="truncate text-sm font-medium leading-snug">{copy.editImage}</DialogTitle>
-            <div className="truncate text-[10px] text-white/50">{asset.displayTitle || asset.fileName}</div>
+            <div className="truncate text-sm font-medium">{copy.editImage}</div>
+            <div className="truncate text-[10px] text-muted-foreground">{asset.displayTitle || asset.fileName}</div>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <Button type="button" variant="ghost" size="icon" onClick={undo} disabled={history.index <= 0 || saving} title={`${copy.editUndo} (Ctrl+Z)`} aria-label={copy.editUndo}
-            className="text-white/70 hover:bg-white/10 hover:text-white">
-            <Undo2 size={14} />
+        {/* 动作区与大图浏览的顶栏同一套规范：图标按钮 icon-sm、关闭永远在最后、
+            组间用细分隔线，样式走 unstyled + 显式 token（和大图浏览的按钮逐条对齐）。 */}
+        <div className="flex shrink-0 items-center gap-1">
+          <Button type="button" variant="unstyled" size="icon-sm" onClick={undo} disabled={history.index <= 0 || saving} title={`${copy.editUndo} (Ctrl+Z)`} aria-label={copy.editUndo}
+            className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
+            <Undo2 className="size-4" />
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={reset} disabled={!hasChanges || saving} title={copy.editReset}
-            className="px-2.5 text-[11px] text-white/70 hover:bg-white/10 hover:text-white">
+          <Button type="button" variant="unstyled" size="sm" onClick={reset} disabled={!hasChanges || saving} title={copy.editReset}
+            className="px-2.5 text-xs text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
             {copy.editReset}
           </Button>
-          <Button type="button" variant="ghost" size="icon" onClick={redo} disabled={history.index >= history.stack.length - 1 || saving} title={`${copy.editRedo} (Ctrl+Y)`} aria-label={copy.editRedo}
-            className="text-white/70 hover:bg-white/10 hover:text-white">
-            <Redo2 size={14} />
+          <Button type="button" variant="unstyled" size="icon-sm" onClick={redo} disabled={history.index >= history.stack.length - 1 || saving} title={`${copy.editRedo} (Ctrl+Y)`} aria-label={copy.editRedo}
+            className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground">
+            <Redo2 className="size-4" />
           </Button>
-          <Button type="button" variant="ghost" size="icon" onClick={onClose} disabled={saving} className="text-white/70 hover:bg-white/10 hover:text-white" aria-label={copy.editExit}><X size={17} /></Button>
+          <span className="mx-1 h-5 w-px shrink-0 bg-border" />
           <Button type="button" size="sm" onClick={() => setSaveDialogOpen(true)} disabled={!hasChanges || saving}
-            className="gap-1.5 px-3 text-[11px] font-medium">
+            className="gap-1.5 px-3 text-xs font-medium">
             {saving ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
             {copy.save}
           </Button>
+          <Button type="button" variant="unstyled" size="icon-sm" onClick={onClose} disabled={saving}
+            className="hover:bg-foreground/10 hover:text-foreground" aria-label={copy.editExit}><X className="size-[19px]" /></Button>
         </div>
       </header>
 
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-white/10 px-3 py-2">
-        {toolButton(copy.editRotateLeft, <RotateCcw size={15} />, () => rotate(false))}
-        {toolButton(copy.editRotateRight, <RotateCw size={15} />, () => rotate(true))}
-        {toolButton(copy.editFlipHorizontal, <FlipHorizontal size={15} />, () => flip(true), flipH)}
-        {toolButton(copy.editFlipVertical, <FlipVertical size={15} />, () => flip(false), flipV)}
-        <span className="mx-1 h-5 w-px bg-white/15" />
-        <span className="px-1 text-[11px] text-white/45">{copy.editAspect}</span>
-        {ASPECT_PRESETS.map((preset) => {
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border px-3 py-1.5">
+        <div className="flex items-center gap-1">
+          {toolButton(copy.editRotateLeft, <RotateCcw size={15} />, () => rotate(false))}
+          {toolButton(copy.editRotateRight, <RotateCw size={15} />, () => rotate(true))}
+          {toolButton(copy.editFlipHorizontal, <FlipHorizontal size={15} />, () => flip(true), flipH)}
+          {toolButton(copy.editFlipVertical, <FlipVertical size={15} />, () => flip(false), flipV)}
+        </div>
+        <span className="mx-1 h-5 w-px bg-border" />
+        <span className="px-1 text-[11px] text-muted-foreground">{copy.editAspect}</span>
+        {COMMON_ASPECTS.map((preset) => {
           const selected = aspect === preset.value
-          const note = preset.note === 'theater' ? copy.editAspectNoteTheater
-            : preset.note === 'cinema' ? copy.editAspectNoteCinema
-              : preset.note === 'xpan' ? copy.editAspectNoteXpan : null
-          const label = preset.key === 'free' ? copy.editAspectFree : `${preset.key.replace('-', ':')}${note ? `(${note})` : ''}`
+          const label = preset.key === 'free' ? copy.editAspectFree : preset.key.replace('-', ':')
           return (
             <Button key={preset.key} type="button" variant="ghost" size="xs" onClick={() => selectAspect(preset.value)} disabled={saving || loadFailed}
-              className={cn('px-2 text-[11px]', selected ? 'bg-white/20 text-white hover:bg-white/20 hover:text-white' : 'text-white/65 hover:bg-white/10 hover:text-white')}
+              className={cn('px-2 text-[11px]', selected ? 'bg-foreground/15 text-foreground hover:bg-foreground/15 hover:text-foreground' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground')}
               aria-pressed={selected}>
               {label}
             </Button>
           )
         })}
+        {/* 宽银幕那几档收进「更多」：选中时触发器直接显示该比例，平时显示「更多」。 */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={saving || loadFailed}
+              className={cn('gap-0.5 px-2 text-[11px]',
+                activeWidescreen
+                  ? 'bg-foreground/15 text-foreground hover:bg-foreground/15 hover:text-foreground'
+                  : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground')}
+            >
+              {activeWidescreen ? activeWidescreen.key.replace('-', ':') : copy.editAspectMore}
+              <ChevronDown className="size-3 opacity-70" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-auto min-w-44 p-1">
+            <DropdownMenuRadioGroup
+              value={activeWidescreen?.key ?? ''}
+              onValueChange={(value) => {
+                const preset = WIDESCREEN_ASPECTS.find((item) => item.key === value)
+                if (preset) selectAspect(preset.value)
+              }}
+            >
+              {WIDESCREEN_ASPECTS.map((preset) => (
+                <DropdownMenuRadioItem key={preset.key} value={preset.key} className="py-1 pr-8 pl-2 text-[11px]">
+                  <span className="tabular-nums">{preset.key.replace('-', ':')}</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    {preset.note === 'theater' ? copy.editAspectNoteTheater
+                      : preset.note === 'cinema' ? copy.editAspectNoteCinema
+                        : copy.editAspectNoteXpan}
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
         {/* The value the drag outside the crop drives. It reads out rather than
             being typed into: the angle is only meaningful against the frame that
             is on screen, and one tenth of a degree is below what a pointer can
             aim at anyway. */}
         <div className="ml-auto flex items-center gap-1 pl-2" title={copy.editAngleHint}>
-          <span className="text-[11px] text-white/45">{copy.editAngle}</span>
-          <span className="min-w-[3.75rem] rounded-md bg-white/10 px-2 py-1 text-center text-[11px] tabular-nums text-white/85">
+          <span className="text-[11px] text-muted-foreground">{copy.editAngle}</span>
+          <span className="min-w-[3.75rem] rounded-md bg-muted px-2 py-1 text-center text-[11px] tabular-nums text-foreground">
             {angle.toFixed(1)}°
           </span>
           <Button type="button" variant="ghost" size="icon-xs" onClick={resetAngle} disabled={angle === 0 || saving}
-            className="text-white/60 hover:bg-white/10 hover:text-white"
+            className="text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
             aria-label={copy.editAngleReset} title={copy.editAngleReset}>
             <Undo2 size={13} />
           </Button>
@@ -678,31 +746,31 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
         style={{ cursor: cursorOnLeft ? ROTATE_CURSOR_LEFT : ROTATE_CURSOR_RIGHT }}
         className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-6">
         {loadFailed ? (
-          <p className="text-xs text-white/60">{copy.editLoadFailed}</p>
+          <p className="text-xs text-muted-foreground">{copy.editLoadFailed}</p>
         ) : !image ? (
-          <div className="flex items-center gap-2 text-xs text-white/60"><Loader2 size={15} className="animate-spin" />{copy.loading}</div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin" />{copy.loading}</div>
         ) : (
           <div ref={boxRef} className="relative" style={{ width: display.width, height: display.height }}>
             <canvas ref={canvasRef} className="block h-full w-full" />
             <div className="absolute inset-0 touch-none" onPointerDown={beginCropDrag}>
               <div className="pointer-events-none absolute inset-0 overflow-hidden">
-                <div className="absolute border border-white/25"
+                <div className="absolute border border-foreground/25"
                   style={{ left: percent(crop.x), top: percent(crop.y), width: percent(crop.width), height: percent(crop.height), boxShadow: '0 0 0 9999px rgba(0,0,0,0.6)' }} />
               </div>
               <div
                 data-crop-box
                 data-handle="move"
-                className="absolute cursor-move border border-white"
+                className="absolute cursor-move border border-foreground"
                 style={{ left: percent(crop.x), top: percent(crop.y), width: percent(crop.width), height: percent(crop.height) }}>
                 <div className="pointer-events-none absolute inset-0">
-                  <div className="absolute left-1/3 top-0 h-full w-px bg-white/35" />
-                  <div className="absolute left-2/3 top-0 h-full w-px bg-white/35" />
-                  <div className="absolute left-0 top-1/3 h-px w-full bg-white/35" />
-                  <div className="absolute left-0 top-2/3 h-px w-full bg-white/35" />
+                  <div className="absolute left-1/3 top-0 h-full w-px bg-foreground/40" />
+                  <div className="absolute left-2/3 top-0 h-full w-px bg-foreground/40" />
+                  <div className="absolute left-0 top-1/3 h-px w-full bg-foreground/40" />
+                  <div className="absolute left-0 top-2/3 h-px w-full bg-foreground/40" />
                 </div>
                 {HANDLES.map((handle) => (
                   <div key={handle.key} data-handle={handle.key}
-                    className="absolute size-3 rounded-sm border border-white bg-black/50"
+                    className="absolute size-3 rounded-sm border border-white bg-background/60"
                     style={{ left: handle.left, top: handle.top, transform: 'translate(-50%, -50%)', cursor: handle.cursor } as CSSProperties} />
                 ))}
               </div>
@@ -711,11 +779,11 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
         )}
       </div>
 
-      <footer className="flex h-10 shrink-0 items-center border-t border-white/10 px-4 text-[11px] text-white/55">
+      <footer className="flex h-10 shrink-0 items-center border-t border-border px-4 text-[11px] text-muted-foreground">
         <span className="truncate">
           {hasChanges ? copy.editOutputSize.replace('{width}', String(outputSize.width)).replace('{height}', String(outputSize.height)) : copy.editNoChanges}
-          <span className="px-1.5 text-white/25">·</span>
-          <span className="text-white/40">{copy.editAngleHint}</span>
+          <span className="px-1.5 text-muted-foreground/60">·</span>
+          <span className="text-muted-foreground">{copy.editAngleHint}</span>
         </span>
       </footer>
 
@@ -729,7 +797,6 @@ export function LocalImageEditor({ asset, copy, onClose, onSaved }: Props) {
           onConfirm={(mode) => void submit(mode)}
         />
       )}
-      </DialogContent>
-    </Dialog>
+    </div>
   )
 }

@@ -67,12 +67,18 @@ export function macosVersionFields(version) {
  *
  * Electron 版：发行版本以根 package.json 的 version 为准（electron-builder 打包直接读它）。
  * renderer/package.json 只是前端 workspace 包的版本，不参与桌面端发行，不强制同步。
+ * backend-src/package.json 是 Go 后端的兜底元数据（构建脚本已改用 -ldflags 注入根版本），
+ * 但它仍会被 //go:embed 进二进制、在没走构建脚本的本地构建里当版本用，所以一并校验，
+ * 避免再一次出现「安装包 0.9.6、后端自报 0.9.3」的错位。
  * 原 wails 版还校验 build/config.yml、build/windows/info.json、build/darwin/Info.plist、
  * wails_tools.nsh，这些文件在 Electron 仓库里不存在，已移除。
  */
 export function versionMismatches({ version, root = repoRoot }) {
   const readJson = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
-  const checks = [['package.json', readJson('package.json').version]]
+  const checks = [
+    ['package.json', readJson('package.json').version],
+    ['backend-src/package.json', readJson('backend-src/package.json').version],
+  ]
   return checks
     .filter(([, actual, required = version]) => actual !== required)
     .map(([label, actual, required = version]) => `${label} (${actual ?? 'missing'}) must match release version metadata (${required})`)

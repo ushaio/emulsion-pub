@@ -16,8 +16,24 @@ import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const backendSrc = path.resolve(here, '..', 'backend-src')
-const rendererDist = path.resolve(here, '..', 'renderer', 'dist')
+const repoRoot = path.resolve(here, '..')
+const backendSrc = path.join(repoRoot, 'backend-src')
+const rendererDist = path.join(repoRoot, 'renderer', 'dist')
+
+// 版本号只有一个来源：根 package.json（与 RELEASE.md 由 release-metadata 校验对齐）。
+// 后端以前靠 //go:embed backend-src/package.json 自带版本，那份副本是 Wails 时代的旧文件，
+// 发版时没人记得同步，于是 0.9.6 的包里后端仍自报 0.9.3——这里改成构建时用 -ldflags -X 注入。
+const appVersion = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8')).version
+if (!appVersion) {
+  console.error('[build-backend] 根 package.json 缺少 version，无法注入后端版本号')
+  process.exit(1)
+}
+
+// `production` 标签决定 buildmode_production.go 里的 isDevBuild=false；缺了它，
+// go build 默认选中 buildmode_dev.go，正式安装包里的后端会被前端判成「开发构建」：
+// 关于页多出「· 开发构建」、启动不检查更新、插件市场跳过版本门槛、还开 pprof 端口。
+// 本地需要开发态后端时显式加 --dev（或 EMULSION_BACKEND_DEV=1）。
+const devBuild = process.argv.includes('--dev') || process.env.EMULSION_BACKEND_DEV === '1'
 
 function argValue(name) {
   const i = process.argv.indexOf(name)
@@ -54,7 +70,11 @@ if (fs.existsSync(rendererDist)) {
 
 // macOS / Linux 在 CGO_ENABLED=0 下必须走 purego 后端，否则 wails buildguard 会报
 // “undefined: requires_CGO_ENABLED_1_or_build_tag_purego”。Windows 不需要该标签。
-const buildTags = targetPlatform === 'darwin' || targetPlatform === 'linux' ? ['-tags', 'purego'] : []
+// 正式构建带 production（isDevBuild=false），本地开发构建用 --dev 省略它。
+const goTags = []
+if (!devBuild) goTags.push('production')
+if (targetPlatform === 'darwin' || targetPlatform === 'linux') goTags.push('purego')
+const buildTags = goTags.length ? ['-tags', goTags.join(',')] : []
 
 // 插件信任公钥：PLUGIN_SIGNING_PUBLIC_KEY 是 PEM，发布流程把它转成 base64(SPKI DER) 后用
 // -ldflags -X 注入 storage_plugins.BundledPluginSigningPublicKey（与 wails3 发布同一套规则）。
@@ -70,7 +90,9 @@ function pemToSpkiBase64(pem) {
   }
 }
 // 默认剥离符号表与 DWARF（-s -w），降低二进制被反编译定位校验点的便利度。
-const ldflags = ['-s', '-w']
+// 同时把根 package.json 的版本号注入 main.desktopVersion，后端对外上报的桌面版本
+// （插件市场兼容提示、MCP clientInfo、云端用量）才与安装包一致。
+const ldflags = ['-s', '-w', `-X main.desktopVersion=${appVersion}`]
 if (process.env.PLUGIN_SIGNING_PUBLIC_KEY) {
   const b64 = pemToSpkiBase64(process.env.PLUGIN_SIGNING_PUBLIC_KEY)
   if (b64) ldflags.push(`-X mo-gallery-desktop/storage_plugins.BundledPluginSigningPublicKey=${b64}`)
@@ -82,6 +104,7 @@ if (process.env.PLUGIN_SIGNING_LEGACY_PUBLIC_KEY) {
 const ldflagArg = ldflags.length ? ['-ldflags', ldflags.join(' ')] : []
 
 fs.mkdirSync(path.dirname(out), { recursive: true })
+console.log(`[build-backend] 版本 ${appVersion}（${devBuild ? '开发构建：无 production' : '正式构建：production'}）`)
 console.log(`[build-backend] GOOS=${targetPlatform} GOARCH=${targetArch} go build -> ${out}`)
 const r = spawnSync('go', ['build', '-trimpath', ...buildTags, ...ldflagArg, '-o', out, '.'], {
   cwd: backendSrc,

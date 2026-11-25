@@ -14,6 +14,7 @@ import {
 import { useDownloadQueue, type DownloadTaskStatus } from '@/contexts/DownloadQueueContext'
 import { useUploadQueue, type UploadTaskStatus } from '@/contexts/UploadQueueContext'
 import { t } from '@/lib/i18n'
+import { topLayerZClass } from '@/lib/ui/overlay-layers'
 import { usePreferences } from '@/store/preferences'
 import {
   APP_CLOSE_REQUEST_EVENT,
@@ -136,15 +137,20 @@ export function AppCloseGuard() {
   return (
     <>
       {busy ? (
-        <div className="fixed bottom-6 right-6 z-[135] flex items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-xs shadow-lg">
+        <div className={`fixed bottom-6 right-6 ${topLayerZClass} flex items-center gap-2 rounded-lg border bg-background/95 px-3 py-2 text-xs shadow-lg`}>
           <Loader2 size={13} className="animate-spin" />
           {t('admin.app_close_saving', language)}
         </div>
       ) : null}
 
-      {/* 退出确认：遮罩、Escape、焦点陷阱交给 AlertDialog（层级仍压在其它浮层之上） */}
+      {/* 退出确认是全局入口：必须压过系统设置（z-[170]）等一切浮层，内容和遮罩都用
+          topLayerZClass。只抬 content 不抬 overlay 的话，设置弹窗仍会站在遮罩之上，
+          看起来像「确认框浮在设置页表面」，点哪都像在设置里。 */}
       <AlertDialog open={pending !== null} onOpenChange={(next) => { if (!next) closeDialog() }}>
-        <AlertDialogContent className="z-[140] sm:max-w-sm">
+        <AlertDialogContent
+          className={`${topLayerZClass} sm:max-w-sm`}
+          overlayClassName={topLayerZClass}
+        >
             <div className="flex items-start gap-3">
               <span
                 className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${

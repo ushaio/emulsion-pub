@@ -9,6 +9,7 @@ import {
   Lock,
   User,
 } from 'lucide-react'
+import { Browser } from '@wailsio/runtime'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -24,30 +25,27 @@ import { getErrorMessage } from '@/lib/session/auth-errors'
 import { SlideDown } from '@/lib/ui/motion-presets'
 import { usePreferences } from '@/store/preferences'
 import { t } from '@/lib/i18n'
-import {GetOfficialAuthState, OfficialLogin, OfficialRegister} from '@/../bindings/mo-gallery-desktop/app'
-
-// 与 official 站注册规则保持一致：字母/数字/下划线/中文/连字符，2-32 位
-const USERNAME_PATTERN = /^[\w\u4e00-\u9fa5-]{2,32}$/
-
-export type OfficialAuthMode = 'login' | 'register'
+import { GetOfficialAuthState, OfficialLogin } from '@/../bindings/mo-gallery-desktop/app'
 
 interface OfficialAuthFormProps {
-  /** 登录/注册成功（officialLogin 已写入上下文）后的回调 */
+  /** 登录成功（officialLogin 已写入上下文）后的回调 */
   onSuccess: (user: OfficialUser) => void
-  /** 是否显示 登录/注册 切换链接（向导内可关闭，只保留登录） */
+  /** 是否显示「去官网注册」的切换链接（向导内可关闭，只保留登录） */
   showModeSwitch?: boolean
-  initialMode?: OfficialAuthMode
 }
 
-export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode = 'login' }: OfficialAuthFormProps) {
-  const [mode, setMode] = useState<OfficialAuthMode>(initialMode)
+/**
+ * 官网账号登录表单。
+ *
+ * 这里只保留登录：官网注册已改为「先发邮箱验证码、再带码建号」，两步流程不在客户端复制，
+ * 「去注册」改为打开官网注册页（与移动端「创建账号」同一做法）。
+ */
+export function OfficialAuthForm({ onSuccess, showModeSwitch = true }: OfficialAuthFormProps) {
   const [server, setServer] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [confirmPassword, setConfirmPassword] = useState('')
   const [rememberLogin, setRememberLogin] = useState(true)
   const [passwordVisible, setPasswordVisible] = useState(false)
-  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [loading, setLoading] = useState(false)
   const { login: officialLogin, baseUrl } = useOfficialAuth()
@@ -81,69 +79,33 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
 
   const copy = useMemo(() => zh ? {
     switchToRegister: t('admin.official_switch_register', language),
-    switchToLogin: t('admin.official_switch_login', language),
     username: t('admin.username', language),
-    usernameHint: t('admin.official_username_hint', language),
     password: t('admin.password', language),
-    passwordHint: t('admin.official_password_hint', language),
-    confirmPassword: t('admin.confirm_password', language),
-    passwordMismatch: t('admin.password_mismatch', language),
     serverAddress: t('admin.official_server_address', language),
     advanced: t('admin.advanced_options', language),
     remember: t('admin.remember_login', language),
     submitLogin: t('admin.loginButton', language),
-    submitRegister: t('admin.registerButton', language),
     show: '显示',
     hide: '隐藏',
     failed: t('admin.loginFailed', language),
   } : {
     switchToRegister: t('admin.official_switch_register', language),
-    switchToLogin: t('admin.official_switch_login', language),
     username: t('admin.username', language),
-    usernameHint: t('admin.official_username_hint', language),
     password: t('admin.password', language),
-    passwordHint: t('admin.official_password_hint', language),
-    confirmPassword: t('admin.confirm_password', language),
-    passwordMismatch: t('admin.password_mismatch', language),
     serverAddress: t('admin.official_server_address', language),
     advanced: t('admin.advanced_options', language),
     remember: t('admin.remember_login', language),
     submitLogin: t('admin.loginButton', language),
-    submitRegister: t('admin.registerButton', language),
     show: 'Show',
     hide: 'Hide',
     failed: t('admin.loginFailed', language),
   }, [zh, language])
 
-  const validateRegister = (): string => {
-    if (!USERNAME_PATTERN.test(username.trim())) {
-      return copy.usernameHint
-    }
-    if (password.length < 6 || password.length > 128) {
-      return copy.passwordHint
-    }
-    if (password !== confirmPassword) {
-      return copy.passwordMismatch
-    }
-    return ''
-  }
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-
-    if (mode === 'register') {
-      const validationError = validateRegister()
-      if (validationError) {
-        toast.error(validationError)
-        return
-      }
-    }
-
     setLoading(true)
     try {
-      const result = mode === 'login'
-        ? await OfficialLogin(server, username, password, rememberLogin)
-        : await OfficialRegister(server, username, password)
+      const result = await OfficialLogin(server, username, password, rememberLogin)
       if (result?.token && result?.user) {
         officialLogin(result.user)
         onSuccess(result.user)
@@ -157,8 +119,14 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
     }
   }
 
-  const switchMode = (next: OfficialAuthMode) => {
-    setMode(next)
+  /**
+   * 注册不在桌面端做：官网注册已改为「发邮箱验证码 → 带码建号」两步，
+   * 在客户端里复制一套发码界面既难同步也会绕过限流文案。与移动端「创建账号」一致，
+   * 直接打开官网注册页，回来在同一个表单登录即可。
+   */
+  const openRegisterPage = () => {
+    const base = (server || baseUrl || 'https://mo.shaio.top').replace(/\/+$/, '')
+    void Browser.OpenURL(`${base}/login?mode=register`)
   }
 
   return (
@@ -201,7 +169,7 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
               onChange={(e) => setPassword(e.target.value)}
               disabled={loading}
               required
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              autoComplete="current-password"
             />
             <InputGroupAddon align="inline-end">
               <InputGroupButton
@@ -214,38 +182,6 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
             </InputGroupAddon>
           </InputGroup>
         </div>
-
-        {/* 注册：确认密码 */}
-        {mode === 'register' && (
-          <SlideDown>
-            <Label htmlFor="official-confirm-password" className="mb-1.5 text-xs font-medium text-muted-foreground">
-              {copy.confirmPassword}
-            </Label>
-            <InputGroup>
-              <InputGroupAddon>
-                <Lock />
-              </InputGroupAddon>
-              <InputGroupInput
-                id="official-confirm-password"
-                type={confirmPasswordVisible ? 'text' : 'password'}
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                disabled={loading}
-                required
-                autoComplete="new-password"
-              />
-              <InputGroupAddon align="inline-end">
-                <InputGroupButton
-                  size="icon-xs"
-                  onClick={() => setConfirmPasswordVisible((v) => !v)}
-                  aria-label={confirmPasswordVisible ? copy.hide : copy.show}
-                >
-                  {confirmPasswordVisible ? <EyeOff /> : <Eye />}
-                </InputGroupButton>
-              </InputGroupAddon>
-            </InputGroup>
-          </SlideDown>
-        )}
 
         {/* 高级：官方服务器地址 */}
         <div>
@@ -283,21 +219,19 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
           )}
         </div>
 
-        {/* 记住登录（仅登录模式） */}
-        {mode === 'login' && (
-          <Label
-            htmlFor="official-remember"
-            className="cursor-pointer gap-2 text-xs font-normal text-muted-foreground"
-          >
-            <Checkbox
-              id="official-remember"
-              checked={rememberLogin}
-              onCheckedChange={(value) => setRememberLogin(value === true)}
-              disabled={loading}
-            />
-            {copy.remember}
-          </Label>
-        )}
+        {/* 记住登录 */}
+        <Label
+          htmlFor="official-remember"
+          className="cursor-pointer gap-2 text-xs font-normal text-muted-foreground"
+        >
+          <Checkbox
+            id="official-remember"
+            checked={rememberLogin}
+            onCheckedChange={(value) => setRememberLogin(value === true)}
+            disabled={loading}
+          />
+          {copy.remember}
+        </Label>
 
         <Button
           type="submit"
@@ -308,11 +242,11 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
           {loading ? (
             <>
               <Loader2 className="animate-spin" />
-              {mode === 'login' ? copy.submitLogin : copy.submitRegister}
+              {copy.submitLogin}
             </>
           ) : (
             <>
-              {mode === 'login' ? copy.submitLogin : copy.submitRegister}
+              {copy.submitLogin}
               <ArrowRight className="transition-transform group-hover:translate-x-0.5" />
             </>
           )}
@@ -320,16 +254,18 @@ export function OfficialAuthForm({ onSuccess, showModeSwitch = true, initialMode
       </form>
 
       {showModeSwitch && (
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={() => switchMode(mode === 'login' ? 'register' : 'login')}
-          disabled={loading}
-          className="mt-5 w-full text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
-        >
-          {mode === 'login' ? copy.switchToRegister : copy.switchToLogin}
-        </Button>
+        <div className="mt-5">
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            onClick={openRegisterPage}
+            disabled={loading}
+            className="w-full text-xs font-medium text-muted-foreground hover:bg-transparent hover:text-foreground"
+          >
+            {copy.switchToRegister}
+          </Button>
+        </div>
       )}
     </div>
   )

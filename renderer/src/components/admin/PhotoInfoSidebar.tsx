@@ -430,6 +430,7 @@ export function PhotoInfoSidebar({
           <LibraryDetailsPreview
             onOpen={() => onOpenPreview(photo)}
             title={photo.title || t("admin.untitled_photo")}
+            className="aspect-[3/2]"
           >
             <img
               src={photoAssetSrc(photo)}

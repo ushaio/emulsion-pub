@@ -29,6 +29,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -540,10 +541,18 @@ func spaHandler(webRoot string) http.Handler {
 		clean := path.Clean("/" + r.URL.Path)
 		full := filepath.Join(webRoot, filepath.FromSlash(clean))
 		if info, err := os.Stat(full); err == nil && !info.IsDir() {
+			// Vite 产物里的 assets/* 文件名带内容哈希，内容变了名字就变，可以永久缓存；
+			// index.html 是入口，必须每次回源，否则升级后会继续加载旧 index 和旧 bundle。
+			if strings.HasPrefix(clean, "/assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			} else {
+				w.Header().Set("Cache-Control", "no-cache")
+			}
 			fs.ServeHTTP(w, r)
 			return
 		}
 		// SPA 兜底：未知路径回 index.html（HashRouter 由前端处理路由）
+		w.Header().Set("Cache-Control", "no-store")
 		http.ServeFile(w, r, index)
 	})
 }

@@ -28,6 +28,7 @@ import { BlogPhotoPanel, BLOG_PHOTO_PANEL_COLLAPSED_KEY } from '@/pages/admin-lo
 import { PhotoLibraryDialog } from '@/components/zine/PhotoLibraryDialog'
 import { EditorEmptyState } from '@/pages/admin-logs/shared/EditorEmptyState'
 import { CollapsibleListPane } from '@/pages/admin-logs/shared/CollapsibleListPane'
+import { CollapsibleSidePane } from '@/pages/admin-logs/shared/CollapsibleSidePane'
 import { useDirtyLeaveGuard, useSaveShortcut } from '@/pages/admin-logs/shared/useDirtyLeaveGuard'
 import { useImmersiveMode } from '@/pages/admin-logs/shared/useImmersiveMode'
 import { cn } from '@/lib/utils'
@@ -891,8 +892,12 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
             onToggleListPane={() => onToggleListPane?.()}
             isPhotoPanelCollapsed={isPhotoPanelCollapsed}
             togglePhotoPanelCollapse={togglePhotoPanelCollapse}
-            sidePanel={!isPhotoPanelCollapsed && !readOnly ? (
-              <aside className="-ml-px w-[340px] shrink-0 overflow-hidden xl:w-[390px]">
+            sidePanel={
+              <CollapsibleSidePane
+                open={!isPhotoPanelCollapsed && !readOnly}
+                className="-ml-px"
+                innerClassName="w-[340px] xl:w-[390px]"
+              >
                 <BlogPhotoPanel
                   photos={currentBlogPhotos}
                   editorContent={currentBlog.editorType === 'milkdown' ? currentBlog.milkContent ?? '' : currentBlog.tiptapContent}
@@ -904,8 +909,8 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
                   notify={notify}
                   t={t}
                 />
-              </aside>
-            ) : null}
+              </CollapsibleSidePane>
+            }
             isImmersiveMode={isImmersiveMode}
             setIsImmersiveMode={setIsImmersiveMode}
             readOnly={readOnly}

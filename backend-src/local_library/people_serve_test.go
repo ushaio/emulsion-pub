@@ -102,6 +102,64 @@ func TestListAssetsFiltersByPerson(t *testing.T) {
 	_ = unrelated
 }
 
+// 未命名人物是单人物筛选的并按：界面把「还没起名」的分组收成一个「待命名」按钮，
+// 所以条件要一次覆盖所有未命名分组，且判定标准与单分组一致 —— 墓碑脸、隐藏/拒绝的分组
+// 都不算，起了名的分组不能被并进来。
+func TestListAssetsFiltersByUnnamedPeople(t *testing.T) {
+	store, ctx := openQueryTestStore(t)
+	firstUnnamed := seedQueryAsset(t, ctx, store, "unnamed-a", 1, nil)
+	secondUnnamed := seedQueryAsset(t, ctx, store, "unnamed-b", 2, nil)
+	namedOnly := seedQueryAsset(t, ctx, store, "named-only", 3, nil)
+	hiddenUnnamed := seedQueryAsset(t, ctx, store, "hidden-unnamed", 4, nil)
+	excludedUnnamed := seedQueryAsset(t, ctx, store, "excluded-unnamed", 5, nil)
+
+	seedPersonFace(t, ctx, store, "face-unnamed-a", firstUnnamed, "standard")
+	seedPersonFace(t, ctx, store, "face-unnamed-b", secondUnnamed, "standard")
+	seedPersonFace(t, ctx, store, "face-named-only", namedOnly, "standard")
+	seedPersonFace(t, ctx, store, "face-hidden-unnamed", hiddenUnnamed, "standard")
+	seedPersonFace(t, ctx, store, "face-excluded-unnamed", excludedUnnamed, "standard")
+
+	// 两个不同的未命名分组：在人物视图里各自待命名，在筛选里是同一个「待命名」。
+	seedPersonGroup(t, ctx, store, "person-unnamed-a", "candidate", "face-unnamed-a")
+	seedPersonGroup(t, ctx, store, "person-unnamed-b", "candidate", "face-unnamed-b")
+	seedPersonGroup(t, ctx, store, "person-named-only", "confirmed", "face-named-only")
+	seedPersonGroup(t, ctx, store, "person-hidden-unnamed", "hidden", "face-hidden-unnamed")
+	seedPersonGroup(t, ctx, store, "person-excluded-unnamed", "confirmed", "")
+
+	seedPersonMembership(t, ctx, store, "person-unnamed-a", "face-unnamed-a", "automatic", "automatic")
+	seedPersonMembership(t, ctx, store, "person-unnamed-b", "face-unnamed-b", "automatic", "automatic")
+	seedPersonMembership(t, ctx, store, "person-named-only", "face-named-only", "automatic", "automatic")
+	seedPersonMembership(t, ctx, store, "person-hidden-unnamed", "face-hidden-unnamed", "automatic", "automatic")
+	seedPersonMembership(t, ctx, store, "person-excluded-unnamed", "face-excluded-unnamed", "manual", "excluded")
+
+	if _, err := store.db.ExecContext(ctx, `UPDATE person_groups SET name=? WHERE person_id=?`, "妈妈", "person-named-only"); err != nil {
+		t.Fatalf("rename group: %v", err)
+	}
+	// 只由空白字符构成的名字与没名字等价：界面上同样显示「待命名」。
+	if _, err := store.db.ExecContext(ctx, `UPDATE person_groups SET name=? WHERE person_id=?`, "   ", "person-unnamed-b"); err != nil {
+		t.Fatalf("blank-name group: %v", err)
+	}
+
+	got := listAssetIDs(t, ctx, store, AssetQuery{PersonUnnamed: true})
+	want := map[string]bool{firstUnnamed: true, secondUnnamed: true}
+	if len(got) != len(want) {
+		t.Fatalf("unnamed assets = %v, want the two unnamed photos", got)
+	}
+	for _, id := range got {
+		if !want[id] {
+			t.Fatalf("unnamed assets = %v, want only the two unnamed photos", got)
+		}
+	}
+
+	if all := listAssetIDs(t, ctx, store, AssetQuery{}); len(all) != 5 {
+		t.Fatalf("unfiltered assets = %v, want all five", all)
+	}
+	// 与单分组条件是「并且」：既属于某一个未命名分组、又属于未命名这一类 = 该分组的照片。
+	if both := listAssetIDs(t, ctx, store, AssetQuery{PersonID: "person-unnamed-a", PersonUnnamed: true}); len(both) != 1 || both[0] != firstUnnamed {
+		t.Fatalf("person+unnamed assets = %v, want only %s", both, firstUnnamed)
+	}
+}
+
 // face kind 是唯一一个不按资产寻址的 kind：它必须自带打开的会话，未知脸与过期
 // 缓存键都要 404，不能落到 resolveAssetRequest 上去当成资产 id。
 func TestAssetHandlerFaceCropRejectsUnknownFaceAndStaleKey(t *testing.T) {

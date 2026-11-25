@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { useLibraryBrowseBoundary } from '@/components/ui/library'
 import { Toggle as TogglePrimitive } from '@/components/ui/toggle'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { cn } from '@/lib/utils'
@@ -186,6 +187,8 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
    * 因此这里不再手写 pointerdown/keydown 监听与 ref 包围盒判断。
    */
   const [open, setOpen] = useState(false)
+  // 面板只许待在文件浏览区里：按钮在工具栏末尾，按窗口避让会把它推到侧栏/详情栏上面（见 hook 注释）。
+  const { setTriggerRef, boundary } = useLibraryBrowseBoundary(open)
   const location = useLocation()
   // 资源库是 keep-alive：切到其它功能菜单时只隐藏、不卸载，而 Popover portal 到 document.body，
   // 若不主动关闭，跳转后这个浮窗会变成孤儿残留并回弹为可见（先“关一下”再“重新打开”）。
@@ -222,6 +225,29 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
     if (!personId) return ''
     const match = people.find((group) => group.personId === personId)
     return match?.name?.trim() || peopleLabels.unnamed
+  }
+
+  /**
+   * 人物一节只列两类：起了名的人，和一个「待命名」。
+   *
+   * 未命名的分组在人物视图里是各自的簇（要逐个命名、合并），但在筛选里它们没有可分辨的
+   * 身份 —— 全都叫「待命名」，逐条列出来就是一排一模一样的按钮，点哪个都看不出区别。
+   * 所以这类收成一个按键，按 `personUnnamed` 这一整类去筛（后端同样按「所有未命名分组」取并集）。
+   */
+  const namedPeople = useMemo(
+    () => people.filter((group) => (group.name ?? '').trim().length > 0),
+    [people]
+  )
+  const hasUnnamedPeople = useMemo(
+    () => people.some((group) => (group.name ?? '').trim().length === 0),
+    [people]
+  )
+  /** 人物是单选：选谁就清掉另外两种取值，三者互斥。 */
+  const selectPerson = (patch: Pick<AssetStructuredFilters, 'personId' | 'personUnnamed'>) => {
+    const next = { ...filters, ...patch }
+    if (!patch.personId) delete next.personId
+    if (!patch.personUnnamed) delete next.personUnnamed
+    onChange(next)
   }
 
   // 相机/镜头没有后端取值接口（不存在 facets 端点），候选值只能从网格已加载的资产里推导。
@@ -304,6 +330,7 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
     if (filters.aspectRatios?.length) result.push({ key: 'aspect', label: `${copy.filterAspect}: ${filters.aspectRatios.join('/')}`, remove: () => update('aspectRatios', undefined) })
     if (filters.previewStatuses?.length) result.push({ key: 'previewStatuses', label: `${copy.filterPreview}: ${filters.previewStatuses.map(previewStatusLabel).join('/')}`, remove: () => update('previewStatuses', undefined) })
     if (filters.personId) result.push({ key: 'personId', label: `${peopleLabels.navLabel}: ${personName(filters.personId)}`, remove: () => update('personId', undefined) })
+    if (filters.personUnnamed) result.push({ key: 'personUnnamed', label: `${peopleLabels.navLabel}: ${peopleLabels.unnamed}`, remove: () => update('personUnnamed', undefined) })
     return result
   })()
 
@@ -311,6 +338,7 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={setTriggerRef}
           type="button"
           variant="outline"
           size="default"
@@ -336,9 +364,10 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
         align="start"
         sideOffset={6}
         collisionPadding={16}
+        collisionBoundary={boundary}
         instantClose
         aria-label={copy.filters}
-        className="flex max-h-[min(60vh,32rem)] w-[min(54rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0"
+        className="flex max-h-[min(60vh,32rem)] w-[min(54rem,calc(100vw-2rem))] max-w-(--radix-popover-content-available-width) flex-col gap-0 overflow-hidden p-0"
       >
           <div className="flex items-start justify-between gap-4 px-4 pb-3 pt-4">
             <div>
@@ -480,19 +509,35 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
             {people.length > 0 && (
               <FilterSection title={peopleLabels.navLabel}>
                 <div className="flex flex-wrap gap-1">
-                  <Toggle active={!filters.personId} onClick={() => update('personId', undefined)}>{copy.any}</Toggle>
-                  {people.map((person) => {
-                    const label = person.name?.trim() || peopleLabels.unnamed
-                    return (
-                      <Toggle
-                        key={person.personId}
-                        active={filters.personId === person.personId}
-                        onClick={() => update('personId', filters.personId === person.personId ? undefined : person.personId)}
-                      >
-                        {label}
-                      </Toggle>
-                    )
-                  })}
+                  <Toggle
+                    active={!filters.personId && !filters.personUnnamed}
+                    onClick={() => selectPerson({ personId: undefined, personUnnamed: undefined })}
+                  >
+                    {copy.any}
+                  </Toggle>
+                  {namedPeople.map((person) => (
+                    <Toggle
+                      key={person.personId}
+                      active={filters.personId === person.personId}
+                      onClick={() => selectPerson({
+                        personId: filters.personId === person.personId ? undefined : person.personId,
+                        personUnnamed: undefined,
+                      })}
+                    >
+                      {person.name?.trim()}
+                    </Toggle>
+                  ))}
+                  {hasUnnamedPeople && (
+                    <Toggle
+                      active={filters.personUnnamed === true}
+                      onClick={() => selectPerson({
+                        personId: undefined,
+                        personUnnamed: filters.personUnnamed === true ? undefined : true,
+                      })}
+                    >
+                      {peopleLabels.unnamed}
+                    </Toggle>
+                  )}
                 </div>
               </FilterSection>
             )}

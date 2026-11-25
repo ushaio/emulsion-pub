@@ -478,7 +478,11 @@ type AssetQuery struct {
 	CollectionIDs []string `json:"collectionIds,omitempty"`
 	// PersonID narrows the grid to one confirmed/candidate person group. Faces
 	// the user moved out of the group (the tombstone rows) do not count.
-	PersonID         string   `json:"personId,omitempty"`
+	PersonID string `json:"personId,omitempty"`
+
+	// PersonUnnamed 取所有「还没起名」的分组，是 PersonID 的并按：这些分组在人物视图里
+	// 各自待命名，在筛选面板里是同一个「待命名」。两者同时给时按「并且」收窄，界面上互斥。
+	PersonUnnamed    bool     `json:"personUnnamed,omitempty"`
 	RatingMin        *int     `json:"ratingMin,omitempty"`
 	RatingMax        *int     `json:"ratingMax,omitempty"`
 	ColorLabels      []string `json:"colorLabels,omitempty"`

@@ -34,7 +34,7 @@ import {
   LIBRARY_TILE_GAP,
   LIBRARY_TILE_VARIABLE,
 } from '@/components/ui/library/index'
-import { usePreferences } from '@/store/preferences'
+import { usePreferences, type LibraryLightboxScope } from '@/store/preferences'
 import { RotateCcw } from 'lucide-react'
 import { btnOutline, Section, SettingRow } from './shared'
 
@@ -43,6 +43,16 @@ const PLACEMENT_LABELS: Record<LibraryTileCaptionPlacement, string> = {
   overlay: '内部（悬停显示）',
   below: '外部下方（常显）',
 }
+
+/**
+ * 「大图浏览」两种占位范围的文案。取值定义在 store/preferences 的 `LibraryLightboxScope`，
+ * 实际铺法是 PhotoPreviewFrame / MediaPlayerFrame 的 `absolute inset-0`（仅浏览区域）
+ * 与 `fixed`（整个窗口）。
+ */
+const LIGHTBOX_SCOPE_OPTIONS: { value: LibraryLightboxScope; label: string }[] = [
+  { value: 'window', label: '整个窗口' },
+  { value: 'browse-area', label: '仅浏览区域' },
+]
 
 /** 瓦片尺寸直接读资源库那支 CSS 变量（缩放滑杆的唯一出口），预览因此与网格同尺寸。 */
 const PREVIEW_TILE_SIZE = `var(${LIBRARY_TILE_VARIABLE}, ${LIBRARY_TILE_BASE}px)`
@@ -121,11 +131,13 @@ export function LibraryPersonalizationTab() {
   const placement = usePreferences((state) => state.libraryCaptionPlacement)
   const showTypeBadge = usePreferences((state) => state.libraryShowTypeBadge)
   const viewMode = usePreferences((state) => state.photoViewMode)
+  const lightboxScope = usePreferences((state) => state.libraryLightboxScope)
   const setPlacement = usePreferences((state) => state.setLibraryCaptionPlacement)
   const setShowTypeBadge = usePreferences((state) => state.setLibraryShowTypeBadge)
+  const setLightboxScope = usePreferences((state) => state.setLibraryLightboxScope)
 
   const captionBelow = placement === 'below'
-  const isDefault = placement === 'overlay' && showTypeBadge
+  const isDefault = placement === 'overlay' && showTypeBadge && lightboxScope === 'window'
 
   return (
     <div className="space-y-6">
@@ -136,10 +148,11 @@ export function LibraryPersonalizationTab() {
             type="button"
             className={`${btnOutline} shrink-0`}
             disabled={isDefault}
-            title="恢复为默认：文件名在内部悬停显示、显示文件类型角标"
+            title="恢复为默认：文件名在内部悬停显示、显示文件类型角标、大图铺满整个窗口"
             onClick={() => {
               setPlacement('overlay')
               setShowTypeBadge(true)
+              setLightboxScope('window')
             }}
           >
             <RotateCcw size={13} />
@@ -186,6 +199,21 @@ export function LibraryPersonalizationTab() {
                 aria-label="显示文件类型角标"
                 checked={showTypeBadge}
                 onCheckedChange={(checked) => setShowTypeBadge(checked)}
+              />
+            }
+          />
+
+          <SettingRow
+            title="大图浏览"
+            action={
+              <SegmentedTabs
+                semantic="radio"
+                size="sm"
+                fill={false}
+                ariaLabel="大图浏览的占位范围"
+                value={lightboxScope}
+                options={LIGHTBOX_SCOPE_OPTIONS}
+                onChange={setLightboxScope}
               />
             }
           />

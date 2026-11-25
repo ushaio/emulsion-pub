@@ -48,6 +48,31 @@ function rendererWebRoot() {
   if (app.isPackaged) return path.join(process.resourcesPath, 'renderer', 'dist')
   return path.join(__dirname, '..', 'renderer', 'dist')
 }
+
+// 静态资源的缓存策略在 Go 侧（backend-src/electron_rpc.go）已经配对：
+// assets/* 带内容哈希 → 长期缓存；index.html → no-cache/no-store。
+// 这里只补一次升级迁移：老版本是在没有这些头的情况下写入的缓存，可能还留着旧
+// index.html；版本号变了就清一次 HTTP 缓存，之后同一版本不再清。
+async function clearStaleRendererCacheOnce() {
+  const fs = require('fs')
+  const version = app.getVersion()
+  const marker = path.join(app.getPath('userData'), 'renderer-cache-version')
+  let previous = ''
+  try {
+    previous = fs.readFileSync(marker, 'utf8').trim()
+  } catch {}
+  if (previous === version) return
+  try {
+    await session.defaultSession.clearCache()
+  } catch (err) {
+    console.warn('[cache] 清理旧版本渲染缓存失败', err)
+  }
+  try {
+    fs.writeFileSync(marker, version)
+  } catch (err) {
+    console.warn('[cache] 写入渲染缓存版本标记失败', err)
+  }
+}
 function assetPath(name) {
   if (app.isPackaged) return path.join(process.resourcesPath, 'build', name)
   return path.join(__dirname, '..', 'build', name)
@@ -662,7 +687,6 @@ function openSecondaryWindow(spec) {
       spellcheck: false,
     },
   })
-  win.webContents.insertCSS(`.window-drag-region{-webkit-app-region:drag} .window-no-drag{-webkit-app-region:no-drag}`)
   win.once('ready-to-show', () => win.show())
   win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
     console.log(`[win:${key}:${level}] ${message} (${sourceId}:${line})`)
@@ -1018,11 +1042,6 @@ function createMainWindow() {
     event.preventDefault()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('Emulsion')
   })
-
-  mainWindow.webContents.insertCSS(`
-    .window-drag-region { -webkit-app-region: drag; }
-    .window-no-drag { -webkit-app-region: no-drag; }
-  `)
 
   // <webview> 安全加固：只允许我们自己的持久分区（persist:platform-*）+ http(s) 地址，
   // 并强制关掉 node/preload —— 否则内嵌的第三方页面就能拿到不该有的能力。
@@ -1632,6 +1651,7 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     Menu.setApplicationMenu(null)
+    await clearStaleRendererCacheOnce()
     try {
       await startSidecar()
     } catch (e) {

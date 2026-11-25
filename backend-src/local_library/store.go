@@ -1264,6 +1264,13 @@ func buildAssetWhere(query AssetQuery, availability string, excludedFolders []st
 		where = append(where, "EXISTS (SELECT 1 FROM person_group_faces pgf JOIN asset_faces paf ON paf.face_id=pgf.face_id JOIN person_groups pg ON pg.person_id=pgf.person_id WHERE pgf.person_id=? AND pgf.source<>? AND pg.state NOT IN ('hidden','rejected') AND paf.asset_id=a.id)")
 		args = append(args, personID, personGroupSourceExcluded)
 	}
+	// 「未命名人物」是上面那条的并按：还没起名的分组在界面上是同一类（都叫「待命名」），
+	// 因此不按分组 id 逐条列，而是一次取出所有未命名分组名下的人脸。判定与单分组一致 ——
+	// 被移出分组的人脸（excluded 墓碑）不算，隐藏/拒绝的分组不算。
+	if query.PersonUnnamed {
+		where = append(where, "EXISTS (SELECT 1 FROM person_group_faces pgf JOIN asset_faces paf ON paf.face_id=pgf.face_id JOIN person_groups pg ON pg.person_id=pgf.person_id WHERE TRIM(pg.name)='' AND pgf.source<>? AND pg.state NOT IN ('hidden','rejected') AND paf.asset_id=a.id)")
+		args = append(args, personGroupSourceExcluded)
+	}
 	if query.RatingMin != nil {
 		if *query.RatingMin < 0 || *query.RatingMin > 5 {
 			return nil, nil, newError(ErrInvalidPath, "评分必须在 0 到 5 之间", nil)

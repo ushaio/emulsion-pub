@@ -61,7 +61,7 @@ export function LibraryDetailsPanel({
       style={{ ...style }}
     >
       <div
-        className="custom-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto py-1"
+        className="custom-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto pt-0.5 pb-1"
         style={{ scrollbarGutter: 'stable' }}
       >
         {bodyChildren}
@@ -796,6 +796,11 @@ interface LibraryDetailsPreviewProps {
   title?: string
   /** 打开大图的悬浮提示文案，用于 aria-label。 */
   openLabel?: string
+  /**
+   * 覆盖预览框的宽高比（默认 4:3）。资源库信息栏用更扁的 3:2，
+   * 把省下来的高度让给下面的字段；包着自带比例的缩略图（如微信素材）时保持默认。
+   */
+  className?: string
   /** 图像或占位内容。 */
   children: ReactNode
 }
@@ -808,6 +813,7 @@ export function LibraryDetailsPreview({
   disabled = false,
   title,
   openLabel,
+  className,
   children,
 }: LibraryDetailsPreviewProps) {
   return (
@@ -817,7 +823,7 @@ export function LibraryDetailsPreview({
       disabled={disabled}
       title={title}
       aria-label={openLabel ?? title}
-      className="group relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-lg border border-border/40 bg-muted/20 transition-all hover:border-border/70"
+      className={`group relative flex w-full items-center justify-center overflow-hidden rounded-lg border border-border/40 bg-muted/20 transition-all hover:border-border/70 ${className ?? 'aspect-[4/3]'}`}
     >
       {children}
 

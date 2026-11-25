@@ -612,6 +612,7 @@ function LocalAssetDetailsContent({
           onOpen={() => onPreview(asset)}
           disabled={previewPending || missing || trashed}
           title={copy.preview}
+          className="aspect-[3/2]"
         >
           {asset.previewStatus === "ready" && isPhoto ? (
             // 完整比例显示（contain）：信息栏预览不裁切填充，比例不符时的留白落在容器灰底上。

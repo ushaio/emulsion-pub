@@ -18,6 +18,8 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { Textarea } from '@/components/ui/textarea'
 import { Toggle } from '@/components/ui/toggle'
+import { useLightboxScope } from '@/components/ui/browse-area'
+import { lightboxBoundedZClass } from '@/lib/ui/overlay-layers'
 import { usePreferences } from '@/store/preferences'
 import { useAiImageJobs } from '@/store/ai-image-jobs'
 import { localLibraryCopy } from '@/features/library/local/copy'
@@ -57,12 +59,12 @@ const SIZE_LABEL_KEYS: Record<RepaintImageSize, LocalLibraryStringKey> = {
   '1792x1024': 'repaintSizeLandscape',
 }
 
-/** 满屏深色面板里的表单控件：白边白字（主题 token 在这里不适用，底色就是纯黑）。 */
+/** 满屏面板里的表单控件：描边、底色与文字都走主题 token，跟随浅色/深色主题。 */
 const DARK_CONTROL =
-  'h-8 rounded-md border-white/15 bg-white/5 px-2 py-1.5 text-[11px] text-white/80 dark:bg-white/5'
+  'h-8 rounded-md border-border bg-muted px-2 py-1.5 text-[11px] text-foreground'
 
 /** 风格 chip：选中时主色描边 + 主色淡底（原来是 promptStyle 拼字符串）。 */
-const STYLE_CHIP = 'h-7 rounded-md border-white/15 bg-white/5 px-2 text-[11px] text-white/80 hover:bg-white/10'
+const STYLE_CHIP = 'h-7 rounded-md border-border bg-muted px-2 text-[11px] text-foreground hover:bg-foreground/10'
 
 function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause ?? '')
@@ -97,6 +99,8 @@ interface Props {
  * - 模型：由站点管理员在官网后台配置，桌面端不可选（选择器只显示一个只读项）。
  */
 export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }: Props) {
+  // 与大图浏览、裁剪编辑器同一个占位范围（设置 → 资源库 → 个性化）。
+  const bounded = useLightboxScope()
   const language = usePreferences((state) => state.language)
   const copy = localLibraryCopy[language]
   const [models, setModels] = useState<RepaintModelSelection>({ options: [], selected: '' })
@@ -226,29 +230,42 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
   }
 
   return (
-    // 满视口的底用实色黑，不用 bg-black/95：窗口是 Translucent + Acrylic，
+    // 满视口的底用不透明的主题底色，不用带透明度的遮罩：窗口是 Translucent + Acrylic，
     // 那点透明度会让整窗每一帧都和背后模糊桌面重合成一次（同 PhotoPreviewFrame 的注释）。
-    // Dialog 接管焦点陷阱、层叠与 Esc 关闭；z-[150] 沿用原面板层级（压在预览浮层之上）。
+    // Dialog 接管焦点陷阱、层叠与 Esc 关闭。占位范围跟大图浏览走：满窗时与大图浏览一样
+    // 上沿让出标题栏（top-9）；收进浏览区时 absolute 铺满那一列。两种情况下都压在预览浮层之上。
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="z-[150] top-0 left-0 flex h-screen w-screen sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0"
+        // 收进浏览区时不挂 Portal：内容留在这块定位祖先里，bsolute inset-0 才落在
+        // 浏览区那一列；遮罩也跟着收进去（满窗模式下两者都铺满整个应用窗口）。
+        portal={!bounded}
+        overlayClassName={bounded ? 'absolute inset-0' : undefined}
+        className={cn('flex w-full sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0',
+          bounded ? `absolute inset-0 ${lightboxBoundedZClass}` : 'fixed inset-x-0 bottom-0 top-9 z-[75]')}
       >
-        <header className="flex h-12 shrink-0 items-center gap-3 border-b border-white/10 px-4">
-          <Wand2 className="size-4 shrink-0 text-white/60" />
-          <DialogTitle className="text-sm font-medium">{copy.repaintImage}</DialogTitle>
-          <span className="truncate text-[10px] text-white/50">{photo.title || photo.id}</span>
-          <div className="ml-auto flex items-center gap-2">
+        {/* 顶栏与大图浏览、裁剪视图同一套规范：图标 + 主行 + 次行，动作区靠右，
+            图标按钮 icon-sm、关闭永远在最后。 */}
+        <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <Wand2 size={17} className="shrink-0 text-muted-foreground" />
+            <div className="min-w-0">
+              <DialogTitle className="truncate text-sm font-medium">{copy.repaintImage}</DialogTitle>
+              <div className="truncate text-[10px] text-muted-foreground">{photo.title || photo.id}</div>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
             <Button
-              variant="ghost"
+              type="button"
+              variant="unstyled"
               size="icon-sm"
               onClick={onClose}
               title={copy.repaintExit}
               aria-label={copy.repaintExit}
-              className="text-white/70 hover:bg-white/10 hover:text-white"
+              className="hover:bg-foreground/10 hover:text-foreground"
             >
-              <X />
+              <X className="size-[19px]" />
             </Button>
           </div>
         </header>
@@ -256,7 +273,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
         <div className="flex min-h-0 flex-1">
           <main className="flex min-w-0 flex-1 flex-col">
             {resultUrl && (
-              <div className="flex shrink-0 items-center gap-1.5 border-b border-white/10 px-3 py-1.5">
+              <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-1.5">
                 {([['side', copy.repaintCompareSide], ['overlay', copy.repaintCompareOverlay]] as const).map(([mode, label]) => (
                   <Toggle
                     key={mode}
@@ -266,15 +283,15 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                     className={cn(
                       'h-6 rounded-md px-2.5 text-[11px]',
                       compareMode === mode
-                        ? 'bg-white/15 text-white hover:bg-white/20'
-                        : 'text-white/50 hover:bg-white/10 hover:text-white/80',
+                        ? 'bg-foreground/15 text-foreground hover:bg-foreground/20'
+                        : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground',
                     )}
                   >
                     {label}
                   </Toggle>
                 ))}
                 {compareMode === 'overlay' && (
-                  <div className="ml-2 flex items-center gap-2 text-[10px] text-white/45">
+                  <div className="ml-2 flex items-center gap-2 text-[10px] text-muted-foreground">
                     <span>{copy.repaintOriginal}</span>
                     <Slider
                       min={0}
@@ -300,28 +317,28 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                 </div>
               </div>
             ) : (
-              <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-white/10">
-                <figure className="flex min-h-0 flex-col bg-black">
-                  <figcaption className="shrink-0 px-3 py-2 text-[10px] tracking-wide text-white/40 uppercase">{copy.repaintOriginal}</figcaption>
+              <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-border">
+                <figure className="flex min-h-0 flex-col bg-background">
+                  <figcaption className="shrink-0 px-3 py-2 text-[10px] tracking-wide text-muted-foreground uppercase">{copy.repaintOriginal}</figcaption>
                   <div className="flex min-h-0 flex-1 items-center justify-center p-3">
                     <img src={photoAssetSrc(photo)} alt={photo.title || photo.id} className="max-h-full max-w-full object-contain" />
                   </div>
                 </figure>
-                <figure className="flex min-h-0 flex-col bg-black">
-                  <figcaption className="shrink-0 px-3 py-2 text-[10px] tracking-wide text-white/40 uppercase">{copy.repaintResult}</figcaption>
+                <figure className="flex min-h-0 flex-col bg-background">
+                  <figcaption className="shrink-0 px-3 py-2 text-[10px] tracking-wide text-muted-foreground uppercase">{copy.repaintResult}</figcaption>
                   <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-3 text-center">
                     {resultUrl ? (
                       <img src={resultUrl} alt={copy.repaintResult} className="max-h-full min-h-0 max-w-full object-contain" />
                     ) : generating ? (
                       <>
-                        <Loader2 className="size-5 animate-spin text-white/50" />
-                        <p className="text-xs text-white/60">{status || copy.repaintGenerating}</p>
+                        <Loader2 className="size-5 animate-spin text-muted-foreground" />
+                        <p className="text-xs text-muted-foreground">{status || copy.repaintGenerating}</p>
                       </>
                     ) : (
                       <>
-                        <ImageIcon className="size-5 text-white/25" />
-                        <p className="text-xs text-white/60">{copy.repaintEmpty}</p>
-                        <p className="max-w-xs text-[11px] text-white/35">{copy.repaintCloudEmptyHint}</p>
+                        <ImageIcon className="size-5 text-foreground/25" />
+                        <p className="text-xs text-muted-foreground">{copy.repaintEmpty}</p>
+                        <p className="max-w-xs text-[11px] text-muted-foreground/70">{copy.repaintCloudEmptyHint}</p>
                       </>
                     )}
                   </div>
@@ -331,32 +348,32 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
 
             {/* 进度只在图片区域显示（转圈 + 状态文案）；这里不再重复一遍，
                 只留失败原因与生成后的落库说明。 */}
-            <div className="flex min-h-[42px] shrink-0 items-center gap-3 border-t border-white/10 px-4 py-2">
+            <div className="flex min-h-[42px] shrink-0 items-center gap-3 border-t border-border px-4 py-2">
               {error ? (
                 <p className="text-xs text-red-400">{error}</p>
               ) : resultUrl ? (
-                <p className="text-[11px] text-white/45">{copy.repaintCloudResultHint}</p>
+                <p className="text-[11px] text-muted-foreground">{copy.repaintCloudResultHint}</p>
               ) : null}
             </div>
           </main>
 
-          <aside className="flex w-[360px] shrink-0 flex-col border-l border-white/10">
+          <aside className="flex w-[360px] shrink-0 flex-col border-l border-border">
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-white/70">{copy.repaintInstruction}</span>
+                <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintInstruction}</span>
                 <Textarea
                   value={instruction}
                   onChange={(event) => setInstruction(event.target.value)}
                   disabled={generating}
                   rows={4}
                   placeholder={copy.repaintInstructionPlaceholder}
-                  className="resize-none rounded-md border-white/15 bg-white/5 px-2.5 py-2 text-xs text-white placeholder:text-white/30 focus-visible:border-white/30 dark:bg-white/5"
+                  className="resize-none rounded-md border-border bg-muted px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus-visible:border-ring dark:bg-muted"
                 />
                 {promptLength > REPAINT_PROMPT_MAX_LENGTH && <span className="text-[10px] text-red-400">{copy.repaintInstructionTooLong}</span>}
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-white/70">{copy.repaintStyle}</span>
+                <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintStyle}</span>
                 <div className="flex flex-wrap gap-1.5">
                   <Toggle
                     size="sm"
@@ -365,7 +382,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                     onPressedChange={() => setStyleId(null)}
                     className={cn(
                       STYLE_CHIP,
-                      styleId === null && 'border-primary/60 bg-primary/15 text-white hover:bg-primary/20',
+                      styleId === null && 'border-primary/60 bg-primary/15 text-foreground hover:bg-primary/20',
                     )}
                   >
                     {copy.repaintStyleNone}
@@ -379,7 +396,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                       onPressedChange={() => setStyleId(preset.id)}
                       className={cn(
                         STYLE_CHIP,
-                        styleId === preset.id && 'border-primary/60 bg-primary/15 text-white hover:bg-primary/20',
+                        styleId === preset.id && 'border-primary/60 bg-primary/15 text-foreground hover:bg-primary/20',
                       )}
                     >
                       {copy[STYLE_LABEL_KEYS[preset.id]]}
@@ -389,7 +406,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-white/70">{copy.repaintModel}</span>
+                <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintModel}</span>
                 {modelsEditable ? (
                   <Select
                     value={models.selected || undefined}
@@ -408,13 +425,13 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                     </SelectContent>
                   </Select>
                 ) : (
-                  <p className="rounded-md border border-white/10 bg-white/5 px-2.5 py-2 text-[11px] text-white/60">{copy.repaintCloudModelHint}</p>
+                  <p className="rounded-md border border-border bg-muted px-2.5 py-2 text-[11px] text-muted-foreground">{copy.repaintCloudModelHint}</p>
                 )}
                 {modelsError && <span className="text-[10px] text-red-400">{modelsError}</span>}
               </div>
 
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-white/70">{copy.repaintSize}</span>
+                <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintSize}</span>
                 <Select
                   value={imageSize}
                   onValueChange={(value) => setImageSize(value as RepaintImageSize)}
@@ -446,30 +463,30 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                   <Button
                     variant="outline"
                     onClick={() => abortRef.current?.abort()}
-                    className="border-white/15 bg-transparent text-xs text-white/80 hover:bg-white/10 hover:text-white"
+                    className="border-border bg-transparent text-xs text-foreground hover:bg-foreground/10 hover:text-foreground"
                   >
                     {copy.repaintCancelGenerate}
                   </Button>
                 )}
               </div>
 
-              <p className="text-[10px] leading-4 text-white/35">{copy.repaintCloudCostHint}</p>
+              <p className="text-[10px] leading-4 text-muted-foreground/70">{copy.repaintCloudCostHint}</p>
 
-              <div className="flex min-h-0 flex-col gap-2 border-t border-white/10 pt-3">
-                <span className="text-[11px] font-medium text-white/70">{copy.repaintHistory}</span>
+              <div className="flex min-h-0 flex-col gap-2 border-t border-border pt-3">
+                <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintHistory}</span>
                 {historyError ? (
                   <p className="text-[10px] text-red-400">{historyError}</p>
                 ) : history.length === 0 ? (
-                  <p className="text-[11px] text-white/35">{copy.repaintHistoryEmpty}</p>
+                  <p className="text-[11px] text-muted-foreground/70">{copy.repaintHistoryEmpty}</p>
                 ) : (
                   <ul className="flex flex-col gap-2">
                     {history.map((item) => (
-                      <li key={item.id} className="flex items-center gap-2 rounded-md border border-white/10 bg-white/5 p-2">
+                      <li key={item.id} className="flex items-center gap-2 rounded-md border border-border bg-muted p-2">
                         <img src={item.image.url} alt={item.image.fileName} className="h-10 w-10 shrink-0 rounded object-cover" />
                         <span className="flex min-w-0 flex-col">
-                          <span className="truncate text-[11px] text-white/80">{item.image.fileName || item.image.id}</span>
-                          <span className="truncate text-[10px] text-white/40">{item.prompt || item.kind}</span>
-                          <span className="text-[10px] text-white/30">{formatRepaintTime(item.createdAt)}</span>
+                          <span className="truncate text-[11px] text-foreground">{item.image.fileName || item.image.id}</span>
+                          <span className="truncate text-[10px] text-muted-foreground">{item.prompt || item.kind}</span>
+                          <span className="text-[10px] text-muted-foreground/60">{formatRepaintTime(item.createdAt)}</span>
                         </span>
                       </li>
                     ))}

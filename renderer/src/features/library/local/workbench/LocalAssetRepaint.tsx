@@ -3,6 +3,8 @@ import { Image as ImageIcon, Loader2, Settings2, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { LocalLibrarySaveDialog } from '@/components/ai/image/LibrarySaveDialog'
 import { Button } from '@/components/ui/button'
+import { useLightboxScope } from '@/components/ui/browse-area'
+import { lightboxBoundedZClass } from '@/lib/ui/overlay-layers'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 import { Textarea } from '@/components/ui/textarea'
@@ -73,6 +75,8 @@ interface Props {
  * 那条路径不记录派生关系，仅作导出）。
  */
 export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props) {
+  // 与大图浏览、裁剪编辑器同一个占位范围（设置 → 资源库 → 个性化）。
+  const bounded = useLightboxScope()
   // 「前往设置」落到主窗口内的设置页，并切到模型配置标签：这里缺的就是图像模型
   const navigate = useNavigate()
   const setSettingsTab = useSettingsNav((state) => state.setTab)
@@ -234,50 +238,58 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
     }
   }
 
-  const promptStyle = 'rounded-md border border-white/15 bg-white/5 px-2 py-1.5 text-[11px] text-white/80 outline-none focus:border-white/30 disabled:opacity-40'
+  const promptStyle = 'rounded-md border border-border bg-muted px-2 py-1.5 text-[11px] text-foreground outline-none focus:border-ring disabled:opacity-40'
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 top-9 z-[75] flex flex-col bg-black text-white"
+      className={`${bounded ? `absolute inset-0 ${lightboxBoundedZClass}` : 'fixed inset-x-0 bottom-0 top-9 z-[75]'} flex flex-col bg-background text-foreground`}
       role="dialog"
       aria-modal="true"
       aria-label={copy.repaintImage}
     >
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-white/10 px-4">
-        <Wand2 size={17} className="shrink-0 text-white/60" />
-        <span className="text-sm font-medium">{copy.repaintImage}</span>
-        <span className="truncate text-[10px] text-white/50">{asset.fileName}</span>
-        <div className="ml-auto flex items-center gap-2">
+      {/* 顶栏与大图浏览、裁剪视图同一套规范：图标 + 主行 + 次行，动作区靠右，
+          图标按钮 icon-sm、关闭永远在最后。 */}
+      <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Wand2 size={17} className="shrink-0 text-muted-foreground" />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-medium">{copy.repaintImage}</div>
+            <div className="truncate text-[10px] text-muted-foreground">{asset.displayTitle || asset.fileName}</div>
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1">
           <Button
             type="button"
             onClick={() => void save()}
             disabled={!generated || saving || Boolean(saved)}
-            className="h-8 gap-1.5 px-3 text-[11px]"
+            className="gap-1.5 px-3 text-xs"
           >
             {saving && <Loader2 size={13} className="animate-spin" />}
             {/* 按钮不铺文件名：`<name>_repaint_<hex>.png` 会把标题栏的按钮撑变形，
                 确认信息由保存成功的 toast 承担。 */}
             {saved ? copy.repaintSavedButton : saving ? copy.repaintSaving : copy.repaintSave}
           </Button>
+          <span className="mx-1 h-5 w-px shrink-0 bg-border" />
           <Button
             type="button"
             variant="outline"
+            size="sm"
             onClick={() => setExportOpen(true)}
             disabled={!generated}
-            className="h-8 border-white/15 bg-transparent px-3 text-[11px] text-white/80 hover:bg-white/10 hover:text-white"
+            className="gap-1.5 px-3 text-xs"
           >
             {copy.repaintSaveElsewhere}
           </Button>
           <Button
             type="button"
-            variant="ghost"
-            size="icon"
+            variant="unstyled"
+            size="icon-sm"
             onClick={onClose}
             title={copy.repaintExit}
             aria-label={copy.repaintExit}
-            className="size-8 text-white/70 hover:bg-white/10 hover:text-white"
+            className="hover:bg-foreground/10 hover:text-foreground"
           >
-            <X size={17} />
+            <X className="size-[19px]" />
           </Button>
         </div>
       </header>
@@ -285,7 +297,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
       <div className="flex min-h-0 flex-1">
         <main className="flex min-w-0 flex-1 flex-col">
           {generated && (
-            <div className="flex shrink-0 items-center gap-1.5 border-b border-white/10 px-3 py-1.5">
+            <div className="flex shrink-0 items-center gap-1.5 border-b border-border px-3 py-1.5">
               {([['side', copy.repaintCompareSide], ['overlay', copy.repaintCompareOverlay]] as const).map(([mode, label]) => (
                 <Button
                   key={mode}
@@ -294,13 +306,13 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
                   size="sm"
                   onClick={() => setCompareMode(mode)}
                   aria-pressed={compareMode === mode}
-                  className={`h-6 px-2.5 text-[11px] ${compareMode === mode ? 'bg-white/15 text-white hover:bg-white/15 hover:text-white' : 'text-white/50 hover:bg-white/10 hover:text-white/80'}`}
+                  className={`h-6 px-2.5 text-[11px] ${compareMode === mode ? 'bg-foreground/15 text-foreground hover:bg-foreground/15 hover:text-foreground' : 'text-muted-foreground hover:bg-foreground/10 hover:text-foreground'}`}
                 >
                   {label}
                 </Button>
               ))}
               {compareMode === 'overlay' && (
-                <label className="ml-2 flex items-center gap-2 text-[10px] text-white/45">
+                <label className="ml-2 flex items-center gap-2 text-[10px] text-muted-foreground">
                   <span>{copy.repaintOriginal}</span>
                   {/* 滑块换成 Nova Slider（Radix）：受控值为数组，这里只有一根滑杆。
                       aria-label 仍指向「对比提示」文案，读屏行为与改动前一致。 */}
@@ -328,28 +340,28 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
               </div>
             </div>
           ) : (
-          <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-white/10">
-            <figure className="flex min-h-0 flex-col bg-black">
-              <figcaption className="shrink-0 px-3 py-2 text-[10px] uppercase tracking-wide text-white/40">{copy.repaintOriginal}</figcaption>
+          <div className="grid min-h-0 flex-1 grid-cols-2 gap-px bg-border">
+            <figure className="flex min-h-0 flex-col bg-background">
+              <figcaption className="shrink-0 px-3 py-2 text-[10px] uppercase tracking-wide text-muted-foreground">{copy.repaintOriginal}</figcaption>
               <div className="flex min-h-0 flex-1 items-center justify-center p-3">
                 <img src={asset.previewUrl} alt={asset.displayTitle || asset.fileName} className="max-h-full max-w-full object-contain" />
               </div>
             </figure>
-            <figure className="flex min-h-0 flex-col bg-black">
-              <figcaption className="shrink-0 px-3 py-2 text-[10px] uppercase tracking-wide text-white/40">{copy.repaintResult}</figcaption>
+            <figure className="flex min-h-0 flex-col bg-background">
+              <figcaption className="shrink-0 px-3 py-2 text-[10px] uppercase tracking-wide text-muted-foreground">{copy.repaintResult}</figcaption>
               <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-3 text-center">
                 {generated ? (
                   <img src={generated.imageUrl} alt={copy.repaintResult} className="max-h-full min-h-0 max-w-full object-contain" />
                 ) : generating ? (
                   <>
-                    <Loader2 size={22} className="animate-spin text-white/50" />
-                    <p className="text-xs text-white/60">{status || copy.repaintGenerating}</p>
+                    <Loader2 size={22} className="animate-spin text-muted-foreground" />
+                    <p className="text-xs text-muted-foreground">{status || copy.repaintGenerating}</p>
                   </>
                 ) : (
                   <>
-                    <ImageIcon size={22} className="text-white/25" />
-                    <p className="text-xs text-white/60">{copy.repaintEmpty}</p>
-                    <p className="max-w-xs text-[11px] text-white/35">{copy.repaintEmptyHint}</p>
+                    <ImageIcon size={22} className="text-foreground/25" />
+                    <p className="text-xs text-muted-foreground">{copy.repaintEmpty}</p>
+                    <p className="max-w-xs text-[11px] text-muted-foreground/70">{copy.repaintEmptyHint}</p>
                   </>
                 )}
               </div>
@@ -358,39 +370,39 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
           )}
           {/* 进度只在图片区域显示（转圈 + 状态文案）；这里不再重复一遍，
               只留失败原因与生成后的落盘说明。 */}
-          <div className="flex min-h-[42px] shrink-0 items-center gap-3 border-t border-white/10 px-4 py-2">
+          <div className="flex min-h-[42px] shrink-0 items-center gap-3 border-t border-border px-4 py-2">
             {error ? (
-              <p className="text-xs text-red-400">{error}</p>
+              <p className="text-xs text-destructive">{error}</p>
             ) : generated ? (
-              <p className="text-[11px] text-white/45">{copy.repaintResultHint}</p>
+              <p className="text-[11px] text-muted-foreground">{copy.repaintResultHint}</p>
             ) : null}
           </div>
         </main>
 
-        <aside className="flex w-[360px] shrink-0 flex-col border-l border-white/10">
+        <aside className="flex w-[240px] shrink-0 flex-col border-l border-border">
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
             <label className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-white/70">{copy.repaintInstruction}</span>
+              <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintInstruction}</span>
               <Textarea
                 value={instruction}
                 onChange={(event) => setInstruction(event.target.value)}
                 disabled={generating}
                 rows={4}
                 placeholder={copy.repaintInstructionPlaceholder}
-                className="resize-none border-white/15 bg-white/5 px-2.5 py-2 text-xs text-white placeholder:text-white/30 focus-visible:border-white/30 md:text-xs dark:bg-white/5"
+                className="resize-none border-border bg-muted px-2.5 py-2 text-xs text-foreground placeholder:text-muted-foreground/70 focus-visible:border-ring md:text-xs dark:bg-muted"
               />
-              {promptLength > REPAINT_PROMPT_MAX_LENGTH && <span className="text-[10px] text-red-400">{copy.repaintInstructionTooLong}</span>}
+              {promptLength > REPAINT_PROMPT_MAX_LENGTH && <span className="text-[10px] text-destructive">{copy.repaintInstructionTooLong}</span>}
             </label>
 
             <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-white/70">{copy.repaintStyle}</span>
+              <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintStyle}</span>
               <div className="flex flex-wrap gap-1.5">
                 <Button
                   type="button"
                   variant="ghost"
                   disabled={generating}
                   onClick={() => setStyleId(null)}
-                  className={`${promptStyle} h-auto hover:bg-white/10 hover:text-white ${styleId === null ? 'border-primary/60 bg-primary/15 text-white hover:bg-primary/25' : ''}`}
+                  className={`${promptStyle} h-auto hover:bg-foreground/10 hover:text-foreground ${styleId === null ? 'border-primary/60 bg-primary/15 text-foreground hover:bg-primary/25' : ''}`}
                 >
                   {copy.repaintStyleNone}
                 </Button>
@@ -401,7 +413,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
                     variant="ghost"
                     disabled={generating}
                     onClick={() => setStyleId(preset.id)}
-                    className={`${promptStyle} h-auto hover:bg-white/10 hover:text-white ${styleId === preset.id ? 'border-primary/60 bg-primary/15 text-white hover:bg-primary/25' : ''}`}
+                    className={`${promptStyle} h-auto hover:bg-foreground/10 hover:text-foreground ${styleId === preset.id ? 'border-primary/60 bg-primary/15 text-foreground hover:bg-primary/25' : ''}`}
                   >
                     {copy[STYLE_LABEL_KEYS[preset.id]]}
                   </Button>
@@ -410,7 +422,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
             </div>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-white/70">{copy.repaintModel}</span>
+              <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintModel}</span>
               {/* Radix Select 的选项不允许空字符串 value，所以「无可用模型」不再做成一个
                   空值选项，而是走 SelectValue 的 placeholder + 触发器禁用，观感与原来一致。 */}
               <Select
@@ -418,7 +430,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
                 onValueChange={(next) => setModels((current) => ({ ...current, selected: next }))}
                 disabled={generating || loadingModels || models.options.length === 0}
               >
-                <SelectTrigger size="sm" className="w-full border-white/15 bg-white/5 px-2 text-[11px] text-white/80">
+                <SelectTrigger size="sm" className="w-full border-border bg-muted px-2 text-[11px] text-foreground">
                   <SelectValue placeholder={copy.repaintNoModel} />
                 </SelectTrigger>
                 <SelectContent>
@@ -427,7 +439,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
                   ))}
                 </SelectContent>
               </Select>
-              {modelsError && <span className="text-[10px] text-red-400">{modelsError}</span>}
+              {modelsError && <span className="text-[10px] text-destructive">{modelsError}</span>}
               {!loadingModels && models.options.length === 0 && (
                 // 无图像模型时只给文字不够：这里直接给一个到系统设置的入口，
                 // 否则用户知道该配模型却不知道去哪配。
@@ -436,7 +448,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
                   variant="outline"
                   size="sm"
                   onClick={() => { setSettingsTab('ai'); navigate('/settings') }}
-                  className="mt-0.5 h-7 w-full gap-1.5 border-white/20 bg-transparent text-[10px] text-white/80 hover:bg-white/10 hover:text-white"
+                  className="mt-0.5 h-7 w-full gap-1.5 border-border bg-transparent text-[10px] text-foreground hover:bg-foreground/10 hover:text-foreground"
                 >
                   <Settings2 size={12} />
                   {copy.repaintOpenSettings}
@@ -445,9 +457,9 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
             </label>
 
             <label className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-white/70">{copy.repaintSize}</span>
+              <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintSize}</span>
               <Select value={imageSize} onValueChange={(next) => setImageSize(next as RepaintImageSize)} disabled={generating}>
-                <SelectTrigger size="sm" className="w-full border-white/15 bg-white/5 px-2 text-[11px] text-white/80">
+                <SelectTrigger size="sm" className="w-full border-border bg-muted px-2 text-[11px] text-foreground">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -473,33 +485,33 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
                   type="button"
                   variant="outline"
                   onClick={cancelGenerate}
-                  className="h-8 border-white/15 bg-transparent px-3 text-xs text-white/80 hover:bg-white/10 hover:text-white"
+                  className="h-8 border-border bg-transparent px-3 text-xs text-foreground hover:bg-foreground/10 hover:text-foreground"
                 >
                   {copy.repaintCancelGenerate}
                 </Button>
               )}
             </div>
 
-            <div className="flex min-h-0 flex-col gap-2 border-t border-white/10 pt-3">
-              <span className="text-[11px] font-medium text-white/70">{copy.repaintHistory}</span>
+            <div className="flex min-h-0 flex-col gap-2 border-t border-border pt-3">
+              <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintHistory}</span>
               {derivationsError ? (
-                <p className="text-[10px] text-red-400">{derivationsError}</p>
+                <p className="text-[10px] text-destructive">{derivationsError}</p>
               ) : derivations?.source ? (
-                <p className="text-[10px] text-white/45">{copy.repaintSourceFrom.replace('{name}', derivations.source.fileName || derivations.source.assetId)}</p>
+                <p className="text-[10px] text-muted-foreground">{copy.repaintSourceFrom.replace('{name}', derivations.source.fileName || derivations.source.assetId)}</p>
               ) : null}
               {history.length === 0 ? (
-                <p className="text-[11px] text-white/35">{copy.repaintHistoryEmpty}</p>
+                <p className="text-[11px] text-muted-foreground/70">{copy.repaintHistoryEmpty}</p>
               ) : (
                 <ul className="flex flex-col gap-2">
                   {history.map((item) => (
-                    <li key={item.id} className="flex items-center gap-2 rounded-md border border-white/10 bg-white/5 p-2">
+                    <li key={item.id} className="flex items-center gap-2 rounded-md border border-border bg-muted p-2">
                       {item.thumbnailUrl
                         ? <img src={item.thumbnailUrl} alt={item.fileName || ''} className="h-10 w-10 shrink-0 rounded object-cover" />
-                        : <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-white/5"><ImageIcon size={14} className="text-white/30" /></span>}
+                        : <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-muted"><ImageIcon size={14} className="text-muted-foreground/70" /></span>}
                       <span className="flex min-w-0 flex-col">
-                        <span className="truncate text-[11px] text-white/80">{item.fileName || item.assetId}</span>
-                        <span className="truncate text-[10px] text-white/40">{item.prompt || item.kind}</span>
-                        <span className="text-[10px] text-white/30">{formatRepaintTime(item.createdAt)}</span>
+                        <span className="truncate text-[11px] text-foreground">{item.fileName || item.assetId}</span>
+                        <span className="truncate text-[10px] text-muted-foreground">{item.prompt || item.kind}</span>
+                        <span className="text-[10px] text-muted-foreground/70">{formatRepaintTime(item.createdAt)}</span>
                       </span>
                     </li>
                   ))}

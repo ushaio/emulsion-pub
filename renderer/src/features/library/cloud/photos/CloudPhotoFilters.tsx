@@ -10,6 +10,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useLibraryBrowseBoundary } from "@/components/ui/library";
 import { Toggle as TogglePrimitive } from "@/components/ui/toggle";
 import { CLOUD_PHOTO_FORMATS } from "./constants";
 
@@ -39,6 +40,8 @@ export function CloudPhotoFilters({
   onFileFormatsChange: (value: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // 与本地资源库同一套取数：面板只在文件浏览区内展开（按钮在工具栏末尾，按窗口避让会盖到详情栏）。
+  const { setTriggerRef, boundary } = useLibraryBrowseBoundary(open);
   const location = useLocation();
   // 资源库 keep-alive，Popover portal 到 body；切到其它功能菜单（history.pushState，
   // 不触发 hashchange）时主动关闭，避免浮窗孤儿残留到新页面。用 router 的 location 变化监听。
@@ -110,6 +113,7 @@ export function CloudPhotoFilters({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
+          ref={setTriggerRef}
           type="button"
           variant="outline"
           size="default"
@@ -141,9 +145,10 @@ export function CloudPhotoFilters({
         align="start"
         sideOffset={6}
         collisionPadding={16}
+        collisionBoundary={boundary}
         instantClose
         aria-label={language === "zh" ? "照片筛选" : "Photo filters"}
-        className="flex max-h-[min(60vh,32rem)] w-[min(54rem,calc(100vw-2rem))] flex-col gap-0 overflow-hidden p-0"
+        className="flex max-h-[min(60vh,32rem)] w-[min(54rem,calc(100vw-2rem))] max-w-(--radix-popover-content-available-width) flex-col gap-0 overflow-hidden p-0"
       >
         <div className="flex items-start justify-between gap-4 px-4 pb-3 pt-4">
           <div>

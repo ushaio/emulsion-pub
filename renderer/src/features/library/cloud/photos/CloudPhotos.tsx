@@ -1686,7 +1686,7 @@ function CloudPhotosContent({
     <>
       {/* 页面标题已由顶栏承担；下面是中间浏览工作区 + 底部状态栏 + 右侧详情栏。 */}
       <div className="flex min-h-0 flex-1">
-        <main className="relative flex min-w-0 flex-1 flex-col">
+        <main data-library-browse-region="" className="relative flex min-w-0 flex-1 flex-col">
           {/* 与本地资源库一致：搜索、筛选、视图和排序集中在内容工具栏。 */}
           <LibraryToolbar>
             <LibraryTagSearchInput
@@ -1991,6 +1991,39 @@ function CloudPhotosContent({
               title={language === "zh" ? "网格缩放" : "Grid zoom"}
             />
           </LibraryStatusBar>
+
+          {/* 大图预览（双击卡片/点击侧栏缩略图打开）渲染在浏览区这一列里：设置选
+              「仅浏览区域」时按 `absolute inset-0` 铺满它，左右两栏仍看得见。 */}
+          {previewPhoto && (
+            <PhotoPreviewOverlay
+              photo={previewPhoto}
+              t={tForPanel}
+              onClose={() => setPreviewPhoto(null)}
+              onPrevious={() => goPreview(-1)}
+              onNext={() => goPreview(1)}
+              hasPrevious={previewIndex > 0}
+              hasNext={previewIndex >= 0 && previewIndex < photos.length - 1}
+              onRepaint={() => setRepaintPhoto(previewPhoto)}
+              keysEnabled={!repaintPhoto}
+            />
+          )}
+          {/* AI 改图跟大图预览同一层级、同一个定位祖先：占位范围跟着「大图浏览」
+              那条设置走，收进模式下面板只盖住这一列，不铺满整个应用窗口。 */}
+          {repaintPhoto && (
+            <CloudAssetRepaint
+              key={repaintPhoto.id}
+              photo={repaintPhoto}
+              onClose={() => setRepaintPhoto(null)}
+              onDerived={(image) => {
+                const created = mapCloudImageToPhoto(image)
+                setPhotos((current) => [created, ...current.filter((item) => item.id !== created.id)])
+                setTotal((current) => current + 1)
+                setDetailPhoto(created)
+                // 云库的列表缓存也要跟着失效，否则切走再回来会看到旧的（不含新照片的）那一页。
+                invalidateAfterLocalMutation(['photos'])
+              }}
+            />
+          )}
         </main>
 
         {/* R13：MO云 与自部署共用完整信息栏；差异经适配器与提供方插槽注入 */}
@@ -2112,37 +2145,7 @@ function CloudPhotosContent({
         />
       )}
 
-      {/* 大图预览（双击卡片/点击侧栏缩略图打开） */}
-      {previewPhoto && (
-        <PhotoPreviewOverlay
-          photo={previewPhoto}
-          t={tForPanel}
-          onClose={() => setPreviewPhoto(null)}
-          onPrevious={() => goPreview(-1)}
-          onNext={() => goPreview(1)}
-          hasPrevious={previewIndex > 0}
-          hasNext={previewIndex >= 0 && previewIndex < photos.length - 1}
-          onRepaint={() => setRepaintPhoto(previewPhoto)}
-          keysEnabled={!repaintPhoto}
-        />
-      )}
 
-      {/* AI 改图：产物由官网直接落成新云图，这里并入网格并选中，关掉面板即可看到。 */}
-      {repaintPhoto && (
-        <CloudAssetRepaint
-          key={repaintPhoto.id}
-          photo={repaintPhoto}
-          onClose={() => setRepaintPhoto(null)}
-          onDerived={(image) => {
-            const created = mapCloudImageToPhoto(image)
-            setPhotos((current) => [created, ...current.filter((item) => item.id !== created.id)])
-            setTotal((current) => current + 1)
-            setDetailPhoto(created)
-            // 云库的列表缓存也要跟着失效，否则切走再回来会看到旧的（不含新照片的）那一页。
-            invalidateAfterLocalMutation(['photos'])
-          }}
-        />
-      )}
     </>
   );
 }
