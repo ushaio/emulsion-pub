@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "requiredTools": [
+    "zine_read_spread",
+    "zine_operations_guide",
+    "zine_submit_operations"
+  ]
+}

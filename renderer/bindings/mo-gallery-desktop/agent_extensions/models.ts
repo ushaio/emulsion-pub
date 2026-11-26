@@ -202,6 +202,7 @@ export class BuiltinSkillDescriptor {
     "name": string;
     "description": string;
     "installed": boolean;
+    "manifest"?: SkillManifest | null;
 
     /** Creates a new BuiltinSkillDescriptor instance. */
     constructor($$source: Partial<BuiltinSkillDescriptor> = {}) {
@@ -225,7 +226,11 @@ export class BuiltinSkillDescriptor {
      * Creates a new BuiltinSkillDescriptor instance from a string or object.
      */
     static createFrom($$source: any = {}): BuiltinSkillDescriptor {
+        const $$createField4_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("manifest" in $$parsedSource) {
+            $$parsedSource["manifest"] = $$createField4_0($$parsedSource["manifest"]);
+        }
         return new BuiltinSkillDescriptor($$parsedSource as Partial<BuiltinSkillDescriptor>);
     }
 }
@@ -327,8 +332,8 @@ export class MCPServer {
      */
     static createFrom($$source: any = {}): MCPServer {
         const $$createField4_0 = $$createType10;
-        const $$createField5_0 = $$createType14;
-        const $$createField14_0 = $$createType16;
+        const $$createField5_0 = $$createType16;
+        const $$createField14_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("args" in $$parsedSource) {
             $$parsedSource["args"] = $$createField4_0($$parsedSource["args"]);
@@ -386,7 +391,7 @@ export class MCPServerInput {
      */
     static createFrom($$source: any = {}): MCPServerInput {
         const $$createField4_0 = $$createType10;
-        const $$createField5_0 = $$createType14;
+        const $$createField5_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("args" in $$parsedSource) {
             $$parsedSource["args"] = $$createField4_0($$parsedSource["args"]);
@@ -420,7 +425,7 @@ export class MCPTool {
      * Creates a new MCPTool instance from a string or object.
      */
     static createFrom($$source: any = {}): MCPTool {
-        const $$createField2_0 = $$createType17;
+        const $$createField2_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("inputSchema" in $$parsedSource) {
             $$parsedSource["inputSchema"] = $$createField2_0($$parsedSource["inputSchema"]);
@@ -464,7 +469,7 @@ export class MCPToolCallInput {
      * Creates a new MCPToolCallInput instance from a string or object.
      */
     static createFrom($$source: any = {}): MCPToolCallInput {
-        const $$createField2_0 = $$createType17;
+        const $$createField2_0 = $$createType19;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("arguments" in $$parsedSource) {
             $$parsedSource["arguments"] = $$createField2_0($$parsedSource["arguments"]);
@@ -583,6 +588,7 @@ export class SkillContent {
     "skill": Skill;
     "instructions": string;
     "references": SkillReference[];
+    "manifest"?: SkillManifest | null;
 
     /** Creates a new SkillContent instance. */
     constructor($$source: Partial<SkillContent> = {}) {
@@ -607,7 +613,8 @@ export class SkillContent {
      */
     static createFrom($$source: any = {}): SkillContent {
         const $$createField1_0 = $$createType0;
-        const $$createField3_0 = $$createType19;
+        const $$createField3_0 = $$createType21;
+        const $$createField4_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("skill" in $$parsedSource) {
             $$parsedSource["skill"] = $$createField1_0($$parsedSource["skill"]);
@@ -615,7 +622,40 @@ export class SkillContent {
         if ("references" in $$parsedSource) {
             $$parsedSource["references"] = $$createField3_0($$parsedSource["references"]);
         }
+        if ("manifest" in $$parsedSource) {
+            $$parsedSource["manifest"] = $$createField4_0($$parsedSource["manifest"]);
+        }
         return new SkillContent($$parsedSource as Partial<SkillContent>);
+    }
+}
+
+export class SkillManifest {
+    "schemaVersion": number;
+    "requiredTools": string[];
+    "requiredRuntime"?: string;
+
+    /** Creates a new SkillManifest instance. */
+    constructor($$source: Partial<SkillManifest> = {}) {
+        if (!("schemaVersion" in $$source)) {
+            this["schemaVersion"] = 0;
+        }
+        if (!("requiredTools" in $$source)) {
+            this["requiredTools"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new SkillManifest instance from a string or object.
+     */
+    static createFrom($$source: any = {}): SkillManifest {
+        const $$createField1_0 = $$createType10;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("requiredTools" in $$parsedSource) {
+            $$parsedSource["requiredTools"] = $$createField1_0($$parsedSource["requiredTools"]);
+        }
+        return new SkillManifest($$parsedSource as Partial<SkillManifest>);
     }
 }
 
@@ -649,6 +689,7 @@ export class SkillResource {
     "path": string;
     "content": string;
     "references": string[];
+    "manifest"?: SkillManifest | null;
 
     /** Creates a new SkillResource instance. */
     constructor($$source: Partial<SkillResource> = {}) {
@@ -674,12 +715,16 @@ export class SkillResource {
     static createFrom($$source: any = {}): SkillResource {
         const $$createField0_0 = $$createType0;
         const $$createField3_0 = $$createType10;
+        const $$createField4_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("skill" in $$parsedSource) {
             $$parsedSource["skill"] = $$createField0_0($$parsedSource["skill"]);
         }
         if ("references" in $$parsedSource) {
             $$parsedSource["references"] = $$createField3_0($$parsedSource["references"]);
+        }
+        if ("manifest" in $$parsedSource) {
+            $$parsedSource["manifest"] = $$createField4_0($$parsedSource["manifest"]);
         }
         return new SkillResource($$parsedSource as Partial<SkillResource>);
     }
@@ -754,10 +799,12 @@ const $$createType9 = $Create.Array($$createType8);
 const $$createType10 = $Create.Array($Create.Any);
 const $$createType11 = BuiltinMCPTool.createFrom;
 const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = MCPEnvironmentVariable.createFrom;
-const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = MCPTool.createFrom;
+const $$createType13 = SkillManifest.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
+const $$createType15 = MCPEnvironmentVariable.createFrom;
 const $$createType16 = $Create.Array($$createType15);
-const $$createType17 = $Create.Map($Create.Any, $Create.Any);
-const $$createType18 = SkillReference.createFrom;
-const $$createType19 = $Create.Array($$createType18);
+const $$createType17 = MCPTool.createFrom;
+const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = $Create.Map($Create.Any, $Create.Any);
+const $$createType20 = SkillReference.createFrom;
+const $$createType21 = $Create.Array($$createType20);

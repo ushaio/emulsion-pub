@@ -3,7 +3,8 @@
  *
  * 套真实的 `PhotoPreviewFrame`（大图浮层）与 `LibraryPersonalizationTab`（设置项），
  * 外围按资源库的真实骨架搭一份：236px 来源栏 + 浏览区 `<main class="relative">` +
- * 右侧信息栏，并用真实的 `BrowseAreaProvider` 标记范围。
+ * 右侧信息栏。浏览区用真实的 `data-library-browse-region` 标记 —— 浮层是否收进
+ * 这一列，判据就是这个标记（见 components/ui/browse-area.tsx）。
  *
  * URL 参数：
  *   ?scope=window|browse-area   预置设置值
@@ -16,7 +17,6 @@ import React from 'react'
 import { createRoot } from 'react-dom/client'
 
 import { ThemeAppearance } from '@/contexts/ThemeContext'
-import { BrowseAreaProvider } from '@/components/ui/browse-area'
 import { PhotoPreviewFrame } from '@/components/admin/PhotoPreviewFrame'
 import { LibraryPersonalizationTab } from '@/pages/settings/LibraryPersonalizationTab'
 import { usePreferences } from '@/store/preferences'
@@ -63,40 +63,38 @@ function LibraryMock() {
         <MockGrid />
       </aside>
 
-      <BrowseAreaProvider>
-        <div className="flex min-h-0 flex-1">
-          <main className="relative flex min-w-0 flex-1 flex-col">
-            <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-xs text-muted-foreground">
-              筛选条（浏览区的一部分）
-            </div>
-            <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
-              <MockGrid />
-            </div>
-            <div className="flex h-8 shrink-0 items-center border-t border-border/60 px-3 text-[11px] text-muted-foreground">
-              状态栏 · 16 张
-            </div>
-
-            {OPEN && (
-              <PhotoPreviewFrame
-                title="Mumbles · 示例照片"
-                subtitle="preview / lightbox-scope"
-                originalSrc={IMAGE}
-                alt="示例照片"
-                copy={copy}
-                onClose={() => undefined}
-                preferOriginal
-                hasPrevious
-                hasNext
-              />
-            )}
-          </main>
-
-          <aside className="flex w-[300px] shrink-0 flex-col border-l border-border/70 bg-card/60 p-3">
-            <div className="text-xs font-medium">信息栏</div>
+      <div className="flex min-h-0 flex-1">
+        <main data-library-browse-region="" className="relative flex min-w-0 flex-1 flex-col">
+          <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-xs text-muted-foreground">
+            筛选条（浏览区的一部分）
+          </div>
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
             <MockGrid />
-          </aside>
-        </div>
-      </BrowseAreaProvider>
+          </div>
+          <div className="flex h-8 shrink-0 items-center border-t border-border/60 px-3 text-[11px] text-muted-foreground">
+            状态栏 · 16 张
+          </div>
+
+          {OPEN && (
+            <PhotoPreviewFrame
+              title="Mumbles · 示例照片"
+              subtitle="preview / lightbox-scope"
+              originalSrc={IMAGE}
+              alt="示例照片"
+              copy={copy}
+              onClose={() => undefined}
+              preferOriginal
+              hasPrevious
+              hasNext
+            />
+          )}
+        </main>
+
+        <aside className="flex w-[300px] shrink-0 flex-col border-l border-border/70 bg-card/60 p-3">
+          <div className="text-xs font-medium">信息栏</div>
+          <MockGrid />
+        </aside>
+      </div>
     </div>
   )
 }

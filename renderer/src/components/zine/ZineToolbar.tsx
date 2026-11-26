@@ -193,7 +193,7 @@ export function ZineToolbar() {
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
         }}
-        className="h-auto min-w-0 shrink rounded-md border-transparent bg-transparent px-2 py-1 font-serif text-[15px] font-medium tracking-tight shadow-none hover:bg-muted focus-visible:bg-background focus-visible:ring-1"
+        className="h-auto min-w-0 shrink rounded-md border-transparent bg-transparent px-2 py-1 font-serif text-[15px] font-medium tracking-tight shadow-none hover:bg-muted focus-visible:bg-background"
         style={{ width: `${Math.min(64, Math.max(20, titleDisplayLength + 2))}ch` }}
         aria-label={t('admin.zine_untitled', language)}
         spellCheck={false}

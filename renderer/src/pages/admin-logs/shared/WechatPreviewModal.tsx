@@ -73,7 +73,7 @@ export function WechatPreviewModal({
         showCloseButton={false}
         aria-describedby={undefined}
         aria-label={title || t('story.untitled')}
-        className="z-[100] flex h-screen w-screen items-center justify-center overflow-hidden rounded-none bg-zinc-950/75 p-4 ring-0 sm:max-w-none md:p-10"
+        className="z-[100] flex h-screen w-screen items-center justify-center overflow-hidden rounded-none bg-zinc-950/75 p-4 ring-0 border-0 shadow-none sm:max-w-none md:p-10"
         // 遮罩即内容本体：只有点在深色空白处（不是卡片内）才关闭，等价于原先的整层 onClick
         onClick={(event) => {
           if (event.target === event.currentTarget) onClose()

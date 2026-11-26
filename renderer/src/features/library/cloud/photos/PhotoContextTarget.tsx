@@ -35,7 +35,7 @@ export function PhotoContextTarget({
   onDownloadToLocal,
   onDownloadToFolder,
   // captionBelow 是卡片外壳自己的展示参数（见 PhotoGridCard），右键包装层不需要它。
-}: Omit<PhotoCardProps, "onCardClick" | "viewMode" | "isFocused" | "captionBelow"> & {
+}: Omit<PhotoCardProps, "onCardClick" | "viewMode" | "isFocused" | "captionBelow" | "corners"> & {
   children: React.ReactElement;
 }) {
   return (

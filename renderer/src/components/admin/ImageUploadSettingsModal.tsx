@@ -1,5 +1,7 @@
 'use client'
 
+import { DialogMedia } from '@/components/ui/dialog'
+
 import { useState } from 'react'
 import { Settings2, X } from 'lucide-react'
 import type { CompressionMode, CompressionFormat } from '@/lib/upload/compress'
@@ -98,7 +100,7 @@ export function ImageUploadSettingsModal(props: ImageUploadSettingsModalProps) {
     >
       <DialogContent
         showCloseButton={false}
-        className="z-[121] flex max-h-[90vh] w-full sm:max-w-2xl flex-col gap-0 rounded-lg bg-background p-0 outline-none"
+        className="z-[121] flex max-h-[90vh] w-full sm:max-w-2xl flex-col gap-0 p-0 outline-none"
       >
         <ImageUploadSettingsModalContent key={JSON.stringify(props.initialSettings ?? {})} {...props} />
       </DialogContent>
@@ -152,13 +154,13 @@ function ImageUploadSettingsModalContent({
   return (
     <>
       {/* Header */}
-      <DialogHeader className="flex-row items-start gap-3 border-b border-border p-5">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
+      <DialogHeader className="flex-row items-start gap-3 p-5">
+        <DialogMedia className="bg-secondary">
           <Settings2 className="h-4 w-4" />
-        </span>
+        </DialogMedia>
         <div className="min-w-0 flex-1">
-          <DialogTitle className="text-sm font-semibold">{t('admin.upload_settings')}</DialogTitle>
-          <DialogDescription className="mt-1 text-[11px] leading-relaxed">
+          <DialogTitle>{t('admin.upload_settings')}</DialogTitle>
+          <DialogDescription className="mt-1">
             {t('admin.upload_settings_hint')}
           </DialogDescription>
         </div>
@@ -185,7 +187,7 @@ function ImageUploadSettingsModalContent({
       </div>
 
       {/* Footer */}
-      <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-2 border-t border-border bg-background px-5 py-4 sm:justify-end">
+      <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-2 px-5 py-4 sm:justify-end">
         <Button
           onClick={onClose}
           variant="outline"

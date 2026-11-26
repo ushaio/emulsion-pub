@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { Loader2, PanelLeft, PanelLeftClose, Pencil, Sparkles } from 'lucide-react'
+import { Loader2, PanelLeft, PanelLeftClose } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { ConversationSidebar } from './ConversationSidebar'
 import { AssistantComposer } from './AssistantComposer'
 import type { AiChatCapability } from '@/lib/ai-assistant/chat/capability'
@@ -50,8 +49,6 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
     loadingEarlierMessages,
     hasMoreMessages,
     loadEarlierMessages,
-    conversationMenu,
-    setConversationMenu,
     renameTarget,
     conversationTitleDraft,
     setConversationTitleDraft,
@@ -114,23 +111,6 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
     return () => { cancelAnimationFrame(frame); window.removeEventListener('keydown', closeOnEscape) }
   }, [railMode, showRail, loading])
 
-  useEffect(() => {
-    if (!conversationMenu) return
-    // 关闭（点外部 / Esc）交给 Popover 自己处理，这里只保留原来的「窗体失焦即收起」。
-    const closeMenu = () => setConversationMenu(null)
-    window.addEventListener('blur', closeMenu)
-    return () => window.removeEventListener('blur', closeMenu)
-  }, [conversationMenu, setConversationMenu])
-
-  // 会话菜单挂在右键的光标位置：用一个零尺寸虚拟锚点把 Popover 定位过去，
-  // 不用 createPortal + 手写 fixed 坐标。
-  const menuAnchorRef = useRef<{ getBoundingClientRect: () => DOMRect }>({ getBoundingClientRect: () => new DOMRect(0, 0, 0, 0) })
-  useEffect(() => {
-    if (!conversationMenu) return
-    const { x, y } = conversationMenu
-    menuAnchorRef.current = { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) }
-  }, [conversationMenu])
-
   // 跟随底部：发送中平滑滚，切换会话立即落底，用户上滑浏览时不抢滚动。
   useCachedPageEffect(() => {
     if (runtime.isSwitchingRef.current) {
@@ -165,7 +145,6 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
       renameTarget={renameTarget}
       conversationTitleDraft={conversationTitleDraft}
       generatingTitleId={generatingTitleId}
-      activeModelLabel={capability.composer.modelLabel}
       t={t}
       busy={busy}
       onNew={handleNewConversation}
@@ -176,7 +155,7 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
       onTitleDraftChange={setConversationTitleDraft}
       onCancelRename={() => renameCancel()}
       onDeleteClick={id => requestDelete(id)}
-      onConversationMenu={setConversationMenu}
+      onGenerateTitle={id => void generateTitle(id, capability.composer.modelId || undefined)}
       armedDeleteId={pendingDeleteId}
     />
   )
@@ -316,43 +295,6 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
         </div>
       </div>
 
-      {/* ── 会话菜单：生成标题 / 重命名 ── */}
-      {conversationMenu && (
-        <Popover open onOpenChange={next => { if (!next) setConversationMenu(null) }}>
-          <PopoverAnchor virtualRef={menuAnchorRef} />
-          <PopoverContent
-            align="start"
-            side="bottom"
-            sideOffset={0}
-            className="z-[100] min-w-40 gap-0.5 p-1"
-            onOpenAutoFocus={event => event.preventDefault()}
-          >
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={Boolean(generatingTitleId)}
-              onClick={() => void generateTitle(conversationMenu.id, capability.composer.modelId || undefined)}
-              className="w-full justify-start gap-2 px-2.5 py-2 text-xs"
-            >
-              {generatingTitleId === conversationMenu.id ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
-              {t('admin.ai_generate_title')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => { const { id } = conversationMenu; setConversationMenu(null); renameStart(id, 'sidebar') }}
-              className="w-full justify-start gap-2 px-2.5 py-2 text-xs"
-            >
-              <Pencil className="size-3.5" />
-              {t('admin.ai_rename_conversation')}
-            </Button>
-          </PopoverContent>
-        </Popover>
-      )}
-
-      {/* 删除没有确认弹窗：行上的垃圾桶按钮点两次即删（第一次换确认图标），见 ConversationRow。 */}
     </div>
   )
 }

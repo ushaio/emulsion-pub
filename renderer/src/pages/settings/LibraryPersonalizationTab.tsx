@@ -20,6 +20,7 @@ import {
   LIBRARY_TILE_CAPTION_PLACEMENTS,
   type LibraryPhotoViewMode,
   type LibraryTileCaptionPlacement,
+  type LibraryTileCorner,
 } from '@/lib/library/view-modes'
 import {
   LibraryCardBadge,
@@ -52,6 +53,12 @@ const PLACEMENT_LABELS: Record<LibraryTileCaptionPlacement, string> = {
 const LIGHTBOX_SCOPE_OPTIONS: { value: LibraryLightboxScope; label: string }[] = [
   { value: 'window', label: '整个窗口' },
   { value: 'browse-area', label: '仅浏览区域' },
+]
+
+/** 瓦片形状两档文案：与 `libraryCardShellClassName` 的 `rounded-lg` / `rounded-none` 一一对应。 */
+const CORNER_OPTIONS: { value: LibraryTileCorner; label: string }[] = [
+  { value: 'rounded', label: '圆角' },
+  { value: 'square', label: '直角' },
 ]
 
 /** 瓦片尺寸直接读资源库那支 CSS 变量（缩放滑杆的唯一出口），预览因此与网格同尺寸。 */
@@ -132,12 +139,14 @@ export function LibraryPersonalizationTab() {
   const showTypeBadge = usePreferences((state) => state.libraryShowTypeBadge)
   const viewMode = usePreferences((state) => state.photoViewMode)
   const lightboxScope = usePreferences((state) => state.libraryLightboxScope)
+  const corners = usePreferences((state) => state.libraryTileCorners)
   const setPlacement = usePreferences((state) => state.setLibraryCaptionPlacement)
   const setShowTypeBadge = usePreferences((state) => state.setLibraryShowTypeBadge)
+  const setCorners = usePreferences((state) => state.setLibraryTileCorners)
   const setLightboxScope = usePreferences((state) => state.setLibraryLightboxScope)
 
   const captionBelow = placement === 'below'
-  const isDefault = placement === 'overlay' && showTypeBadge && lightboxScope === 'window'
+  const isDefault = placement === 'overlay' && showTypeBadge && lightboxScope === 'window' && corners === 'rounded'
 
   return (
     <div className="space-y-6">
@@ -148,10 +157,11 @@ export function LibraryPersonalizationTab() {
             type="button"
             className={`${btnOutline} shrink-0`}
             disabled={isDefault}
-            title="恢复为默认：文件名在内部悬停显示、显示文件类型角标、大图铺满整个窗口"
+            title="恢复为默认：文件名在内部悬停显示、显示文件类型角标、瓦片为圆角、大图铺满整个窗口"
             onClick={() => {
               setPlacement('overlay')
               setShowTypeBadge(true)
+              setCorners('rounded')
               setLightboxScope('window')
             }}
           >
@@ -172,6 +182,7 @@ export function LibraryPersonalizationTab() {
               viewMode={viewMode}
               captionBelow={captionBelow}
               showTypeBadge={showTypeBadge}
+              corners={corners}
             />
           ))}
         </div>
@@ -199,6 +210,21 @@ export function LibraryPersonalizationTab() {
                 aria-label="显示文件类型角标"
                 checked={showTypeBadge}
                 onCheckedChange={(checked) => setShowTypeBadge(checked)}
+              />
+            }
+          />
+
+          <SettingRow
+            title="瓦片形状"
+            action={
+              <SegmentedTabs
+                semantic="radio"
+                size="sm"
+                fill={false}
+                ariaLabel="瓦片形状"
+                value={corners}
+                options={CORNER_OPTIONS}
+                onChange={setCorners}
               />
             }
           />
@@ -232,11 +258,12 @@ export function LibraryPersonalizationTab() {
  * 图片是 Bing 每日一图的真实照片（设置页不该为了预览往仓库里塞图片资源），
  * 加载失败就退回那张渐变底。左上角的选择框刻意不画 —— 那是操作控件，不是「显示效果」。
  */
-function TilePreview({ photo, viewMode, captionBelow, showTypeBadge }: {
+function TilePreview({ photo, viewMode, captionBelow, showTypeBadge, corners }: {
   photo: (typeof PREVIEW_PHOTOS)[number]
   viewMode: LibraryPhotoViewMode
   captionBelow: boolean
   showTypeBadge: boolean
+  corners: LibraryTileCorner
 }) {
   const [imageFailed, setImageFailed] = useState(false)
 
@@ -250,7 +277,7 @@ function TilePreview({ photo, viewMode, captionBelow, showTypeBadge }: {
 
   return (
     <span
-      className={libraryCardShellClassName('block shrink-0')}
+      className={libraryCardShellClassName('block shrink-0', corners)}
       style={{ ...libraryTileStyle(), ...shellStyle }}
     >
       <LibraryCardMediaStack

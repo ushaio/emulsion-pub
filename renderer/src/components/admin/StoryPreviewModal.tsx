@@ -169,7 +169,7 @@ export function StoryPreviewModal({
         showCloseButton={false}
         aria-describedby={undefined}
         aria-label={story.title || t('story.untitled')}
-        className="z-[100] block h-screen w-screen sm:max-w-none overflow-y-auto rounded-none bg-background p-0 ring-0"
+        className="z-[100] block h-screen w-screen sm:max-w-none overflow-y-auto rounded-none bg-background p-0 ring-0 border-0 shadow-none"
       >
       {/* Close Button */}
       <Button

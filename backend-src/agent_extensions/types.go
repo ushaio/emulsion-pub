@@ -42,13 +42,15 @@ type SkillContent struct {
 	Skill        Skill            `json:"skill"`
 	Instructions string           `json:"instructions"`
 	References   []SkillReference `json:"references"`
+	Manifest     *SkillManifest   `json:"manifest,omitempty"`
 }
 
 type SkillResource struct {
-	Skill      Skill    `json:"skill"`
-	Path       string   `json:"path"`
-	Content    string   `json:"content"`
-	References []string `json:"references"`
+	Skill      Skill          `json:"skill"`
+	Path       string         `json:"path"`
+	Content    string         `json:"content"`
+	References []string       `json:"references"`
+	Manifest   *SkillManifest `json:"manifest,omitempty"`
 }
 
 type SkillReference struct {

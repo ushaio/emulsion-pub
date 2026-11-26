@@ -181,7 +181,7 @@ export function LibraryDetailsSection({
 /**
  * 元数据行：左侧小号大写标签，右侧值（`mono` 用于尺寸等等宽数字）。
  *
- * `card` 为「标签在上、值在下」的微卡片，供两列网格使用，支持传入 className 控制跨列。
+ * `card` 为「键在左、值在右」的单行微卡片，供两列网格使用，支持传入 className 控制跨列。
  */
 export function LibraryMetaRow({
   label,
@@ -200,22 +200,26 @@ export function LibraryMetaRow({
     return (
       <div
         className={cn(
-          "min-w-0 rounded-md border border-border/40 bg-secondary/35 px-2.5 py-1.5 transition-colors hover:bg-secondary/50",
+          "flex min-w-0 items-baseline justify-between gap-2 rounded-md border border-border/40 bg-secondary/35 px-2.5 py-1.5 transition-colors hover:bg-secondary/50",
           className,
         )}
       >
-        <p className="truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
+        {/* 键在左、值在右，两者都只占一行：卡片高度固定，两列网格不会因为某个长值被撑成两行。 */}
+        <span
+          className="max-w-[55%] shrink-0 truncate whitespace-nowrap text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80"
+          title={label}
+        >
           {label}
-        </p>
-        <p
+        </span>
+        <span
           className={cn(
-            "mt-0.5 truncate text-[11px] font-semibold tracking-tight text-foreground",
+            "min-w-0 flex-1 truncate text-right text-[11px] font-semibold tracking-tight text-foreground",
             mono && "font-mono tabular-nums",
           )}
           title={value}
         >
           {value}
-        </p>
+        </span>
       </div>
     )
   }
@@ -238,6 +242,78 @@ export function LibraryMetaRow({
 }
 
 /* ─── 键值行网格（参考稿 .kv） ─── */
+
+/**
+ * 基本信息列表：**一行一对 key-value**，键在左、值在右，单列排布。
+ *
+ * 本地 / 云端 / 微信三处信息栏的「基本信息」共用这一份，字段数量不同也不影响行高；
+ * 两侧都用 `truncate` 只占一行 —— 值太长时省略（悬停看全称），键不超过 52% 宽，
+ * 免得某个长键把值挤没。想用两列网格的短参数组仍走 `LibraryMetaRow card`。
+ */
+export function LibraryMetaList({
+  items,
+  className,
+}: {
+  items: {
+    key?: string
+    label: string
+    value: string
+    mono?: boolean
+    /** 行尾操作槽（按钮等）；「点击值复制」优先用下面的 `onValueClick`，不必再放图标。 */
+    action?: ReactNode
+    /** 点击值本身即复制：值变成可点文本，不再单独摆复制图标。 */
+    onValueClick?: () => void
+    /** 悬停提示（如「点击复制」）。 */
+    valueHint?: string
+    /** 刚复制过：值短暂高亮，替代图标式反馈。 */
+    valueCopied?: boolean
+  }[]
+  className?: string
+}) {
+  return (
+    <div className={cn('space-y-0.5', className)}>
+      {items.map((item, index) => {
+        const valueClass = cn(
+          'min-w-0 flex-1 truncate text-right text-[11px] font-semibold tracking-tight text-foreground',
+          item.mono && 'font-mono tabular-nums',
+        )
+        return (
+          <div
+            key={item.key ?? `${item.label}-${index}`}
+            className="flex min-w-0 items-center justify-between gap-3 rounded-md px-1 py-1 transition-colors hover:bg-secondary/40"
+          >
+            <span
+              className="max-w-[52%] shrink-0 truncate whitespace-nowrap text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80"
+              title={item.label}
+            >
+              {item.label}
+            </span>
+            {item.onValueClick ? (
+              <button
+                type="button"
+                onClick={item.onValueClick}
+                title={item.valueHint ?? item.value}
+                className={cn(
+                  valueClass,
+                  'cursor-copy bg-transparent p-0 text-right transition-colors hover:text-primary',
+                  item.valueCopied && 'text-primary',
+                )}
+              >
+                {item.value}
+              </button>
+            ) : (
+              <span className={valueClass} title={item.value}>
+                {item.value}
+              </span>
+            )}
+            {/* 行尾操作（上传 / 查看云端）：占位固定，值让出宽度时仍保持单行。 */}
+            {item.action && <span className="flex shrink-0 items-center">{item.action}</span>}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
 
 /**
  * 参考稿「基本信息」用的键值行网格：固定 76px 标签列 + 值列，值左对齐、

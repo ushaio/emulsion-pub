@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "requiredTools": [
+    "get_current_datetime"
+  ]
+}

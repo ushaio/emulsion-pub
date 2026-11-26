@@ -1,7 +1,7 @@
 // Emulsion — Electron preload.
 // 只暴露一个极小的桥：window.__EMULSION__。渲染层的 electron-transport.ts 用它
 // 实现 Wails 的 setTransport()，从而让原样的前端 + bindings 跑在 Electron 里。
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 function platformOf() {
   const p = process.platform
@@ -18,6 +18,20 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
    */
   call: (object, method, windowName, args) =>
     ipcRenderer.invoke('emulsion:call', { object, method, windowName: windowName || '', args }),
+  /**
+   * 把渲染层拿到的 File（粘贴 / 投放来的）换回磁盘路径。
+   *
+   * Electron 32 起 `File.path` 被移除，只有本进程的 `webUtils.getPathForFile` 还能
+   * 读到真实路径。纯内存文件（截图、网页里拖出的 blob）没有路径，返回空串——
+   * 调用方据此区分「复制了文件」和「剪贴板里只有图片数据」。
+   */
+  getPathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || ''
+    } catch {
+      return ''
+    }
+  },
   /** 订阅后端推送的事件；返回取消订阅函数 */
   onEvent: (cb) => {
     const handler = (_e, payload) => {
@@ -52,8 +66,18 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
   },
   /** 内嵌平台页：登记 webview guest（供 new-tab 归组）与接收「开新标签页」通知。 */
   pane: {
-    registerGuest: (webContentsId, accountKey) =>
-      ipcRenderer.send('emulsion:pane:register', { webContentsId, accountKey }),
+    registerGuest: (webContentsId, instanceKey) =>
+      ipcRenderer.send('emulsion:pane:register', { webContentsId, instanceKey }),
+    library: () => ipcRenderer.invoke('emulsion:pane:library'),
+    toggleBookmark: (key) => ipcRenderer.invoke('emulsion:pane:toggle-bookmark', key),
+    removeBookmark: (id) => ipcRenderer.invoke('emulsion:pane:remove-bookmark', id),
+    restore: () => ipcRenderer.invoke('emulsion:pane:restore'),
+    openBookmark: (id) => ipcRenderer.invoke('emulsion:pane:open-bookmark', id),
+    onLibraryChanged: (cb) => {
+      const handler = (_event, snapshot) => cb(snapshot)
+      ipcRenderer.on('emulsion:pane:library-changed', handler)
+      return () => ipcRenderer.removeListener('emulsion:pane:library-changed', handler)
+    },
     onOpenNewTab: (cb) => {
       const handler = (_e, payload) => {
         try {

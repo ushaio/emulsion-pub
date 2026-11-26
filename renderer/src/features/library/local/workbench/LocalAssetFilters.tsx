@@ -1,14 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
-import { Check, CheckCircle, Filter, Star, X } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
+import { Check, Filter, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useLibraryBrowseBoundary } from '@/components/ui/library'
-import { Toggle as TogglePrimitive } from '@/components/ui/toggle'
+import { LibraryFilterPanel, LibraryFilterSection as FilterSection, LibraryFilterOption as Toggle, LibraryFilterDisclosure } from '@/components/ui/library/filter-panel'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { cn } from '@/lib/utils'
 import type { AssetStructuredFilters, LocalAsset } from '@/features/library/local/types'
@@ -188,7 +186,7 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
    */
   const [open, setOpen] = useState(false)
   // 面板只许待在文件浏览区里：按钮在工具栏末尾，按窗口避让会把它推到侧栏/详情栏上面（见 hook 注释）。
-  const { setTriggerRef, boundary } = useLibraryBrowseBoundary(open)
+  const { setTriggerRef, boundary, placement } = useLibraryBrowseBoundary(open)
   const location = useLocation()
   // 资源库是 keep-alive：切到其它功能菜单时只隐藏、不卸载，而 Popover portal 到 document.body，
   // 若不主动关闭，跳转后这个浮窗会变成孤儿残留并回弹为可见（先“关一下”再“重新打开”）。
@@ -362,30 +360,19 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
       </PopoverTrigger>
       <PopoverContent
         align="start"
+        alignOffset={placement?.alignOffset ?? 0}
         sideOffset={6}
         collisionPadding={16}
         collisionBoundary={boundary}
         instantClose
         aria-label={copy.filters}
-        className="flex max-h-[min(60vh,32rem)] w-[min(54rem,calc(100vw-2rem))] max-w-(--radix-popover-content-available-width) flex-col gap-0 overflow-hidden p-0"
+        style={placement ? { width: placement.width } : undefined}
+        className="library-filter-panel"
       >
-          <div className="flex items-start justify-between gap-4 px-4 pb-3 pt-4">
-            <div>
-              <h2 className="text-sm font-semibold">{copy.filters}</h2>
-              <p className="mt-0.5 text-[10px] text-muted-foreground">{copy.filterLogicHint}</p>
-            </div>
-            <Button type="button" variant="ghost" size="icon-sm" onClick={() => setOpen(false)} aria-label={copy.closeFilters}><X size={15} /></Button>
-          </div>
-
-          {/* 分区顺序按「内容 → 拍摄 → 状态 → 时间 → 整理」推进：先确定在看哪些素材，
-              再收窄拍摄条件，然后是它的存在状态，最后是时间与人工标记。
-              自动流式排布（auto-fit），窄面板下自动退成单列。 */}
-          <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-5">
-            {/* 两个浏览范围开关并排：「仅显示照片」常驻，「仅显示带片段」只在视频视图出现
-                （它不是条件收窄，而是「什么算一个条目」，故都不计入徽标）。 */}
-            <div className="col-span-full flex flex-wrap items-center gap-x-6 gap-y-2">
-              <label className="flex cursor-pointer items-center gap-2 text-[11px]">
+        <LibraryFilterPanel title={copy.filters} hint={lang === 'zh' ? '同类多选匹配任一项，不同条件同时满足' : 'Match any choice within a filter and all filters together.'} count={count} chips={chips}
+          clearLabel={copy.clearFilters} closeLabel={copy.closeFilters} doneLabel={copy.filterDone} onClear={onClear} onClose={() => setOpen(false)}>
+            <div className="library-filter-scope">
+              <label className="flex cursor-pointer items-center gap-2 text-xs">
                 {/* 默认不勾选。取消勾选时把该项从筛选里移除（而不是留一个 false），
                     这样「有效筛选数」与发给后端的查询都不会带上失效项。 */}
                 <Checkbox
@@ -396,7 +383,7 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
                 {copy.photosOnly}
               </label>
               {showClipsOnly && (
-                <label className="flex cursor-pointer items-center gap-2 text-[11px]">
+                <label className="flex cursor-pointer items-center gap-2 text-xs">
                   <Checkbox
                     checked={clipsOnly === true}
                     onCheckedChange={(checked) => onClipsOnlyChange?.(checked === true)}
@@ -428,33 +415,6 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
                 ))}
               </div>
             </FilterSection>
-            <FilterSection title={copy.filterCamera}>
-              <div className="space-y-2">
-                <CameraTagGroup label={copy.filterCameraMake} values={cameraSuggestions.makes} selected={filters.cameraMakes} emptyHint={copy.filterCameraNoValues} onToggle={(value) => update('cameraMakes', toggleValue(filters.cameraMakes, value))} />
-                <CameraTagGroup label={copy.filterCameraModel} values={cameraSuggestions.models} selected={filters.cameraModels} emptyHint={copy.filterCameraNoValues} onToggle={(value) => update('cameraModels', toggleValue(filters.cameraModels, value))} />
-                <CameraTagGroup label={copy.filterLens} values={cameraSuggestions.lenses} selected={filters.lensModels} emptyHint={copy.filterCameraNoValues} onToggle={(value) => update('lensModels', toggleValue(filters.lensModels, value))} />
-              </div>
-            </FilterSection>
-            <FilterSection title={copy.filterUploadStatus}>
-              <div className="flex flex-wrap gap-1">
-                <Toggle active={!filters.uploadStatus || filters.uploadStatus === 'all'} onClick={() => update('uploadStatus', undefined)}>{copy.any}</Toggle>
-                <Toggle active={filters.uploadStatus === 'uploaded'} onClick={() => update('uploadStatus', 'uploaded')}>{copy.filterUploaded}</Toggle>
-                <Toggle active={filters.uploadStatus === 'not-uploaded'} onClick={() => update('uploadStatus', 'not-uploaded')}>{copy.filterNotUploaded}</Toggle>
-              </div>
-            </FilterSection>
-            <FilterSection title={copy.filterPreview}>
-              <div className="flex flex-wrap gap-1">
-                {PREVIEW_STATUS_FILTERS.map((item) => (
-                  <Toggle key={item.value} active={filters.previewStatuses?.includes(item.value) ?? false} onClick={() => update('previewStatuses', toggleValue(filters.previewStatuses, item.value))}>{copy[item.labelKey]}</Toggle>
-                ))}
-              </div>
-            </FilterSection>
-            <FilterSection title={copy.filterCapturedDate}>
-              <DateRange from={filters.capturedFromMs} to={filters.capturedToMs} copy={copy} onFrom={(value) => update('capturedFromMs', value)} onTo={(value) => update('capturedToMs', value)} />
-            </FilterSection>
-            <FilterSection title={copy.filterDiscoveredDate}>
-              <DateRange from={filters.discoveredFromMs} to={filters.discoveredToMs} copy={copy} onFrom={(value) => update('discoveredFromMs', value)} onTo={(value) => update('discoveredToMs', value)} />
-            </FilterSection>
             <FilterSection title={copy.filterRating}>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center gap-0.5" role="group" aria-label={copy.filterRating}>
@@ -469,7 +429,7 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
                         aria-label={`${value}+ ${copy.rating}`}
                         aria-pressed={active}
                         onClick={() => (active ? setRating(undefined, undefined) : setRating(value, undefined))}
-                        className="rounded p-0.5 transition-transform hover:scale-110 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
+                        className="rounded p-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
                         style={{ color: filled ? 'var(--primary)' : 'var(--muted-foreground)' }}
                       >
                         <Star size={16} fill={filled ? 'var(--primary)' : 'none'} />
@@ -493,7 +453,7 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
                       title={copy[color]}
                       aria-label={copy[color]}
                       aria-pressed={active}
-                      className="size-6 shrink-0 rounded-full p-0 transition-transform hover:scale-110 hover:bg-transparent"
+                      className="relative size-6 shrink-0 rounded-full p-0 transition-transform hover:scale-110 hover:bg-transparent"
                       style={{
                         backgroundColor: color,
                         borderColor: active ? 'var(--foreground)' : 'var(--border)',
@@ -541,40 +501,49 @@ export function LocalAssetFilters({ copy, filters, assets, onChange, onClear, cl
                 </div>
               </FilterSection>
             )}
-          </div>
-          </div>
-
-          <div className="flex items-center gap-3 border-t px-4 py-3">
-            <Button type="button" variant="outline" size="xs" disabled={count === 0} onClick={onClear} className="shrink-0 gap-1 text-[10px]"><X size={11} />{copy.clearFilters}</Button>
-            {/* 已选条件回显：放在「清除」按钮右侧横向排开，省去顶部整行空间；点一下即摘掉该条件
-                （胶囊在 Popover 内容之内，点击不会被判成点到面板外面而关闭面板）。 */}
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5" aria-live="polite">
-              {chips.map((chip) => (
-                <Badge key={chip.key} asChild variant="outline" className="cursor-pointer gap-1 px-2 py-1 text-[10px]">
-                  <Button type="button" variant="ghost" onClick={chip.remove} className="hover:bg-transparent">
-                    {chip.label}
-                    <X size={10} />
-                  </Button>
-                </Badge>
-              ))}
+            <div className="library-filter-advanced">
+              <LibraryFilterDisclosure title={copy.filterCamera} hint={lang === 'zh' ? '厂商、机型、镜头' : 'Make, model, lens'} active={Boolean(filters.cameraMakes?.length || filters.cameraModels?.length || filters.lensModels?.length)}>
+              <FilterSection title={copy.filterCameraMake}><CameraTagGroup values={cameraSuggestions.makes} selected={filters.cameraMakes} emptyHint={copy.filterCameraNoValues} onToggle={(value) => update('cameraMakes', toggleValue(filters.cameraMakes, value))} /></FilterSection>
+              <FilterSection title={copy.filterCameraModel}><CameraTagGroup values={cameraSuggestions.models} selected={filters.cameraModels} emptyHint={copy.filterCameraNoValues} onToggle={(value) => update('cameraModels', toggleValue(filters.cameraModels, value))} /></FilterSection>
+              <FilterSection title={copy.filterLens}><CameraTagGroup values={cameraSuggestions.lenses} selected={filters.lensModels} emptyHint={copy.filterCameraNoValues} onToggle={(value) => update('lensModels', toggleValue(filters.lensModels, value))} /></FilterSection>
+              </LibraryFilterDisclosure>
+              <LibraryFilterDisclosure title={lang === 'zh' ? '日期范围' : 'Date range'} hint={lang === 'zh' ? '拍摄时间、入库时间' : 'Captured, added'} active={filters.capturedFromMs !== undefined || filters.capturedToMs !== undefined || filters.discoveredFromMs !== undefined || filters.discoveredToMs !== undefined}>
+            <FilterSection title={copy.filterCapturedDate}>
+              <DateRange from={filters.capturedFromMs} to={filters.capturedToMs} copy={copy} onFrom={(value) => update('capturedFromMs', value)} onTo={(value) => update('capturedToMs', value)} />
+            </FilterSection>
+            <FilterSection title={copy.filterDiscoveredDate}>
+              <DateRange from={filters.discoveredFromMs} to={filters.discoveredToMs} copy={copy} onFrom={(value) => update('discoveredFromMs', value)} onTo={(value) => update('discoveredToMs', value)} />
+            </FilterSection>
+              </LibraryFilterDisclosure>
+              <LibraryFilterDisclosure title={lang === 'zh' ? '文件状态' : 'File status'} hint={lang === 'zh' ? '上传、预览' : 'Upload, preview'} active={Boolean((filters.uploadStatus && filters.uploadStatus !== 'all') || filters.previewStatuses?.length)}>
+            <FilterSection title={copy.filterUploadStatus}>
+              <div className="flex flex-wrap gap-1">
+                <Toggle active={!filters.uploadStatus || filters.uploadStatus === 'all'} onClick={() => update('uploadStatus', undefined)}>{copy.any}</Toggle>
+                <Toggle active={filters.uploadStatus === 'uploaded'} onClick={() => update('uploadStatus', 'uploaded')}>{copy.filterUploaded}</Toggle>
+                <Toggle active={filters.uploadStatus === 'not-uploaded'} onClick={() => update('uploadStatus', 'not-uploaded')}>{copy.filterNotUploaded}</Toggle>
+              </div>
+            </FilterSection>
+            <FilterSection title={copy.filterPreview}>
+              <div className="flex flex-wrap gap-1">
+                {PREVIEW_STATUS_FILTERS.map((item) => (
+                  <Toggle key={item.value} active={filters.previewStatuses?.includes(item.value) ?? false} onClick={() => update('previewStatuses', toggleValue(filters.previewStatuses, item.value))}>{copy[item.labelKey]}</Toggle>
+                ))}
+              </div>
+            </FilterSection>
+              </LibraryFilterDisclosure>
             </div>
-            <Button type="button" size="xs" onClick={() => setOpen(false)} className="shrink-0 px-4 text-[10px]">{copy.filterDone}</Button>
-          </div>
+        </LibraryFilterPanel>
       </PopoverContent>
     </Popover>
   )
 }
 
-function FilterSection({ title, children }: { title: string, children: ReactNode }) {
-  return <section><h3 className="mb-2 text-[11px] font-medium">{title}</h3>{children}</section>
-}
-
 /** 一组格式开关 + 组标签。组标签只在有内容时渲染，避免空组留白。 */
 function FormatToggles({ label, formats, selected, onToggle }: { label: string, formats: readonly string[], selected?: string[], onToggle: (format: string) => void }) {
   return (
-    <div>
-      <div className="mb-1 text-[9px]" style={{ color: 'var(--muted-foreground)' }}>{label}</div>
-      <div className="flex flex-wrap gap-1">
+    <div className="library-filter-subrow">
+      <span>{label}</span>
+      <div className="library-filter-formats">
         {formats.map((format) => (
           <Toggle key={format} active={selected?.includes(format) ?? false} onClick={() => onToggle(format)}>{format.toUpperCase()}</Toggle>
         ))}
@@ -588,13 +557,12 @@ function FormatToggles({ label, formats, selected, onToggle }: { label: string, 
  * 候选来自库中已加载资产的 EXIF 取值，多选为「任一命中」；已选值即使暂时不在候选里也会补在最前，
  * 保证能一键取消。
  */
-function CameraTagGroup({ label, values, selected, emptyHint, onToggle }: { label: string, values: string[], selected?: string[], emptyHint: string, onToggle: (value: string) => void }) {
+function CameraTagGroup({ values, selected, emptyHint, onToggle }: { values: string[], selected?: string[], emptyHint: string, onToggle: (value: string) => void }) {
   const options = Array.from(new Set([...(selected ?? []), ...values]))
   return (
     <div>
-      <div className="mb-1 text-[9px]" style={{ color: 'var(--muted-foreground)' }}>{label}</div>
       {options.length === 0 ? (
-        <span className="text-[9px]" style={{ color: 'var(--muted-foreground)' }}>{emptyHint}</span>
+        <span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>{emptyHint}</span>
       ) : (
         <div className="flex flex-wrap gap-1">
           {options.map((value) => (
@@ -616,37 +584,10 @@ function LabeledRange({ label, min, max, onMin, onMax }: { label: string, min?: 
   )
 }
 
-/**
- * 一枚可切换的筛选胶囊。改用 Nova Toggle（真正带 aria-pressed / data-state 的按钮），
- * 选中态沿用 Nova 的按压样式，只把描边提成 primary 以保留原来「醒目但克制」的观感。
- * 注意：本文件的局部组件名与 Nova 的 Toggle 同名，故导入时别名为 TogglePrimitive。
- *
- * 勾选态额外跟一枚 primary 圆圈勾（与工具栏排序下拉框 SelectDropdown 选中行的勾完全同规格：
- * `CheckCircle` + 12px + 尾随文字）：以前选中只靠描边变色，面板里条件一多就分不清
- * 哪些是「已启用」哪些只是「可点」，现在与下拉选项的勾选表达是同一套语言。
- * Toggle 的 `[&_svg:not([class*='size-'])]:size-4` 会把无尺寸的 lucide 图标顶到 16px，
- * 所以这里必须显式写 `size-3`。
- */
-function Toggle({ active, onClick, children }: { active: boolean, onClick: () => void, children: ReactNode }) {
-  return (
-    <TogglePrimitive
-      type="button"
-      variant="outline"
-      size="sm"
-      pressed={active}
-      onPressedChange={() => onClick()}
-      className="h-auto min-w-0 gap-1 rounded-md px-2 py-1 text-[10px] aria-pressed:border-primary aria-pressed:text-foreground"
-    >
-      {children}
-      {active ? <CheckCircle aria-hidden="true" className="size-3 shrink-0 text-primary" /> : null}
-    </TogglePrimitive>
-  )
-}
-
 function RangeInputs({ min, max, minLimit, maxLimit, step, onMin, onMax }: { min?: number, max?: number, minLimit?: number, maxLimit?: number, step?: string, onMin: (value?: number) => void, onMax: (value?: number) => void }) {
   return <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2"><Input type="number" value={min ?? ''} min={minLimit} max={maxLimit} step={step} placeholder="Min" onChange={(event) => onMin(numberValue(event.target.value))} className="h-8 min-w-0 bg-input px-2 text-xs md:text-xs" /><span className="text-xs" style={{ color: 'var(--muted-foreground)' }}>–</span><Input type="number" value={max ?? ''} min={maxLimit} max={maxLimit} step={step} placeholder="Max" onChange={(event) => onMax(numberValue(event.target.value))} className="h-8 min-w-0 bg-input px-2 text-xs md:text-xs" /></div>
 }
 
 function DateRange({ from, to, copy, onFrom, onTo }: { from?: number, to?: number, copy: LocalLibraryCopy, onFrom: (value?: number) => void, onTo: (value?: number) => void }) {
-  return <div className="grid grid-cols-2 gap-2"><label className="text-[9px]" style={{ color: 'var(--muted-foreground)' }}>{copy.from}<Input type="date" value={dateInputValue(from)} onChange={(event) => onFrom(dateMilliseconds(event.target.value))} className="mt-1 h-8 bg-input px-2 text-xs md:text-xs" /></label><label className="text-[9px]" style={{ color: 'var(--muted-foreground)' }}>{copy.to}<Input type="date" value={dateInputValue(to)} onChange={(event) => onTo(dateMilliseconds(event.target.value, true))} className="mt-1 h-8 bg-input px-2 text-xs md:text-xs" /></label></div>
+  return <div className="grid grid-cols-2 gap-2"><label className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{copy.from}<Input type="date" value={dateInputValue(from)} onChange={(event) => onFrom(dateMilliseconds(event.target.value))} className="mt-1 h-8 bg-input px-2 text-xs md:text-xs" /></label><label className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{copy.to}<Input type="date" value={dateInputValue(to)} onChange={(event) => onTo(dateMilliseconds(event.target.value, true))} className="mt-1 h-8 bg-input px-2 text-xs md:text-xs" /></label></div>
 }

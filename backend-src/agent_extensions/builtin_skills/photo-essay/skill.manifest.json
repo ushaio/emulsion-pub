@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "requiredTools": [
+    "photos_context",
+    "article_propose_draft"
+  ]
+}

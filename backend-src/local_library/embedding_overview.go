@@ -253,10 +253,16 @@ func (m *Manager) EmbeddingVectorAsset(ctx context.Context, scope EmbeddingVecto
 	}
 
 	detail.Status = embeddingVectorCellCode(detail.Status)
-	detail.ModifiedAt = time.Unix(0, modifiedNS)
-	detail.DiscoveredAt = time.Unix(discoveredAt, 0)
+	// 单位必须按列的实际口径来：modified_at_ns 是纳秒（文件系统 mtime），
+	// 而 discovered_at / asset_embedding_status.indexed_at 存的是**毫秒**
+	// （store_batch.go 用 time.Now().UnixMilli() 写入，全库其它读法也都是 UnixMilli）。
+	// 这里以前一律按「秒」解，毫秒值 1.787e12 就被当成 56700 年，
+	// time.Time 一旦超出 [0,9999] 年，json.Marshal 直接失败——而 RPC 层当时把
+	// Encode 的错误丢了，于是整条响应变成 200 + 空 body，弹窗那边看到的就是「字段全空」。
+	detail.ModifiedAt = time.Unix(0, modifiedNS).UTC()
+	detail.DiscoveredAt = time.UnixMilli(discoveredAt).UTC()
 	if indexedAt > 0 {
-		detail.IndexedAt = time.Unix(indexedAt, 0)
+		detail.IndexedAt = time.UnixMilli(indexedAt).UTC()
 	}
 	// 路径必须重新在库根下解析一遍：库里存的相对路径不该成为跳出库根去开任意文件的口子。
 	if path, resolveErr := resolveWithinRoot(target.root, detail.RelativePath); resolveErr == nil {

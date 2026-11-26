@@ -21,7 +21,7 @@ import {
   LibraryDetailsSyncCard,
   LibraryKvItem,
   LibraryKvList,
-  LibraryMetaRow,
+  LibraryMetaList,
   LibraryStatusPill,
 } from '@/components/ui/library/index'
 import { usePreferences } from '@/store/preferences'
@@ -237,17 +237,7 @@ export function MaterialDetailsPanel({
           />
         </LibraryKvList>
         {metaCards.length > 0 && (
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {metaCards.map((card) => (
-              <LibraryMetaRow
-                key={card.key}
-                label={card.label}
-                value={card.value}
-                mono={card.mono}
-                card
-              />
-            ))}
-          </div>
+          <LibraryMetaList items={metaCards} className="mt-2" />
         )}
       </LibraryDetailsSection>
 

@@ -1,18 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/ContextMenu'
 import { Button } from '@/components/ui/button'
-import { useLightboxScope } from '@/components/ui/browse-area'
+import { useLightboxBoundedScope } from '@/components/ui/browse-area'
 import { lightboxBoundedZClass } from '@/lib/ui/overlay-layers'
 import { ChevronLeft, ChevronRight, Crop, ExternalLink, Image as ImageIcon, Loader2, RotateCcw, RotateCw, Square, Trash2, Volume2, VolumeX, Wand2, X, ZoomIn, ZoomOut } from 'lucide-react'
 import { LivePhotoIcon } from '@/components/icons/LivePhotoIcon'
+// 翻页箭头的浮出规则与视频播放器共用同一份（阈值、中线、贴边距离）。
+import { resolveLightboxNavHint } from '@/components/ui/library/lightbox-nav'
+import { rememberDecodedImage } from '@/lib/ui/decoded-images'
 
 const LIVE_PHOTO_SOUND_KEY = 'mo-gallery.live-photo-sound-enabled'
-
-/** 距左右边缘多少像素算「进入翻页提示区」。 */
-const NAV_HINT_EDGE = 96
-/** 提示区以画面中线为中心、上下各延伸多少像素：和按钮的圆形热区大致齐平。 */
-const NAV_HINT_BAND = 96
 
 function getLivePhotoSoundPreference() {
   try {
@@ -44,6 +42,11 @@ export interface PhotoPreviewFrameCopy {
 interface Props {
   title: string
   subtitle?: string
+  /**
+   * 次行点击回调（本地资源库：次行是完整磁盘路径，点一下复制）。给了才可点，
+   * 外观不变——仍是那行 10px 的 muted 文本，只多一个指针光标。
+   */
+  onSubtitleClick?: () => void
   originalSrc?: string
   previewSrc?: string
   originalOrientation?: number
@@ -82,6 +85,7 @@ interface Props {
 export function PhotoPreviewFrame({
   title,
   subtitle,
+  onSubtitleClick,
   originalSrc,
   previewSrc,
   originalOrientation = 1,
@@ -138,10 +142,11 @@ export function PhotoPreviewFrame({
   const dragStartRef = useRef<{ x: number, y: number, offsetX: number, offsetY: number } | null>(null)
 
   // 「大图浏览」的占位范围来自设置（资源库 › 个性化）：铺满整个应用窗口，或只占
-  // 浏览区域那一列。后者靠渲染位置定坐标 —— 资源库把这一层渲染在浏览区 `<main>`
-  // 里面（见 components/ui/browse-area.tsx）；后台日志等处的预览没有这层标记，
-  // 仍是满窗，与改动前一致。同一层级的裁剪 / AI 改图用同一个 hook，三者始终一致。
-  const bounded = useLightboxScope()
+  // 浏览区域那一列。判据是这一层自己落在哪：资源库把预览渲染在浏览区 `<main>` 里
+  // （带 `data-library-browse-region`，见 components/ui/browse-area.tsx），收进时按
+  // `absolute inset-0` 铺满那一列；后台日志等处的预览没有这层标记，仍是满窗。
+  // 同一层级的裁剪 / AI 改图用同一个 hook，三者始终一致。
+  const bounded = useLightboxBoundedScope(dialogRef)
 
   useEffect(() => {
     setOriginalFailed(false)
@@ -348,8 +353,16 @@ export function PhotoPreviewFrame({
       aria-label={title}
     >
       {/* 同层级的另一个视图（裁剪）直接占用这个外壳：外壳本身不重建，所以占位范围、
-          底色、层级都不变，切换视图不会闪、也不会跳。 */}
-      {overlay ?? <>
+          底色、层级都不变，切换视图不会闪、也不会跳。
+          注意这里是**盖上去**而不是把预览卸掉：卸掉会连已经解码的位图和合成层一起丢，
+          返回浏览视图时大图要从头解码、分块绘制，观感就是「先白掉一半，再慢慢补全」。
+          保留结构、只做 `invisible`（仍在布局里、不参与绘制、也不可聚焦）后，返回只是
+          一次同帧的显隐切换。 */}
+      <div
+        className={overlay
+          ? 'pointer-events-none invisible absolute inset-0 flex flex-col'
+          : 'flex min-h-0 flex-1 flex-col'}
+      >
       {/* 头部与编辑器（LocalImageCropView）同一规范：图标 + 主行 + 次行；工具栏按
           功能分组（Live ／ 原图与缩放 ／ 旋转 ／ 编辑），组间用编辑器同款的细分隔线。 */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
@@ -358,8 +371,22 @@ export function PhotoPreviewFrame({
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{title}</div>
             {/* 次行只在真的提供了「另一条信息」时才画：根目录下的文件，相对路径就是
-                文件名本身，照原样再写一遍等于同一行重复两次。 */}
-            {subtitle && subtitle !== title && <div className="truncate text-[10px] text-muted-foreground">{subtitle}</div>}
+                文件名本身，照原样再写一遍等于同一行重复两次。给了 onSubtitleClick
+                时可点（本地资源库拿来做「点击复制完整路径」），外观保持这一行原样。 */}
+            {subtitle && subtitle !== title && (
+              <div
+                className={`truncate text-[10px] text-muted-foreground${onSubtitleClick ? ' cursor-pointer' : ''}`}
+                title={onSubtitleClick ? subtitle : undefined}
+                role={onSubtitleClick ? 'button' : undefined}
+                tabIndex={onSubtitleClick ? 0 : undefined}
+                onClick={onSubtitleClick}
+                onKeyDown={onSubtitleClick ? (event: ReactKeyboardEvent<HTMLDivElement>) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return
+                  event.preventDefault()
+                  onSubtitleClick()
+                } : undefined}
+              >{subtitle}</div>
+            )}
           </div>
         </div>
         {/* 工具栏整组跟随主题：底色是主题背景，按钮的颜色一律走 foreground /
@@ -440,12 +467,11 @@ export function PhotoPreviewFrame({
           // 区域里才浮出来。用指针位置算而不是盖一层热区：热区会挡住放大后的拖动平移。
           const rect = stageRef.current?.getBoundingClientRect()
           if (rect) {
-            const inBand = Math.abs(event.clientY - (rect.top + rect.height / 2)) <= NAV_HINT_BAND
-            const next = !inBand ? null
-              : event.clientX - rect.left <= NAV_HINT_EDGE ? 'left'
-                : rect.right - event.clientX <= NAV_HINT_EDGE ? 'right'
-                  : null
-            setNavHint(next)
+            setNavHint(resolveLightboxNavHint(
+              { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right },
+              event.clientX,
+              event.clientY,
+            ))
           }
           const start = dragStartRef.current
           if (!start) return
@@ -471,6 +497,9 @@ export function PhotoPreviewFrame({
                   alt={index === activeSlot ? alt : ''}
                   aria-hidden={index !== activeSlot}
                   draggable={false}
+                  // 登记这张已经解码完的元素：编辑器（裁剪）要立刻把同一张图画进
+                  // canvas，拿它同步 drawImage 才不会在切视图时闪一帧空白。
+                  onLoad={(event) => rememberDecodedImage(slotSrc, event.currentTarget)}
                   onPointerDown={(event) => {
                     if (index !== activeSlot) return
                     if (zoom <= 1) return
@@ -506,7 +535,8 @@ export function PhotoPreviewFrame({
         </ContextMenuTrigger>
         {contextMenu && <ContextMenuContent>{contextMenu}</ContextMenuContent>}
       </ContextMenu>
-      </>}
+      </div>
+      {overlay}
     </div>
   )
 }

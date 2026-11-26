@@ -674,14 +674,14 @@ export function DesignStudioPage() {
         <DialogContent
           showCloseButton={false}
           aria-describedby={undefined}
-          className="desktop-dialog-surface flex max-h-[86vh] w-full sm:max-w-5xl flex-col gap-0 overflow-hidden rounded-xl border border-border bg-background p-0 shadow-2xl"
+          className="desktop-dialog-surface flex max-h-[86vh] w-full sm:max-w-5xl flex-col gap-0 overflow-hidden p-0"
         >
             <div className="flex items-center justify-between border-b border-border px-6 py-4">
               <div>
                 <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
                   NEW DESIGN
                 </p>
-                <DialogTitle className="mt-1 text-xl font-semibold">
+                <DialogTitle className="mt-1">
                   {copy('新建设计', 'New Design')}
                 </DialogTitle>
               </div>
@@ -755,7 +755,7 @@ export function DesignStudioPage() {
               showCloseButton={false}
               aria-describedby={undefined}
               className={cn(
-                'desktop-dialog-surface flex gap-0 overflow-hidden rounded-lg border border-border bg-card p-0 shadow-2xl',
+                'desktop-dialog-surface flex gap-0 overflow-hidden p-0',
                 skillImageExpanded
                   ? 'h-[92vh] sm:max-w-6xl'
                   : 'h-[min(86vh,900px)] sm:max-w-3xl',
@@ -812,7 +812,7 @@ export function DesignStudioPage() {
                     <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                       OFFICIAL SKILL
                     </p>
-                    <DialogTitle className="mt-1 text-xl font-semibold">{selectedSkill.name}</DialogTitle>
+                    <DialogTitle className="mt-1">{selectedSkill.name}</DialogTitle>
                     {(selectedSkill.platform?.name ||
                       selectedSkill.authorName ||
                       selectedSkill.author?.username ||

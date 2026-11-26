@@ -5,7 +5,7 @@
  * 字号与按钮和消息区属于同一套设计语言：正文 13px/1.75、次要文字 muted、
  * 按钮 28px 高 8px 圆角、悬停 accent、聚焦 ring。 */
 .zine-assistant { color: var(--foreground); }
-.zine-assistant :is(button, summary, input):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.zine-assistant :is(button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* ── 统一按钮：卡片里的动作按钮不再各写一套 Tailwind ── */
 .zine-card-button {

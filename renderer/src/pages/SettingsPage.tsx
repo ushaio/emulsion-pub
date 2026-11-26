@@ -35,8 +35,8 @@ import {
 // SettingsTabBody 里，和弹窗共用。
 
 export function SettingsPage() {
-  const { isAuthenticated, token } = useAuth()
-  const { user: officialUser } = useOfficialAuth()
+  const { isAuthenticated, token, isReady: authReady } = useAuth()
+  const { user: officialUser, isReady: officialReady } = useOfficialAuth()
   const cloudService = useCloudService((state) => state.service)
   const { language } = usePreferences()
   const settingsRevision = useDataRevision('settings')
@@ -61,17 +61,28 @@ export function SettingsPage() {
     if (moCloud && SELF_HOSTED_ONLY_TABS.has(key)) return false
     return isAuthenticated || (key === 'site' && moSiteMode) || OFFLINE_SETTINGS_TABS.has(key)
   }
-  const activeTab = tabAvailable(knownTab) ? knownTab : 'appearance'
+  // 会话与官方账号都是**异步**恢复的（`isReady`）。恢复完成之前不要按「当前可用性」
+  // 回退标签：那样会先渲染「外观」、等 token 到位再跳回存下来的标签 —— 从外面看就是
+  // 弹窗刚出现时闪了一下，且只在「恢复还没跑完就点开设置」时发生（所以是偶发）。
+  const navReady = authReady && officialReady
+  const activeTab: Tab = !navReady
+    ? knownTab
+    : tabAvailable(knownTab)
+      ? knownTab
+      : 'appearance'
   const dirty = dirtyTabs.size > 0
-
-  const needsConfig = isAuthenticated && CONFIG_TABS.has(activeTab)
+  // 会话未恢复完时，配置类标签按「要拉配置」处理（先出骨架）：否则会先渲染一屏空表单，
+  // 等 token 到位再切骨架再填值，同样是一次可见的闪。
+  const needsConfig = CONFIG_TABS.has(activeTab) && (navReady ? isAuthenticated : true)
   const wantedConfigKey = `${token ?? ''}:${settingsRevision}`
   const configReady = !needsConfig || configKey === wantedConfigKey
   // 在途请求的标识，避免切标签造成的重复渲染重复发请求
   const inflightRef = useRef<string | null>(null)
 
   useEffect(() => {
-    if (!needsConfig || configReady) return
+    // 还没拿到站点会话就别发请求：会话未恢复完时 `needsConfig` 是保守值（先出骨架），
+    // 这时打过去只会 401。等 `isAuthenticated` 翻真、`navReady` 到位再拉。
+    if (!needsConfig || configReady || !isAuthenticated) return
     if (inflightRef.current === wantedConfigKey) return
 
     inflightRef.current = wantedConfigKey
@@ -84,7 +95,7 @@ export function SettingsPage() {
         inflightRef.current = null
         setConfigKey(wantedConfigKey)
       })
-  }, [needsConfig, configReady, wantedConfigKey])
+  }, [needsConfig, configReady, wantedConfigKey, isAuthenticated])
 
   // 改动来自当前标签，据此在导航项上标记未保存
   const updateConfig = (key: string, value: string) => {
@@ -120,7 +131,11 @@ export function SettingsPage() {
   }
 
   const groups = TAB_GROUPS
-    .map(group => ({ ...group, tabs: group.tabs.filter(({ key }) => tabAvailable(key)) }))
+    .map(group => ({
+      ...group,
+      // 同上：会话没恢复完时先不做可用性过滤，免得导航栏先少几项、再补回来。
+      tabs: group.tabs.filter(({ key }) => !navReady || tabAvailable(key)),
+    }))
     .filter(group => group.tabs.length > 0)
 
   // 只有走统一保存的标签才显示顶部按钮，自带保存的标签在正文内部提交
@@ -134,8 +149,12 @@ export function SettingsPage() {
         // 声明数值层级：设置弹窗内部再打开的确认框 / 下拉 / 气泡提示会自动抬到 170 之上，
         // 不再被弹窗本体（以及 121、50 那些档位）盖住。见 lib/ui/overlay-layers.ts。
         layerZ={settingsModalLayerZ}
-        className="desktop-settings-page top-[calc(2.25rem_+_(100vh_-_2.25rem)/2)] z-[170] flex h-[min(800px,calc(100vh-3.25rem))] w-full sm:max-w-6xl flex-col gap-0 overflow-hidden rounded-xl border bg-background p-0 shadow-2xl"
-        style={{ borderColor: 'var(--border)' }}
+        // 只淡入、不缩放：设置弹窗是 max-w-6xl × 800px 的大块，enter 动画里的 scale
+        // 会让合成器在首帧按 95% 栅格化、落地帧再整块重栅格化，配合 shadow-2xl 这类
+        // 大半径投影容易掉一帧 —— 观感就是「弹窗出现时闪一下」。（遮罩那条同类问题见
+        // components/ui/dialog.tsx 里摘掉 backdrop-blur 的注释。）
+        className="desktop-settings-page top-[calc(2.25rem_+_(100vh_-_2.25rem)/2)] z-[170] flex h-[min(800px,calc(100vh-3.25rem))] w-full sm:max-w-6xl flex-col gap-0 overflow-hidden p-0 data-open:zoom-in-100 data-closed:zoom-out-100"
+
       >
         {/* Dialog 需要有一个标题供读屏用；视觉上标题由下面的 PageHeader 承担。 */}
         <DialogTitle className="sr-only">{t('admin.page_settings', language)}</DialogTitle>

@@ -110,10 +110,10 @@ export function PhotoArticlesDialog({
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent className="z-[90] flex max-h-[80vh] w-full sm:max-w-md flex-col gap-0 p-5">
         <DialogHeader className="relative gap-1 pr-8">
-          <DialogTitle className="font-sans text-base font-medium">
+          <DialogTitle>
             {t('admin.cloud_photo_articles', language)}
           </DialogTitle>
-          <DialogDescription className="truncate text-xs">
+          <DialogDescription className="truncate">
             {photo.title || t('admin.cloud_photo_untitled', language)}
           </DialogDescription>
         </DialogHeader>

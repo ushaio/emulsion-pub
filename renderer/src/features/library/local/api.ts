@@ -1,4 +1,4 @@
-import {FindLocalLibraryNearDuplicates, BatchUpdateLocalAssetOrganization, BatchUpdateLocalAssetOrganizationByQuery, ApplyLocalAssetImageEdit, CancelLocalLibraryScan, CloseLocalLibrary, CreateLocalLibraryBackup, CreateLocalLibraryCollection, CreateLocalLibraryTag, CopyLocalAssetsToClipboard, DeleteLocalAssetCloud, DeleteLocalAssetCloudAndLocal, DeleteLocalLibraryBackup, CreateLocalLibrary, CreateLocalLibraryFolder, DeleteLocalLibraryFolder, DeleteLocalLibraryCollection, DeleteLocalLibraryCollectionGroup, DeleteLocalLibraryTag, GetLocalAssetOriginalPaths, GetLocalLibraryEntryState, GetLocalLibraryBackups, GetLocalLibraryFolderProperties, GetLocalLibraryPreferences, GetLocalLibrarySnapshot, ImportLocalLibraryFiles, InitializeLocalLibrary, ListLocalAssets, CreateLocalAssetQueryToken, ListLocalFolders, ListLocalLibraryCollectionGroups, ListLocalLibraryCollections, ListLocalLibraryTags, ListLocalLibraryTrashedFolders, MoveLocalLibraryFolder, PlanLocalLibraryFolderMove, ExecuteLocalLibraryFolderMovePlan, MoveLocalAssets, PlanLocalAssetMove, ExecuteLocalAssetMovePlan, OpenLocalAssetInDefaultApp, OpenLocalAssetInFileManager, OpenLocalLibraryFolderInFileManager, OpenLocalLibrary, CheckLocalLibraryUpgrade, UpgradeLocalLibrary, PauseLocalLibraryScan, PermanentDeleteLocalAssets, PermanentDeleteActiveLocalLibraryFolder, PermanentDeleteLocalLibraryFolder, PreviewLocalLibraryFolderDeletion, RecheckMissingLocalAssets, ReanalyzeLocalAssetColors, ReanalyzeLocalAssetFaces, RebuildLocalLibraryThumbnails, BackfillLocalLibraryEXIF, GetLocalLibraryEXIFBackfillStatus, CancelLocalLibraryEXIFBackfill, RemoveMissingLocalAssets, RetryLocalAssetPreviews, RemoveRecentLocalLibrary, RenameLocalAsset, RestoreLocalAsset, RestoreLocalLibraryBackup, RestoreLocalLibraryFolder, ResumeLocalLibraryScan, RegisterLocalAssetRepaintResult, ListLocalAssetDerivations, SelectLocalLibraryFolder, SelectLocalLibraryImportFiles, SetLocalLibraryAskEveryTime, SetLocalLibraryFolderExcluded, SetLocalLibraryImportChoice, SetLocalAssetCollections, SetLocalAssetTags, StartLocalLibraryScan, TrashLocalAssets, UpdateLocalAsset, UpdateLocalLibraryCollection, UpdateLocalLibraryCollectionGroup, UpdateLocalLibraryTag, SyncLocalLibraryCloud, CreateLocalAssetClip, DeleteLocalAssetClip, DetectLocalLibraryFFmpeg, ExportLocalAssetClip, ListLocalAssetClips, ListLocalLibraryClips, ReportLocalAssetMediaMetadata, UpdateLocalAssetClip, SearchLocalLibraryAssets, ListLocalLibraryScopes, FindLocalLibraryAssetsByIDs} from '@/../bindings/mo-gallery-desktop/app'
+import {FindLocalLibraryNearDuplicates, BatchUpdateLocalAssetOrganization, BatchUpdateLocalAssetOrganizationByQuery, ApplyLocalAssetImageEdit, CancelLocalLibraryScan, CloseLocalLibrary, CreateLocalLibraryBackup, CreateLocalLibraryCollection, CreateLocalLibraryTag, CopyLocalAssetsToClipboard, DeleteLocalAssetCloud, DeleteLocalAssetCloudAndLocal, DeleteLocalLibraryBackup, CreateLocalLibrary, CreateLocalLibraryFolder, DeleteLocalLibraryFolder, DeleteLocalLibraryCollection, DeleteLocalLibraryCollectionGroup, DeleteLocalLibraryTag, GetLocalAssetOriginalPaths, GetLocalLibraryEntryState, GetLocalLibraryBackups, GetLocalLibraryFFmpegStatus, GetLocalLibraryFolderProperties, GetLocalLibraryPreferences, GetLocalLibrarySnapshot, ImportLocalLibraryFiles, InitializeLocalLibrary, ListLocalAssets, CreateLocalAssetQueryToken, ListLocalFolders, ListLocalLibraryCollectionGroups, ListLocalLibraryCollections, ListLocalLibraryTags, ListLocalLibraryTrashedFolders, MoveLocalLibraryFolder, PlanLocalLibraryFolderMove, ExecuteLocalLibraryFolderMovePlan, MoveLocalAssets, PlanLocalAssetMove, ExecuteLocalAssetMovePlan, OpenLocalAssetInDefaultApp, OpenLocalAssetInFileManager, OpenLocalLibraryFolderInFileManager, OpenLocalLibrary, CheckLocalLibraryUpgrade, UpgradeLocalLibrary, PauseLocalLibraryScan, PermanentDeleteLocalAssets, PermanentDeleteActiveLocalLibraryFolder, PermanentDeleteLocalLibraryFolder, PreviewLocalLibraryFolderDeletion, RecheckMissingLocalAssets, ReanalyzeLocalAssetColors, ReanalyzeLocalAssetFaces, RebuildLocalLibraryThumbnails, BackfillLocalLibraryEXIF, GetLocalLibraryEXIFBackfillStatus, CancelLocalLibraryEXIFBackfill, RemoveMissingLocalAssets, RetryLocalAssetPreviews, RemoveRecentLocalLibrary, RenameLocalAsset, RestoreLocalAsset, RestoreLocalLibraryBackup, RestoreLocalLibraryFolder, ResumeLocalLibraryScan, RegisterLocalAssetRepaintResult, ListLocalAssetDerivations, SelectLocalLibraryFolder, SelectLocalLibraryImportFiles, SetLocalLibraryAskEveryTime, SetLocalLibraryFolderExcluded, SetLocalLibraryImportChoice, SetLocalAssetCollections, SetLocalAssetTags, StartLocalLibraryScan, TrashLocalAssets, UpdateLocalAsset, UpdateLocalLibraryCollection, UpdateLocalLibraryCollectionGroup, UpdateLocalLibraryTag, SyncLocalLibraryCloud, CreateLocalAssetClip, DeleteLocalAssetClip, DetectLocalLibraryFFmpeg, ExportLocalAssetClip, InstallLocalLibraryFFmpeg, ListLocalAssetClips, ListLocalLibraryClips, ReportLocalAssetMediaMetadata, UpdateLocalAssetClip, SearchLocalLibraryAssets, ListLocalLibraryScopes, FindLocalLibraryAssetsByIDs} from '@/../bindings/mo-gallery-desktop/app'
 import * as wailsLocalLibrary from '@/../bindings/mo-gallery-desktop/local_library/models'
 import * as wailsModels from '@/../bindings/mo-gallery-desktop/models'
 import type {
@@ -129,6 +129,34 @@ function normalizeAssetUploadStatus(value: unknown, cloudPhotoId: unknown): Asse
   return cloudPhotoId ? 'uploaded' : 'not-uploaded'
 }
 
+/**
+ * 从任意错误文本里抠出 Go 侧 AppError 的 {code, message, details}。
+ *
+ * 直连 Wails 时 error.message 就是那段 JSON；走 Electron IPC 时会包一层
+ * `Error invoking remote method 'emulsion:call': Error: {...}`，整段 JSON.parse
+ * 会失败，所以再退一步取第一个 `{` 到最后一个 `}` 的子串。
+ */
+function parseEmbeddedAppError(text: string): Partial<LocalLibraryError> | null {
+  const trimmed = text.trim()
+  try {
+    const parsed = JSON.parse(trimmed) as Partial<LocalLibraryError>
+    if (parsed && typeof parsed.message === 'string') return parsed
+  } catch {
+    // 落到下面的子串解析
+  }
+  const start = trimmed.indexOf('{')
+  const end = trimmed.lastIndexOf('}')
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(trimmed.slice(start, end + 1)) as Partial<LocalLibraryError>
+      if (parsed && typeof parsed.message === 'string') return parsed
+    } catch {
+      return null
+    }
+  }
+  return null
+}
+
 export function parseLocalLibraryError(error: unknown): LocalLibraryError {
   const fallback = { code: 'UNKNOWN', message: '\u672c\u5730\u8d44\u6e90\u5e93\u64cd\u4f5c\u5931\u8d25' }
   const candidates: unknown[] = [error]
@@ -138,14 +166,11 @@ export function parseLocalLibraryError(error: unknown): LocalLibraryError {
   }
   for (const candidate of candidates) {
     if (typeof candidate !== 'string') continue
-    try {
-      const parsed = JSON.parse(candidate) as Partial<LocalLibraryError>
-      if (parsed && typeof parsed.message === 'string') {
-        return { code: parsed.code || 'UNKNOWN', message: parsed.message, details: parsed.details }
-      }
-    } catch {
-      if (candidate.trim()) return { code: 'UNKNOWN', message: candidate }
+    const parsed = parseEmbeddedAppError(candidate)
+    if (parsed) {
+      return { code: parsed.code || 'UNKNOWN', message: parsed.message as string, details: parsed.details }
     }
+    if (candidate.trim()) return { code: 'UNKNOWN', message: candidate }
   }
   return fallback
 }
@@ -642,6 +667,8 @@ export const localLibraryApi = {
   reportAssetMediaMetadata: (id: string, durationMs: number, width: number, height: number) =>
     ReportLocalAssetMediaMetadata(id, durationMs, width, height),
   detectFFmpeg: () => DetectLocalLibraryFFmpeg() as Promise<string>,
+  ffmpegStatus: () => GetLocalLibraryFFmpegStatus() as Promise<wailsLocalLibrary.FFmpegStatus>,
+  installFFmpeg: () => InstallLocalLibraryFFmpeg() as Promise<wailsLocalLibrary.FFmpegStatus>,
   exportAssetClip: (clipId: string) => ExportLocalAssetClip(clipId) as Promise<LocalClipExportProgress>,
 }
 

@@ -16,6 +16,7 @@
 const { app, BrowserWindow, WebContentsView, ipcMain, clipboard, shell, dialog, nativeTheme, Menu, Tray, nativeImage, session, webContents } = require('electron')
 const path = require('path')
 const { registerNativePopup } = require('./native-popup.cjs')
+const { PlatformBrowserLibrary } = require('./platform-browser.cjs')
 const net = require('net')
 const http = require('http')
 const { spawn } = require('child_process')
@@ -84,6 +85,8 @@ const REQUEST_CLOSE_ID = 4269026070
 const SAVE_CAPTURED_FILE_ID = 4106869635
 // FNV-1a-32("main.App.RegisterPlatformChildPage")：为新标签页（window.open / target=_blank）登记子页签。
 const REGISTER_CHILD_PAGE_ID = 2768320992
+const RESTORE_PLATFORM_PAGES_ID = 3851729984
+const CLOSE_PLATFORM_PAGE_ID = 3291283067
 // FNV-1a-32("main.App.StartPlatformLogin") / PlacePlatformLoginWindow：用于把登录网页视图绑定到
 // 「真正发起这次登录的那个渲染窗口」，而不是无脑挂到主窗口（否则从次级小窗发起时，视图会
 // 以那个小窗的坐标被贴到主窗口左上角，出现「左上角一块内嵌网页」）。
@@ -136,7 +139,13 @@ function postJson(port, urlPath, body, timeoutMs = 120000) {
   return new Promise((resolve, reject) => {
     const payload = Buffer.from(JSON.stringify(body ?? {}))
     const req = http.request(
-      { host: '127.0.0.1', port, path: urlPath, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length, Authorization: `Bearer ${RPC_TOKEN}` }, timeout: timeoutMs },
+      // agent: false = 每次现开一条连接，不复用 keep-alive 池。sidecar 是本地短连服务
+      // （ReadTimeout 2 分钟、空闲即回收），而 Node 19 起 http.request 默认走 keep-alive
+      // 的 globalAgent：池里躺着的旧连接被对端悄悄关掉后，请求会发到一条半死的 socket 上，
+      // 于是拿到 200 + 空 body（JSON.parse('') 兜成 {}，调用方看到的结果就是「一堆空字段」）。
+      // 低频调用（点格子查详情这种）最容易踩上，高频轮询反而一直用着刚建的连接。
+      // RPC 本身是本机进程间调用，省下的 TCP 握手可以忽略。
+      { agent: false, host: '127.0.0.1', port, path: urlPath, method: 'POST', headers: { 'Content-Type': 'application/json', 'Content-Length': payload.length, Authorization: `Bearer ${RPC_TOKEN}` }, timeout: timeoutMs },
       (res) => {
         let buf = ''
         res.setEncoding('utf8')
@@ -171,7 +180,15 @@ async function rpcCall(methodId, args) {
     err.kind = res.error.kind
     throw err
   }
-  return res ? res.result : null
+  // /rpc 成功时一定回 `{"result": ...}`（方法返回 nil 也是 result: null）。
+  // 连 result 键都没有，说明这次响应是残缺的（典型是连接被对端提前关掉、body 为空），
+  // 以前这里返回 null 会被序列化成 undefined，一路走到底就变成「详情字段全空」这种幽灵结果。
+  if (!res || !Object.prototype.hasOwnProperty.call(res, 'result')) {
+    const err = new Error(`sidecar 返回空响应（方法 ${methodId}），重试一次`)
+    err.kind = 'EmptyResponse'
+    throw err
+  }
+  return res.result
 }
 
 function pageOrigin() {
@@ -444,6 +461,7 @@ async function platformDebugSend(key, method, params) {
 // Attach/Bounds/Visible/Close 做「已打开网页」列表与登录检测的登记。若将来要回退
 // WebContentsView 方案，把本段恢复成创建 view 的实现即可。
 function paneAttach(spec) {
+  getPlatformBrowserLibrary().track({ key: spec.key, accountKey: spec.key, url: spec.url, title: '' })
   console.log(`[pane] webview-mode: attach key=${String(spec && spec.key)} (no native surface)`)
 }
 
@@ -457,6 +475,7 @@ function paneClose(key) {
 
 // 退出账号：清空该账号 persist 分区的 cookie / localStorage / cache（webview 版没有 WebView2 profile）。
 async function paneClear(key) {
+  getPlatformBrowserLibrary().forgetAccount(key)
   const partition = `persist:platform-${key}`
   try {
     const ses = session.fromPartition(partition)
@@ -1205,6 +1224,7 @@ ipcMain.handle('emulsion:call', async (event, payload) => {
       adoptLoginView(String(realArgs[0]), callerWindow)
     }
     const result = await rpcCall(methodId, realArgs)
+    if (methodId === CLOSE_PLATFORM_PAGE_ID) getPlatformBrowserLibrary().close(String(realArgs[0]))
     // 记录发起登录的窗口（accountId/sessionId → window），供 /platform 开窗时直接挂对窗口。
     if (methodId === START_PLATFORM_LOGIN_ID && result && result.accountId) {
       loginOwnerByAccount.set(String(result.accountId), callerWindow)
@@ -1237,13 +1257,62 @@ ipcMain.handle('emulsion:capture:set-enabled', (event, enabled) => {
 })
 
 // 渲染层在 webview dom-ready 后登记它的 webContents.id → 账号根键，供 new-tab 归组。
+let platformBrowserLibrary
+const webviewPageKeys = new Map()
+
+function getPlatformBrowserLibrary() {
+  if (!platformBrowserLibrary) {
+    platformBrowserLibrary = new PlatformBrowserLibrary(path.join(app.getPath('userData'), 'platform-browser.json'), (snapshot) => {
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (isAppOrigin(window.webContents.getURL())) window.webContents.send('emulsion:pane:library-changed', snapshot)
+      }
+    })
+  }
+  return platformBrowserLibrary
+}
+
+function updatePlatformGuest(contents) {
+  const key = webviewPageKeys.get(contents.id)
+  if (!key) return
+  const url = contents.getURL()
+  if (!/^https?:\/\//i.test(url)) return
+  try {
+    getPlatformBrowserLibrary().update(key, url, contents.getTitle())
+  } catch (error) {
+    broadcastEvent({ name: 'platform-web:pages-changed', data: { kind: 'error', message: String(error.message || error) } })
+  }
+}
+
+for (const action of ['library', 'toggle-bookmark', 'remove-bookmark', 'restore', 'open-bookmark']) {
+  ipcMain.handle(`emulsion:pane:${action}`, async (event, value) => {
+    if (!isTrustedSender(event)) throw new Error('untrusted sender')
+    const library = getPlatformBrowserLibrary()
+    const open = (pages) => rpcCall(RESTORE_PLATFORM_PAGES_ID, [pages])
+    if (action === 'restore') return library.restore(open)
+    if (action === 'open-bookmark') return library.openBookmark(String(value), open)
+    if (action === 'toggle-bookmark') library.toggleBookmark(String(value))
+    if (action === 'remove-bookmark') library.removeBookmark(String(value))
+    return library.snapshot()
+  })
+}
+
 ipcMain.on('emulsion:pane:register', (event, payload) => {
   if (!isTrustedSender(event)) return
   try {
     const id = payload && payload.webContentsId
-    const accountKey = String((payload && payload.accountKey) || '')
-    if (id != null && accountKey) webviewAccounts.set(Number(id), accountKey)
-  } catch {}
+    const key = String((payload && payload.instanceKey) || '')
+    const guest = webContents.fromId(Number(id))
+    if (!key || !guest || guest.getType() !== 'webview' || guest.hostWebContents !== event.sender) return
+    const accountKey = key.split('/')[0]
+    if (guest.session !== session.fromPartition(`persist:platform-${accountKey}`)) return
+    webviewAccounts.set(Number(id), accountKey)
+    webviewPageKeys.set(Number(id), key)
+    const library = getPlatformBrowserLibrary()
+    if (/^https?:\/\//i.test(guest.getURL())) library.track({ key, accountKey, url: guest.getURL(), title: guest.getTitle() })
+    updatePlatformGuest(guest)
+  } catch (error) {
+    broadcastEvent({ name: 'platform-web:pages-changed', data: { kind: 'error', message: String(error.message || error) } })
+  }
 })
 
 // ── 文章文档：正文提取 + 导出 PDF ─────────────────────────────────────────────
@@ -1485,6 +1554,7 @@ function openInAppTab(contents, url) {
   rpcCall(REGISTER_CHILD_PAGE_ID, [accountKey, url])
     .then((page) => {
       if (page && page.key) {
+        getPlatformBrowserLibrary().track(page)
         const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
         if (hostWin && !hostWin.isDestroyed()) hostWin.webContents.send('emulsion:pane:open-tab', { page })
       }
@@ -1623,7 +1693,10 @@ app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() === 'window' && isDev) attachDevWindowTools(contents)
     if (contents.getType() !== 'webview') return
     contents.on('context-menu', (_evt, params) => handleWebviewContextMenu(contents, params))
-    contents.on('destroyed', () => webviewAccounts.delete(contents.id))
+    contents.on('did-navigate', () => updatePlatformGuest(contents))
+    contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => { if (isMainFrame) updatePlatformGuest(contents) })
+    contents.on('page-title-updated', () => updatePlatformGuest(contents))
+    contents.on('destroyed', () => { webviewAccounts.delete(contents.id); webviewPageKeys.delete(contents.id) })
     // window.open / target=_blank：不弹无主原生窗口，改为在应用内开一个新页签。
     contents.setWindowOpenHandler(({ url }) => {
       // window.open / target=_blank / 右键「在新窗口打开链接」统一走应用内页签；

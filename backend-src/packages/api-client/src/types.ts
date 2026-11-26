@@ -279,7 +279,7 @@ export interface EditorAiConversationDto {
   lastModel?: string
   systemPrompt?: string
   /**
-   * 这条对话用的运行时种类：moagent / dsh / mastra / claude-code / codex /
+   * 这条对话用的运行时种类：moagent / mastra / claude-code / codex /
    * opencode。空串 / 未设＝未记录（引入字段之前的老对话）。
    * 只记录来源；每一轮实际用谁仍由请求里的 agentId / 默认 Agent 决定。
    */

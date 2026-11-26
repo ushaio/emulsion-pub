@@ -22,9 +22,10 @@ import type { ReactNode, RefObject } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 
 import { useScrollContentMargin } from './virtual-window'
+import { LIBRARY_TILE_GAP } from './justified-layout'
 
-/** 与各处网格容器同源的列/行间距（`gap-2` = 8px）。 */
-const GRID_GAP = 8
+/** 列/行间距：与本地网格、瀑布流、完整比例视图同一个来源（`LIBRARY_TILE_GAP`）。 */
+const GRID_GAP = LIBRARY_TILE_GAP
 
 export interface LibraryGridRowsProps<T> {
   items: readonly T[]
@@ -80,13 +81,14 @@ function LibraryGridRowsInner<T>({
         return (
           <div
             key={row.key}
-            className="absolute inset-x-0 top-0 grid pb-2"
+            className="absolute inset-x-0 top-0 grid"
             // scrollMargin 已经体现在 row.start 里，这里减掉才是容器内的真实位置。
             // 不挂 virtualizer.measureElement：行高是固定值，每行还显式写了 height，
             // 量出来的永远是这个数；挂上去反而每次行挂载/卸载都要读一次
             // getBoundingClientRect（同步重排），快速滚动时每帧十几次，主线程被占满。
             style={{
               gap: GRID_GAP,
+              paddingBottom: GRID_GAP,
               gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
               height: rowHeight,
               transform: `translateY(${row.start - scrollMargin}px)`,

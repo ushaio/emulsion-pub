@@ -68,8 +68,8 @@ export function DownloadConflictDialog({
         showCloseButton={false}
         className="z-50 sm:max-w-md gap-0 overflow-hidden p-0"
       >
-        <DialogHeader className="flex-row items-center justify-between border-b border-border px-4 py-3">
-          <DialogTitle className="flex items-center gap-2 text-sm font-semibold">
+        <DialogHeader className="flex-row items-center justify-between px-5 py-3">
+          <DialogTitle className="flex items-center gap-2">
             <AlertTriangle size={15} className="text-amber-500" />
             {t(
               batch
@@ -92,7 +92,7 @@ export function DownloadConflictDialog({
         </DialogHeader>
 
         <div className="px-4 py-4">
-          <DialogDescription className="text-xs leading-5 text-muted-foreground">
+          <DialogDescription className="text-muted-foreground">
             {batch
               ? t("admin.download_conflict_batch_message", language, {
                   count: fileNames!.length,

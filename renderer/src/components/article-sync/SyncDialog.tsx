@@ -73,8 +73,8 @@ export function SyncDialog({
         style={{ maxWidth: `min(${MAX_WIDTH_REM[maxWidth]}, calc(100vw - 2rem))` }}
         className="z-[130] flex max-h-[85vh] flex-col gap-0 p-0 sm:max-w-none"
       >
-        <DialogHeader className="flex shrink-0 flex-row items-center justify-between gap-4 space-y-0 border-b px-5 py-3.5">
-          <DialogTitle className="font-serif text-base font-light tracking-tight">
+        <DialogHeader className="flex shrink-0 flex-row items-center justify-between gap-4 space-y-0 px-5 py-3.5">
+          <DialogTitle>
             {title}
           </DialogTitle>
           <DialogClose asChild>
@@ -86,7 +86,7 @@ export function SyncDialog({
         <DialogDescription className="sr-only">{title}</DialogDescription>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <DialogFooter className="mx-0 mb-0 flex shrink-0 flex-wrap justify-end gap-2 rounded-b-xl border-t bg-transparent p-4 px-5 py-3.5 sm:flex-row">
+          <DialogFooter className="mx-0 mb-0 flex shrink-0 flex-wrap justify-end gap-2 p-4 px-5 py-3.5 sm:flex-row">
             {footer}
           </DialogFooter>
         ) : null}

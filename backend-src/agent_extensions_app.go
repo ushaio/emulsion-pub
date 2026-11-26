@@ -2,10 +2,13 @@ package main
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	agent_extensions "mo-gallery-desktop/agent_extensions"
+	"mo-gallery-desktop/services/aitools"
 	"mo-gallery-desktop/services/mcp"
 )
 
@@ -153,7 +156,87 @@ func (a *App) ReadAgentSkillResource(id, path string) (agent_extensions.SkillRes
 	if err != nil {
 		return agent_extensions.SkillResource{}, err
 	}
-	return manager.ReadSkillResource(id, path)
+	resource, err := manager.ReadSkillResource(id, path)
+	if err != nil {
+		return agent_extensions.SkillResource{}, err
+	}
+	if err := a.validateSkillDependencies(resource, a.availableSkillTools()); err != nil {
+		return agent_extensions.SkillResource{}, err
+	}
+	return resource, nil
+}
+
+func (a *App) PrepareAgentSkills(skillIDs []string) ([]agent_extensions.SkillResource, error) {
+	resources := make([]agent_extensions.SkillResource, 0, len(skillIDs))
+	if len(skillIDs) == 0 {
+		return resources, nil
+	}
+	manager, err := a.agentExtensionManager()
+	if err != nil {
+		return nil, err
+	}
+	available := a.availableSkillTools()
+	seen := make(map[string]bool, len(skillIDs))
+	for _, rawID := range skillIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			return nil, fmt.Errorf("所选 Skill 的标识不能为空")
+		}
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		resource, err := manager.ReadSkillResource(id, "SKILL.md")
+		if err != nil {
+			return nil, err
+		}
+		if err := a.validateSkillDependencies(resource, available); err != nil {
+			return nil, err
+		}
+		resources = append(resources, resource)
+	}
+	return resources, nil
+}
+
+func (a *App) availableSkillTools() map[string]bool {
+	available := make(map[string]bool)
+	for _, server := range a.builtinMCPServers() {
+		if !server.Available {
+			continue
+		}
+		for _, tool := range server.Tools {
+			available[tool.Name] = true
+		}
+	}
+	if a.extensionsMCP.bridgeReady() {
+		for _, tool := range a.extensionsMCPTools() {
+			available[tool.Name] = true
+		}
+	}
+	return available
+}
+
+func (a *App) validateSkillDependencies(resource agent_extensions.SkillResource, available map[string]bool) error {
+	if resource.Manifest != nil {
+		for _, name := range resource.Manifest.RequiredTools {
+			if name != "web_search" && name != "generate_image" {
+				continue
+			}
+			if a.cfg == nil {
+				return fmt.Errorf("Skill %s 所需工具 %s 的 AI 配置未就绪", resource.Skill.Name, name)
+			}
+			var err error
+			if name == "web_search" {
+				err = aitools.ValidateWebSearchConfig(a.cfg.AI.Search)
+			} else {
+				_, _, _, err = a.cfg.AI.ResolveImageModel("")
+			}
+			if err != nil {
+				return fmt.Errorf("Skill %s 所需工具 %s 不可用：%w", resource.Skill.Name, name, err)
+			}
+		}
+	}
+	return agent_extensions.ValidateSkillTools(resource, available)
 }
 
 func (a *App) SetAgentSkillEnabled(id string, enabled bool) error {

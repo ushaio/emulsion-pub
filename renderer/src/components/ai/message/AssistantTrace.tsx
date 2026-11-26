@@ -4,21 +4,42 @@ import { useLanguage } from '@/contexts/LanguageContext'
 import { processSummary, processValue, type ProcessStatus, type ProcessStep } from '@/lib/ai-assistant/chat/process'
 import { LIBRARY_LIST_RESULT_KIND, LIBRARY_SEARCH_RESULT_KIND, describeLibrarySearchStep, readLibraryListToolResult } from '@/lib/ai-assistant/tools/library-result'
 import { ProcessTimeline } from './ProcessTimeline'
+import { ThinkingBlock } from './ThinkingBlock'
 
-export function AssistantTrace({ blocks, streaming, status, skills, t }: {
+export function AssistantTrace({ blocks, streaming, status, skills, reasoningTokens, t }: {
   blocks: EditorAiTraceBlock[]
   streaming: boolean
   status?: ProcessStatus
   skills: AgentSkill[]
+  /** 本轮 reasoning tokens（usage.reasoningTokens），挂在「思考过程」标题右侧。 */
+  reasoningTokens?: number
   t: (key: string) => string
 }) {
   const { locale } = useLanguage()
   const language = locale === 'zh' ? 'zh' : 'en'
   const last = blocks.at(-1)
+  // 思考与工具分开：DeepSeek 那条路是「先看它想了什么，再看它动了什么」，
+  // 两者混进同一列时，一串工具卡片会把思考挤得只剩一行标题。
+  const reasoningText = blocks
+    .flatMap(block => block.type === 'reasoning' ? [block.text] : [])
+    .join('\n\n')
+    .trim()
+  const reasoningStreaming = streaming && last?.type === 'reasoning'
+  // 用时来自 trace 块上的 startedAt / endedAt（见 reduceEditorAiTrace）：多段思考各封各的口，
+  // 这里只把已封口的加起来；还开着的那段把起点交给思考卡自己走表。
+  let reasoningDurationMs = 0
+  let reasoningStartedAt: number | undefined
+  for (const block of blocks) {
+    if (block.type !== 'reasoning' || block.startedAt === undefined) continue
+    if (block.endedAt === undefined) {
+      reasoningStartedAt = block.startedAt
+      continue
+    }
+    reasoningDurationMs += Math.max(0, block.endedAt - block.startedAt)
+  }
   const steps: ProcessStep[] = blocks.flatMap((block): ProcessStep[] => {
-    if (block.type === 'text') return [] // The reply body owns text; do not render it twice.
+    if (block.type === 'text' || block.type === 'reasoning') return [] // 正文归消息体，思考归 ThinkingBlock。
     if (block.type === 'activity') return streaming ? [{ id: block.id, kind: 'phase', label: language === 'zh' ? '等待模型响应' : 'Waiting for model', status: 'running' }] : []
-    if (block.type === 'reasoning') return [{ id: block.id, kind: 'reasoning', label: language === 'zh' ? '思考摘要' : 'Reasoning summary', status: streaming && last?.id === block.id ? 'running' : 'completed', detail: block.text }]
     let label = block.name || (language === 'zh' ? '工具调用' : 'Tool call')
     if (block.name === 'read_agent_skill' && block.input && typeof block.input === 'object') {
       const skillId = (block.input as { skillId?: unknown }).skillId
@@ -56,5 +77,17 @@ export function AssistantTrace({ blocks, streaming, status, skills, t }: {
       ...(block.error ? { detail: block.error } : {}),
     }]
   })
-  return <ProcessTimeline steps={steps} status={status ?? (streaming ? 'running' : 'completed')} language={language} />
+  return <>
+    {reasoningText && (
+      <ThinkingBlock
+        text={reasoningText}
+        streaming={reasoningStreaming}
+        tokens={reasoningTokens}
+        durationMs={reasoningDurationMs > 0 ? reasoningDurationMs : undefined}
+        startedAt={reasoningStartedAt}
+        language={language}
+      />
+    )}
+    <ProcessTimeline steps={steps} status={status ?? (streaming ? 'running' : 'completed')} language={language} />
+  </>
 }

@@ -1,4 +1,5 @@
-// RunRequest 校验 + Event 构造的单元测试。
+// RunRequest 校验 + Event 构造的单元测试（HTTP 传输版：校验对象从「一行文本」
+// 变成「body 文本」，规则与文案保持不变）。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
@@ -6,18 +7,20 @@ import {
   MAX_IMAGES,
   MAX_REQUEST_BYTES,
   ProtocolError,
+  parseRunRequest,
+  validateRunRequest,
+} from '../dist/protocol/run-request.js'
+import {
   errorEvent,
+  isTerminal,
   messageChunk,
   messageFinal,
-  parseRunRequest,
-  serializeEvent,
   stopEvent,
   thoughtChunk,
   toolCall,
   toolCallUpdate,
   usageEvent,
-  validateRunRequest,
-} from '../lib/protocol.mjs'
+} from '../dist/protocol/event.js'
 
 const BASE = { version: 1, baseURL: 'http://127.0.0.1:52009/v1', model: 'provider:model', task: 'hi' }
 
@@ -42,11 +45,13 @@ test('accepts a minimal request and applies defaults', () => {
     model: 'provider:model',
     instructions: '',
     task: 'hi',
+    workspace: '',
     maxSteps: DEFAULT_MAX_STEPS,
     temperature: undefined,
     reasoningEffort: undefined,
     images: [],
     mcpServers: [],
+    requiredTools: [],
   })
 })
 
@@ -67,7 +72,21 @@ test('keeps optional fields and normalizes mcpServers', () => {
   ])
 })
 
+test('accepts an absolute workspace and rejects relative ones', () => {
+  assert.equal(validateRunRequest({ ...BASE, workspace: 'D:\\work\\articles' }).workspace, 'D:\\work\\articles')
+  assert.equal(validateRunRequest({ ...BASE, workspace: '/Users/me/articles' }).workspace, '/Users/me/articles')
+  rejects({ ...BASE, workspace: 'relative/path' }, /workspace must be an absolute path/)
+  rejects({ ...BASE, workspace: 42 }, /workspace must be a string/)
+})
+
 test('rejects a wrong protocol version', () => rejects({ ...BASE, version: 2 }, /request\.version must be 1/))
+
+test('keeps required tool names and rejects malformed requirements', () => {
+  assert.deepEqual(validateRunRequest({ ...BASE, requiredTools: ['photos_context', 'photos_context'] }).requiredTools, ['photos_context'])
+  for (const requiredTools of [null, 'photos_context', [''], [' photos_context'], [42]]) {
+    rejects({ ...BASE, requiredTools }, /requiredTools must be an array/)
+  }
+})
 test('rejects a non-loopback baseURL', () => {
   rejects({ ...BASE, baseURL: 'https://api.example.com/v1' }, /baseURL must start with http:\/\/127\.0\.0\.1:/)
   rejects({ ...BASE, baseURL: 'http://localhost:1234/v1' }, /baseURL must start with/)
@@ -114,7 +133,7 @@ test('accepts images and normalizes them', () => {
   // 省略与 null 都视为无图片。
   assert.deepEqual(validateRunRequest({ ...BASE, images: null }).images, [])
   assert.deepEqual(validateRunRequest({ ...BASE, images: [] }).images, [])
-  // 8 张仍合法（上限由 Go 决定，sidecar 只按 §2 卡数量），无填充 base64 也接受。
+  // 8 张仍合法（上限由 Go 决定，这里只卡数量），无填充 base64 也接受。
   const eight = Array.from({ length: MAX_IMAGES }, () => ({ mediaType: 'image/png', data: '/9j/4A' }))
   assert.equal(validateRunRequest({ ...BASE, images: eight }).images.length, MAX_IMAGES)
 })
@@ -134,10 +153,10 @@ test('rejects malformed images', () => {
   rejects({ ...BASE, images: tooMany }, /images must contain at most 8 items, got 9/)
 })
 
-test('parseRunRequest parses a JSON line and reports syntax errors as ProtocolError', () => {
+test('parseRunRequest parses a JSON body and reports syntax errors as ProtocolError', () => {
   assert.equal(parseRunRequest(JSON.stringify(BASE)).task, 'hi')
   assert.throws(() => parseRunRequest('{'), /request is not valid JSON/)
-  assert.throws(() => parseRunRequest('   '), /request line is empty/)
+  assert.throws(() => parseRunRequest('   '), /request body is empty/)
   assert.throws(() => parseRunRequest(`{"version":1,"pad":"${'x'.repeat(MAX_REQUEST_BYTES)}"}`), /exceeds/)
 })
 
@@ -169,8 +188,9 @@ test('event builders use the Go Event json tags', () => {
   assert.deepEqual(errorEvent(new Error('boom').message), { kind: 'error', error: 'boom' })
 })
 
-test('serializeEvent writes exactly one NDJSON line', () => {
-  const line = serializeEvent(messageChunk('hi'))
-  assert.equal(line, '{"kind":"message_chunk","text":"hi"}\n')
-  assert.equal(line.split('\n').length, 2)
+test('isTerminal only accepts stop and error', () => {
+  assert.equal(isTerminal(stopEvent('completed')), true)
+  assert.equal(isTerminal(errorEvent('boom')), true)
+  assert.equal(isTerminal(messageChunk('hi')), false)
+  assert.equal(isTerminal(usageEvent({})), false)
 })

@@ -177,10 +177,10 @@ export function CloudServiceSwitch({ collapsed, className, onClose }: CloudServi
         }}
       >
         <DialogContent className="desktop-dialog-surface sm:max-w-sm gap-0 p-5">
-          <DialogTitle className="pr-8 text-sm font-semibold tracking-tight text-popover-foreground">
+          <DialogTitle className="pr-8 text-popover-foreground">
             {t('admin.cloud_service_login_title', language)}
           </DialogTitle>
-          <DialogDescription className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+          <DialogDescription className="mt-1.5 text-muted-foreground">
             {t('admin.cloud_service_login_subtitle', language)}
           </DialogDescription>
           <div className="mt-4">

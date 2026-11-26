@@ -7,8 +7,6 @@ import {
 } from "react";
 import {
   Camera,
-  Check,
-  Copy,
   Download,
   ExternalLink,
   EyeOff,
@@ -43,24 +41,18 @@ import {
   LibraryDetailsPanel,
   LibraryDetailsPreview,
   LibraryDetailsSection,
-  LibraryDetailsSyncCard,
-  LibraryFieldBlock,
-  LibraryMonoValue,
-  LibraryMetaRow,
+  LibraryMetaList,
   LibraryQuickDots,
   LibraryQuickMark,
   LibraryQuickStars,
   LibrarySavingHint,
 } from "@/components/ui/library/index";
-import { CloudIcon, CloudOffIcon } from "@/components/icons/CloudIcons";
 import { CameraParameters } from "@/components/CameraParameters";
-import { formatExifCoordinates, formatExifOrientation } from "@/components/ui/library/format";
+import { formatExifCoordinates, LIBRARY_EMPTY_VALUE } from "@/components/ui/library/format";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { usePanelHeight } from "@/components/ui/ResizeHandle";
-import { usePreferences } from "@/store/preferences";
 import { cn } from "@/lib/utils";
 import { formatTimecode, isPhotoAsset, isPlayableAsset, isVideoAsset } from "@/features/library/local/types";
 import { AssetPeopleSection } from "@/features/library/local/people/AssetPeopleSection";
@@ -68,15 +60,12 @@ import { AssetPeopleSection } from "@/features/library/local/people/AssetPeopleS
 /** 「重新分析主色」入口暂时隐藏（后端能力保留）；改回 true 即恢复按钮。 */
 const SHOW_REANALYZE_COLORS = false;
 
-/* 底部「描述 + 操作」区的可拖拽高度范围：下限刚好容纳单行描述 + 一行按钮（拖动前的观感），
-   默认值多留出两行描述的空间，上限让描述框能显示十行左右，同时不至于把上方信息区挤没。 */
-const DETAILS_FOOTER_MIN_HEIGHT = 104;
-const DETAILS_FOOTER_DEFAULT_HEIGHT = 132;
-const DETAILS_FOOTER_MAX_HEIGHT = 420;
 import type { LocalAsset, LocalAssetClip, LocalCollection, LocalTag } from "@/features/library/local/types";
 import type { LocalLibraryCopy } from "@/features/library/local/copy";
 import { useAssetClips, useClipExport } from "./useAssetClips";
+import { FfmpegInstallHint } from "./FfmpegInstallHint";
 import { localLibraryApi } from "@/features/library/local/api";
+import { assetDiskPath } from "./workbench-shared";
 import { generateAssetTags } from "@/features/library/local/ai-tags";
 import { toast } from "sonner";
 
@@ -162,6 +151,8 @@ function LocalAssetDetailsContent({
 }: Props) {
   const [title, setTitle] = useState(asset?.displayTitle || "");
   const [notes, setNotes] = useState(asset?.notes || "");
+  /* 描述框默认一行高（像一行值），聚焦时展开多行；失焦/回车后收回。 */
+  const [notesFocused, setNotesFocused] = useState(false);
   const [rating, setRating] = useState(asset?.rating || 0);
   const [color, setColor] = useState(asset?.colorLabel || "");
   const [favorite, setFavorite] = useState(Boolean(asset?.isFavorite));
@@ -211,12 +202,23 @@ function LocalAssetDetailsContent({
   const isPlayable = Boolean(asset && isPlayableAsset(asset));
   const clipsState = useAssetClips(isPlayable && asset ? asset.id : undefined);
   const clipExport = useClipExport({
-    started: copy.clips.exportStarted,
     completed: copy.clips.exportCompleted,
     failed: copy.clips.exportFailed,
     cancelled: copy.clips.exportCancelled,
     ffmpegMissingBody: copy.clips.ffmpegMissingBody,
   });
+
+  // 导出状态走 toast：详情面板的位置在列表底部，把「片段已导出」这种一次性结果
+  // 钉在那里会一直占着一行，也容易被当成面板里的静态文案。
+  const lastExportToastSeq = useRef(0);
+  useEffect(() => {
+    if (clipExport.exportMessageSeq === lastExportToastSeq.current) return;
+    lastExportToastSeq.current = clipExport.exportMessageSeq;
+    if (!clipExport.exportMessage) return;
+    if (clipExport.exportMessageTone === "success") toast.success(clipExport.exportMessage);
+    else if (clipExport.exportMessageTone === "error") toast.error(clipExport.exportMessage);
+    else toast(clipExport.exportMessage);
+  }, [clipExport.exportMessage, clipExport.exportMessageSeq, clipExport.exportMessageTone]);
 
   const savePatch = useCallback(
     (
@@ -279,16 +281,7 @@ function LocalAssetDetailsContent({
     }
   }, [asset, copy.aiDescribeDone, copy.aiDescribeFailed, describing, savePatch]);
 
-  /* 描述输入框固定单行高度：不再随内容自适应撑高，超出行高时内部滚动。 */
-  /* 底部「描述 + 操作」区高度可拖动，描述框跟着这块区域一起变高，能显示多行。 */
-  const footerHeight = usePreferences((s) => s.libraryDetailsFooterHeight);
-  const setFooterHeight = usePreferences((s) => s.setLibraryDetailsFooterHeight);
-  const footerResize = usePanelHeight({
-    stored: footerHeight,
-    commit: setFooterHeight,
-    min: DETAILS_FOOTER_MIN_HEIGHT,
-    max: DETAILS_FOOTER_MAX_HEIGHT,
-  });
+  /* 描述已移到「基本信息」里的一行，底部只剩操作按钮：高度随内容自适应，不再拖拽。 */
 
   const assignedTags = useMemo(() => {
     const source = new Map(
@@ -401,14 +394,14 @@ function LocalAssetDetailsContent({
     await onSetCollections(asset.id, nextIds);
   };
 
+  /* 该文件的完整路径：根目录 + 相对路径。拼接逻辑抽在 workbench-shared，预览顶栏
+     共用同一份，免得两处各写一遍、格式还不一致。 */
+  const assetFullPath = useMemo(() => (asset ? assetDiskPath(asset, rootPath) : ""), [asset, rootPath]);
+
   const copyPath = async () => {
     if (!asset) return;
-    /* 复制完整路径：根目录 + 相对路径，分隔符跟随根目录风格 */
-    const sep = rootPath.includes("\\") ? "\\" : "/";
-    const base = rootPath.replace(/[\\/]+$/, "");
-    const fullPath = `${base}${sep}${asset.relativePath.replace(/[\\/]+/g, sep)}`;
     try {
-      await navigator.clipboard.writeText(fullPath);
+      await navigator.clipboard.writeText(assetFullPath);
       setPathCopied(true);
       setTimeout(() => setPathCopied(false), 1500);
     } catch {
@@ -525,8 +518,7 @@ function LocalAssetDetailsContent({
   );
   const exifDetails = [
     { label: copy.gps, value: formatExifCoordinates(exif?.latitude, exif?.longitude) },
-    // 本地方向 1 也用于无 EXIF 的默认值，不能据此判断原图存在方向标签。
-    { label: copy.exifOrientation, value: asset.orientation === 1 ? null : formatExifOrientation(asset.orientation) },
+    // EXIF 方向编码（1–8）对看图没有意义，画面方向已由图本身体现，不再单列一行。
   ].filter((detail): detail is typeof detail & { value: string } => Boolean(detail.value));
   const hasExif =
     isPhoto &&
@@ -596,6 +588,42 @@ function LocalAssetDetailsContent({
   ).filter((item): item is { key: string; label: string; value: string; mono?: boolean } =>
     Boolean(item.value),
   );
+
+  /* 云端状态并入基本信息（原来是独立的「同步状态卡片」）：一行「上传状态 / 已上传·未上传」，
+     行尾挂着操作 —— 已上传看云端信息，未上传直接上传。仅照片可上传。 */
+  const cloudStatusCard = isPhoto
+    ? {
+        key: "cloudStatus",
+        label: copy.filterUploadStatus,
+        value: uploaded ? copy.uploadedToCloud : copy.filterNotUploaded,
+        action: uploaded ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => setCloudInfoOpen(true)}
+            title={`${copy.cloudDetails}${asset.cloudPath ? ` · ${asset.cloudPath}` : ""}`}
+            aria-label={copy.cloudDetails}
+            className="rounded p-0.5 text-muted-foreground hover:bg-secondary"
+          >
+            <ExternalLink size={11} />
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={missing || trashed}
+            onClick={() => onUpload(asset)}
+            title={copy.uploadNow}
+            className="h-6 gap-1 rounded-md px-2 text-[10px] font-medium"
+          >
+            <Upload size={11} />
+            {copy.uploadShort}
+          </Button>
+        ),
+      }
+    : null
+  const basicInfoItems = cloudStatusCard ? [...basicInfoCards, cloudStatusCard] : basicInfoCards
 
   /* ── 合并卡片第一段：预览图 + 异常状态提示 ── */
   /* 只有本地库里的可用图片能重分析人脸：视频、失联与回收站里的资产交给后端只会
@@ -1200,9 +1228,10 @@ function LocalAssetDetailsContent({
             </div>
           )
         })}
-        {(clipsState.error || clipExport.exportMessage) && (
+        <FfmpegInstallHint exportState={clipExport} copy={copy.clips} className="px-1 py-1.5" />
+        {clipsState.error && (
           <div className="px-1 py-1.5 text-[10px] leading-4" style={{ color: "var(--destructive)" }}>
-            {clipsState.error || clipExport.exportMessage}
+            {clipsState.error}
           </div>
         )}
       </div>
@@ -1221,72 +1250,92 @@ function LocalAssetDetailsContent({
       {/* ── 视频/音频片段列表 ── */}
       {clipsSegment}
 
-      {/* ── 云端同步状态卡片（参考稿 .sync 区块）：
-          已上传 → 主色图标方块 + 云端路径 + 查看云端信息按钮；
-          未上传 → 中性方块 + 本机提示 + 立即上传按钮。仅照片可上传。 ── */}
-      {isPhoto &&
-        (uploaded ? (
-          <LibraryDetailsSyncCard
-            ok
-            icon={CloudIcon}
-            title={copy.uploadedToCloud}
-            subtitle={asset.cloudPath || asset.cloudPhotoId}
-            trailing={
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                onClick={() => setCloudInfoOpen(true)}
-                title={copy.cloudDetails}
-                aria-label={copy.cloudDetails}
-                className="shrink-0 text-muted-foreground hover:bg-secondary"
-              >
-                <ExternalLink size={13} />
-              </Button>
-            }
-          />
-        ) : (
-          <LibraryDetailsSyncCard
-            icon={CloudOffIcon}
-            title={copy.filterNotUploaded}
-            subtitle={copy.notUploadedHint.replace(
-              "{size}",
-              asset.byteSize > 0 ? formatBytes(asset.byteSize) : "",
-            )}
-            trailing={
-              <Button
-                type="button"
-                size="sm"
-                disabled={missing || trashed}
-                onClick={() => onUpload(asset)}
-                title={copy.uploadNow}
-                className="shrink-0 gap-1.5 px-2.5 text-[11px] font-medium"
-              >
-                <Upload size={12} />
-                {copy.uploadNow}
-              </Button>
-            }
-          />
-        ))}
-
-      {/* ── 基本信息：尺寸 / 大小 / 时间 / 存储提供方（两列卡片网格） ── */}
+      {/* ── 基本信息：尺寸 / 大小 / 时间 / 存储提供方 / 云端状态 ── */}
       <LibraryDetailsSection
         label={copy.basicInfo}
         icon={Info}
         open={fileInfoOpen}
         onToggle={() => setFileInfoOpen((v) => !v)}
       >
-        <div className="grid grid-cols-2 gap-2">
-          {basicInfoCards.map((item) => (
-            <LibraryMetaRow
-              key={item.key}
-              card
-              label={item.label}
-              value={item.value}
-              mono={item.mono}
+        {/* 一行一对 key-value：键在左、值在右（与云端 / 微信信息栏共用 LibraryMetaList）。 */}
+        <LibraryMetaList items={basicInfoItems} />
+
+        {/* 描述：基本信息里的一行 —— 键在左、输入框在右。默认只有一行高（像一条值），
+            点进去才展开成多行框；失焦后收回一行并提交。AI 生成按钮嵌在框内右侧。 */}
+        <div ref={notesEditorRef} className="flex items-center gap-3 rounded-md px-1 py-1">
+          <span className="max-w-[52%] shrink-0 truncate whitespace-nowrap text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
+            {copy.description}
+          </span>
+          <div className="relative min-w-0 flex-1">
+            {/* `Textarea` 基类带 `field-sizing-content`，tailwind-merge 不认这个属性组，
+                两个类会同时留在 DOM 上、谁生效取决于产物里的 CSS 顺序。所以用行内样式
+                钉死 `fixed`，让框高完全由这里的 `h-6 / h-16` 切换决定。 */}
+            <Textarea
+              ref={notesInputRef}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              onFocus={() => setNotesFocused(true)}
+              onBlur={() => {
+                setNotesFocused(false);
+                commitNotes();
+              }}
+              rows={1}
+              placeholder={copy.description}
+              style={{ fieldSizing: "fixed" }}
+              className={cn(
+                "w-full resize-none overflow-y-auto bg-input/80 pl-2 pr-7 text-[11px] leading-4 transition-[height] duration-150",
+                // 基类带 `min-h-16`（height 与 min-height 是两组 class，tailwind-merge 不会互相顶掉），
+                // 所以收起态必须把 min-height 一起压到一行，否则视觉上仍是一个 64px 的高框。
+                notesFocused ? "h-16 min-h-16 py-1.5" : "h-6 min-h-6 py-0.5",
+              )}
+              onKeyDown={(e) => {
+                /* Enter 保存（并收回一行）；Shift+Enter 插入换行。 */
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  commitNotes();
+                  setNotesFocused(false);
+                  notesInputRef.current?.blur();
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setNotes(asset.notes || "");
+                  setNotesFocused(false);
+                  notesInputRef.current?.blur();
+                }
+              }}
             />
-          ))}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={() => void handleDescribe()}
+              disabled={describing || !asset}
+              title={copy.aiDescribe}
+              aria-label={copy.aiDescribe}
+              className="absolute right-1 top-0.5 size-5 rounded p-0 text-primary hover:bg-secondary"
+            >
+              {describing ? (
+                <Loader2 size={11} className="animate-spin" />
+              ) : (
+                <Sparkles size={11} />
+              )}
+            </Button>
+          </div>
         </div>
+        {saving && <LibrarySavingHint label={copy.autoSaving} />}
+        {descriptionNotice && (
+          <p
+            className="mt-1.5 text-[10px] leading-4"
+            style={{
+              color:
+                descriptionNotice.tone === "ok"
+                  ? "var(--muted-foreground)"
+                  : "var(--destructive)",
+            }}
+          >
+            {descriptionNotice.text}
+          </p>
+        )}
       </LibraryDetailsSection>
 
       {/* ── 拍摄参数（照片专用）：设备 / 镜头 / 曝光 / GPS / 方向；
@@ -1331,27 +1380,21 @@ function LocalAssetDetailsContent({
         open={pathInfoOpen}
         onToggle={() => setPathInfoOpen((v) => !v)}
       >
-        <LibraryFieldBlock
-            label={copy.originalPath}
-            action={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => void copyPath()}
-                title={pathCopied ? copy.copied : copy.copyPath}
-                aria-label={copy.copyPath}
-                className={cn(
-                  "size-5 shrink-0 rounded p-0 hover:bg-secondary",
-                  pathCopied ? "text-primary" : "text-muted-foreground",
-                )}
-              >
-                {pathCopied ? <Check size={10} /> : <Copy size={10} />}
-              </Button>
-            }
-        >
-          <LibraryMonoValue value={asset.relativePath} />
-        </LibraryFieldBlock>
+        {/* 一行一对 key-value：键在左、值在右；点值即复制（不再单独摆复制图标）。 */}
+        <LibraryMetaList
+          className="mt-1"
+          items={[
+            {
+              key: "relativePath",
+              label: copy.filePath,
+              value: assetFullPath || LIBRARY_EMPTY_VALUE,
+              mono: true,
+              onValueClick: () => void copyPath(),
+              valueHint: pathCopied ? copy.copied : copy.copyPath,
+              valueCopied: pathCopied,
+            },
+          ]}
+        />
       </LibraryDetailsSection>
 
       {/* ── 标签与集合 ── */}
@@ -1417,76 +1460,7 @@ function LocalAssetDetailsContent({
       <AssetPeopleSection assetId={asset.id} reloadToken={peopleReloadToken} />
 
       {/* ── 操作区（参考稿 .ins-foot：粘性贴底，常驻不折叠） ── */}
-      <LibraryDetailsFooter
-        resize={{
-          height: footerResize.height,
-          min: DETAILS_FOOTER_MIN_HEIGHT,
-          max: DETAILS_FOOTER_MAX_HEIGHT,
-          defaultHeight: DETAILS_FOOTER_DEFAULT_HEIGHT,
-          label: copy.resizeDetailsFooter,
-          onPreview: footerResize.onPreview,
-          onCommit: footerResize.onCommit,
-        }}
-      >
-        {/* ── 描述：占满底部区剩余高度（拖动顶边可拉高以显示多行）；AI 生成按钮嵌在框内右侧 ── */}
-        <div ref={notesEditorRef} className="mb-2 flex min-h-0 flex-1 flex-col">
-          <div className="relative min-h-0 flex-1">
-            {/* `Textarea` 基类带 `field-sizing-content`，tailwind-merge 不认这个属性组，
-                两个类会同时留在 DOM 上、谁生效取决于产物里的 CSS 顺序。所以用行内样式
-                钉死 `fixed`，让框高完全由外层可拖动区域决定。 */}
-            <Textarea
-              ref={notesInputRef}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onBlur={commitNotes}
-              rows={1}
-              placeholder={copy.description}
-              style={{ fieldSizing: "fixed" }}
-              className="size-full min-h-8 resize-none overflow-y-auto bg-input/80 py-1.5 pl-2.5 pr-8 text-[11px] leading-relaxed"
-              onKeyDown={(e) => {
-                /* Enter 保存；Shift+Enter 插入换行（框高随底部区高度，多行内容内部滚动）。 */
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  commitNotes();
-                }
-                if (e.key === "Escape") {
-                  e.preventDefault();
-                  setNotes(asset.notes || "");
-                }
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              onClick={() => void handleDescribe()}
-              disabled={describing || !asset}
-              title={copy.aiDescribe}
-              aria-label={copy.aiDescribe}
-              className="absolute right-1.5 top-1.5 size-5 rounded p-0 text-primary hover:bg-secondary"
-            >
-              {describing ? (
-                <Loader2 size={11} className="animate-spin" />
-              ) : (
-                <Sparkles size={11} />
-              )}
-            </Button>
-          </div>
-          {saving && <LibrarySavingHint label={copy.autoSaving} />}
-          {descriptionNotice && (
-            <p
-              className="mt-1.5 text-[10px] leading-4"
-              style={{
-                color:
-                  descriptionNotice.tone === "ok"
-                    ? "var(--muted-foreground)"
-                    : "var(--destructive)",
-              }}
-            >
-              {descriptionNotice.text}
-            </p>
-          )}
-        </div>
+      <LibraryDetailsFooter>
         {missing ? (
           <div className="flex w-full shrink-0 flex-col gap-2">
             <LibraryDetailsAction

@@ -52,6 +52,7 @@ func firstConfigValue(config map[string]string, keys ...string) string {
 	}
 	return ""
 }
+
 // GetDesktopStorageSources returns the plugin sources that are actually usable.
 //
 // Uninstalling a plugin deliberately keeps its source records so reinstalling
@@ -148,9 +149,6 @@ func (a *App) ListDesktopStoragePluginVersions(pluginID string) ([]storage_plugi
 }
 
 func (a *App) SelectDesktopStoragePluginManifest() (string, error) {
-	if a.wails == nil {
-		return "", errors.New("桌面应用尚未启动")
-	}
 	return a.openFileDialog(&application.OpenFileDialogOptions{
 		Title:                "选择存储插件目录",
 		CanChooseDirectories: true,
@@ -159,9 +157,6 @@ func (a *App) SelectDesktopStoragePluginManifest() (string, error) {
 }
 
 func (a *App) SelectDesktopStoragePluginPackage() (string, error) {
-	if a.wails == nil {
-		return "", errors.New("桌面应用尚未启动")
-	}
 	return a.openFileDialog(&application.OpenFileDialogOptions{
 		Title:          "选择存储插件包",
 		CanChooseFiles: true,

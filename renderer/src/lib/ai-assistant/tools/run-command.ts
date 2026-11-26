@@ -15,7 +15,7 @@
  */
 import type { EditorAiRuntimeTool } from '@mo-gallery/ai-agent'
 import { RunAgentCommand } from '@/../bindings/mo-gallery-desktop/app'
-import { isAgentToolSessionApproved, requestAgentToolApproval } from '@/lib/agent/tool-approval'
+import { isAgentToolSessionApproved, requestAgentToolApproval, AGENT_TOOL_APPROVAL_TIMEOUT_MS } from '@/lib/agent/tool-approval'
 
 export const RUN_COMMAND_TOOL = 'run_command'
 
@@ -90,10 +90,16 @@ function buildResultNote(result: RunCommandResult): string | undefined {
   return undefined
 }
 
-async function executeRunCommand(
+export async function executeRunCommand(
   args: unknown,
   context: { signal?: AbortSignal; toolCallId?: string } | undefined,
   conversationId: string,
+  options?: {
+    /** 审批等待上限（默认 120 秒；桥上会传更短的，见 MCP 调用的 100 秒上限）。 */
+    approvalTimeoutMs?: number
+    /** 命令本身的时长上限覆盖（桥上要与审批共享那 100 秒，所以收紧到几十秒）。 */
+    maxTimeoutSeconds?: number
+  },
 ): Promise<unknown> {
   const value = args && typeof args === 'object' ? args as Record<string, unknown> : {}
   const command = typeof value.command === 'string' ? value.command.trim() : ''
@@ -102,10 +108,16 @@ async function executeRunCommand(
   const requested = typeof value.timeoutSeconds === 'number' && value.timeoutSeconds > 0
     ? Math.floor(value.timeoutSeconds)
     : RUN_COMMAND_DEFAULT_TIMEOUT_SECONDS
-  const timeoutSeconds = Math.min(requested, RUN_COMMAND_MAX_TIMEOUT_SECONDS)
+  const ceiling = options?.maxTimeoutSeconds
+    ? Math.min(RUN_COMMAND_MAX_TIMEOUT_SECONDS, options.maxTimeoutSeconds)
+    : RUN_COMMAND_MAX_TIMEOUT_SECONDS
+  const timeoutSeconds = Math.min(requested, ceiling)
 
   const alreadyApproved = isAgentToolSessionApproved(conversationId, RUN_COMMAND_SERVER_ID, RUN_COMMAND_TOOL)
   if (!alreadyApproved) {
+    // 桥上（外部 CLI / Mastra）那条调用本身有 100 秒上限，等不到默认的 120 秒；
+    // 由调用方传更短的上限，宁可早一点回「没批准」，也别让整次调用先超时。
+    const approvalTimeoutMs = options?.approvalTimeoutMs ?? AGENT_TOOL_APPROVAL_TIMEOUT_MS
     const settlement = await requestAgentToolApproval({
       id: context?.toolCallId || `run-command-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       conversationId,
@@ -115,12 +127,16 @@ async function executeRunCommand(
       riskClass: 'execute',
       parameterSummary: summarizeRunCommand(command, cwd, timeoutSeconds),
       signal: context?.signal,
+      timeoutMs: approvalTimeoutMs,
     })
     if (settlement.kind === 'cancelled') {
       return { denied: true, message: '用户中止了这一轮，命令没有执行。' }
     }
     if (settlement.kind === 'timeout') {
-      return { denied: true, message: '用户没有在时限内批准（2 分钟），命令没有执行。' }
+      return {
+        denied: true,
+        message: `用户没有在时限内批准（${Math.round(approvalTimeoutMs / 1000)} 秒），命令没有执行。`,
+      }
     }
     if (
       settlement.decision !== 'approve'

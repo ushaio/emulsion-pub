@@ -23,11 +23,12 @@ import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { useDataRevision } from '@/hooks/useDataRevision'
 import { usePortalTarget } from '@/hooks/usePortalTarget'
 import { FILE_DROP_EVENT, fileDropPaths, type FileDropEventPayload } from '@/lib/desktop/file-drop-event'
+import { pastedFilePaths, pastedFiles } from '@/lib/desktop/clipboard-files'
 import { useLibrarySections, useLocalLibrarySidebar, usePreferences } from '@/store/preferences'
 import { EASE_OUT_EXPO } from '@/lib/ui/motion-presets'
 import { useUploadIntentStore } from '@/store/upload-intent'
 import { Events } from '@wailsio/runtime'
-import {GetStorageSources, PrepareLocalAssetUpload} from '@/../bindings/mo-gallery-desktop/app'
+import {GetStorageSources, PrepareClipboardUpload, PrepareLocalAssetUpload} from '@/../bindings/mo-gallery-desktop/app'
 import type * as wailsTypes from '@/../bindings/mo-gallery-desktop/types/models'
 import { localLibraryApi, parseLocalLibraryError } from '@/features/library/local/api'
 import { publishEmbeddingIndexStatus, useSemanticSortReadiness } from '@/features/library/local/embedding/semantic-sort'
@@ -1228,6 +1229,60 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     }
   }, [copy.externalDropLogicalRejected, copy.externalDropUnavailable])
 
+  /**
+   * Ctrl+V / ⌘V：把系统剪贴板里复制的文件导入当前文件夹。
+   *
+   * 与「导入」按钮、外部投放共用同一条 `importPaths` 链路（含「每次询问」弹窗、结果
+   * 提示、忙碌去重），这里只负责认出剪贴板里的东西：
+   * - 带磁盘路径的文件（资源管理器 / Finder 里复制的）→ 直接按路径导入。路径只能由
+   *   主进程的 `webUtils.getPathForFile` 拿到（见 lib/desktop/clipboard-files.ts）。
+   * - 只有图片数据（截图、网页里复制的图）→ 复用上传服务的 `PrepareClipboardUpload`
+   *   落成临时文件再导入：它已经做了图片格式白名单、大小上限与 base64 解码。
+   * - 纯文本、输入框内的粘贴 → 不接管，交回浏览器默认行为。
+   */
+  useEffect(() => {
+    const readDataURL = (file: File) => new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result ?? ''))
+      reader.onerror = () => reject(reader.error ?? new Error('读取剪贴板图片失败'))
+      reader.readAsDataURL(file)
+    })
+    const handlePaste = (event: ClipboardEvent) => {
+      if (!active || event.defaultPrevented || importBusyRef.current) return
+      if (snapshot.state === 'suspended' || snapshot.state === 'repair_required') return
+      const target = event.target instanceof Element ? event.target : null
+      // 输入框、可编辑区、弹层里的 Ctrl+V 属于「粘贴文字」或表单操作，不抢。
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return
+      if (document.querySelector('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]')) return
+      const files = pastedFiles(event)
+      if (!files.length) return
+      event.preventDefault()
+      const paths = pastedFilePaths(event)
+      if (paths.length) {
+        void importPathsRef.current(paths)
+        return
+      }
+      const images = files.filter((file) => file.type.startsWith('image/'))
+      if (!images.length) {
+        toast.error(copy.pasteNoFiles)
+        return
+      }
+      void (async () => {
+        try {
+          const names = images.map((file, index) => file.name || `clipboard-${index + 1}.png`)
+          const prepared = await PrepareClipboardUpload(names, await Promise.all(images.map(readDataURL)))
+          const preparedPaths = prepared.filter((file) => !file.error && file.filePath).map((file) => file.filePath)
+          if (!preparedPaths.length) throw new Error(prepared[0]?.error || copy.pasteNoFiles)
+          await importPathsRef.current(preparedPaths)
+        } catch (error) {
+          toast.error(parseLocalLibraryError(error).message)
+        }
+      })()
+    }
+    window.addEventListener('paste', handlePaste)
+    return () => window.removeEventListener('paste', handlePaste)
+  }, [active, copy.pasteNoFiles, snapshot.state])
+
   const chooseFiles = async () => {
     try { await importPaths(await localLibraryApi.selectImportFiles()) }
     catch (error) { toast.error(parseLocalLibraryError(error).message) }
@@ -1846,7 +1901,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                   if (node) folderTreeNodeRefs.current.set(item.relativePath, node)
                   else folderTreeNodeRefs.current.delete(item.relativePath)
                 }}
-                className={`group relative flex min-h-[32px] w-full items-center rounded-lg text-xs transition-all duration-150 ${
+                className={`group relative flex min-h-[28px] w-full items-center rounded-md text-xs transition-all duration-150 ${
                   highlighted
                     ? 'bg-primary text-primary-foreground shadow-xs'
                     : selected
@@ -1857,17 +1912,17 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                 {revealed ? <RevealFlashOverlay /> : null}
                 {renamingFolder?.relativePath === item.relativePath ? (
                   <div
-                    className="flex min-h-[32px] w-full min-w-0 items-center gap-2 py-1.5 pr-2.5"
-                    style={{ paddingLeft: `${10 + Math.min(5, depth) * 12}px` }}
+                    className="flex min-h-[28px] w-full min-w-0 items-center gap-1.5 py-1 pr-2"
+                    style={{ paddingLeft: `${8 + Math.min(6, depth) * 10}px` }}
                   >
                     {children.length > 0 ? (
                       <ChevronRight
-                        size={12}
-                        className={`mr-1 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
+                        size={11}
+                        className={`mr-0.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
                       />
-                    ) : <span className="mr-1 size-4 shrink-0" />}
+                    ) : <span className="mr-0.5 size-3.5 shrink-0" />}
                     <Folder
-                      size={16}
+                      size={14}
                       className={`shrink-0 transition-colors ${
                         highlighted ? 'text-primary-foreground' : selected ? 'text-primary' : 'text-muted-foreground/80'
                       }`}
@@ -1895,17 +1950,17 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                       setFolder(item.relativePath)
                       if (children.length > 0) toggleFolderCollapsed(item.relativePath)
                     }}
-                    className="flex min-h-[32px] w-full min-w-0 items-center gap-2 rounded-lg py-1.5 pr-2.5 text-left"
-                    style={{ paddingLeft: `${10 + Math.min(5, depth) * 12}px` }}
+                    className="flex min-h-[28px] w-full min-w-0 items-center gap-1.5 rounded-md py-1 pr-2 text-left"
+                    style={{ paddingLeft: `${8 + Math.min(6, depth) * 10}px` }}
                   >
                     {children.length > 0 ? (
                       <ChevronRight
-                        size={12}
-                        className={`mr-1 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
+                        size={11}
+                        className={`mr-0.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
                       />
-                    ) : <span className="mr-1 size-4 shrink-0" />}
+                    ) : <span className="mr-0.5 size-3.5 shrink-0" />}
                     <Folder
-                      size={16}
+                      size={14}
                       className={`shrink-0 transition-colors ${
                         highlighted
                           ? 'text-primary-foreground'
@@ -1916,7 +1971,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                     />
                     <span className="min-w-0 flex-1 truncate">{item.name}</span>
                     <span
-                      className={`shrink-0 h-4 min-w-4 px-1.5 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
+                      className={`shrink-0 h-3.5 min-w-3.5 px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
                         highlighted
                           ? 'bg-primary-foreground/20 text-primary-foreground font-semibold'
                           : selected
@@ -2358,12 +2413,14 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   }, [previewNeighbors.next, setPreviewAsset])
   // 当前图一上屏就把左右两张的 src 也读进内存：大图里按方向键翻页时，下一张
   // 已经在缓存里解码过，切过去是即时的，不会看到一次等图的过程。
+  // 视频邻居只预取海报（一张 jpg）：把 originalUrl 塞进 Image 会把整个视频文件
+  // 拉下来，而 WebView 批量解码 HEVC/4K 会拖垮渲染进程（见 workbench/poster.ts）。
   useEffect(() => {
     if (!previewAsset) return
     for (const neighbor of [previewNeighbors.previous, previewNeighbors.next]) {
       if (!neighbor) continue
       const image = new Image()
-      image.src = neighbor.originalUrl
+      image.src = isPhotoAsset(neighbor) ? neighbor.originalUrl : neighbor.previewUrl
     }
   }, [previewAsset, previewNeighbors.previous, previewNeighbors.next])
   const currentPathRootSegments = useMemo(
@@ -2509,7 +2566,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                 return <NearDuplicateNavItem key={key} label={copy.nearDuplicates} active={nearDupOpen} onClick={enterNearDuplicateOverlay} />
               })}
             </div>
-            <div data-local-library-guide="folders" className="mt-3.5 border-t border-border/70 pt-2 space-y-0.5">
+            <div data-local-library-guide="folders" className="mt-2.5 border-t border-border/70 pt-1.5 space-y-0.5">
               <div data-local-library-import-folder="" data-file-drop-target="drop" {...folderDropHandlers('')}>
                 <FolderContextTarget
                   target={{ relativePath: '', name: copy.root, isRoot: true }} copy={copy}
@@ -2540,7 +2597,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                           toggleSection('localFolders')
                         }}
                         aria-expanded={foldersOpen}
-                        className={`group relative flex min-h-[32px] w-full items-center rounded-lg px-2.5 py-1.5 text-left text-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+                        className={`group relative flex min-h-[28px] w-full items-center rounded-md px-2 py-1 text-left text-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
                           isTarget
                             ? 'bg-primary text-primary-foreground shadow-xs'
                             : isSelected
@@ -2551,15 +2608,15 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                         {isRevealed ? <RevealFlashOverlay /> : null}
                         <span
                           aria-hidden="true"
-                          className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground/60 transition-colors"
+                          className="flex size-3.5 shrink-0 items-center justify-center rounded text-muted-foreground/60 transition-colors"
                         >
                           <ChevronRight
-                            size={12}
+                            size={11}
                             className={`transition-transform duration-200 ${foldersOpen ? 'rotate-90 text-foreground/75' : ''}`}
                           />
                         </span>
                         <FolderOpen
-                          size={16}
+                          size={14}
                           className={`ml-1 shrink-0 transition-colors ${
                             isTarget
                               ? 'text-primary-foreground'
@@ -2572,12 +2629,12 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                             这一行是同一个按钮里平铺的兄弟节点，没有 gap，所以靠 ml-2 补齐 ——
                             少了它图标就像长在名字上。左起第一段间距（箭头 → 图标）仍由上面那个
                             `ml-1` 给出 4px，与子文件夹的 `mr-1` 等价。 */}
-                        <span className="ml-2 min-w-0 flex-1 truncate font-medium" title={snapshot.rootPath}>{rootFolderName}</span>
+                        <span className="ml-1.5 min-w-0 flex-1 truncate font-medium" title={snapshot.rootPath}>{rootFolderName}</span>
                         {/* 右侧与子文件夹那一列同形：都是「这里有多少个资源」的徽标 —— 它以前放的是
                             文件夹名，而名字已经挪到左边，这一列才空出来给数量。口径取 snapshot.assetCount
                             （整个库的可用资源数），与子文件夹的 folderTreeAssetCounts 一样是递归口径。 */}
                         <span
-                          className={`ml-2 shrink-0 h-4 min-w-4 px-1.5 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
+                          className={`ml-1.5 shrink-0 h-3.5 min-w-3.5 px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
                             isTarget
                               ? 'bg-primary-foreground/20 text-primary-foreground font-semibold'
                               : isSelected
@@ -2675,7 +2732,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
           </div>
         </aside>
         <main data-library-browse-region="" data-local-library-import-folder={canImportIntoCurrentView ? folder : undefined} data-file-drop-target={canImportIntoCurrentView ? 'drop' : undefined} className="relative col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">
-          <LibraryToolbar data-local-library-guide="toolbar">
+          {/* 与云端照片页同一档留白：工具栏下边距收到 4px（原来 py-2 的 8px），
+              第一行瓦片紧贴工具栏，不再空出一段底色。inline style 保证结果确定。 */}
+          <LibraryToolbar data-local-library-guide="toolbar" style={{ paddingBottom: 4 }}>
             <LibraryTagSearchInput
               value={search}
               onChange={setSearch}
@@ -2830,7 +2889,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
           )}
           {/* 大图 / 播放器预览渲染在浏览区这一列里：设置选「仅浏览区域」时它按
               `absolute inset-0` 铺满这一块，左右两栏仍看得见（见 LocalLibraryPreview）。 */}
-          {previewAsset && <LocalLibraryPreview asset={previewAsset} copy={copy} onClose={() => { setPreviewAsset(null); setPreviewClip(null) }} onOpenSystem={openSystem}
+          {previewAsset && <LocalLibraryPreview asset={previewAsset} copy={copy} rootPath={snapshot.rootPath} onClose={() => { setPreviewAsset(null); setPreviewClip(null) }} onOpenSystem={openSystem}
             onClipboard={(asset) => void copyAssetToClipboard(asset)}
             onProperties={(asset) => { selectAsset(asset); setPreviewAsset(null); setPreviewClip(null) }}
             onOpenInFileManager={(asset) => void openAssetInFileManager(asset)}
@@ -2841,7 +2900,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             initialClip={previewClip ? { startMs: previewClip.startMs, endMs: previewClip.endMs, title: previewClip.title } : null}
             onPrevious={() => { setPreviewClip(null); if (previewNeighbors.previous) setPreviewAsset(previewNeighbors.previous) }} onNext={() => { setPreviewClip(null); void previewNext() }}
             /* 裁剪是同一块外壳里的另一个视图：不叠新浮层，切过去外壳不动。 */
-            overlay={editAsset ? <LocalImageCropView key={editAsset.id} asset={editAsset} copy={copy} onClose={() => setEditAsset(null)} onSaved={finishImageEdit} /> : undefined} />}
+            overlay={editAsset ? <LocalImageCropView key={editAsset.id} asset={editAsset} copy={copy} placeholderSrc={editAsset.originalUrl} onClose={() => setEditAsset(null)} onSaved={finishImageEdit} /> : undefined} />}
           {/* AI 改图与大图预览同一层级、同一个定位祖先：占位范围跟着「大图浏览」
               那条设置走，收进模式下面板只盖住这一列，不会突然铺满整个应用窗口。 */}
           {repaintAsset && <LocalAssetRepaint key={repaintAsset.id} asset={repaintAsset} copy={copy} t={t} onClose={() => setRepaintAsset(null)} onDerived={finishRepaint} />}

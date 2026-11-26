@@ -1,5 +1,7 @@
 'use client'
 
+import { DialogMedia } from '@/components/ui/dialog'
+
 /**
  * 有未保存修改时的离开确认：保存并离开 / 不保存离开 / 取消。
  * 与 SimpleDeleteDialog 同风格，只是多了一个「先保存」的分支。
@@ -43,15 +45,15 @@ export function UnsavedChangesDialog({
     >
       <DialogContent
         showCloseButton={false}
-        className="z-[130] sm:max-w-sm gap-0 p-5 shadow-2xl"
+        className="z-[130] sm:max-w-sm gap-0 p-5"
       >
         <DialogHeader className="flex-row items-start gap-3">
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
+          <DialogMedia className="bg-secondary">
             {busy ? <Loader2 size={17} className="animate-spin" /> : <TriangleAlert size={17} />}
-          </span>
+          </DialogMedia>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="text-sm font-semibold">{title ?? t('admin.editor_leave_dirty_title')}</DialogTitle>
-            <DialogDescription className="mt-2 text-xs leading-5 text-muted-foreground">{message ?? t('admin.editor_leave_dirty_body')}</DialogDescription>
+            <DialogTitle>{title ?? t('admin.editor_leave_dirty_title')}</DialogTitle>
+            <DialogDescription className="mt-2 text-muted-foreground">{message ?? t('admin.editor_leave_dirty_body')}</DialogDescription>
           </div>
         </DialogHeader>
         <DialogFooter showCloseButton={false} className="mt-5 flex-wrap justify-end gap-2">

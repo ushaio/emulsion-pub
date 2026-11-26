@@ -294,13 +294,13 @@ function EmbeddingIndexDialog({ assetCount, blockedReason, stored, onClose, onSt
       <DialogContent
         showCloseButton={false}
         aria-labelledby="embedding-index-title"
-        className="z-[80] flex max-h-[calc(100vh_-_2.5rem)] w-full sm:max-w-lg flex-col gap-0 overflow-y-auto rounded-xl border bg-popover p-5"
-        style={{ borderColor: 'var(--border)' }}
+        className="z-[80] flex max-h-[calc(100vh_-_2.5rem)] w-full sm:max-w-lg flex-col gap-0 overflow-y-auto p-5"
+
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <DialogTitle id="embedding-index-title" className="font-sans text-base font-medium">为这个资源库建语义索引</DialogTitle>
-            <DialogDescription className="mt-2 text-xs leading-5 text-muted-foreground">
+            <DialogTitle id="embedding-index-title">为这个资源库建语义索引</DialogTitle>
+            <DialogDescription className="mt-2 text-muted-foreground">
               向量存在这个库自己身上，换了库就要另建一次。中途停止或退出应用都不会白干：已经编好的部分下次会跳过。
               {stored > 0 && ` 目前库里已有 ${stored} 条向量。`}
             </DialogDescription>

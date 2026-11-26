@@ -16,8 +16,8 @@ export function PermanentDeleteFolderDialog({ entry, copy, busy, onClose, onConf
       <AlertDialogContent className="z-[140]">
         <AlertDialogHeader>
           <AlertDialogMedia className="bg-destructive/10 text-destructive"><AlertTriangle /></AlertDialogMedia>
-          <AlertDialogTitle className="text-sm font-semibold">{copy.deleteFolderBatchConfirmTitle}</AlertDialogTitle>
-          <AlertDialogDescription className="text-xs leading-5">
+          <AlertDialogTitle>{copy.deleteFolderBatchConfirmTitle}</AlertDialogTitle>
+          <AlertDialogDescription>
             {copy.deleteFolderBatchConfirmBody}
             <span className="mt-2 block break-all text-[10px] text-foreground">{entry.originalPath}</span>
           </AlertDialogDescription>

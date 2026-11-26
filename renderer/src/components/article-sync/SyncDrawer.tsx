@@ -103,8 +103,8 @@ export function SyncDrawer({
         }
         className="z-[130] gap-0 p-0 data-[side=right]:top-9 data-[side=right]:h-[calc(100%-2.25rem)] data-[side=right]:w-[400px] data-[side=right]:sm:max-w-[400px]"
       >
-        <SheetHeader className="flex shrink-0 flex-row items-center justify-between gap-4 space-y-0 border-b px-5 py-3.5">
-          <SheetTitle className="font-serif text-base font-light tracking-tight">{title}</SheetTitle>
+        <SheetHeader className="shrink-0 flex-row items-center justify-between gap-4 px-5 py-4">
+          <SheetTitle>{title}</SheetTitle>
           <SheetClose asChild>
             <Button variant="ghost" size="icon-sm" title={closeLabel} aria-label={closeLabel}>
               <X />
@@ -114,7 +114,7 @@ export function SyncDrawer({
         <SheetDescription className="sr-only">{title}</SheetDescription>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
         {footer ? (
-          <SheetFooter className="mx-0 mb-0 flex shrink-0 flex-wrap justify-end gap-2 border-t p-4 px-5 py-3.5">
+          <SheetFooter className="shrink-0 px-5 py-4">
             {footer}
           </SheetFooter>
         ) : null}

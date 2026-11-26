@@ -515,6 +515,14 @@ export function DeleteEditorAiLibraryItem(id: string): $CancellablePromise<void>
     return $Call.ByID(584012071, id);
 }
 
+/**
+ * DeleteEditorAiMessagesFrom 截断对话：删掉这条消息及其之后的全部消息，再让前端把改过的
+ * 那句话当成新的一轮发出去（会话里的「编辑并重发」）。返回删除条数。
+ */
+export function DeleteEditorAiMessagesFrom(conversationId: string, messageId: string): $CancellablePromise<number> {
+    return $Call.ByID(1437599389, conversationId, messageId);
+}
+
 export function DeleteFilmRoll(id: string): $CancellablePromise<void> {
     return $Call.ByID(3650251919, id);
 }
@@ -996,8 +1004,8 @@ export function GetDesktopSystemPlugins(): $CancellablePromise<storage_plugins$0
     });
 }
 
-export function GetDshAgentToken(): $CancellablePromise<string> {
-    return $Call.ByID(2282450228);
+export function GetAgentToken(): $CancellablePromise<string> {
+    return $Call.ByID(1472067825);
 }
 
 export function GetEditorAiConversation(conversationId: string): $CancellablePromise<editorai$0.EditorAiConversationWithMessagesDTO | null> {
@@ -1279,6 +1287,17 @@ export function GetLocalLibraryEXIFBackfillStatus(): $CancellablePromise<local_l
 export function GetLocalLibraryEntryState(): $CancellablePromise<{ [_ in string]?: any }> {
     return $Call.ByID(2888427264).then(($result: any) => {
         return $$createType20($result);
+    });
+}
+
+/**
+ * GetLocalLibraryFFmpegStatus reports whether a usable ffmpeg is available and,
+ * on platforms with a downloadable build, how far an install has progressed.
+ * The renderer polls this while the user is waiting on a download.
+ */
+export function GetLocalLibraryFFmpegStatus(): $CancellablePromise<local_library$0.FFmpegStatus> {
+    return $Call.ByID(2567946502).then(($result: any) => {
+        return $$createType252($result);
     });
 }
 
@@ -1721,6 +1740,18 @@ export function InstallDesktopSystemPlugin(pluginDirectory: string): $Cancellabl
 export function InstallDesktopSystemPluginPackage(packagePath: string): $CancellablePromise<storage_plugins$0.PluginDescriptor> {
     return $Call.ByID(128716790, packagePath).then(($result: any) => {
         return $$createType81($result);
+    });
+}
+
+/**
+ * InstallLocalLibraryFFmpeg downloads a static ffmpeg into the app data
+ * directory in the background and returns the current snapshot immediately.
+ * Progress is polled from GetLocalLibraryFFmpegStatus; repeating the call while
+ * a download is running is a no-op.
+ */
+export function InstallLocalLibraryFFmpeg(): $CancellablePromise<local_library$0.FFmpegStatus> {
+    return $Call.ByID(42931283).then(($result: any) => {
+        return $$createType252($result);
     });
 }
 
@@ -2256,6 +2287,12 @@ export function PlatformWebState(platform: string): $CancellablePromise<$models.
     });
 }
 
+export function PrepareAgentSkills(skillIDs: string[]): $CancellablePromise<agent_extensions$0.SkillResource[]> {
+    return $Call.ByID(4149562567, skillIDs).then(($result: any) => {
+        return $$createType253($result);
+    });
+}
+
 export function PrepareClipboardUpload(fileNames: string[], dataURLs: string[]): $CancellablePromise<media$0.PreparedFile[]> {
     return $Call.ByID(3830167879, fileNames, dataURLs).then(($result: any) => {
         return $$createType219($result);
@@ -2493,6 +2530,10 @@ export function RemoveRecentLocalLibrary(root: string): $CancellablePromise<void
 
 export function RemoveStoryPhoto(storyID: string, photoID: string): $CancellablePromise<void> {
     return $Call.ByID(1595604762, storyID, photoID);
+}
+
+export function RenameEditorAiLibraryItem(id: string, title: string): $CancellablePromise<string> {
+    return $Call.ByID(1662029328, id, title);
 }
 
 export function RenameLocalAsset(id: string, fileName: string): $CancellablePromise<local_library$0.AssetMoveResult> {
@@ -3621,3 +3662,6 @@ const $$createType248 = $Create.Nullable($$createType247);
 const $$createType249 = local_library$0.EmbeddingInferenceModels.createFrom;
 const $$createType250 = local_library$0.FaceInferenceModels.createFrom;
 const $$createType251 = ops$0.OpsProfileProbe.createFrom;
+const $$createType252 = local_library$0.FFmpegStatus.createFrom;
+
+const $$createType253 = $Create.Array($$createType227);

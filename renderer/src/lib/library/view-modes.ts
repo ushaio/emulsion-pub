@@ -22,3 +22,15 @@ export type LibraryTileCaptionPlacement = 'overlay' | 'below'
 
 /** 设置里的显示顺序：内部（当前）→ 外部下方。 */
 export const LIBRARY_TILE_CAPTION_PLACEMENTS: readonly LibraryTileCaptionPlacement[] = ['overlay', 'below']
+
+/**
+ * 瓦片圆角：
+ * - rounded：目前的效果 —— 8px 圆角（`rounded-lg`）；
+ * - square：直角（`rounded-none`），四格密铺时接缝更硬，接近胶片接触印相 / 灯箱的排法。
+ *
+ * 它只改外壳的圆角：文件名浮层、选中描边（`rounded-[inherit]`）会跟着一起变。
+ */
+export type LibraryTileCorner = 'rounded' | 'square'
+
+/** 设置里的显示顺序：圆角（当前）→ 直角。 */
+export const LIBRARY_TILE_CORNERS: readonly LibraryTileCorner[] = ['rounded', 'square']

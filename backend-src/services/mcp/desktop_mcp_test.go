@@ -8,13 +8,16 @@ import (
 	"testing"
 )
 
-// desktop 目录宣传八个工具：读当前页面、按原文定位替换当前正文、联网检索、决策、
-// 读热点雷达、按链接往雷达里加素材、按 id 读照片拍摄元数据、把成文落为本地草稿。
+// desktop 目录宣传十六个工具：读当前页面、按原文定位替换当前正文、联网检索、决策、
+// 读热点雷达、按链接往雷达里加素材、按 id 读照片拍摄元数据、把成文落为本地草稿，
+// 五条与应用本体同一层、跨页面的只读能力（文章列表 / 文章正文 / 资源库检索 /
+// 资源库清单 / 本机时钟），两条交互式工具（用户审批的跑命令、给用户出题），
+// 以及只在该模式下才真正生效的生图。
 // 多一个工具就是多一份「Agent 能做什么」的承诺，这里钉死它。
 func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 	tools := DesktopMCPTools()
-	if len(tools) != 8 {
-		t.Fatalf("expected exactly eight desktop tools, got %v", DesktopMCPToolNames())
+	if len(tools) != 16 {
+		t.Fatalf("expected exactly 16 desktop tools, got %v", DesktopMCPToolNames())
 	}
 	if tools[0].Name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %s", tools[0].Name)
@@ -99,7 +102,76 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 			t.Fatalf("article-propose-draft schema is missing %s: %s", field, proposeSchema)
 		}
 	}
-	if names := DesktopMCPToolNames(); len(names) != 8 ||
+	if tools[8].Name != DesktopMCPListArticles {
+		t.Fatalf("unexpected tool: %s", tools[8].Name)
+	}
+	// query 可选（不带就列全量），limit 只是上限；两个都不该是必填。
+	listSchema := string(tools[8].InputSchema)
+	for _, field := range []string{`"query"`, `"limit"`} {
+		if !strings.Contains(listSchema, field) {
+			t.Fatalf("list-articles schema is missing %s: %s", field, listSchema)
+		}
+	}
+	if tools[9].Name != DesktopMCPReadArticle {
+		t.Fatalf("unexpected tool: %s", tools[9].Name)
+	}
+	// key 必填：没有 key 就没有「读哪一篇」，offset/limit 是续读与截断用的。
+	readSchema := string(tools[9].InputSchema)
+	for _, field := range []string{`"key"`, `"offset"`, `"limit"`, `"required":["key"]`} {
+		if !strings.Contains(readSchema, field) {
+			t.Fatalf("read-article schema is missing %s: %s", field, readSchema)
+		}
+	}
+	if tools[10].Name != DesktopMCPLibrarySearchAssets {
+		t.Fatalf("unexpected tool: %s", tools[10].Name)
+	}
+	// 时间与排序是这条工具的主要入参：两者都给错了，卡片画出来的就是另一段时间。
+	librarySchema := string(tools[10].InputSchema)
+	for _, field := range []string{`"addedOn"`, `"addedWithinDays"`, `"sort"`, `"enum":["added","captured"]`, `"camera"`} {
+		if !strings.Contains(librarySchema, field) {
+			t.Fatalf("library-search schema is missing %s: %s", field, librarySchema)
+		}
+	}
+	if tools[11].Name != DesktopMCPLibraryList || tools[12].Name != DesktopMCPCurrentDateTime {
+		t.Fatalf("unexpected tools: %s / %s", tools[11].Name, tools[12].Name)
+	}
+	// 后两条没有入参：空 object 就够了，写成「可选参数」只会让模型去猜。
+	for _, index := range []int{11, 12} {
+		if schema := string(tools[index].InputSchema); !strings.Contains(schema, `"properties":{}`) {
+			t.Fatalf("tool %s should take no arguments: %s", tools[index].Name, schema)
+		}
+	}
+	if tools[13].Name != DesktopMCPRunCommand {
+		t.Fatalf("unexpected tool: %s", tools[13].Name)
+	}
+	// command 必填；timeoutSeconds 只是放宽上限，缺省按 30 秒。
+	runSchema := string(tools[13].InputSchema)
+	for _, field := range []string{`"command"`, `"cwd"`, `"timeoutSeconds"`, `"required":["command"]`} {
+		if !strings.Contains(runSchema, field) {
+			t.Fatalf("run-command schema is missing %s: %s", field, runSchema)
+		}
+	}
+	if tools[14].Name != DesktopMCPAskUserQuestion {
+		t.Fatalf("unexpected tool: %s", tools[14].Name)
+	}
+	// questions 必填：一次调用至少一个问题，每项至少要 question。
+	askSchema := string(tools[14].InputSchema)
+	for _, field := range []string{`"questions"`, `"multiSelect"`, `"allowFreeText"`, `"required":["questions"]`, `"required":["question"]`} {
+		if !strings.Contains(askSchema, field) {
+			t.Fatalf("ask-user-question schema is missing %s: %s", field, askSchema)
+		}
+	}
+	if tools[15].Name != DesktopMCPGenerateImage {
+		t.Fatalf("unexpected tool: %s", tools[15].Name)
+	}
+	// prompt 必填；aspect 只认三档比例；recompose 是「改构图」的唯一开关。
+	imageSchema := string(tools[15].InputSchema)
+	for _, field := range []string{`"prompt"`, `"required":["prompt"]`, `"enum":["square","portrait","landscape"]`, `"recompose"`, `"userConfirmedSlots"`} {
+		if !strings.Contains(imageSchema, field) {
+			t.Fatalf("generate-image schema is missing %s: %s", field, imageSchema)
+		}
+	}
+	if names := DesktopMCPToolNames(); len(names) != 16 ||
 		names[0] != DesktopMCPPageReadContext ||
 		names[1] != DesktopMCPPageApplyEdit ||
 		names[2] != DesktopMCPWebSearch ||
@@ -107,7 +179,15 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 		names[4] != DesktopMCPOpsReadRadar ||
 		names[5] != DesktopMCPOpsAddLink ||
 		names[6] != DesktopMCPPhotosContext ||
-		names[7] != DesktopMCPArticleProposeDraft {
+		names[7] != DesktopMCPArticleProposeDraft ||
+		names[8] != DesktopMCPListArticles ||
+		names[9] != DesktopMCPReadArticle ||
+		names[10] != DesktopMCPLibrarySearchAssets ||
+		names[11] != DesktopMCPLibraryList ||
+		names[12] != DesktopMCPCurrentDateTime ||
+		names[13] != DesktopMCPRunCommand ||
+		names[14] != DesktopMCPAskUserQuestion ||
+		names[15] != DesktopMCPGenerateImage {
 		t.Fatalf("unexpected tool names: %v", names)
 	}
 }
@@ -158,8 +238,8 @@ func TestDesktopMCPStdioServesItsOwnScene(t *testing.T) {
 
 	list := decodeLine(t, []byte(lines[1]))["result"].(map[string]any)
 	tools := list["tools"].([]any)
-	if len(tools) != 8 {
-		t.Fatalf("expected eight desktop tools, got %v", tools)
+	if len(tools) != 16 {
+		t.Fatalf("expected sixteen desktop tools, got %v", tools)
 	}
 	if name := tools[0].(map[string]any)["name"]; name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %v", name)

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEventHandler, KeyboardEventHandler, ReactNode, RefObject } from 'react'
 import { toast } from 'sonner'
-import { ArrowUp, Bot, Brain, ChevronDown, Image as ImageIcon, Loader2, Lock, MessageSquare, Paperclip, Quote, Settings2, Sparkles, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, Brain, ChevronDown, Image as ImageIcon, Loader2, MessageSquare, Paperclip, Quote, Settings2, Sparkles, Square, UserRound, X } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import type { EditorAiReasoningEffort } from '@mo-gallery/ai-agent'
 import type { AttachedImage } from '@/lib/ai-assistant/chat/types'
@@ -36,6 +36,7 @@ import { ModelSettingsPopover, type ModelSettingsModelOption } from './ModelSett
 import { AgentPopover, type AgentOption } from './AgentPopover'
 import { AgentPlazaDialog } from './AgentPlazaDialog'
 import { ExpertPopover } from './ExpertPopover'
+import { agentBackendIcon } from './agent-backend'
 import type { AiExpertProfile } from '@/pages/settings/ai/config'
 import { ReasoningPopover } from './ReasoningPopover'
 import { ParametersPopover } from './ParametersPopover'
@@ -211,7 +212,7 @@ export function AssistantComposer(props: AssistantComposerProps) {
   const activeSkill = imageMode ? props.skills?.find(skill => skill.id === props.skillId) : undefined
   const placeholder = props.sending ? text('写下一条消息，回复完成后再发送…', 'Draft the next message; send when this reply finishes…') : imageMode
     ? text('描述你想创作的画面，或添加参考图片…', 'Describe an image to create, or add a reference…')
-    : t('admin.ai_input_placeholder')
+    : text('输入消息，或添加素材…', 'Type a message, or add material…')
   const lastAttachmentErrorRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     if (props.attachmentError && props.attachmentError !== lastAttachmentErrorRef.current) toast.error(props.attachmentError)
@@ -455,11 +456,17 @@ export function AssistantComposer(props: AssistantComposerProps) {
     : props.reasoning === 'medium' ? t('admin.ai_reasoning_medium')
       : props.reasoning === 'high' ? t('admin.ai_reasoning_high')
         : t('admin.ai_reasoning_default')
-  // 状态行只讲「模型怎么来的」：Agent 名字已经由底栏的 chip 常显，不必再说一遍。
+  // 模型 chip 的 title 里说明「这枚模型怎么来的」：手动挑的那枚固定不变，
+  // 点「恢复默认」才回到模型源按请求自动选（对话 / 视觉 / 生图各一支）——Agent 自己不持有模型。
   const route = props.modelOverride
-    ? text('手动覆盖 · 保留角色', 'Manual override · identity retained')
-    : text('跟随 Agent / 默认', 'Follow Agent / defaults')
+    ? text('手动指定 · 固定用这一枚', 'Manual pick · pinned')
+    : text('模型源默认 · 按请求自动选', 'Model source default · per request')
   const agentLabel = props.agentName?.trim() || text('选择 Agent', 'Choose Agent')
+  // chip 的图标跟着这位 Agent 走，而不是写死一个机器人头：Mastra 是官方方标，外部 CLI
+  // 用它自己那一家的 logo（Claude / Codex / opencode）。同一个「Agent 角色」换后端时，
+  // 这枚图标是唯一能一眼说明「谁在跑」的地方。
+  const selectedAgentOption = props.agents.find(agent => agent.id === props.agentId)
+  const AgentIcon = agentBackendIcon(selectedAgentOption?.backend, selectedAgentOption?.external_kind)
   // 专家入口的文案：选中的专家名，未选时用「专家」这个词本身当占位。
   const selectedExpert = props.experts?.find(expert => expert.id === props.expertId)
   const expertLabel = selectedExpert?.name?.trim() || t('admin.ai_expert')
@@ -624,22 +631,17 @@ export function AssistantComposer(props: AssistantComposerProps) {
               className="assistant-composer-input block w-full bg-transparent text-body-sm leading-6" />
           </div>
 
-          {/* 底栏分三段：左边是「这一轮怎么发」（模式、附件、专家），中间留白，
-              右边是「用哪个模型/档位」贴住发送按钮 —— 后两者是发送前的最后一步微调，
-              放在动作旁边比夹在中间更顺。 */}
-          <div className="flex items-end gap-2 px-3 pb-3">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <div className="assistant-composer-toolbar">
+            <div className="assistant-composer-tools">
               {props.onModeChange && <ToggleGroup type="single" value={imageMode ? 'image' : 'chat'} disabled={locked}
                 aria-label={text('创作模式', 'Creation mode')} className="shrink-0 rounded-lg bg-accent p-0.5"
                 onValueChange={value => { if (!value) return; props.onModeChange?.(value === 'image'); focusInput() }}>
-                {/* 图标不配文字：这条底栏一行要放下多组控件，两个模式名各占一行字，
-                    把仅剩的余量吃干净。两个图标（对话气泡 / 图片）本身已经说明了模式，
-                    文字收进 aria-label 与 title。 */}
                 {(['chat', 'image'] as const).map(mode => (
                   <ToggleGroupItem key={mode} value={mode} size="sm" className="px-2 data-[state=on]:bg-popover"
                     aria-label={mode === 'image' ? text('生图', 'Image') : text('聊天', 'Chat')}
                     title={mode === 'image' ? text('生图', 'Image') : text('聊天', 'Chat')}>
                     {mode === 'image' ? <ImageIcon /> : <MessageSquare />}
+                    <span>{mode === 'image' ? text('生图', 'Image') : text('对话', 'Chat')}</span>
                   </ToggleGroupItem>
                 ))}
               </ToggleGroup>}
@@ -647,12 +649,36 @@ export function AssistantComposer(props: AssistantComposerProps) {
                 aria-label={t('admin.ai_attach_image')} title={`${t('admin.ai_attach_image')} · ${MAX_ATTACHED_IMAGES} ${text('张', 'max')} · ${MAX_IMAGE_SIZE / 1024 / 1024} MB`}
                 onClick={() => { setPanel(null); dismissMentionRef.current(); fileRef.current?.click() }}><Paperclip /></Button>}
 
-              {/* 专家入口紧接附件：它和「加什么素材」同属发送前的内容组装，
-                  又不像 Agent 那样锁定，选起来没有后果。宿主不传 onExpertSelect 时
-                  （浮窗 / 纸刊）整个入口不出现。 */}
+            </div>
+            {props.sending ? <Button type="button" size="icon" className="size-9 shrink-0 rounded-xl" aria-label={t('admin.ai_stop')} title={t('admin.ai_stop')} onClick={props.onStop}><Square fill="currentColor" /></Button>
+              : <Button type="button" size="icon" className="size-9 shrink-0 rounded-xl" disabled={!props.canSend} aria-label={text('发送消息', 'Send message')} title={text('发送消息', 'Send message')} onClick={props.onSend}><ArrowUp /></Button>}
+          </div>
+          <div className="assistant-composer-settings" role="group" aria-label={text('回答设置', 'Response settings')}>
+          {!imageMode && (props.agentLocked
+            ? <span
+              className="assistant-composer-setting assistant-composer-agent"
+              aria-label={`${text('Agent 角色', 'Agent identity')}: ${agentLabel}${text('（本对话已锁定）', ' (locked for this conversation)')}`}
+              title={text(
+                `本对话已使用「${agentLabel}」，换 Agent 请开新对话`,
+                `This conversation is bound to "${agentLabel}". Start a new one to switch.`,
+              )}
+            >
+              <AgentIcon size={14} className="shrink-0" />
+              <span className="truncate leading-4">{agentLabel}</span>
+            </span>
+            : <Button ref={agentButtonRef} type="button" variant="ghost" size="xs" disabled={locked}
+              className="assistant-composer-setting assistant-composer-agent"
+              aria-label={`${text('Agent 角色', 'Agent identity')}: ${agentLabel}`} aria-haspopup="dialog"
+              aria-expanded={panel === 'agent' && !locked} aria-controls={panel === 'agent' && !locked ? `${id}-agent` : undefined}
+              title={text('切换 Agent · 本对话发出第一条消息后不可再换', 'Switch Agent · locked once this conversation has a message')}
+              onClick={() => openPanel('agent')}>
+              <AgentIcon size={14} className="shrink-0" />
+              <span className="truncate leading-4">{agentLabel}</span>
+              <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+            </Button>)}
               {props.onExpertSelect && (
               <Button ref={expertButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
-                className="h-8 min-w-0 max-w-[12rem] shrink-0 justify-start gap-1.5 rounded-lg px-2 text-xs font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-expanded:text-foreground"
+                className="assistant-composer-setting assistant-composer-expert"
                 aria-label={`${t('admin.ai_expert')}: ${expertLabel}`} aria-haspopup="dialog"
                 aria-expanded={panel === 'expert' && !locked} aria-controls={panel === 'expert' && !locked ? `${id}-expert` : undefined}
                 title={text('选择专家：决定以什么身份和方法回答，随时可换', 'Choose an expert — how the assistant thinks. Switch any time.')}
@@ -662,73 +688,34 @@ export function AssistantComposer(props: AssistantComposerProps) {
                 <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
               </Button>
               )}
-            </div>
-
-            {/* 右侧：模型与思考强度贴住发送按钮。 */}
-            <div className="flex shrink-0 items-center gap-1.5">
-              {/* 模型按钮是这一行唯一该「随内容变长」的控件（模型名有信息量），
-                  但 17rem 的上限在 48rem 的输入框里占掉了近四成。收到 11rem：足够放下
-                  绝大多数模型名，放不下的由 truncate 省略、全名在浮层里看。 */}
-              <Button ref={modelButtonRef} type="button" variant="outline" size="sm" disabled={locked}
-                className="min-w-0 max-w-[11rem] shrink justify-start gap-1.5 text-xs"
-                aria-label={text('模型设置', 'Model settings')} aria-haspopup="dialog" aria-expanded={panel === 'model' && !locked} aria-controls={panel === 'model' && !locked ? `${id}-model-settings` : undefined} title={`${route}: ${props.modelLabel || text('未配置', 'Not configured')}`}
-                onClick={() => openPanel('model')}>
-                <Sparkles className="shrink-0" /><span className="truncate">{props.modelLabel || text('选择模型', 'Choose model')}</span><ChevronDown className="size-3 shrink-0" />
-              </Button>
-              {/* 思考强度：按钮显示当前档位（默认 / 低 / 中 / 高）。原先写死的「设置」
-                  既不对题（它开的是思考强度浮层，不是设置页），也看不出现在是哪一档。 */}
-              {!imageMode && props.onReasoningChange && <Button ref={reasoningButtonRef} type="button" variant="outline" size="sm" disabled={locked}
-                className="shrink-0 justify-start gap-1.5 text-xs"
-                aria-label={`${text('思考强度', 'Reasoning effort')}: ${reasoningChipLabel}`} aria-haspopup="dialog" aria-expanded={panel === 'reasoning' && !locked} aria-controls={panel === 'reasoning' && !locked ? `${id}-reasoning` : undefined}
-                title={`${text('思考强度', 'Reasoning effort')}: ${reasoningLabel}`}
-                onClick={() => openPanel('reasoning')}>
-                <Brain className="shrink-0" /><span className="truncate">{reasoningChipLabel}</span><ChevronDown className="size-3 shrink-0" />
-              </Button>}
-              {imageMode && <Button ref={parameterButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
-                className="shrink-0 gap-1.5 text-xs"
-                aria-haspopup="dialog" aria-expanded={panel === 'parameters' && !locked} aria-controls={panel === 'parameters' && !locked ? `${id}-parameters` : undefined}
-                title={text('生成参数', 'Generation options')} onClick={() => openPanel('parameters')}>
-                <Settings2 />{text('参数', 'Options')}
-              </Button>}
-            </div>
-            {props.sending ? <Button type="button" size="icon" className="size-9 shrink-0 rounded-xl" aria-label={t('admin.ai_stop')} title={t('admin.ai_stop')} onClick={props.onStop}><Square fill="currentColor" /></Button>
-              : <Button type="button" size="icon" className="size-9 shrink-0 rounded-xl" disabled={!props.canSend} aria-label={text('发送消息', 'Send message')} title={text('发送消息', 'Send message')} onClick={props.onSend}><ArrowUp /></Button>}
+              <div className="assistant-composer-model-settings">
+                <Button ref={modelButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
+                  className="assistant-composer-setting assistant-composer-model"
+                  aria-label={text('选择模型', 'Choose model')} aria-haspopup="dialog" aria-expanded={panel === 'model' && !locked} aria-controls={panel === 'model' && !locked ? `${id}-model-settings` : undefined} title={`${route}: ${props.modelLabelFull || props.modelLabel || text('未配置', 'Not configured')}`}
+                  onClick={() => openPanel('model')}>
+                  <Sparkles className="shrink-0" /><span className="truncate">{props.modelLabel || text('选择模型', 'Choose model')}</span><ChevronDown className="size-3 shrink-0" />
+                </Button>
+                {!imageMode && props.onReasoningChange && <Button ref={reasoningButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
+                  className="assistant-composer-setting"
+                  aria-label={`${text('思考强度', 'Reasoning effort')}: ${reasoningChipLabel}`} aria-haspopup="dialog" aria-expanded={panel === 'reasoning' && !locked} aria-controls={panel === 'reasoning' && !locked ? `${id}-reasoning` : undefined}
+                  title={`${text('思考强度', 'Reasoning effort')}: ${reasoningLabel}`}
+                  onClick={() => openPanel('reasoning')}>
+                  <Brain className="shrink-0" /><span>{text('思考', 'Reasoning')} · {reasoningChipLabel}</span><ChevronDown className="size-3 shrink-0" />
+                </Button>}
+                {imageMode && <Button ref={parameterButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
+                  className="shrink-0 gap-1.5 text-xs"
+                  aria-haspopup="dialog" aria-expanded={panel === 'parameters' && !locked} aria-controls={panel === 'parameters' && !locked ? `${id}-parameters` : undefined}
+                  title={text('生成参数', 'Generation options')} onClick={() => openPanel('parameters')}>
+                  <Settings2 />{text('参数', 'Options')}
+                </Button>}
+              </div>
           </div>
         </div>
-        {/* 状态行：Agent 入口从底栏搬到这里的行首 —— 底栏是「怎么发这条消息」的控制区，
-            而 Agent 是「这一轮谁来答」，和会话用量、模型来源一样属于状态信息。
-            间距：卡片与状态行之间留 2px（原来是 0，文字贴着圆角边框），状态行到容器
-            底部靠 wrap 的 pb 收口 —— 上下两边的呼吸感因此对称。 */}
-        <div id={`${id}-status`} className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-1 pt-2 text-[11px] text-muted-foreground" role="status" aria-live="polite">
-          {/* Agent 入口固定在行首：它是这一行唯一可交互的控件，位置稳定才好按。
-              发过言之后退化成只读展示（同一对话只用一位 Agent）。 */}
-          {!imageMode && (props.agentLocked
-            ? <span
-              className="inline-flex min-w-0 max-w-[11rem] shrink items-center gap-1"
-              aria-label={`${text('Agent 角色', 'Agent identity')}: ${agentLabel}${text('（本对话已锁定）', ' (locked for this conversation)')}`}
-              title={text(
-                `本对话已使用「${agentLabel}」，换 Agent 请开新对话`,
-                `This conversation is bound to "${agentLabel}". Start a new one to switch.`,
-              )}
-            >
-              <Lock className="size-3 shrink-0" aria-hidden="true" />
-              <span className="truncate">{agentLabel}</span>
-            </span>
-            : <Button ref={agentButtonRef} type="button" variant="ghost" size="xs" disabled={locked}
-              className="h-5 min-w-0 max-w-[11rem] shrink-0 justify-start gap-1 rounded px-1 text-[11px] font-normal text-muted-foreground hover:bg-transparent hover:text-foreground aria-expanded:text-foreground"
-              aria-label={`${text('Agent 角色', 'Agent identity')}: ${agentLabel}`} aria-haspopup="dialog"
-              aria-expanded={panel === 'agent' && !locked} aria-controls={panel === 'agent' && !locked ? `${id}-agent` : undefined}
-              title={text('切换 Agent · 本对话发出第一条消息后不可再换', 'Switch Agent · locked once this conversation has a message')}
-              onClick={() => openPanel('agent')}>
-              <Bot className="size-3 shrink-0" />
-              <span className="truncate">{agentLabel}</span>
-              <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
-            </Button>)}
+        <div id={`${id}-status`} className="assistant-composer-status flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-1 pt-2 text-[11px] text-muted-foreground" role="status" aria-live="polite">
           {props.loadingConversation ? <span>{text('正在加载会话…', 'Loading conversation…')}</span>
             : props.loadingImages ? <span>{text('正在读取图片，可移除待处理附件…', 'Reading images; pending attachments can be removed…')}</span>
               : props.attachmentError ? <span>{props.attachmentError}</span>
                 : !props.modelId ? <span>{text('请配置路由所需的有效模型。', 'Configure valid models for this route.')} <Button type="button" variant="link" size="xs" className="h-auto px-0 underline underline-offset-2" onClick={() => { setSettingsTab('ai'); navigate('/settings') }}>{text('前往设置', 'Open settings')}</Button></span> : null}
-          {props.modelOverride && <span className="shrink-0">{text('手动覆盖模型', 'Model overridden')}</span>}
           {sessionUsage && sessionUsage.turns > 0 && (
             <span
               className="hidden shrink-0 items-center gap-1.5 tabular-nums sm:flex"

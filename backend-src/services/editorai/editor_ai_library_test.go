@@ -28,6 +28,57 @@ func newLibraryTestService(t *testing.T) *EditorAiService {
 	return &EditorAiService{database: database}
 }
 
+func TestAiLibraryDefaultTextTitles(t *testing.T) {
+	service := newLibraryTestService(t)
+	create := func(scope, kind, title string) *AiLibraryItemDTO {
+		t.Helper()
+		url := ""
+		if kind == AiLibraryKindImage {
+			url = "https://example.com/image.png"
+		}
+		item, err := service.CreateLibraryItem("", scope, AiLibraryItemCreateInput{
+			Kind: kind, Title: title, Text: "正文完整保留，不参与默认标题生成。", URL: url,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return item
+	}
+	create("ai-assistant", AiLibraryKindImage, "文本99")
+	custom := create("ai-assistant", AiLibraryKindText, "自定义标题")
+	if custom.Title != "自定义标题" {
+		t.Fatalf("custom title changed: %q", custom.Title)
+	}
+	first := create("ai-assistant", AiLibraryKindText, "")
+	second := create("ai-assistant", AiLibraryKindText, "")
+	third := create("ai-assistant", AiLibraryKindText, "")
+	if first.Title != "文本1" || second.Title != "文本2" || third.Title != "文本3" {
+		t.Fatalf("unexpected numbering: %q, %q, %q", first.Title, second.Title, third.Title)
+	}
+	if err := service.DeleteLibraryItem("", second.ID); err != nil {
+		t.Fatal(err)
+	}
+	service = &EditorAiService{database: service.database}
+	fourth := create("ai-assistant", AiLibraryKindText, "")
+	if fourth.Title != "文本4" || fourth.Text != "正文完整保留，不参与默认标题生成。" {
+		t.Fatalf("unexpected item after reload: %+v", fourth)
+	}
+	otherScope := create("other-scope", AiLibraryKindText, "")
+	if otherScope.Title != "文本1" {
+		t.Fatalf("scope should number independently: %q", otherScope.Title)
+	}
+	items, err := service.ListLibraryItems("", "ai-assistant", "", AiLibraryKindText, 0, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range items {
+		if item.ID == fourth.ID && item.Title == "文本4" {
+			return
+		}
+	}
+	t.Fatal("numbered title was not persisted")
+}
+
 func TestAiLibraryManualTextLifecycle(t *testing.T) {
 	service := newLibraryTestService(t)
 
@@ -104,6 +155,47 @@ func TestAiLibraryManualTextLifecycle(t *testing.T) {
 	}
 	if len(empty) != 0 {
 		t.Fatalf("want empty library, got %+v", empty)
+	}
+}
+
+func TestAiLibraryRenamePersistsOnlyTitle(t *testing.T) {
+	service := newLibraryTestService(t)
+	created, err := service.CreateLibraryItem("", "ai-assistant", AiLibraryItemCreateInput{
+		Workspace: AiWorkspaceLibrary,
+		Kind:      AiLibraryKindText,
+		Title:     "旧标题",
+		Text:      "天苍苍，野茫茫，风吹草低见牛羊",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := service.PinLibraryItem("", created.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedTitle, err := service.RenameLibraryItem("", created.ID, "  敕勒歌\n 草原  ")
+	if err != nil || savedTitle != "敕勒歌 草原" {
+		t.Fatalf("rename: title=%q err=%v", savedTitle, err)
+	}
+	items, err := service.ListLibraryItems("", "ai-assistant", "", "", 0, 50)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("read renamed item: %+v, %v", items, err)
+	}
+	want := *pinned
+	want.Title = savedTitle
+	if items[0] != want {
+		t.Fatalf("rename changed more than title: got %+v, want %+v", items[0], want)
+	}
+	for _, input := range []struct{ id, title string }{
+		{"", "标题"}, {"missing", "标题"}, {created.ID, " \n "}, {created.ID, strings.Repeat("草", 121)},
+	} {
+		if _, err := service.RenameLibraryItem("", input.id, input.title); err == nil {
+			t.Errorf("expected rename error for %+v", input)
+		}
+	}
+	items, err = service.ListLibraryItems("", "ai-assistant", "", "", 0, 50)
+	if err != nil || len(items) != 1 || items[0] != want {
+		t.Fatalf("invalid rename modified stored item: %+v, %v", items, err)
 	}
 }
 

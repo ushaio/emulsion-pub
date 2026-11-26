@@ -1,3 +1,4 @@
+import { RotateCcw } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useLanguage } from '@/contexts/LanguageContext'
@@ -69,7 +70,7 @@ export function useComposerRecovery<T extends { input: string }>(options: {
     </Button>}
     <AlertDialog open={confirmKey !== null} onOpenChange={open => { if (!open) setConfirmKey(null) }}>
       <AlertDialogContent>
-        <AlertDialogHeader>
+        <AlertDialogHeader icon={RotateCcw}>
           <AlertDialogTitle>{text('替换当前草稿？', 'Replace the current draft?')}</AlertDialogTitle>
           <AlertDialogDescription>{text('恢复上次发送的内容会替换你现在正在编辑的草稿，不会自动发送。', 'Restoring the failed message replaces the draft you are editing. Nothing will be sent automatically.')}</AlertDialogDescription>
         </AlertDialogHeader>

@@ -82,6 +82,7 @@ import {
   LibraryGridRows,
   LibraryJustifiedRows,
   LibraryMasonryColumns,
+  LIBRARY_TILE_GAP,
   layoutLibraryMasonryColumns,
   libraryPhotoViewOptions,
   LibraryTagSearchInput,
@@ -137,6 +138,7 @@ function CloudPhotosContent({
     photoViewMode: viewMode,
     setPhotoViewMode: setViewMode,
     libraryCaptionPlacement,
+    libraryTileCorners,
   } = usePreferences();
   // 文件名落点是整个资源库共用的偏好（设置 → 资源库 → 个性化），本地库与云端照片库同吃。
   const captionBelow = libraryCaptionPlacement === "below";
@@ -317,7 +319,7 @@ function CloudPhotosContent({
 
   // 与本地资源库（features/library/local/workbench/LocalAssetGrid.tsx）同一套列几何：
   // 列数由共享的瓦片尺寸派生，列宽 = (内容宽 − 列间距) / 列数，行高 = 列宽取整 + 行距。
-  // 注意 photoGridWidth 已是「滚动容器的内容宽」（测量时已减去 px-3 的左右内边距），
+  // 注意 photoGridWidth 已是「滚动容器的内容宽」（测量时已减去 px-1.5 的左右内边距），
   // 这里不能再减一次内边距 —— 那正是云端旧实现与本地库对不齐的原因。
   // 裁切填充分行与瀑布流分列共用这一组列数 / 列宽，两者随缩放同步换列。
   const columns = useLibraryTileDerived(
@@ -328,10 +330,10 @@ function CloudPhotosContent({
   );
   const columnWidth = Math.max(
     1,
-    (photoGridWidth - Math.max(0, columns - 1) * 8) / columns,
+    (photoGridWidth - Math.max(0, columns - 1) * LIBRARY_TILE_GAP) / columns,
   );
-  // 行高含行距（= 列宽取整 + 8），交给按行虚拟化去估计行尺寸。
-  const rowHeight = Math.round(columnWidth) + 8;
+  // 行高含行距（= 列宽取整 + 间距），交给按行虚拟化去估计行尺寸。
+  const rowHeight = Math.round(columnWidth) + LIBRARY_TILE_GAP;
   // 两个按窗口渲染的视图都需要「与卡片同源」的比例序列（见 helpers.photoAspectRatio）；
   // 只在确实要用的视图里才算，其余视图这次 O(N) 的 map 是白花的。
   const photoRatios = useMemo(
@@ -1668,6 +1670,7 @@ function CloudPhotosContent({
       language={language}
       viewMode={viewMode}
       captionBelow={captionBelow}
+      corners={libraryTileCorners}
       onCardClick={handlePhotoClick}
       onCardDoubleClick={selectionMode ? noopDoubleClick : handlePhotoDoubleClick}
       onContextOpen={setDetailPhoto}
@@ -1687,8 +1690,11 @@ function CloudPhotosContent({
       {/* 页面标题已由顶栏承担；下面是中间浏览工作区 + 底部状态栏 + 右侧详情栏。 */}
       <div className="flex min-h-0 flex-1">
         <main data-library-browse-region="" className="relative flex min-w-0 flex-1 flex-col">
-          {/* 与本地资源库一致：搜索、筛选、视图和排序集中在内容工具栏。 */}
-          <LibraryToolbar>
+          {/* 与本地资源库一致：搜索、筛选、视图和排序集中在内容工具栏。
+              下边距收到 4px（原来 py-2 的 8px）：工具栏与第一行瓦片之间那段空白，是这圈
+              留白里最显眼的一段。用 inline style 而不是再叠一个 pb-* 类 —— 两个 padding
+              工具类谁盖谁看生成顺序，这里要的是确定结果。 */}
+          <LibraryToolbar style={{ paddingBottom: 4 }}>
             <LibraryTagSearchInput
               value={searchInput}
               onChange={setSearchInput}
@@ -1773,9 +1779,11 @@ function CloudPhotosContent({
             </Button>
           </LibraryToolbar>
 
+          {/* 浏览区的四周留白收窄：左右各 6px、底部 6px（原来 12 / 16），上下左右都不再
+              空出一圈底色，瓦片几乎贴着面板边。 */}
           <div
             ref={scrollRef}
-            className="custom-scrollbar min-h-0 flex-1 overflow-auto px-3 pb-4"
+            className="custom-scrollbar min-h-0 flex-1 overflow-auto px-1.5 pb-1.5"
             onScroll={handleScroll}
           >
             {/* 不加骨架屏：首次加载留白，回填/刷新时保留已显示的照片，避免整片网格闪一下。 */}

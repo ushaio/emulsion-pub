@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "requiredTools": [
+    "web_search",
+    "get_current_datetime"
+  ]
+}

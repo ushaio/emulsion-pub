@@ -29,6 +29,16 @@ export interface RemoteRef {
   syncedLocalSavedAt: number
   /** 本条 ref 最后一次与远端对齐的时间（毫秒）。 */
   syncedAt: number
+  /**
+   * 官网那一份的图片从哪来：`own` = 官网图床（「只发官网」/「两边都发」），
+   * `site` = 复用个人站点的图片（「个人站点 + 官网备份」，官网侧不存图）。
+   *
+   * 只有 `target: 'mo'` 上有值 —— 站点那一份的图永远在站点自己。这个字段是发布时**写死的事实**，
+   * 不是推断出来的：画布要区分「站点 → 官网」的派生关系与「两边各自独立」，只能靠它。
+   * 拿「官网侧有没有 photoIds」去猜是不成立的：纯文字稿两边都没有图，那也会被误判成备份。
+   * 早于该字段的老记录没有值，界面上退回按 `remotePhotoIds` 推断（见 PublishDialog）。
+   */
+  imageSource?: 'own' | 'site'
 }
 
 export type RemoteRefs = Partial<Record<RemoteTarget, RemoteRef>>

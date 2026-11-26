@@ -991,7 +991,7 @@ function PreviewModal({ filePath, srcUrl, fileName, onClose }: { filePath?: stri
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent
         showCloseButton={false}
-        className="z-50 flex max-h-[90vh] w-auto sm:max-w-[90vw] flex-col gap-0 overflow-hidden rounded-lg bg-black/80 p-0 text-white shadow-none ring-0 backdrop-blur-sm"
+        className="z-50 flex max-h-[90vh] w-auto sm:max-w-[90vw] flex-col gap-0 overflow-hidden rounded-lg bg-black/80 p-0 text-white shadow-none ring-0 border-0 backdrop-blur-sm"
       >
         <DialogTitle className="sr-only">{fileName}</DialogTitle>
         <div className="flex items-center justify-between px-4 py-2 text-white">

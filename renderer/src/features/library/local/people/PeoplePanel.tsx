@@ -480,7 +480,7 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
       <LibraryToolbar>
         {/* 筛选栏：搜索 + 「筛选」按钮 + 面板，与工作台 LocalAssetFilters 同一套形态，任何时候都留在这条栏里。
             已选条件（状态）的回显不在这条栏里，它在面板顶部 —— 条件多的时候不至于把搜索框挤扁。 */}
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-input px-2.5 focus-within:ring-1">
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-input px-2.5 focus-within:border-ring">
           <Search className="size-3.5 text-muted-foreground" />
           <Input
             value={nameFilter}

@@ -515,9 +515,9 @@ export class EditorAiConversationDTO {
     "systemPrompt"?: string | null;
 
     /**
-     * AgentKind 是这条对话用的运行时种类（moagent / dsh / mastra / claude-code /
+     * AgentKind 是这条对话用的运行时种类（moagent / mastra / claude-code /
      * codex / opencode），空串＝未记录 / 老对话。它只记录来源，不参与每一轮的
-     * 运行时选择——那仍由请求里的 agentId 决定。
+     * 运行时选择——那仍由请求里的 agentId 决定。历史值 "dsh" 落库时归成 moagent。
      */
     "agentKind"?: string;
 
@@ -758,9 +758,9 @@ export class EditorAiConversationWithMessagesDTO {
     "systemPrompt"?: string | null;
 
     /**
-     * AgentKind 是这条对话用的运行时种类（moagent / dsh / mastra / claude-code /
+     * AgentKind 是这条对话用的运行时种类（moagent / mastra / claude-code /
      * codex / opencode），空串＝未记录 / 老对话。它只记录来源，不参与每一轮的
-     * 运行时选择——那仍由请求里的 agentId 决定。
+     * 运行时选择——那仍由请求里的 agentId 决定。历史值 "dsh" 落库时归成 moagent。
      */
     "agentKind"?: string;
 

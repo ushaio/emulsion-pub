@@ -10,7 +10,7 @@
  *
  * - 内建 Agent：`buildArticleDraftTools({conversationId})` 在 `editor-ai-local.ts` 注册，
  *   执行时带 conversationId（预览卡要挂在正确的对话下）；
- * - 外部 CLI（Claude Code / Codex / opencode / DSH）：Go 侧 desktop MCP 目录宣传同名
+ * - 外部 CLI（Claude Code / Codex / opencode）：Go 侧 desktop MCP 目录宣传同名
  *   工具，`page-mcp-bridge.ts` 转发到这里执行，conversationId 记空串（任何宿主都接）。
  *
  * 两边的名称、描述与入参 schema 必须一致 —— 改一边必须同步另一边。

@@ -53,8 +53,8 @@ export function ImageSaveModeDialog({ copy, outputSize, targetFolder, saving, on
           Nova 的 Dialog 覆盖层从视口顶部铺开，这里沿用 z-[80] 保证层级不变。 */}
       <DialogContent className="z-[80] sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base font-medium">{copy.editSaveTitle}</DialogTitle>
-          <DialogDescription className="text-xs leading-5">{copy.editSaveBody}</DialogDescription>
+          <DialogTitle>{copy.editSaveTitle}</DialogTitle>
+          <DialogDescription>{copy.editSaveBody}</DialogDescription>
           <p className="text-[10px] leading-4 text-muted-foreground">
             {copy.editOutputSize.replace('{width}', String(outputSize.width)).replace('{height}', String(outputSize.height))}
           </p>

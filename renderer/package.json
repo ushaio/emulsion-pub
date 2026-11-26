@@ -1,7 +1,7 @@
 {
   "name": "mo-gallery-desktop-frontend",
   "private": true,
-  "version": "0.9.7",
+  "version": "0.9.8",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -27,6 +27,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "exifreader": "^4.33.1",
+    "highlight.js": "^11.12.0",
     "lucide-react": "^0.469.0",
     "motion": "^14.4.0",
     "pdf-lib": "1.17.1",

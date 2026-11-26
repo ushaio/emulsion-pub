@@ -80,9 +80,11 @@ import { buildAttachmentAddressHint } from '@/lib/ai-assistant/chat/attachment-h
 import {
   filterPersistableEditorAiImageReferences,
 } from './editor-ai-metadata'
+import { beginAgentTurn } from '@/lib/ai-assistant/chat/current-turn'
+import { assertSkillRuntime, buildImageSkillContext, buildRequiredSkillContext, normalizeExpertSkillIds, requiredSkillIds } from '@/lib/agent/required-skills'
 import { resolveAssistantRoute, visionModelId } from '@/lib/ai-assistant/chat/routing'
 import { consumeAgentStream } from './agent-stream'
-import { GetDshAgentToken } from './editor-ai-bridge'
+import { GetAgentToken } from './editor-ai-bridge'
 import {AppendEditorAiMessage, ClearEditorAiConversation, CreateEditorAiConversation, DeleteEditorAiConversation, FinishEditorAiMessage, GetAiConfig, GetAiHttpPort, GetEditorAiConversation, GetEditorAiConversationMessagesPage, GetEditorAiConversations, GetStoryAiModels, UpdateEditorAiConversation, UpdateEditorAiTaskState} from './editor-ai-bridge'
 
 interface EditorAiMessageWireDto {
@@ -322,17 +324,16 @@ export async function getLocalAgent(agentId?: string) {
  * 会话来源的运行时种类。存的是「哪种 Agent 在跑」而不是配置项 id：
  * 同一个后端下换一位 Agent 角色，记录仍然不变。
  *
- * 取值与 Go 侧 EditorAiConversation.AgentKind 一致：moagent / dsh / mastra /
+ * 取值与 Go 侧 EditorAiConversation.AgentKind 一致：moagent / mastra /
  * claude-code / codex / opencode；外部 CLI 种类未知时退回 external。
  */
 export function conversationAgentKind(
   agent: { backend?: string; external_kind?: string } | null | undefined,
 ): string {
   if (!agent) return ''
-  if (agent.backend === 'dsh') return 'dsh'
-  if (agent.backend === 'mastra') return 'mastra'
   if (agent.backend === 'external') return (agent.external_kind ?? '').trim() || 'external'
-  return 'moagent'
+  // Mastra 是唯一的内建执行路径；backend 空缺的老记录也按 mastra 记。
+  return 'mastra'
 }
 
 export async function getLocalDefaultAgent() {
@@ -349,17 +350,21 @@ export async function getLocalDefaultAgent() {
 export async function getLocalExpert(expertId?: string) {
   const aiConfig = await GetAiConfig()
   const experts: unknown[] = Array.isArray(aiConfig?.experts) ? aiConfig.experts : []
-  const selectedId = expertId?.trim() || (aiConfig as { default_expert_id?: string } | null)?.default_expert_id?.trim() || ''
+  // 只认调用方显式传进来的那位。曾经这里会回落到配置里的 `default_expert_id`，于是从专家广场
+  // 装过模板之后，每个没选专家的请求都被悄悄套上那段人设（界面上也没显示出来）——
+  // 用户看到的是「我没选，怎么它自己选了」。未选就是「不使用专家」。
+  const selectedId = expertId?.trim() || ''
   if (!selectedId) return null
   const expert = experts.find(item => {
     const record = item as { id?: unknown; enabled?: unknown }
     return record?.id === selectedId && record.enabled !== false
-  }) as { id?: string; name?: string; system_prompt?: string } | undefined
-  if (!expert?.id) return null
+  }) as { id?: string; name?: string; system_prompt?: string; skill_ids?: string[] } | undefined
+  if (!expert?.id) throw new Error(`所选专家不存在或已停用：${selectedId}`)
   return {
     id: expert.id,
     name: expert.name ?? expert.id,
     systemPrompt: (expert.system_prompt ?? '').trim(),
+    skillIds: normalizeExpertSkillIds(expert.skill_ids),
   }
 }
 
@@ -372,8 +377,9 @@ export async function getLocalEndpoint(): Promise<EditorAiEndpoint> {
 
 /**
  * 一次读取「启用的 Agent 列表 + 默认 Agent」。编辑器（zine 设计助手）据此提供与 AI
- * 助手相同的 Agent 选择：想用内置模型循环就选内建 Agent，想用本机 CLI（Claude Code /
- * Codex / opencode）就选外部 Agent —— 场景能力由 Agent 与场景共同决定，而不是写死。
+ * 助手相同的 Agent 选择：默认那位走 Mastra（唯一的内建执行路径），也可以换成外部
+ * 本机 CLI（Claude Code / Codex / opencode）—— 场景能力由 Agent 与场景共同决定，
+ * 而不是写死。
  */
 export type LocalAgentSummary = {
   id: string
@@ -404,7 +410,7 @@ export function localAgentsFromConfig(
       id: agent.id,
       name: agent.name || agent.id,
       enabled: agent.enabled !== false,
-      backend: agent.backend ?? 'builtin',
+      backend: agent.backend ?? 'mastra',
       primary_model: agent.primary_model,
       text_model: agent.text_model,
       vision_model: agent.vision_model,
@@ -424,12 +430,12 @@ export async function getLocalAgents(): Promise<{ agents: LocalAgentSummary[]; d
 }
 
 /**
- * 桌面 Agent runtime（`/ai/agent/run`）承载的后端：外部 CLI、DSH、以及经 Node sidecar
- * 执行的 Mastra。DSH 目前下线，配置里的 dsh 会被降级成内建。
+ * 桌面 Agent runtime（`/ai/agent/run`）承载的后端：外部 CLI，以及经 Node sidecar
+ * 执行的 Mastra。
  * 注意这里只回答「谁在执行」：Mastra 的模型仍来自桌面模型源，与内建一致。
  */
 export function usesDesktopAgentRuntime(agent: { backend?: string } | null | undefined): boolean {
-  return agent?.backend === 'dsh' || agent?.backend === 'external' || agent?.backend === 'mastra'
+  return agent?.backend === 'external' || agent?.backend === 'mastra'
 }
 
 async function persistLocalEditorAiImages(images: string[], conversationId: string, signal?: AbortSignal): Promise<string[]> {
@@ -607,7 +613,7 @@ export async function prepareDesktopImagePrompt(input: {
   // 生图（imageMode）对本地 CLI Agent 仍然不可用：生图要的是桌面模型循环里的
   // 图像模型，CLI 后端没有这个概念。带图聊天走的是另一条路（见
   // streamStoryAiGenerate 的 images 字段），不经过这里。
-  if (selectedAgent?.backend === 'dsh' || selectedAgent?.backend === 'external') {
+  if (selectedAgent?.backend === 'external') {
     // 报错带上 Agent 名字：这里原先统一说成「本地 CLI Agent」，在 UI 里会被误读成模型名。
     const agentName = selectedAgent.name?.trim() || '外部 CLI Agent'
     throw new Error(`${agentName} 不支持生图，请切回聊天模式`)
@@ -619,41 +625,34 @@ export async function prepareDesktopImagePrompt(input: {
     conversation?.systemPrompt?.trim(),
   ].filter(Boolean).join('\n\n')
   const directPrompt = [identity, input.prompt].filter(Boolean).join('\n\n')
-  if (input.selectedAgentSkillIds.length === 0) return directPrompt
+  const skillIds = requiredSkillIds({ expertSkillIds: selectedExpert?.skillIds, selectedSkillIds: input.selectedAgentSkillIds })
+  if (skillIds.length === 0) return directPrompt
 
-  const [endpoint, model, snapshot] = await Promise.all([
+  const resources = await agentExtensions.prepareSkills(skillIds)
+  const skillContext = await buildImageSkillContext(resources, agentExtensions.readSkillResource)
+  input.signal?.throwIfAborted()
+
+  const [endpoint, model] = await Promise.all([
     getLocalEndpoint(),
     resolveAgentRoleModel(input.model, input.images?.length ? 'vision' : 'text', input.agentId),
-    agentExtensions.snapshot(),
   ])
-  const selectedIds = new Set(input.selectedAgentSkillIds)
-  const skills = snapshot.skills.filter(skill => (
-    selectedIds.has(skill.id)
-    && skill.enabled
-    && skill.validationStatus === 'valid'
-  ))
-  if (skills.length === 0) return directPrompt
+  if (input.images?.length) {
+    const catalog = await getLocalStoryAiModels()
+    if (catalog.models.find(item => item.id === model)?.vision !== true) {
+      throw new Error('生图提示词准备需要读取参考图，请选择支持视觉理解的对话模型')
+    }
+  }
 
-  const skillInstructions: string[] = []
-  for (const skill of skills) {
+  for (const resource of resources) {
+    const skill = resource.skill
     const toolCallId = `image-skill-${skill.id}-${crypto.randomUUID()}`
     const toolInput = { skillId: skill.id, path: 'SKILL.md' }
     input.onEvent?.({ type: 'tool-input-start', id: toolCallId, name: 'read_agent_skill' })
     input.onEvent?.({ type: 'tool-call', id: toolCallId, name: 'read_agent_skill', input: toolInput })
-    try {
-      const resource = await agentExtensions.readSkillResource(skill.id, 'SKILL.md')
-      skillInstructions.push(`## Skill: ${skill.name}\n${resource.content}`)
-      input.onEvent?.({
-        type: 'tool-result', id: toolCallId, name: 'read_agent_skill', input: toolInput,
-        output: { path: resource.path, content: '[redacted]' },
-      })
-    } catch (error) {
-      input.onEvent?.({
-        type: 'tool-error', id: toolCallId, name: 'read_agent_skill', input: toolInput,
-        error: error instanceof Error ? error.message : String(error),
-      })
-      throw error
-    }
+    input.onEvent?.({
+      type: 'tool-result', id: toolCallId, name: 'read_agent_skill', input: toolInput,
+      output: { path: resource.path, content: '[redacted]' },
+    })
   }
 
   return await generateEditorAiText({
@@ -669,7 +668,7 @@ export async function prepareDesktopImagePrompt(input: {
           'You prepare a precise image-generation prompt from the user request and supplied reference images.',
           'Apply the selected Skill instructions as binding style and composition guidance.',
           'Return only the final image-generation prompt. Do not mention Skills, tool calls, or analysis.',
-          ...skillInstructions,
+          skillContext,
         ].filter(Boolean).join('\n\n'),
       },
       {
@@ -808,6 +807,7 @@ export async function buildDesktopAgentExtensionTools(input: {
         const path = typeof args.path === 'string' ? args.path : 'SKILL.md'
         if (!matchedSkillIds.has(skillId)) throw new Error('Skill is not enabled for this conversation turn')
         const resource = await agentExtensions.readSkillResource(skillId, path)
+        assertSkillRuntime([resource], 'builtin')
         return { path: resource.path, content: resource.content, references: resource.references }
       },
     }
@@ -949,7 +949,7 @@ async function streamStoryAiGenerate(
    */
   const expertIdentity = selectedExpert?.systemPrompt?.trim() || selectedAgent?.system_prompt?.trim() || ''
   const hasImages = (input.images?.length ?? 0) > 0
-  // DSH 与外部 CLI Agent 都由桌面 Agent runtime 承载，模型由各自后端决定，
+  // 外部 CLI Agent 由桌面 Agent runtime 承载，模型由 CLI 自己决定，
   // 因此不需要（也无法）先拉桌面模型源目录。
   //
   // Mastra 同样走 /ai/agent/run，但它是经桌面 /v1 代理调模型的 sidecar，模型必须来自
@@ -958,12 +958,36 @@ async function streamStoryAiGenerate(
   //
   // 附带图片不再被拦：图片会被持久化成回环引用发给 /ai/agent/run，由服务端落进
   // 本轮工作目录交给 CLI。生图仍然不走这条路（见 prepareDesktopImagePrompt）。
-  const backendOwnsModel = selectedAgent?.backend === 'dsh' || selectedAgent?.backend === 'external'
+  const backendOwnsModel = selectedAgent?.backend === 'external'
   const useAgentRuntime = usesDesktopAgentRuntime(selectedAgent)
   const catalog = backendOwnsModel ? undefined : await getLocalStoryAiModels()
   const route = resolveAssistantRoute({ agent: selectedAgent, catalog, hasImages, manualModel: input.model })
   if (!route.valid) throw new Error('AI route requires valid models / 请配置路由所需的有效模型')
   const model = route.outputModel
+
+  const skillIds = requiredSkillIds({
+    expertSkillIds: selectedExpert?.skillIds,
+    selectedSkillIds: input.selectedAgentSkillIds,
+    disabledSkillIds: input.disabledAgentSkillIds,
+    extensionsEnabled: input.useAgentExtensions,
+  })
+  const requiredSkills = skillIds.length > 0 ? await agentExtensions.prepareSkills(skillIds) : []
+  assertSkillRuntime(requiredSkills, backendOwnsModel ? 'external' : 'mastra')
+  handlers.signal?.throwIfAborted()
+  const requiredSkillContext = buildRequiredSkillContext(requiredSkills)
+  const requiredTools = [...new Set([
+    ...requiredSkills.flatMap(skill => skill.manifest?.requiredTools ?? []),
+    ...(requiredSkills.some(skill => skill.references.length > 0) ? ['read_agent_skill'] : []),
+  ])]
+  if (!backendOwnsModel && requiredSkills.length > 0) {
+    const selectedModel = catalog?.models.find(item => item.id === model)
+    if (hasImages && selectedModel?.vision !== true) {
+      throw new Error('当前模型未启用视觉理解，不能用它分析所附图片，请选择支持视觉的模型')
+    }
+    if (requiredTools.length > 0 && selectedModel?.tools !== true) {
+      throw new Error('当前专家或技能需要工具调用，请选择已启用工具能力的模型')
+    }
+  }
 
   // 历史消息与会话级系统提示：取全量已完成消息（分页拉齐）而非滑动窗口，
   // 保证请求前缀（system + 历史）逐轮稳定以命中上游 prefix cache
@@ -989,6 +1013,9 @@ async function streamStoryAiGenerate(
   const persistedImages = filterPersistableEditorAiImageReferences(
     await persistLocalEditorAiImages(input.images ?? [], input.conversationId, handlers.signal),
   )
+  // 把这一轮的「现场」记进渲染层：生图模式与否、附件回环引用、本轮已出图次数。
+  // 桥上的 generate_image 只能从这里读（MCP 调用看不到 run 输入），口径与内建循环一致。
+  beginAgentTurn({ conversationId: input.conversationId, imageMode: input.generateImage === true, images: persistedImages })
   // 用户气泡写用户自己的话；带技能时完整提示词另存一份进 metadata 供下一轮取回。
   const modelPrompt = input.prompt?.trim() || input.selectedText?.trim() || input.currentParagraph?.trim() || action
   const displayPrompt = input.userPrompt?.trim() || modelPrompt
@@ -1000,6 +1027,14 @@ async function streamStoryAiGenerate(
     : ''
   // 对话附件的真实地址：模型只能抄这些，落稿时应用会把字节收进文章文件夹。
   const attachmentHint = buildAttachmentAddressHint(persistedImages)
+  // 一键成文：入口提示词或用户自己的话明确要「直接写」时，这一轮不许反问，直接成文
+  // 并落稿。内建循环靠「压根不装 ask_user_question」实现；Agent runtime 那条路拿不到
+  // 可按轮次增删的工具表（Mastra 暴露的 MCP 工具是静态的），只能靠这段约束顶上。
+  // 带选区/段落时合同本来就是「产出替换文本」，不算一键成文。
+  const oneShotEssayTaskHint = !input.selectedText && !input.currentParagraph
+    && /一键成文|自动成文|直接写|one shot|instant essay/i.test(input.prompt || '')
+    ? 'This turn is a one-shot generation: do NOT ask the user anything — no questions in prose, no ask_user_question — produce the complete article now and call article_propose_draft in the same turn.'
+    : ''
   const userMetadata = {
     ...(persistedImages.length ? { images: persistedImages } : {}),
     ...(modelPrompt !== displayPrompt ? { modelPrompt } : {}),
@@ -1060,8 +1095,8 @@ async function streamStoryAiGenerate(
   }
   try {
     if (useAgentRuntime) {
-      // DSH 与外部 CLI 都自带 agent persona（DSH 是随包 headless 的 system-prompt
-      // 层；Claude Code / Codex / opencode 用各自的 AGENTS.md 与内置提示）。这里只透传
+      // 外部 CLI 自带 agent persona（Claude Code / Codex / opencode 用各自的
+      // AGENTS.md 与内置提示）。这里只透传
       // 用户自己写的身份提示，不注入编辑器写作助手人格——否则通用 Agent 会被
       // 约束成对话写作伙伴，既不规划也不主动调用工具。
       const identity = [expertIdentity, conversation.systemPrompt?.trim()].filter(Boolean).join('\n\n')
@@ -1071,11 +1106,11 @@ async function streamStoryAiGenerate(
         systemPrompt: identity || undefined,
         historyMessages,
       }).filter(message => message.role !== 'system' || Boolean(identity))
-      const task = [intentHint, attachmentHint, messages.map(message => `## ${message.role}\n${message.text}`).join('\n\n')].filter(Boolean).join('\n\n')
-      const token = await GetDshAgentToken()
+      const task = [intentHint, oneShotEssayTaskHint, requiredSkillContext, attachmentHint, messages.map(message => `## ${message.role}\n${message.text}`).join('\n\n')].filter(Boolean).join('\n\n')
+      const token = await GetAgentToken()
       if (!token) throw new Error('本地 Agent 服务未就绪')
       // Mastra 的模型来自桌面模型源（sidecar 走桌面 /v1 代理），必须把 resolveAssistantRoute
-      // 解析出的 provider:model 原样带给它；dsh / external 自带模型，仍透传用户在界面上选的
+      // 解析出的 provider:model 原样带给它；external 自带模型，仍透传用户在界面上选的
       // input.model（保持这两条老路逐字不变）。
       const agentRunModel = selectedAgent?.backend === 'mastra' ? model : input.model
       const response = await fetch(`${endpoint.baseURL.replace(/\/v1\/?$/, '')}/ai/agent/run`, {
@@ -1088,11 +1123,11 @@ async function streamStoryAiGenerate(
         // images 必须是「已持久化的回环引用」（上面 persistedImages，形如
         // http://127.0.0.1:<port>/ai/input-image/<id>），绝不能传 input.images 里
         // 的原始 data: URL：一张普通照片的 base64 就远超请求体上限
-        // （MaxDSHTaskBytes + 64 KiB），请求会被 400 挡掉。服务端拿这些回环引用
+        // （MaxAgentTaskBytes + 64 KiB），请求会被 400 挡掉。服务端拿这些回环引用
         // 走 readImageInput → downloadImage 取出图片并落进本轮工作目录。
         // reasoningEffort 只在用户明确选了 low/medium/high 时才带上（default 表示用模型或
         // CLI 自己的默认值）；后端按预设翻成 --effort / model_reasoning_effort / --variant。
-        body: JSON.stringify({ task, agentId: selectedAgent?.id, model: agentRunModel, ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}), ...(persistedImages.length ? { images: persistedImages } : {}), ...(options?.workspace ? { workspace: options.workspace } : {}), ...(options?.workspaceTarget ? { workspaceTarget: options.workspaceTarget } : {}) }),
+        body: JSON.stringify({ task, requiredTools, agentId: selectedAgent?.id, model: agentRunModel, ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}), ...(persistedImages.length ? { images: persistedImages } : {}), ...(options?.workspace ? { workspace: options.workspace } : {}), ...(options?.workspaceTarget ? { workspaceTarget: options.workspaceTarget } : {}) }),
         signal: handlers.signal,
       })
       partialContent = await consumeAgentStream(response, {
@@ -1122,12 +1157,12 @@ async function streamStoryAiGenerate(
     let agentExtensionSystemContext = ''
     let matchedSkills: AgentSkill[] = []
     let runtimeTools: Record<string, EditorAiRuntimeTool> | undefined
-    if (input.useAgentExtensions && supportsTools) {
+    if ((input.useAgentExtensions || skillIds.length > 0) && supportsTools) {
       const extension = await buildDesktopAgentExtensionTools({
         conversationId: input.conversationId,
         prompt: input.prompt || action,
         disabledSkillIds: input.disabledAgentSkillIds,
-        selectedSkillIds: input.selectedAgentSkillIds,
+        selectedSkillIds: skillIds,
         useMcp: input.useAgentMcpTools !== false,
         enabledMcpServerIds: input.enabledAgentMcpServerIds,
       })
@@ -1331,7 +1366,9 @@ async function streamStoryAiGenerate(
       // 模式换成「该动手就动手」那份系统提示，否则它会把改写方案复述一遍再反问要不要改。
       hasTools: Boolean(runtimeTools && Object.keys(runtimeTools).length > 0),
     })
-    const turnContext = [intentHint, attachmentHint, builtinSkillContext, libraryViewHint, userQuestionHint, oneShotEssayHint, articleDraftHint, imageToolHint, agentExtensionSystemContext, pageContextHint, opsHint, zineToolsHint, editorToolsHint, articleToolsHint, photosToolsHint, datetimeToolHint, webSearchHint, decideHint].filter(Boolean).join('\n\n')
+    const missingRequiredTools = requiredTools.filter(name => !runtimeTools?.[name])
+    if (missingRequiredTools.length > 0) throw new Error(`本轮缺少 Skill 必需工具：${missingRequiredTools.join('、')}`)
+    const turnContext = [intentHint, attachmentHint, requiredSkillContext, builtinSkillContext, libraryViewHint, userQuestionHint, oneShotEssayHint, articleDraftHint, imageToolHint, agentExtensionSystemContext, pageContextHint, opsHint, zineToolsHint, editorToolsHint, articleToolsHint, photosToolsHint, datetimeToolHint, webSearchHint, decideHint].filter(Boolean).join('\n\n')
     if (turnContext) {
       // 追加到当前用户消息而不是首条 system 提示：技能匹配随每轮输入变化，
       // 改动 system 会让请求前缀每轮不同，prefix cache 永远无法命中
@@ -1393,7 +1430,7 @@ export async function streamDesktopAgentGenerate(
   handlers: StoryAiStreamHandlers & { onContent?: (content: string) => void } & DesktopAgentHandlers,
   options?: { workspace?: AgentWorkspaceScope; workspaceTarget?: string },
 ): Promise<void> {
-  // AI 对话页默认声明 library（它能 @ 资源库素材）：外部 CLI / DSH 的工作目录落在当前
+  // AI 对话页默认声明 library（它能 @ 资源库素材）：外部 CLI 的工作目录落在当前
   // 本地资源库根目录。对话绑了工作区、并且选了具体落点之后，页面会把归属与落点一起传
   // 进来，那一轮的工作目录就收窄到那个文件夹 / 这篇文章。
   await streamStoryAiGenerate('', input, handlers, options ?? { workspace: 'library' })

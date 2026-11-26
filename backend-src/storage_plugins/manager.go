@@ -117,10 +117,6 @@ func (m *Manager) rebuildRuntimeResolver() {
 	m.resolver, m.nodeResolver = buildRuntimeResolvers(m.runtimeRoot, nodeRuntimeBundleRoot(m.configDir), allowSystemNode, development)
 }
 
-// SetDeveloperMode explicitly enables unpacked plugin directory installation for
-// local development. It no longer gates unsigned packages: those install and run
-// in every build and are only flagged as unsigned in the UI. Production callers
-// leave it disabled.
 func (m *Manager) SetDeveloperMode(enabled bool) {
 	m.nodeMu.Lock()
 	m.developerMode = enabled
@@ -324,12 +320,6 @@ func (m *Manager) bundledPluginDir() string {
 func (m *Manager) InstallPlugin(pluginDirectory string) (PluginDescriptor, error) {
 	if strings.TrimSpace(pluginDirectory) == "" {
 		return PluginDescriptor{}, errors.New("plugin directory is required")
-	}
-	if !m.developerMode {
-		return PluginDescriptor{}, &PluginError{
-			Code:    ErrorDeveloperModeRequired,
-			Message: "unpacked storage plugin directory installation requires developer mode",
-		}
 	}
 	manifestPath, err := filepath.Abs(pluginDirectory)
 	if err != nil {
@@ -1156,7 +1146,7 @@ func (m *Manager) commandFor(ctx context.Context, source Source) (string, []stri
 
 func hasUnsupportedContribution(manifest Manifest) bool {
 	for _, contribution := range manifest.Contributions {
-		if contribution.APIVersion != "1" || (contribution.Domain != "storage" && contribution.Domain != "library" && contribution.Domain != "image-preview" && contribution.Domain != facesDomain && contribution.Domain != "ui") {
+		if contribution.APIVersion != "1" || (contribution.Domain != "storage" && contribution.Domain != "library" && contribution.Domain != "image-preview" && contribution.Domain != "file-preview" && contribution.Domain != facesDomain && contribution.Domain != "ui") {
 			return true
 		}
 	}

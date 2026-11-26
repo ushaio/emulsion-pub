@@ -64,8 +64,8 @@ func SearchWeb(ctx context.Context, cfg config.AISearchConfig, query string, max
 		return WebSearchResult{}, fmt.Errorf("搜索词是空的")
 	}
 	cfg.Normalize()
-	if cfg.Provider == "" {
-		return WebSearchResult{}, fmt.Errorf("还没有启用网络搜索，请先到「系统设置 · AI · 网络搜索」里选一个通道")
+	if err := ValidateWebSearchConfig(cfg); err != nil {
+		return WebSearchResult{}, err
 	}
 	if maxResults <= 0 {
 		maxResults = cfg.MaxResults
@@ -104,6 +104,26 @@ func SearchWeb(ctx context.Context, cfg config.AISearchConfig, query string, max
 		hits[index].URL = strings.TrimSpace(hits[index].URL)
 	}
 	return WebSearchResult{Query: query, Provider: cfg.Provider, Hits: hits}, nil
+}
+
+func ValidateWebSearchConfig(cfg config.AISearchConfig) error {
+	cfg.Normalize()
+	switch cfg.Provider {
+	case config.AISearchProviderJina:
+		return nil
+	case config.AISearchProviderBocha, config.AISearchProviderTavily, config.AISearchProviderExa:
+		if cfg.APIKey == "" {
+			return fmt.Errorf("%s 缺少 API Key，请到「系统设置 · AI · 网络搜索」中配置", searchProviderLabel(cfg.Provider))
+		}
+	case config.AISearchProviderSearXNG:
+		endpoint, err := url.Parse(cfg.BaseURL)
+		if err != nil || endpoint.Host == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") {
+			return fmt.Errorf("SearXNG 缺少有效的 HTTP(S) 实例地址，请到「系统设置 · AI · 网络搜索」中配置")
+		}
+	default:
+		return fmt.Errorf("还没有启用网络搜索，请先到「系统设置 · AI · 网络搜索」里选一个通道")
+	}
+	return nil
 }
 
 // searchProviderLabel 是给人和模型看的通道名，与设置页下拉里的写法一致。

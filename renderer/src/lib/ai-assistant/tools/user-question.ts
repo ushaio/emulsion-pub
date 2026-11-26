@@ -116,10 +116,11 @@ function readQuestions(value: unknown): UserQuestionItem[] {
   return questions
 }
 
-async function executeUserQuestion(
+export async function executeUserQuestion(
   args: unknown,
   context: { signal?: AbortSignal; toolCallId?: string } | undefined,
   conversationId: string,
+  options?: { timeoutMs?: number },
 ): Promise<unknown> {
   const value = args && typeof args === 'object' ? args as Record<string, unknown> : {}
   // 兼容旧写法：模型惯性可能还交 `question` + `options`。包成单元素数组，别让整轮失败。
@@ -142,6 +143,9 @@ async function executeUserQuestion(
     conversationId,
     questions,
     signal: context?.signal,
+    // 桥上的调用有 100 秒硬上限：等不到默认的十分钟，由调用方给一个更短的时限，
+    // 超时文案也按实际时限说，别告诉模型「十分钟而其实一分半」。
+    ...(options?.timeoutMs ? { timeoutMs: options.timeoutMs } : {}),
   })
 
   if (settlement.kind === 'answered') {
@@ -154,9 +158,10 @@ async function executeUserQuestion(
     }
   }
   if (settlement.kind === 'timeout') {
+    const waited = options?.timeoutMs ? `约 ${Math.round(options.timeoutMs / 1000)} 秒` : '十分钟'
     return {
       timeout: true,
-      message: '用户十分钟没有回答，卡片已收起。直接在正文里用一句话问他，不要再弹同一张卡。',
+      message: `用户${waited}没有回答，卡片已收起。直接在正文里用一句话问他，不要再弹同一张卡。`,
     }
   }
   return {

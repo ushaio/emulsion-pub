@@ -12,6 +12,7 @@
 // 其中 object=0 的 `method` 是生成的数字方法 ID（= FNV-1a-32("main.App."+MethodName)），
 // 由 Electron 主进程转给本机 Go sidecar 精确匹配。
 import { setTransport } from '@wailsio/runtime'
+import type { PlatformBrowserSnapshot, PlatformBrowserOpenResult } from './platform-browser'
 
 type EmulsionBridge = {
   isElectron: true
@@ -33,7 +34,13 @@ type EmulsionBridge = {
   }
   /** 内嵌平台页：new-tab 归组登记 + 接收开新标签页通知。 */
   pane?: {
-    registerGuest: (webContentsId: number, accountKey: string) => void
+    registerGuest: (webContentsId: number, instanceKey: string) => void
+    library: () => Promise<PlatformBrowserSnapshot>
+    toggleBookmark: (key: string) => Promise<PlatformBrowserSnapshot>
+    removeBookmark: (id: string) => Promise<PlatformBrowserSnapshot>
+    restore: () => Promise<PlatformBrowserOpenResult>
+    openBookmark: (id: string) => Promise<PlatformBrowserOpenResult>
+    onLibraryChanged: (cb: (snapshot: PlatformBrowserSnapshot) => void) => () => void
     onOpenNewTab: (cb: (payload: { page?: { key: string; accountKey: string; url: string } }) => void) => () => void
   }
   /** 右侧文章网页视图：正文提取（AI 提炼的输入）与导出 PDF。 */
@@ -41,6 +48,11 @@ type EmulsionBridge = {
     read: (payload: { webContentsId: number }) => Promise<unknown>
     exportPdf: (payload: { webContentsId: number; title?: string }) => Promise<unknown>
   }
+  /**
+   * 粘贴 / 投放得到的 `File` → 磁盘路径（Electron 32 起 `File.path` 已移除，只有
+   * 主进程侧的 `webUtils.getPathForFile` 能拿到）。截图这类纯内存文件返回空串。
+   */
+  getPathForFile?: (file: File) => string
 }
 
 declare global {

@@ -83,8 +83,8 @@ desktop/
 │   ├── official/                # 站点登录、官方账号鉴权、MO 云图片、微信公众号素材、用量上报
 │   ├── ops/                     # 运营任务存档、排期、平台账号授权、内容信号、个人画像
 │   ├── editorai/                # 编辑器 AI：会话、生图、AI 素材库、用量、模型目录
-│   ├── agent/                   # 本地 Agent 运行服务层 (DSH 端点、工作区、图片暂存)
-│   ├── agent_runtime/           # mastra / dsh 子进程协议与事件类型
+│   ├── agent/                   # 本地 Agent 运行服务层 (/ai/agent/run、工作区、图片暂存、Mastra 进程管家)
+│   ├── agent_runtime/           # mastra / external 子进程协议与事件类型
 │   ├── aitools/                 # 联网搜索、网页正文抓取、决策问答
 │   ├── mcp/                     # zine / desktop 场景的 MCP 协议机
 │   └── assets/                  # 桌面端资源路由 (插件媒体/UI、zine 资源与字体、文章附件)

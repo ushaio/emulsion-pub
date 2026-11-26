@@ -2,6 +2,7 @@
 
 import { isRecord } from '@/pages/settings/shared'
 import { findAiPrompt } from '@/lib/ai/prompts'
+import { normalizeExpertSkillIds } from '@/lib/agent/required-skills'
 
 /** 模型配置页左栏的视图切换：模型源 / Agent / 提示词管理 / 网络搜索 */
 export type AiSettingsView = 'providers' | 'agents' | 'prompts' | 'search'
@@ -167,9 +168,6 @@ export interface AiConfig {
   default_model: string
   default_image_model: string
   default_agent_id: string
-  dsh_workspace_root: string
-  /** DSH Agent 每轮生成的 profile 里，追加在随包两层之后的插件 bundle（npm 包名） */
-  dsh_profile_bundles: string[]
   providers: Record<string, AiProviderConfig>
   agents: AiAgentProfile[]
   /** 专家：人设与方法，与 agents（运行时）正交。见 AiExpertProfile。 */
@@ -191,8 +189,6 @@ export type AiSearchProvider = 'bocha' | 'exa' | 'jina' | 'searxng' | 'tavily'
 export interface AiSearchProviderOption {
   value: AiSearchProvider
   label: string
-  /** 左栏与详情页共用的说明：讲清这家的形态与门槛 */
-  hint: string
   /** 是否必须有 API Key 才能用 */
   requiresKey: boolean
   /** 是否必须有自己的实例地址（SearXNG 这种自建服务） */
@@ -204,32 +200,27 @@ export const AI_SEARCH_PROVIDERS: AiSearchProviderOption[] = [
   {
     value: 'bocha',
     label: '博查 Bocha',
-    hint: '国内直连，返回带摘要的网页结果。需要在 bochaai.com 申请 API Key，按量计费。',
     requiresKey: true,
   },
   {
     value: 'jina',
     label: 'Jina Reader',
-    hint: 's.jina.ai，免密钥就能用（有速率限制）；填了 Key 更稳、额度更高。适合先跑通再说。',
     requiresKey: false,
   },
   {
     value: 'searxng',
     label: 'SearXNG（自建）',
-    hint: '连自己的 SearXNG 实例。需要填实例地址，且该实例必须允许 format=json（默认关闭，要在 settings.yml 里打开）。',
     requiresKey: false,
     requiresBaseUrl: true,
   },
   {
     value: 'tavily',
     label: 'Tavily',
-    hint: '海外常用的检索 API，结果干净。需要 API Key，国内网络通常要走代理。',
     requiresKey: true,
   },
   {
     value: 'exa',
     label: 'Exa',
-    hint: 'exa.ai 的语义检索，摘要与上下文质量高。需要 API Key，国内网络通常要走代理。',
     requiresKey: true,
   },
 ]
@@ -292,7 +283,7 @@ export interface AiAgentProfile {
 /**
  * 专家：**谁来思考**（人设 + 方法），不绑定运行时。
  *
- * 与 `AiAgentProfile` 正交 —— Agent 决定「用什么执行」（MO Agent / DSH / Claude Code…），
+ * 与 `AiAgentProfile` 正交 —— Agent 决定「用什么执行」（MO Agent / Mastra / Claude Code…），
  * 专家决定「以什么身份和方法回答」。拆开之后换专家不涉及上下文作者身份，对话中随时可切；
  * 只有运行时（Agent）在发出第一条消息后锁定。
  *
@@ -303,6 +294,7 @@ export interface AiExpertProfile {
   name: string
   enabled: boolean
   system_prompt: string
+  skill_ids: string[]
   /** 建议模型（provider:model）；空表示跟随所选 Agent / 模型源 */
   suggested_model: string
   /** 建议思考强度；'default' 表示不指定 */
@@ -313,7 +305,7 @@ export interface AiExpertProfile {
 
 export type AiExpertReasoningEffort = 'default' | 'low' | 'medium' | 'high'
 
-export type AiAgentBackend = 'builtin' | 'dsh' | 'external' | 'mastra'
+export type AiAgentBackend = 'external' | 'mastra'
 
 export type AiExternalKind = 'claude-code' | 'codex' | 'opencode'
 
@@ -336,8 +328,13 @@ export function externalKindLabel(kind: AiExternalKind): string {
   return AI_EXTERNAL_KINDS.find(item => item.kind === kind)?.label ?? '本地 CLI Agent'
 }
 
+/**
+ * 与 Go 侧 config.NormalizeAgentBackend 同一规则：只放行 external，其余一律 mastra。
+ * Mastra 是唯一的内建执行路径，内建模型循环不再是一档可选后端，所以旧配置里的
+ * builtin / dsh 在这里改写，而不是报错。
+ */
 export function normalizeAgentBackend(value: string): AiAgentBackend {
-  return value === 'dsh' || value === 'external' || value === 'mastra' ? value : 'builtin'
+  return value === 'external' ? 'external' : 'mastra'
 }
 
 export function normalizeExternalKind(value: string): AiExternalKind {
@@ -399,7 +396,7 @@ export type AiCapabilityKey = 'vision_models' | 'tool_models' | 'structured_outp
 
 export const emptyAiConfig: AiConfig = {
   default_model: '', default_image_model: '', default_agent_id: '', default_expert_id: '',
-  dsh_workspace_root: '', dsh_profile_bundles: [], providers: {}, agents: [], experts: [], prompts: {},
+  providers: {}, agents: [], experts: [], prompts: {},
   search: emptyAiSearchConfig(),
 }
 
@@ -420,7 +417,7 @@ export function normalizeAiSearch(value: unknown): AiSearchConfig {
 
 export function createEmptyAgent(id = 'agent1'): AiAgentProfile {
   return {
-    id, name: '新 Agent', enabled: true, backend: 'builtin', primary_model: '', text_model: '', image_model: '',
+    id, name: '新 Agent', enabled: true, backend: 'mastra', primary_model: '', text_model: '', image_model: '',
     vision_model: '', vision_output_mode: 'vision', system_prompt: '', max_steps: 8, temperature: 0.3,
     external_kind: 'claude-code', external_executable: '', external_executable_args: [], external_model: '',
     external_permission_mode: 'workspace-write',
@@ -452,11 +449,6 @@ export function toModelId(providerId: string, model: string): string {
 
 export function normalizeModelNames(models: string[]): string[] {
   return [...new Set(models.map(model => model.trim()).filter(Boolean))]
-}
-
-/** DSH bundle 名沿用模型名同一套规则：去空白、去空项、按出现顺序去重（与 Go 侧一致） */
-export function normalizeDSHProfileBundles(bundles: string[]): string[] {
-  return normalizeModelNames(bundles)
 }
 
 /**
@@ -520,6 +512,7 @@ function normalizeExperts(value: unknown): AiExpertProfile[] {
       name: getString(expert.name).trim() || id,
       enabled: expert.enabled !== false,
       system_prompt: getString(expert.system_prompt),
+      skill_ids: normalizeExpertSkillIds(expert.skill_ids),
       suggested_model: getString(expert.suggested_model),
       suggested_reasoning_effort: normalizeExpertReasoningEffort(getString(expert.suggested_reasoning_effort)),
       tagline: getString(expert.tagline).trim(),
@@ -539,6 +532,7 @@ export function createEmptyExpert(id = 'expert1'): AiExpertProfile {
     name: '',
     enabled: true,
     system_prompt: '',
+    skill_ids: [],
     suggested_model: '',
     suggested_reasoning_effort: 'default',
     tagline: '',
@@ -590,8 +584,6 @@ export function normalizeAiConfig(value: unknown): AiConfig {
     default_model: getString(config.default_model) || getString(config.model),
     default_image_model: getString(config.default_image_model),
     default_agent_id: getString(config.default_agent_id),
-    dsh_workspace_root: getString(config.dsh_workspace_root).trim(),
-    dsh_profile_bundles: normalizeDSHProfileBundles(getStringList(config.dsh_profile_bundles)),
     providers: Object.fromEntries(Object.entries(rawProviders).map(([id, value]) => {
       const provider = isRecord(value) ? value : {}
       const models = getStringList(provider.models)
@@ -650,7 +642,6 @@ export function buildAiConfigPayload(aiConfig: AiConfig): AiConfig {
   )))
   return {
     ...aiConfig,
-    dsh_profile_bundles: normalizeDSHProfileBundles(aiConfig.dsh_profile_bundles),
     default_model: chatModelIds.has(aiConfig.default_model) ? aiConfig.default_model : '',
     default_image_model: imageModelIds.has(aiConfig.default_image_model) ? aiConfig.default_image_model : '',
     default_agent_id: aiConfig.agents.some(agent => agent.id === aiConfig.default_agent_id)
@@ -664,7 +655,7 @@ export function buildAiConfigPayload(aiConfig: AiConfig): AiConfig {
       external_executable_args: agent.external_executable_args.map(arg => arg.trim()).filter(Boolean),
       external_model: agent.external_model.trim(),
       external_permission_mode: normalizeExternalPermissionMode(agent.external_kind, agent.external_permission_mode),
-      primary_model: agent.backend !== 'builtin' || chatModelIds.has(agent.primary_model) ? agent.primary_model : '',
+      primary_model: agent.backend === 'external' || chatModelIds.has(agent.primary_model) ? agent.primary_model : '',
       text_model: chatModelIds.has(agent.text_model) ? agent.text_model : '',
       image_model: imageModelIds.has(agent.image_model) ? agent.image_model : '',
       vision_model: chatModelIds.has(agent.vision_model) ? agent.vision_model : '',
@@ -678,13 +669,15 @@ export function buildAiConfigPayload(aiConfig: AiConfig): AiConfig {
       ...expert,
       name: expert.name.trim() || expert.id,
       system_prompt: expert.system_prompt.trim(),
+      skill_ids: normalizeExpertSkillIds(expert.skill_ids),
       suggested_model: expert.suggested_model.trim(),
       suggested_reasoning_effort: normalizeExpertReasoningEffort(expert.suggested_reasoning_effort),
       tagline: expert.tagline.trim(),
     })),
-    default_expert_id: aiConfig.experts.some(expert => expert.id === aiConfig.default_expert_id)
-      ? aiConfig.default_expert_id
-      : '',
+    // 不再有「默认专家」：专家只认输入区那一次显式选择，没选就是不使用。
+    // 早先专家广场装模板时会随手写这里，导致启动即挂上用户没挑过的人设；
+    // 字段留在配置结构里只为兼容旧数据，保存时一律清空，别让残留值再被读到。
+    default_expert_id: '',
     providers,
     prompts: normalizePrompts(aiConfig.prompts),
     // 搜索通道没有「失效引用」问题，只需再夹一次条数：输入框里敲进来的可能是 '0' 或 '99'。

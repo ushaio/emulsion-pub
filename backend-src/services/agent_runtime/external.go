@@ -137,8 +137,8 @@ func (r *externalRuntime) Prompt(ctx context.Context, sessionID, text string) (<
 	cmd.Dir, cmd.Env = r.options.WorkspaceRoot, agentEnvironment(r.options.WorkspaceRoot)
 	cmd.Stdin = strings.NewReader(text)
 	cmd.WaitDelay = 2 * time.Second
-	// 复用 DSH 那条进程树终止逻辑：Windows 上 CLI 会派生子进程，只杀父进程会留下孤儿。
-	configureDSHProcess(cmd)
+	// 共用那条进程树终止逻辑：Windows 上 CLI 会派生子进程，只杀父进程会留下孤儿。
+	configureChildProcess(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
@@ -451,9 +451,8 @@ func codexSandboxArgs(mode string) []string {
 	}
 }
 
-// readExternalEvents 逐行读取 CLI 的 stdout。与 DSH 不同，这里对无法解析的
-// 行一律降级成诊断文本：三家 CLI 都会往 stdout 混非 JSON 横幅，任何一行都不
-// 值得让整轮失败。
+// readExternalEvents 逐行读取 CLI 的 stdout。对无法解析的行一律降级成诊断文本：
+// 三家 CLI 都会往 stdout 混非 JSON 横幅，任何一行都不值得让整轮失败。
 func readExternalEvents(reader io.Reader, adapter externalAdapter, emit func(Event) bool) (bool, error) {
 	scanner := bufio.NewScanner(reader)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
@@ -502,9 +501,9 @@ func readExternalEvents(reader io.Reader, adapter externalAdapter, emit func(Eve
 	return finalSeen, nil
 }
 
-// agentEnvironment 复制当前环境并剔除 Desktop 自己注入的变量。外部 CLI Agent
-// 自己的凭据（ANTHROPIC_*/OPENAI_* 等）必须原样透传——用户就是靠它们登录的，
-// 覆盖掉等于把 CLI 弄坏。
+// agentEnvironment 复制当前环境并剔除 Desktop 自己注入 / 会污染子进程的变量。
+// 外部 CLI Agent 自己的凭据（ANTHROPIC_*/OPENAI_* 等）必须原样透传——用户就是
+// 靠它们登录的，覆盖掉等于把 CLI 弄坏。
 //
 // PWD/OLDPWD 是 POSIX shell 的残留，必须剔除后按真实工作目录重写：这三家 CLI
 // 都是 Node 程序，解析相对路径时可能优先读 PWD 而不是 process.cwd()，一个过期
@@ -515,7 +514,7 @@ func agentEnvironment(workspaceRoot string) []string {
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch strings.ToUpper(key) {
-		case "DSH_HOME", "DSH_PERMISSION_MODE", "MO_GALLERY_DSH_KEY", "NODE_OPTIONS", "NODE_PATH", "PWD", "OLDPWD":
+		case "NODE_OPTIONS", "NODE_PATH", "PWD", "OLDPWD":
 			continue
 		}
 		env = append(env, entry)

@@ -3,7 +3,7 @@ import { Image as ImageIcon, Loader2, Settings2, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { LocalLibrarySaveDialog } from '@/components/ai/image/LibrarySaveDialog'
 import { Button } from '@/components/ui/button'
-import { useLightboxScope } from '@/components/ui/browse-area'
+import { useLightboxBoundedScope } from '@/components/ui/browse-area'
 import { lightboxBoundedZClass } from '@/lib/ui/overlay-layers'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
@@ -76,7 +76,8 @@ interface Props {
  */
 export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props) {
   // 与大图浏览、裁剪编辑器同一个占位范围（设置 → 资源库 → 个性化）。
-  const bounded = useLightboxScope()
+  const frameRef = useRef<HTMLDivElement>(null)
+  const bounded = useLightboxBoundedScope(frameRef)
   // 「前往设置」落到主窗口内的设置页，并切到模型配置标签：这里缺的就是图像模型
   const navigate = useNavigate()
   const setSettingsTab = useSettingsNav((state) => state.setTab)
@@ -242,6 +243,7 @@ export function LocalAssetRepaint({ asset, copy, t, onClose, onDerived }: Props)
 
   return (
     <div
+      ref={frameRef}
       className={`${bounded ? `absolute inset-0 ${lightboxBoundedZClass}` : 'fixed inset-x-0 bottom-0 top-9 z-[75]'} flex flex-col bg-background text-foreground`}
       role="dialog"
       aria-modal="true"

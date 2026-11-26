@@ -1,20 +1,20 @@
 // Package agent_runtime drives the editor's agent backends behind one interface.
 //
-// Three backends exist:
+// Backends:
 //
 //   - BackendBuiltin — the shipped orchestration in the shared @mo-gallery/ai-agent
 //     package, driven from the renderer. It is the default for legacy profiles.
-//   - BackendDSH — the DeepSeek Harness runtime. It is spawned as a child
-//     process on the bundled (verified) Node runtime and driven over the Agent
-//     headless NDJSON protocol on stdio. Unavailable runtimes fail explicitly.
 //   - BackendExternal — a CLI coding agent the user installed themselves
 //     (Claude Code, Codex, opencode). It is spawned from an absolute path
 //     persisted in the agent profile and driven over that CLI's own non-
 //     interactive JSON event stream. Detection only suggests candidates; the
 //     runtime never resolves a command through PATH.
+//   - Mastra — a long-lived local Node service (see mastra.go). It is not a
+//     Backend constant because it never spawns per turn; the service holds one
+//     Runtime implementation that talks HTTP + SSE to the sidecar.
 //
 // Everything in this package is transport-shaped: the desktop UI consumes
-// Event values and never sees DSH's wire protocol itself.
+// Event values and never sees a backend's wire protocol itself.
 package agent_runtime
 
 import "context"
@@ -25,15 +25,12 @@ type Backend string
 const (
 	// BackendBuiltin is the shipped orchestration in @mo-gallery/ai-agent.
 	BackendBuiltin Backend = "builtin"
-	// BackendDSH is the DeepSeek Harness runtime driven over ACP.
-	BackendDSH Backend = "dsh"
 	// BackendExternal is a locally installed CLI coding agent.
 	BackendExternal Backend = "external"
 )
 
-// Permission modes accepted by the DSH and external runtimes. They map
-// one-to-one onto the agent's own presets and are passed through
-// DSH_PERMISSION_MODE or the backend's native flags.
+// Permission modes accepted by the external runtimes. They map one-to-one onto
+// the agent's own presets and are passed through the backend's native flags.
 const (
 	PermissionReadOnly         = "read-only"
 	PermissionWorkspaceWrite   = "workspace-write"
@@ -69,17 +66,17 @@ type Usage struct {
 	CacheReadTokens int64 `json:"cacheReadTokens,omitempty"`
 }
 
-// PermissionOption is one choice offered for a permission request. The DSH
-// runtime currently offers only once-scoped options ("allow-once" /
-// "reject-once"), so "remember this decision" has to be implemented by the
-// desktop side rather than delegated to the runtime.
+// PermissionOption is one choice offered for a permission request. Backends
+// offer only once-scoped options ("allow-once" / "reject-once"), so "remember
+// this decision" has to be implemented by the desktop side rather than
+// delegated to the runtime.
 type PermissionOption struct {
 	ID   string `json:"id"`
 	Kind string `json:"kind"`
 	Name string `json:"name"`
 }
 
-// PermissionRequest mirrors an ACP session/request_permission request.
+// PermissionRequest 是一次权限请求，形状沿用 ACP 的 session/request_permission。
 //
 // The agent only asks after the sandbox already refused an operation, so the UI
 // must render this as a follow-up to the preceding failed tool call rather than
@@ -90,8 +87,7 @@ type PermissionRequest struct {
 	// ToolCallID links the request to the tool call that was refused.
 	ToolCallID string `json:"toolCallId,omitempty"`
 	Title      string `json:"title,omitempty"`
-	// Justification carries the model's own reason. DSH puts it in the tool
-	// call's raw input rather than in the request title.
+	// Justification carries the model's own reason, when the backend supplies it.
 	Justification string             `json:"justification,omitempty"`
 	Options       []PermissionOption `json:"options"`
 }
@@ -103,9 +99,9 @@ type Event struct {
 	// Text carries message and thought chunks.
 	Text string `json:"text"`
 
-	// Tool call fields. ToolInput and ToolOutput are the raw ACP payloads and
-	// may contain full file contents; callers apply their own redaction before
-	// persisting or displaying them.
+	// Tool call fields. ToolInput and ToolOutput are the backend's raw payloads
+	// and may contain full file contents; callers apply their own redaction
+	// before persisting or displaying them.
 	ToolCallID string `json:"toolCallId,omitempty"`
 	ToolTitle  string `json:"toolTitle,omitempty"`
 	ToolKind   string `json:"toolKind,omitempty"`
@@ -125,24 +121,24 @@ type Event struct {
 	Error      string `json:"error,omitempty"`
 }
 
-// SessionOptions configures one DSH session.
+// SessionOptions configures one turn against a runtime.
 type SessionOptions struct {
-	// WorkspaceRoot is the child process working directory. DSH derives its
-	// file sandbox boundary from it (sandbox-policy workspaceRoot = cwd), so
-	// everything outside it needs an explicit permission grant.
+	// WorkspaceRoot is the child process working directory. The CLI derives its
+	// file sandbox boundary from it, so everything outside it needs an explicit
+	// permission grant.
 	WorkspaceRoot string
 	// PermissionMode is one of the Permission* constants.
 	PermissionMode string
-	// ProviderID and Model select the DSH LLM route. They are injected through
-	// a generated --patch overlay, so the runtime never reads the desktop's
-	// own provider configuration format.
+	// ProviderID and Model select the LLM route for backends that take one from
+	// the desktop. CLIs that own their own credentials ignore them.
 	ProviderID string
 	Model      string
 }
 
 // Runtime is one agent base.
 type Runtime interface {
-	// Start prepares the backend (spawning the child process for DSH).
+	// Start prepares the backend (spawning a child process where the backend
+	// needs one).
 	Start(ctx context.Context) error
 	// NewSession opens a session and returns its identifier.
 	NewSession(ctx context.Context, opts SessionOptions) (string, error)

@@ -98,8 +98,8 @@ export function LocalLibrarySaveDialog({ imageUrl, t, onClose, onSaved, onSave, 
         <Button type="button" variant="ghost" size="icon-sm" aria-label={t('admin.cancel')} onClick={onClose} disabled={saving} className="absolute right-3 top-3">
           <X />
         </Button>
-        <DialogTitle className="pr-8 text-sm font-semibold">{t('admin.ai_save_to_library')}</DialogTitle>
-        <DialogDescription className="mt-1 text-xs text-muted-foreground">{t('admin.ai_save_to_library_hint')}</DialogDescription>
+        <DialogTitle className="pr-8">{t('admin.ai_save_to_library')}</DialogTitle>
+        <DialogDescription className="mt-1 text-muted-foreground">{t('admin.ai_save_to_library_hint')}</DialogDescription>
         {loading ? (
           <div className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="animate-spin" />{t('admin.loading')}

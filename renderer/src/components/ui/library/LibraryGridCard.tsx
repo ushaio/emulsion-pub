@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import { Check, Heart } from 'lucide-react'
 
 import { LIBRARY_TILE_VARIABLE } from './zoom'
-import type { LibraryPhotoViewMode } from '@/lib/library/view-modes'
+import type { LibraryPhotoViewMode, LibraryTileCorner } from '@/lib/library/view-modes'
 
 /**
  * 资源库浏览视图的网格瓦片：muted 底、8px 圆角的全出血图片瓦片，悬停不抬高也不投影
@@ -32,9 +32,13 @@ export function libraryTileStyle(): CSSProperties {
  * （预览里多出过一层投影与悬停抬升，而网格早已因为滚动性能把它们去掉了）。
  * 外壳的尺寸与排布仍由调用方用 `extra` 与 style 决定：方形 / 按比例 / 瀑布流各不相同，
  * 这里只管底色来源、圆角、裁切和 `group`（悬停浮层的淡入依赖它）。
+ *
+ * `corners` 来自偏好 `libraryTileCorners`（设置 › 资源库 › 个性化 的「瓦片形状」）：
+ * 圆角 / 直角只换这一条 utility，卡内图层靠 `rounded-[inherit]` 自动跟随，
+ * 调用方不必自己算内层圆角。
  */
-export function libraryCardShellClassName(extra?: string) {
-  const base = 'group relative min-w-0 overflow-hidden rounded-lg text-left focus:outline-none'
+export function libraryCardShellClassName(extra?: string, corners: LibraryTileCorner = 'rounded') {
+  const base = `group relative min-w-0 overflow-hidden ${corners === 'square' ? 'rounded-none' : 'rounded-lg'} text-left focus:outline-none`
   return extra ? `${base} ${extra}` : base
 }
 

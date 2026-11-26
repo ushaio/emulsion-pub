@@ -256,13 +256,13 @@ export function MaskEditorDialog({
       <DialogContent
         showCloseButton={false}
         aria-labelledby="mask-editor-title"
-        className="z-[130] flex max-h-[88vh] w-full sm:max-w-3xl flex-col gap-0 rounded-xl border bg-card p-5"
-        style={{ borderColor: 'var(--border)' }}
+        className="z-[130] flex max-h-[88vh] w-full sm:max-w-3xl flex-col gap-0 p-5"
+
       >
         <div className="flex items-start justify-between gap-4">
           <div>
-            <DialogTitle id="mask-editor-title" className="text-sm font-semibold">涂抹要重绘的区域</DialogTitle>
-            <DialogDescription className="mt-1 text-[11px] text-muted-foreground">
+            <DialogTitle id="mask-editor-title">涂抹要重绘的区域</DialogTitle>
+            <DialogDescription className="mt-1 text-muted-foreground">
               高亮的地方由 AI 重新生成，没涂到的地方保持原样。蒙版会按参考图的原始尺寸导出，
               与参考图逐像素对齐。
             </DialogDescription>

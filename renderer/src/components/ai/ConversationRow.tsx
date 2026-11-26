@@ -1,4 +1,5 @@
-import { Check, Loader2, Pencil, Trash2 } from 'lucide-react'
+import { Check, Ellipsis, Loader2, Pencil, Sparkles, Trash2 } from 'lucide-react'
+import { useRef } from 'react'
 import { motion } from 'motion/react'
 
 import type { EditorAiConversationDto } from '@/lib/api/types'
@@ -6,18 +7,20 @@ import { formatConversationDate } from '@/lib/ai-assistant/chat/utils'
 import { useRiseIn } from '@/lib/ui/motion-presets'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { useLanguage } from '@/contexts/LanguageContext'
 import './ai-workspace.css'
 
 /**
  * 左栏里的一行对话。
  *
  * 左栏有两种排法 —— 悬浮球/设计助手的平铺列表，和 AI 对话页的同一条扁平列表 ——
- * 行本身的行为只有这一份：改名、删除、右键菜单、键盘可达全在这里，排法只决定它被放进哪个容器。
+ * 行本身的行为只有这一份：生成标题、改名、删除、键盘可达全在这里，排法只决定它被放进哪个容器。
  *
- * 删除是「两次点击」而不是弹窗：第一次点把图标换成确认态（`deleteArmed`，行描边同时转成
+ * 菜单删除需要两次点击：第一次变成确认态（`deleteArmed`，行描边同时转成
  * destructive），再点一次才真删；期间点别处 / 切换会话 / 超时都会自动撤回，不需要额外交互。
  *
- * 回复中的禁用是「按会话」的：`replying` 只锁这条会话名下的操作（改名 / 删除 / 右键菜单），
+ * 回复中的禁用是「按会话」的：`replying` 只锁这条会话名下的操作（生成标题 / 改名 / 删除），
  * 切换、新建、加载更多、以及别的会话的操作都不受影响。
  */
 export interface ConversationRowProps {
@@ -34,6 +37,8 @@ export interface ConversationRowProps {
   titleDraft: string
   /** 生成标题中、或别的行正在删除时，改名按钮要按不动。 */
   renameDisabled: boolean
+  generatingTitle: boolean
+  generateTitleDisabled: boolean
   deleteDisabled: boolean
   t: (key: string) => string
   onSwitch: () => void
@@ -42,7 +47,7 @@ export interface ConversationRowProps {
   onTitleDraftChange: (value: string) => void
   onCancelRename: () => void
   onDeleteClick: () => void
-  onMenu: (menu: { id: string; x: number; y: number }) => void
+  onGenerateTitle: () => void
 }
 
 export function ConversationRow({
@@ -55,6 +60,8 @@ export function ConversationRow({
   renaming,
   titleDraft,
   renameDisabled,
+  generatingTitle,
+  generateTitleDisabled,
   deleteDisabled,
   t,
   onSwitch,
@@ -63,8 +70,10 @@ export function ConversationRow({
   onTitleDraftChange,
   onCancelRename,
   onDeleteClick,
-  onMenu,
+  onGenerateTitle,
 }: ConversationRowProps) {
+  const { locale } = useLanguage()
+  const renameAfterClose = useRef(false)
   // 会话行首次出现时淡入 + 上移 4px（原 CSS 的 ai-workspace-enter，220ms）。
   const rise = useRiseIn(0.22)
   const deleteLabel = deleteArmed ? t('admin.ai_delete_confirm_again') : t('common.delete')
@@ -84,16 +93,6 @@ export function ConversationRow({
         }
       }}
       onClick={() => { if (!busy) onSwitch() }}
-      onContextMenu={event => {
-        event.preventDefault()
-        // 菜单里只有改名 / 生成标题 —— 都是这条会话自己的操作，回复中不给用。
-        if (busy || replying) return
-        onMenu({
-          id: conversation.id,
-          x: Math.max(8, Math.min(event.clientX, window.innerWidth - 168)),
-          y: Math.max(8, Math.min(event.clientY, window.innerHeight - 82)),
-        })
-      }}
       className="ai-conversation-item"
       {...rise}
     >
@@ -124,56 +123,44 @@ export function ConversationRow({
           />
         ) : (
           <>
-            <div className="ai-conversation-item__title">
+            <div className="ai-conversation-item__title" title={`${conversation.title || t('admin.ai_new_chat')}\n${formatConversationDate(conversation.updatedAt)}`}>
               {conversation.title || t('admin.ai_new_chat')}
-            </div>
-            <div className="ai-conversation-item__date">
-              {formatConversationDate(conversation.updatedAt)}
             </div>
           </>
         )}
       </div>
 
       <div className="ai-conversation-actions">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={renameDisabled}
-          onKeyDown={event => event.stopPropagation()}
-          onClick={event => {
-            event.stopPropagation()
-            onStartRename()
-          }}
-          className="ai-conversation-icon-button"
-          aria-label={t('admin.ai_rename_conversation')}
-          title={t('admin.ai_rename_conversation')}
-        >
-          <Pencil aria-hidden="true" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          disabled={deleteDisabled}
-          data-danger={deleteArmed}
-          onKeyDown={event => event.stopPropagation()}
-          onClick={event => {
-            event.stopPropagation()
-            onDeleteClick()
-          }}
-          className="ai-conversation-icon-button"
-          aria-label={deleteLabel}
-          title={deleteLabel}
-        >
-          {deleting ? (
-            <Loader2 className="animate-spin" aria-hidden="true" />
-          ) : deleteArmed ? (
-            <Check aria-hidden="true" />
-          ) : (
-            <Trash2 aria-hidden="true" />
-          )}
-        </Button>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-sm" disabled={busy || replying || deleting}
+              onKeyDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
+              className="ai-conversation-icon-button" aria-label={locale === 'zh' ? '会话操作' : 'Conversation actions'}>
+              {deleting || generatingTitle ? <Loader2 className="animate-spin" /> : <Ellipsis />}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" side="right" className="min-w-40" onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}
+            onCloseAutoFocus={event => {
+              if (!renameAfterClose.current) return
+              event.preventDefault()
+              renameAfterClose.current = false
+              onStartRename()
+            }}>
+            <DropdownMenuItem disabled={generateTitleDisabled} onSelect={onGenerateTitle}>
+              {generatingTitle ? <Loader2 className="animate-spin" /> : <Sparkles />}{t('admin.ai_generate_title')}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={renameDisabled} onSelect={() => { renameAfterClose.current = true }}>
+              <Pencil />{t('admin.ai_rename_conversation')}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" disabled={deleteDisabled} onSelect={event => {
+              event.preventDefault()
+              onDeleteClick()
+            }}>
+              {deleting ? <Loader2 className="animate-spin" /> : deleteArmed ? <Check /> : <Trash2 />}{deleteLabel}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </motion.div>
   )

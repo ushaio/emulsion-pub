@@ -36,33 +36,38 @@ export const PlatformWebPane = React.memo(function PlatformWebPane({ instanceKey
   const createdRef = useRef<WebviewElement | null>(null)
   const isChildPage = instanceKey.includes('/page-')
 
-  // 只创建一次：命令式 append <webview>，之后父组件怎么重渲染都不碰它，避免重载。
+  // Activity 隐藏只解绑监听；网页随缓存容器保留，容器真正卸载时才由 DOM 移除。
   useEffect(() => {
     const container = containerRef.current
-    if (!container || createdRef.current || !url) return
-    const el = document.createElement('webview') as WebviewElement
-    // 属性必须在插入 DOM 前设好；partition 尤其要在 src 之前，否则首帧会落到默认会话。
-    el.setAttribute('partition', webviewPartition(instanceKey))
-    // 同一账号分区里的所有内嵌页共用一条浏览器 UA（理由见 embedded-user-agent.ts）。
-    el.setAttribute('useragent', embeddedUserAgent())
-    el.setAttribute('src', url)
-    el.setAttribute('allowpopups', 'true')
-    el.setAttribute('style', 'display:flex;width:100%;height:100%;border:0')
-    container.appendChild(el)
-    createdRef.current = el
+    if (!container || !url) return
+    let el = createdRef.current
+    if (!el) {
+      el = document.createElement('webview') as WebviewElement
+      // 属性必须在插入 DOM 前设好；partition 尤其要在 src 之前，否则首帧会落到默认会话。
+      el.setAttribute('partition', webviewPartition(instanceKey))
+      // 同一账号分区里的所有内嵌页共用一条浏览器 UA（理由见 embedded-user-agent.ts）。
+      el.setAttribute('useragent', embeddedUserAgent())
+      el.setAttribute('src', url)
+      el.setAttribute('allowpopups', 'true')
+      el.setAttribute('style', 'display:flex;width:100%;height:100%;border:0')
+      container.appendChild(el)
+      createdRef.current = el
+      // 子页签由 Go 登记；重复 Attach 会把已有页签的 URL 和标题覆盖成平台首页。
+      if (!isChildPage) {
+        void AttachPlatformWebView(instanceKey, 0, 0, 0, 0, 1).catch(() => undefined)
+      }
+    }
     registerWebview(instanceKey, el)
     // dom-ready 后登记 webContents.id → 账号根键，主进程据此把 window.open 的新标签归到账号下。
-    el.addEventListener(
-      'dom-ready',
-      () => {
-        try {
-          const id = el.getWebContentsId ? el.getWebContentsId() : undefined
-          const bridge = (window as unknown as { __EMULSION__?: { pane?: { registerGuest?: (id: number, key: string) => void } } }).__EMULSION__
-          if (id != null && bridge?.pane?.registerGuest) bridge.pane.registerGuest(id, instanceKey.split('/')[0])
-        } catch {}
-      },
-      { once: true },
-    )
+    const registerGuest = () => {
+      try {
+        const id = el.getWebContentsId ? el.getWebContentsId() : undefined
+        const bridge = window.__EMULSION__
+        if (id != null && bridge?.pane) bridge.pane.registerGuest(id, instanceKey)
+      } catch {}
+    }
+    el.addEventListener('dom-ready', registerGuest)
+    registerGuest()
     // 网页标题变化 → 回写页签列表（本地即时 + 防抖同步到 Go，供轮询与下次启动恢复）。
     let titleTimer = 0
     const onTitle = (event: Event) => {
@@ -78,26 +83,11 @@ export const PlatformWebPane = React.memo(function PlatformWebPane({ instanceKey
     return () => {
       registerWebview(instanceKey, null)
       if (titleTimer) window.clearTimeout(titleTimer)
+      el.removeEventListener('dom-ready', registerGuest)
       el.removeEventListener('page-title-updated', onTitle)
-      try {
-        el.remove()
-      } catch {}
-      createdRef.current = null
-    }
-  }, [instanceKey, url])
-
-  // 记账：让 Go 侧维护「已打开网页」列表与登录检测；原生表面由 main.cjs no-op 掉。
-  // 子页签（平台#账号/page-*）由 Go 的 RegisterPlatformChildPage 登记，不能再 Attach，
-  // 否则 electronPaneAttach 会把它的 URL 覆盖成平台首页。
-  useEffect(() => {
-    if (!instanceKey) return
-    if (!isChildPage) {
-      void AttachPlatformWebView(instanceKey, 0, 0, 0, 0, 1).catch(() => undefined)
-    }
-    return () => {
       if (!isChildPage) void DetachPlatformWebView(instanceKey).catch(() => undefined)
     }
-  }, [instanceKey, isChildPage])
+  }, [instanceKey, url, isChildPage])
 
   return <div ref={containerRef} className="absolute inset-0" style={{ display: active ? 'block' : 'none' }} />
 })

@@ -29,7 +29,7 @@
 .ai-conversation-sidebar {
   width: 248px;
   min-width: 248px;
-  background: var(--card);
+  background: color-mix(in srgb, var(--muted) 40%, var(--background));
   border-color: var(--border);
   color: var(--foreground);
 }
@@ -51,18 +51,18 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  border: 1px solid var(--primary);
-  border-radius: 6px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 140ms ease-out, color 140ms ease-out, transform 100ms ease-out;
 }
 
 .ai-sidebar-new:hover {
-  background: color-mix(in srgb, var(--primary) 88%, var(--background));
+  background: var(--accent);
 }
 
 .ai-conversation-list {
@@ -86,7 +86,7 @@
 .ai-conversation-item {
   position: relative;
   display: flex;
-  min-height: 48px;
+  min-height: 40px;
   align-items: center;
   gap: 6px;
   margin-bottom: 2px;
@@ -114,8 +114,8 @@
 }
 
 .ai-conversation-item[data-active='true'] {
-  border-color: color-mix(in srgb, var(--accent-foreground) 18%, var(--border));
-  background: var(--accent);
+  border-color: color-mix(in srgb, var(--foreground) 12%, var(--border));
+  background: color-mix(in srgb, var(--foreground) 8%, var(--background));
 }
 
 .ai-conversation-item[data-active='true']::before {
@@ -134,9 +134,9 @@
 .ai-conversation-item__title {
   overflow: hidden;
   color: var(--foreground);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 17px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -144,14 +144,6 @@
 .ai-conversation-item[data-active='true'] .ai-conversation-item__title {
   color: var(--accent-foreground);
   font-weight: 600;
-}
-
-.ai-conversation-item__date {
-  margin-top: 2px;
-  color: var(--muted-foreground);
-  font-size: 10px;
-  line-height: 14px;
-  font-variant-numeric: tabular-nums;
 }
 
 .ai-conversation-rename {
@@ -176,6 +168,8 @@
   transition: opacity 120ms ease-out;
 }
 
+.ai-conversation-item[data-active='true'] .ai-conversation-actions,
+.ai-conversation-actions:has([data-state='open']),
 .ai-conversation-item:hover .ai-conversation-actions,
 .ai-conversation-item:focus-visible .ai-conversation-actions,
 .ai-conversation-item:focus-within .ai-conversation-actions,
@@ -239,31 +233,128 @@
   color: var(--accent-foreground);
 }
 
-.ai-sidebar-footer {
+.ai-conversation-search {
   display: flex;
-  min-height: 40px;
-  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 12px 0;
+  padding: 0 8px;
+  min-height: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+}
+
+.ai-conversation-search:focus-within {
+  border-color: var(--ring);
+  background: var(--background);
+}
+
+.ai-conversation-search input {
+  min-width: 0;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+}
+
+.ai-conversation-search input::-webkit-search-cancel-button { display: none; }
+.ai-conversation-search > svg { flex-shrink: 0; }
+.ai-conversation-group + .ai-conversation-group { margin-top: 16px; }
+.ai-conversation-group__label {
+  margin: 0;
+  padding: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+}
+.ai-conversation-search-empty,
+.ai-conversation-search-note {
+  margin: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.ai-chat-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ai-chat-body[data-welcome='true'] {
+  padding-block: clamp(32px, 8vh, 88px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ai-chat-body[data-welcome='true'] .ai-chat-timeline {
+  flex: 0 0 auto;
+  margin-top: auto;
+}
+
+.ai-chat-body[data-welcome='true'] .ai-workspace-messages {
+  height: auto;
+  overflow: visible;
+  scrollbar-gutter: auto;
+}
+
+.ai-conversation-welcome {
+  width: min(100% - 48px, 48rem);
+  margin: 0 auto 20px;
+  padding-inline: 4px;
+  user-select: none;
+}
+
+.ai-conversation-welcome__eyebrow {
+  display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 14px;
-  border-top: 1px solid var(--border);
+  margin-bottom: 12px;
   color: var(--muted-foreground);
-  font-size: 10px;
+  font-size: 13px;
 }
 
-.ai-sidebar-footer__status {
-  width: 6px;
-  height: 6px;
-  flex: 0 0 6px;
-  border-radius: 50%;
-  background: var(--accent-foreground);
+.ai-conversation-welcome h2 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(26px, 3vw, 32px);
+  font-weight: 400;
+  line-height: 1.35;
 }
 
-.ai-sidebar-footer__model {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.ai-conversation-starters {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  width: min(100% - 48px, 48rem);
+  margin: 8px auto auto;
+  padding-inline: 4px;
 }
+
+.ai-conversation-starter {
+  display: inline-flex;
+  min-width: 0;
+  height: auto;
+  min-height: 34px;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: normal;
+}
+
+.ai-conversation-starter:hover { color: var(--foreground); }
+.ai-conversation-starter > svg { flex-shrink: 0; }
+.ai-conversation-starter > svg:last-child { width: 12px; }
 
 /* 空状态的尺寸容器 = 它自己那一格（不放在 .ai-workspace-messages 上：layout containment
    会把滚动区变成 fixed/absolute 后代的包含块，消息里的浮层会跟着错位）。
@@ -820,12 +911,19 @@
 
 .ai-message__user-surface {
   border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
-  border-radius: 10px 10px 3px 10px;
+  border-radius: 12px 12px 4px 12px;
   background: color-mix(in srgb, var(--accent) 34%, var(--background));
-  padding: 9px 14px;
+  padding: 10px 14px;
   color: var(--foreground);
   font-size: var(--text-ui-sm);
   line-height: 1.7;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+/* 编辑中：对话框的焦点落在气泡本身（正文换成输入框），整张纸条描一圈淡边，
+   不再另起一个白底小盒子叠在气泡里。 */
+.ai-message__user-surface:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 24%, var(--border));
 }
 
 /* 技能标签：与输入框里那枚同形（星标 + 名字的行内胶囊），跟着用户自己的话一起显示。
@@ -885,10 +983,13 @@
   line-height: 1.6;
 }
 
-/* 耗时/缓存与四个操作合成一行：信息在左、动作在右，不再各占一条横带。 */
+/* 耗时/缓存与四个操作合成一行，整行靠左：信息在前、动作紧随其后，不再各占一条横带，
+   也不再被推到右边缘（长消息右侧是留白，推过去反而离正文远）。 */
 .ai-message__meta {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
   gap: 10px;
   min-height: 26px;
   margin-top: 8px;
@@ -898,13 +999,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 操作条只在悬停/聚焦这条消息时浮现（DeepSeek 的做法）：每轮都常驻四个按钮会把
+   本来干净的元信息行搅成工具栏。键盘用户靠 focus-within 拿到同一份操作；触屏没有
+   hover，用 @media (hover: none) 兜底常显。 */
 .ai-message__actions {
   display: flex;
   align-items: center;
   gap: 2px;
-  margin-left: auto;
-  opacity: .55;
-  transition: opacity 120ms ease-out;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
 }
 
 .ai-message:hover .ai-message__actions,
@@ -912,9 +1015,74 @@
   opacity: 1;
 }
 
+@media (hover: none) {
+  .ai-message__actions {
+    opacity: .75;
+  }
+}
+
 .ai-message-action {
   width: 26px;
   height: 26px;
+}
+
+/* 用户那条没有操作条：编辑入口就是气泡本身（双击正文进编辑），
+   悬停时给正文一点淡淡的描边，告诉人这里可以点两下改。 */
+.ai-message__user-text--editable:hover {
+  box-shadow: 0 0 0 1px var(--border);
+  border-radius: 6px;
+}
+
+/* 「编辑并重发」的原地编辑器：正文直接替换成输入框，跟气泡共用底色与行高 ——
+   看起来是「在同一张纸条上改写」，而不是又弹出一层对话框。 */
+.ai-message__editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ai-message__editor-input {
+  width: 100%;
+  min-height: 2.8em;
+  max-height: 40vh;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  resize: none;
+  overflow-y: auto;
+  /* 现代 Chromium（Electron）：高度跟着内容长，max-height 到了才出滚动条；
+     老环境退回上面那个 min-height + rows。 */
+  field-sizing: content;
+}
+
+.ai-message__editor-input:focus,
+.ai-message__editor-input:focus-visible {
+  outline: none;
+}
+
+.ai-message__editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ai-message__editor-hint {
+  margin-right: auto;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: .01em;
+}
+
+/* 气泡里的按钮比默认 sm 再矮一档：它们跟在正文下面，不该长成一条工具栏。 */
+.ai-message__editor-button {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .ai-conversation-icon-button:disabled,
@@ -1003,39 +1171,176 @@
 .ai-library-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 14px 10px;
+  padding: 6px 2px 4px;
 }
 
 .ai-library-tile,
 .ai-library-card {
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--background) 88%, var(--card));
+  --note-paper: color-mix(in oklab, var(--card) 88%, var(--muted));
+  --note-edge: color-mix(in oklab, var(--border) 72%, var(--card));
+  --note-ink: color-mix(in oklab, var(--foreground) 88%, var(--card));
 }
 
 .ai-library-tile {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 6px 6px 7px;
+  border: 1px solid var(--note-edge);
+  border-radius: 3px;
+  background: linear-gradient(165deg in oklab, color-mix(in oklab, var(--note-paper) 96%, white), var(--note-paper) 65%, color-mix(in oklab, var(--note-paper) 97%, var(--foreground)));
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 18%),
+    0 1px 1px rgb(0 0 0 / 8%),
+    0 4px 8px -3px rgb(0 0 0 / 16%);
+}
+
+.ai-library-tile::before {
+  content: '';
+  position: absolute;
+  inset: auto 2px -3px;
+  height: 2px;
+  border: 1px solid var(--note-edge);
+  border-top: 0;
+  border-radius: 0 0 2px 2px;
+  background: var(--note-paper);
+  pointer-events: none;
+}
+
+.ai-library-tile__title {
+  overflow: hidden;
+  margin: 7px 2px 0;
+  color: var(--note-ink);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-library-notes {
   display: flex;
   flex-direction: column;
+  gap: 18px;
+  padding: 8px 2px 6px;
 }
 
 .ai-library-card {
+  --note-rule: color-mix(in oklab, var(--foreground) 6%, transparent);
+  position: relative;
+  isolation: isolate;
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 10px 4px;
+  gap: 8px;
+  padding: 20px 14px 9px;
+  border: 1px solid var(--note-edge);
+  border-radius: 3px 17px 4px 4px;
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='paper'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.72' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='linear' slope='.06'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3Cpath fill='white' filter='url(%23paper)' d='M0 0h160v160H0z'/%3E%3C/svg%3E"),
+    linear-gradient(165deg in oklab, color-mix(in oklab, var(--note-paper) 96%, white), var(--note-paper) 60%, color-mix(in oklab, var(--note-paper) 96%, var(--foreground)));
+  color: var(--note-ink);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 16%),
+    0 1px 2px rgb(0 0 0 / 7%),
+    0 5px 10px -5px rgb(0 0 0 / 15%);
+}
+
+.ai-library-card::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto 3px -4px;
+  height: 3px;
+  border: 1px solid var(--note-edge);
+  border-radius: 3px;
+  background: var(--note-paper);
+  box-shadow: 0 2px 3px rgb(0 0 0 / 4%);
+  pointer-events: none;
+}
+
+.ai-library-card::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 18px;
+  height: 18px;
+  border-bottom-left-radius: 3px;
+  background: linear-gradient(45deg in oklab, var(--note-paper), var(--note-edge) 49%, var(--card) 51%);
+  box-shadow: -1px 1px 1px rgb(0 0 0 / 8%);
+  pointer-events: none;
+}
+
+.ai-library-card__pin {
+  position: absolute;
+  top: -9px;
+  left: 15px;
+  display: grid;
+  width: 35px;
+  height: 19px;
+  place-items: center;
+  border: 1px solid color-mix(in oklab, var(--primary) 18%, var(--note-paper));
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--note-paper) 84%, var(--primary));
+  color: var(--note-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 18%), 0 1px 2px rgb(0 0 0 / 10%);
+  transform: rotate(-7deg);
+  pointer-events: none;
 }
 
 .ai-library-tile__image {
+  display: block;
   width: 100%;
   aspect-ratio: 1 / 1;
-  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border: 1px solid color-mix(in oklab, var(--foreground) 15%, transparent);
+  border-radius: 2px;
+  background: var(--muted);
+  object-fit: cover;
 }
 
 .ai-library-tile__image img {
+  display: block;
   width: 100%;
   height: 100%;
+  border-radius: inherit;
   object-fit: cover;
+}
+
+.ai-library-tile--staged {
+  border-color: color-mix(in oklab, var(--primary) 32%, var(--note-edge));
+}
+
+.ai-library-tile--staged::after {
+  content: '';
+  position: absolute;
+  top: -1px;
+  left: 12px;
+  width: 18px;
+  height: 3px;
+  border-radius: 0 0 2px 2px;
+  background: var(--primary);
+  pointer-events: none;
+}
+
+.ai-library-tile__pin {
+  z-index: 1;
+  top: -7px;
+  left: 10px;
+  width: 26px;
+  height: 17px;
+}
+
+.ai-library-tile__staged-thumb {
+  padding: 0;
+  cursor: pointer;
+}
+
+.ai-library-tile__staged-thumb:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .ai-library-item__actions {
@@ -1048,23 +1353,111 @@
 }
 
 .ai-library-tile .ai-library-item__actions {
-  border-top: 1px solid var(--border);
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: auto;
+  padding: 7px 0 0;
+}
+
+.ai-library-tile .ai-library-item__actions > button {
+  width: 26px;
+  height: 26px;
 }
 
 .ai-library-card__title {
-  color: var(--muted-foreground);
-  font-size: 11px;
-  line-height: 1.5;
+  display: block;
+  field-sizing: content;
+  width: 100%;
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px 0 0;
+  resize: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+  color: var(--foreground);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.ai-library-card__title:read-only:focus-visible {
+  text-decoration: underline dotted var(--muted-foreground);
+  text-underline-offset: 4px;
 }
 
 .ai-library-card__text {
   display: -webkit-box;
   overflow: hidden;
+  margin: 0;
+  background: repeating-linear-gradient(to bottom, transparent 0 21px, var(--note-rule) 21px 22px);
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 22px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 6;
+}
+
+.ai-library-card .ai-library-item__actions {
+  gap: 6px;
+  margin-top: 2px;
+  padding: 9px 0 0;
+  border-top: 1px dashed color-mix(in oklab, var(--foreground) 15%, transparent);
+}
+
+:is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button {
+  border: 1px solid var(--note-edge);
+  border-radius: 6px;
+  background: linear-gradient(in oklab, color-mix(in oklab, var(--note-paper) 94%, white), var(--note-paper));
+  color: var(--note-ink);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 14%), 0 1px 1px rgb(0 0 0 / 7%);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+:is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button > svg {
+  width: 13px;
+  height: 13px;
+}
+
+:is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button[aria-pressed='true'] {
+  border-color: color-mix(in oklab, var(--primary) 32%, var(--note-edge));
+  background: color-mix(in oklab, var(--primary) 10%, var(--note-paper));
+}
+
+@media (hover: hover) {
+  :is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--foreground) 6%, var(--note-paper));
+    transform: translateY(-1px);
+  }
+}
+
+:is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button:active:not(:disabled) {
+  box-shadow: inset 0 1px 3px rgb(0 0 0 / 15%);
+  transform: translateY(1px);
+}
+
+:is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button {
+    transition: none;
+  }
+
+  :is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button:hover:not(:disabled),
+  :is(.ai-library-card, .ai-library-tile) .ai-library-item__actions > button:active:not(:disabled) {
+    transform: none;
+  }
 }
 
 .ai-library-empty {
@@ -1205,8 +1598,10 @@
   }
 }
 
-/* Fork 面包屑跳回分叉点时，短暂给那条消息描一圈，方便在长对话里找到落点。 */
-.ai-message--fork-target {
+/* Fork 面包屑跳回分叉点、右栏素材「定位到出处」跳回原文时，短暂给那条消息描一圈，
+   方便在长对话里找到落点。 */
+.ai-message--fork-target,
+.ai-message--locate-target {
   animation: ai-message-fork-flash 1.6s ease-out;
 }
 
@@ -1222,8 +1617,22 @@
   }
 }
 
+/* 「定位到出处」时把被剪的那段字也闪一下：只描整条气泡的话，长回复里还是找不到是哪一句。
+   走 CSS Custom Highlight API —— 正文是 React 渲染的，往里插节点会被下一次重渲染抹掉。
+   强 → 弱两档模拟一次闪烁，1.6s 后整段撤掉、恢复原样。 */
+::highlight(ai-locate-text-strong) {
+  background-color: rgba(255, 205, 94, 0.45);
+  background-color: color-mix(in srgb, var(--primary) 34%, transparent);
+}
+
+::highlight(ai-locate-text-soft) {
+  background-color: rgba(255, 205, 94, 0.18);
+  background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .ai-message--fork-target {
+  .ai-message--fork-target,
+  .ai-message--locate-target {
     animation: none;
     outline: 2px solid var(--primary);
     outline-offset: 2px;

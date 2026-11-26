@@ -52,7 +52,7 @@ export function LocalLibrarySidebarDialog({ copy, facePlugin, onClose }: { copy:
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent className="z-[80] sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-base font-medium">{copy.sidebarManageTitle}</DialogTitle>
+          <DialogTitle>{copy.sidebarManageTitle}</DialogTitle>
           <DialogDescription className="sr-only">{copy.sidebarManageTitle}</DialogDescription>
         </DialogHeader>
         <div className="space-y-2">

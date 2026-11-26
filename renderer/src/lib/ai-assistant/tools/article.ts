@@ -83,7 +83,7 @@ export const ARTICLE_TOOLS_HINT = [
   'A message with no task in it (a bare number, a stray word) is not a reference to their articles: do not search to find out what it means and do not pick an article to work on — ask what they want.',
 ].join(' ')
 
-async function executeListArticles(args: unknown): Promise<unknown> {
+export async function executeListArticles(args: unknown): Promise<unknown> {
   const value = args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
   const query = typeof value.query === 'string' ? value.query.trim() : ''
   const limit = typeof value.limit === 'number' ? value.limit : 0
@@ -102,7 +102,7 @@ async function executeListArticles(args: unknown): Promise<unknown> {
   }
 }
 
-async function executeReadArticle(args: unknown): Promise<unknown> {
+export async function executeReadArticle(args: unknown): Promise<unknown> {
   const value = args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
   const key = typeof value.key === 'string' ? value.key.trim() : ''
   if (!key) return { error: '缺少 key：请先用 list_articles 找到要读的文章，再把它返回的 key 传进来。' }

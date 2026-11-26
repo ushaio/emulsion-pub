@@ -201,6 +201,9 @@ export function applyResolution(
       syncedLocalSavedAt: local.savedAt ?? now,
       syncedAt: now,
     }
+    // 「图片从哪来」是上一次发布的事实，裁决冲突只换基线，不该顺手把它丢掉 ——
+    // 丢了之后画布上的「备份」关系就无从判断了。
+    if (ref?.imageSource) nextRef.imageSource = ref.imageSource
     return { updated: { ...local, remoteRefs: { ...getRemoteRefs(local), [target]: nextRef } } as DraftRecord }
   }
 
@@ -221,6 +224,7 @@ export function applyResolution(
         isPublished: remote.isPublished,
         syncedLocalSavedAt: now,
         syncedAt: now,
+        ...(ref?.imageSource ? { imageSource: ref.imageSource } : {}),
       },
     }
     const localPhotoIds = (local as { remotePhotoIds?: unknown }).remotePhotoIds

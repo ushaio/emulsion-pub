@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FolderInput, Loader2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -47,10 +48,10 @@ export function MoveFolderDialog({ mode, relativePath, currentName, folders, cop
       <DialogContent className="z-[130] sm:max-w-md">
         <DialogHeader>
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary"><FolderInput size={17} /></span>
+            <DialogMedia className="bg-secondary"><FolderInput size={17} /></DialogMedia>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-sm font-semibold">{mode === 'rename' ? copy.renameFolderTitle : copy.moveFolderTitle}</DialogTitle>
-              <DialogDescription className="mt-1 truncate text-[11px]">{relativePath}</DialogDescription>
+              <DialogTitle>{mode === 'rename' ? copy.renameFolderTitle : copy.moveFolderTitle}</DialogTitle>
+              <DialogDescription className="mt-1 truncate">{relativePath}</DialogDescription>
             </div>
           </div>
         </DialogHeader>

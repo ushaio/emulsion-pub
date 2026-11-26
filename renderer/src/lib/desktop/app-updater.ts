@@ -91,10 +91,6 @@ function compareVersions(left: string, right: string): number {
 export async function isDevelopmentBuild() {
   // v2 读 Environment().buildType === 'dev'，v3 的 EnvironmentInfo 已无该字段。
   // 改为直接问后端，拿到与后端**同一判据**（编译期常量 isDevBuild）。
-  //
-  // Wails uses `dev` only for `wails3 dev`. A debug production binary still
-  // uses the production trust boundary and must not install unpacked plugin
-  // directories.
   return App.IsDevBuild()
 }
 

@@ -1,6 +1,6 @@
 import { toast } from 'sonner'
 
-import type { AssetPage, LibrarySnapshot } from '@/features/library/local/types'
+import type { AssetPage, LibrarySnapshot, LocalAsset } from '@/features/library/local/types'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
 
 export const EMPTY_PAGE: AssetPage = {
@@ -62,4 +62,22 @@ export function runResultsMessage<T extends { status: string; error?: string }>(
   const failed = results.filter((item) => item.status === 'failed')
   if (failed.length === 0) toast.success(success)
   else toast.error(`${partial} (${failed.length}/${results.length})`, { description: failed[0]?.error })
+}
+
+/**
+ * 该文件的完整磁盘路径：根目录 + 相对路径，分隔符跟随根目录风格。
+ *
+ * 详情面板的「复制路径」、预览顶栏的次行、以后任何要展示路径的地方都走这一份，
+ * 不要在各自的位置再切一遍字符串。`relativePath` 偶尔不带扩展名（RAW 的衍生名
+ * 只取主名），这里按 `fileName` 补回，免得复制出去的是一个打不开的路径。
+ */
+export function assetDiskPath(asset: LocalAsset, rootPath: string): string {
+  const sep = rootPath.includes('\\') ? '\\' : '/'
+  const base = rootPath.replace(/[\\/]+$/, '')
+  let rel = asset.relativePath.replace(/[\\/]+/g, sep)
+  const ext = (asset.extension || '').replace(/^\./, '')
+  if (ext && !rel.toLowerCase().endsWith(`.${ext.toLowerCase()}`) && asset.fileName) {
+    rel = rel.includes(sep) ? `${rel.slice(0, rel.lastIndexOf(sep) + 1)}${asset.fileName}` : asset.fileName
+  }
+  return base ? `${base}${sep}${rel}` : rel
 }

@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArchiveRestore, Trash2 } from 'lucide-react'
@@ -40,10 +41,10 @@ export function DeleteAssetDialog({ asset, copy, busy, onClose, onTrash, onResto
       <DialogContent className="z-[80] sm:max-w-lg">
         <DialogHeader>
           <div className="flex gap-4">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary text-destructive"><AlertTriangle size={19} /></span>
+            <DialogMedia className="bg-secondary text-destructive"><AlertTriangle size={19} /></DialogMedia>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-base font-medium">{title}</DialogTitle>
-              <DialogDescription className="mt-2 text-xs leading-5">{body}</DialogDescription>
+              <DialogTitle>{title}</DialogTitle>
+              <DialogDescription className="mt-2">{body}</DialogDescription>
               <p className="mt-2 truncate text-[10px] text-muted-foreground">{asset.fileName}</p>
             </div>
           </div>

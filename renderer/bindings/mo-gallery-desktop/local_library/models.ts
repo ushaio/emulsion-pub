@@ -4201,6 +4201,47 @@ export class UpdateAssetClipPatch {
     }
 }
 
+/**
+ * FFmpegStatus 是前端展示「有没有 ffmpeg / 下载到哪一步」的唯一快照。
+ */
+export class FFmpegStatus {
+    "available": boolean;
+    "installable": boolean;
+    /**
+     * idle | downloading | extracting | verifying | installed | failed
+     */
+    "state": string;
+    "path"?: string;
+    "version"?: string;
+    "receivedBytes"?: number;
+    "totalBytes"?: number;
+    "error"?: string;
+    "hint"?: string;
+
+    /** Creates a new FFmpegStatus instance. */
+    constructor($$source: Partial<FFmpegStatus> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = false;
+        }
+        if (!("installable" in $$source)) {
+            this["installable"] = false;
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FFmpegStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FFmpegStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FFmpegStatus($$parsedSource as Partial<FFmpegStatus>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = ImageCropRect.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
@@ -4280,3 +4321,4 @@ const $$createType69 = NearDuplicateGroup.createFrom;
 const $$createType70 = $Create.Array($$createType69);
 const $$createType71 = PersonFaceDTO.createFrom;
 const $$createType72 = $Create.Array($$createType71);
+const $$createType73 = FFmpegStatus.createFrom;

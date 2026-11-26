@@ -15,6 +15,7 @@ export {
   LibraryQuickMark,
   LibraryQuickStars,
   LibraryFieldBlock,
+  LibraryMetaList,
   LibraryMetaRow,
   LibraryMonoValue,
   LibrarySavingHint,

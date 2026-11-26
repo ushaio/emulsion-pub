@@ -33,6 +33,7 @@ export function normalizeAgentSkillType(value: string | null | undefined): Agent
 }
 
 export type AgentSkillContent = {
+  manifest?: AgentSkillManifest
   skill: AgentSkill
   instructions: string
   readme: string
@@ -40,10 +41,17 @@ export type AgentSkillContent = {
 }
 
 export type AgentSkillResource = {
+  manifest?: AgentSkillManifest
   skill: AgentSkill
   path: string
   content: string
   references: string[]
+}
+
+export type AgentSkillManifest = {
+  schemaVersion: number
+  requiredTools: string[]
+  requiredRuntime?: string
 }
 
 export type AgentMcpEnvironmentVariable = {
@@ -167,6 +175,7 @@ export type AgentMcpToolCallResult = {
 
 /** 随应用打包的内置 Skill 描述；installed 表示当前已落盘安装。 */
 export type BuiltinSkillDescriptor = {
+  manifest?: AgentSkillManifest
   id: string
   name: string
   description: string
@@ -183,6 +192,7 @@ type AgentExtensionBridge = {
   InstallBuiltinAgentSkill(id: string): Promise<AgentSkill>
   ReadAgentSkill(id: string): Promise<AgentSkillContent>
   ReadAgentSkillResource(id: string, path: string): Promise<AgentSkillResource>
+  PrepareAgentSkills(skillIDs: string[]): Promise<AgentSkillResource[]>
   SetAgentSkillEnabled(id: string, enabled: boolean): Promise<void>
   SetAgentSkillScriptExecution(id: string, enabled: boolean): Promise<void>
   SetAgentSkillType(id: string, skillType: string): Promise<void>
@@ -248,15 +258,22 @@ function normalizeSnapshot(snapshot: WireSnapshot | null | undefined): AgentExte
   }
 }
 
-type WireSkillContent = Omit<AgentSkillContent, 'skill'> & { skill: WireSkill }
+type WireSkillContent = Omit<AgentSkillContent, 'skill' | 'manifest'> & { skill: WireSkill; manifest?: AgentSkillManifest | null }
 
 function normalizeSkillContent(content: WireSkillContent): AgentSkillContent {
   return {
     ...content,
     skill: normalizeSkill(content.skill),
+    manifest: content.manifest ?? undefined,
     readme: content.readme ?? '',
     references: content.references ?? [],
   }
+}
+
+type WireSkillResource = Omit<AgentSkillResource, 'skill' | 'manifest'> & { skill: WireSkill; manifest?: AgentSkillManifest | null }
+
+function normalizeSkillResource(resource: WireSkillResource): AgentSkillResource {
+  return { ...resource, skill: normalizeSkill(resource.skill), manifest: resource.manifest ?? undefined }
 }
 
 export const agentExtensions = {
@@ -267,12 +284,16 @@ export const agentExtensions = {
   importSkillFromURL: async (sourceURL: string) =>
     (await bridge().ImportAgentSkillFromURL(sourceURL)).map(normalizeSkill),
   /** 内置 Skill 套件清单（随二进制打包，含安装状态）。 */
-  builtinCatalog: () => bridge().GetBuiltinSkillCatalog(),
+  builtinCatalog: async (): Promise<BuiltinSkillDescriptor[]> =>
+    (await bridge().GetBuiltinSkillCatalog()).map(skill => ({ ...skill, manifest: skill.manifest ?? undefined })),
   /** 一键安装全部内置 Skill，已装过的按内容哈希覆盖更新。 */
   installBuiltinSkills: async () => (await bridge().InstallBuiltinAgentSkills()).map(normalizeSkill),
   installBuiltinSkill: async (id: string) => normalizeSkill(await bridge().InstallBuiltinAgentSkill(id)),
   readSkill: async (id: string) => normalizeSkillContent(await bridge().ReadAgentSkill(id)),
-  readSkillResource: (id: string, path = 'SKILL.md') => bridge().ReadAgentSkillResource(id, path),
+  readSkillResource: async (id: string, path = 'SKILL.md'): Promise<AgentSkillResource> =>
+    normalizeSkillResource(await bridge().ReadAgentSkillResource(id, path)),
+  prepareSkills: async (ids: string[]): Promise<AgentSkillResource[]> =>
+    (await bridge().PrepareAgentSkills(ids)).map(normalizeSkillResource),
   setSkillEnabled: (id: string, enabled: boolean) => bridge().SetAgentSkillEnabled(id, enabled),
   setSkillScriptExecution: (id: string, enabled: boolean) => bridge().SetAgentSkillScriptExecution(id, enabled),
   setSkillType: (id: string, skillType: AgentSkillType) => bridge().SetAgentSkillType(id, skillType),

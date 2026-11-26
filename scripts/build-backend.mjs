@@ -120,4 +120,22 @@ if (targetPlatform !== 'windows') {
     fs.chmodSync(out, 0o755)
   } catch {}
 }
+
+// ONNX 推理运行时与 sidecar 一起进包：Go 侧 ResolveInferenceRuntimeDir 从
+// resources/backend/inference/<平台> 找 onnxruntime-node（开发态是 backend/inference），
+// 缺了它语义搜索与人脸都只会报「embedding 推理缺少原生 ONNX 运行时」。正式构建缺这份
+// 就失败，别把必然报错的安装包发出去；本地 --dev 构建只告警，免得装依赖这一步挡住开发。
+const inferencePlatform = `${targetPlatform}-${targetArch}`
+const staged = spawnSync(
+  process.execPath,
+  [path.join(backendSrc, 'build', 'fetch-inference-runtime.mjs'), '--platform', inferencePlatform],
+  { cwd: repoRoot, stdio: 'inherit' },
+)
+if (staged.status !== 0) {
+  if (!devBuild) {
+    console.error('[build-backend] ONNX 推理运行时 staging 失败')
+    process.exit(staged.status ?? 1)
+  }
+  console.warn('[build-backend] ONNX 推理运行时未 stage：语义搜索与人脸会报「缺少原生 ONNX 运行时」')
+}
 console.log('[build-backend] 完成')

@@ -49,6 +49,13 @@ export interface LibrarySearchItem {
   exposure?: string
   /** 有没有 GPS（只给有无，不把坐标塞进回复）。 */
   gps?: boolean
+  /**
+   * 文件大小（字节）。瓦片的 caption 显示成「1.2 MB」—— 资源库里的瓦片就是这一项，
+   * 对话里也照同一口径，不再塞时间 / 相机这些资源库不放在瓦片上的信息。
+   */
+  byteSize?: number
+  /** 是否收藏：决定瓦片左下角那枚心标。 */
+  favorite?: boolean
   /** 缩略图 / 预览地址（已带 `?library=<id>`，关闭的库也能显示）。 */
   thumb: string
   preview: string
@@ -159,6 +166,48 @@ function readNumber(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+/**
+ * 工具输出可能的两种形态：内建模型的循环交给 trace 的是**对象**，而经 MCP 桥回来的是
+ * **JSON 字符串**（桥的约定就是「载荷是什么样，模型就读什么样」）。卡片两者都要认，
+ * 否则同一条检索换个后端就画不出来 —— 只是多一次 parse，失败就当没这个结果。
+ *
+ * MCP 桥还有第三层信封：`{"content":[{"type":"text","text":"{…真正的载荷…}"}]}`。Mastra
+ * 链路拿到的正是它（实测 `library_search_assets` 的 trace 输出是一个 map，`kind` 埋在
+ * 里面的 text 里），只认顶层的话 `kind` 永远对不上，照片网格整块不出现 —— 用户在对话里
+ * 只看到一段文字。所以顺手拆信封：content / structuredContent / result 任一层拿到形状
+ * 正确的对象就返回。
+ */
+function readPayload(value: unknown, depth = 0): Record<string, unknown> | null {
+  if (depth > 4 || value === undefined || value === null) return null
+  if (typeof value === 'string') {
+    const text = value.trim()
+    if (!text.startsWith('{')) return null
+    try {
+      const parsed: unknown = JSON.parse(text)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return readPayload(parsed, depth + 1)
+    } catch {
+      return null
+    }
+    return null
+  }
+  if (typeof value !== 'object' || Array.isArray(value)) return null
+  const record = value as Record<string, unknown>
+  if (Array.isArray(record.content)) {
+    for (const part of record.content) {
+      if (!part || typeof part !== 'object') continue
+      const text = (part as Record<string, unknown>).text
+      if (typeof text !== 'string') continue
+      const inner = readPayload(text, depth + 1)
+      if (inner) return inner
+    }
+  }
+  for (const key of ['structuredContent', 'result']) {
+    const inner = readPayload(record[key], depth + 1)
+    if (inner) return inner
+  }
+  return record
+}
+
 function readLibraryInfo(value: unknown): LibrarySearchLibraryInfo | null {
   if (!value || typeof value !== 'object') return null
   const record = value as Record<string, unknown>
@@ -195,6 +244,10 @@ function readItem(value: unknown): LibrarySearchItem | null {
     ...(readString(record.lens) ? { lens: String(record.lens) } : {}),
     ...(readString(record.exposure) ? { exposure: String(record.exposure) } : {}),
     ...(record.gps === true ? { gps: true } : {}),
+    ...(typeof record.byteSize === 'number' && Number.isFinite(record.byteSize) && record.byteSize > 0
+      ? { byteSize: record.byteSize }
+      : {}),
+    ...(record.favorite === true ? { favorite: true } : {}),
     thumb: readString(record.thumb),
     preview: readString(record.preview),
     width: readNumber(record.width),
@@ -207,8 +260,8 @@ function readItem(value: unknown): LibrarySearchItem | null {
  * 出、或者形状不对时返回 null，调用方据此不渲染卡片。
  */
 export function readLibrarySearchToolResult(value: unknown): LibrarySearchToolResult | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
+  const record = readPayload(value)
+  if (!record) return null
   if (record.kind !== LIBRARY_SEARCH_RESULT_KIND) return null
   const items = Array.isArray(record.items) ? record.items.map(readItem).filter((item): item is LibrarySearchItem => item !== null) : []
   const libraries = Array.isArray(record.libraries)
@@ -231,8 +284,8 @@ export function readLibrarySearchToolResult(value: unknown): LibrarySearchToolRe
 
 /** 同上，还原 `library_list` 的输出。 */
 export function readLibraryListToolResult(value: unknown): LibraryListToolResult | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const record = value as Record<string, unknown>
+  const record = readPayload(value)
+  if (!record) return null
   if (record.kind !== LIBRARY_LIST_RESULT_KIND) return null
   const libraries = Array.isArray(record.libraries)
     ? record.libraries.map(readLibraryInfo).filter((library): library is LibrarySearchLibraryInfo => library !== null)

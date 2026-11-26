@@ -4,9 +4,10 @@ import { Check } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { agentBackendIcon } from './agent-backend'
 import './ModelSettingsPopover.css'
 
-/** Agent 选项：选择浮层只按名字列出与切换，不再额外标注后端来源。 */
+/** Agent 选项：按名字列出与切换；`backend` 只用来选图标，不额外写一行来源说明。 */
 export type AgentOption = {
   id: string
   name: string
@@ -69,6 +70,7 @@ export function AgentPopover(props: AgentPopoverProps) {
         )}
         {props.agents.map(agent => {
           const active = agent.id === props.agentId
+          const BackendIcon = agentBackendIcon(agent.backend, agent.external_kind)
           return (
             <Button
               key={agent.id}
@@ -80,6 +82,7 @@ export function AgentPopover(props: AgentPopoverProps) {
               aria-pressed={active}
               onClick={() => { props.onSelect(agent.id); closeRef.current(true) }}
             >
+              <BackendIcon aria-hidden="true" />
               <span className="min-w-0 flex-1"><span className="model-settings-name">{agent.name}</span></span>
               {active && <Check aria-hidden="true" />}
             </Button>

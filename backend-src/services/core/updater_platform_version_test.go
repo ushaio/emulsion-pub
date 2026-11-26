@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-// 各平台版本允许不一致：清单 tag 是最高版本，但客户端必须按「本平台资产名里的版本」判断更新。
+// 各平台版本允许不一致：v2 清单按 releases.<platform> 给版本，v1 老清单只能靠「本平台资产名里的
+// 版本」判断。这里用的是 v1 形状，验证兜底路径不会被别的平台的新版本带跑。
 func TestUpdateInfoUsesPlatformAssetVersion(t *testing.T) {
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
 		t.Skip("只在有受支持资产后缀的平台验证")

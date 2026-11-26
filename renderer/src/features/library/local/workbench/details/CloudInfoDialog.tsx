@@ -41,7 +41,7 @@ export function CloudInfoDialog({
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="z-[9999] w-[min(92vw,24rem)] sm:max-w-[min(92vw,24rem)] gap-0 overflow-hidden rounded-xl p-0"
+        className="z-[9999] w-[min(92vw,24rem)] sm:max-w-[min(92vw,24rem)] gap-0 overflow-hidden p-0"
       >
         <div
           className="flex items-center justify-between px-4 py-3"
@@ -57,7 +57,7 @@ export function CloudInfoDialog({
             >
               <CloudIcon size={14} />
             </span>
-            <DialogTitle className="text-sm font-semibold leading-snug">
+            <DialogTitle className="leading-snug">
               {copy.filterUploaded}
             </DialogTitle>
           </div>

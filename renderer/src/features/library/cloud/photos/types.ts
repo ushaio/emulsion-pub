@@ -1,5 +1,5 @@
 import type { Photo } from "@/types/index";
-import type { LibraryPhotoViewMode } from "@/lib/library/view-modes";
+import type { LibraryPhotoViewMode, LibraryTileCorner } from "@/lib/library/view-modes";
 import type { RecentLibrary } from "@/features/library/local/types";
 
 export interface PhotoCardActions {
@@ -25,6 +25,8 @@ export interface PhotoCardProps extends PhotoCardActions {
   viewMode: LibraryPhotoViewMode;
   /** 文件名落点（整个资源库共用的偏好）：true = 图片外部下方的常显窄条。 */
   captionBelow: boolean;
+  /** 瓦片外壳圆角（整个资源库共用的偏好）：`square` = 直角。 */
+  corners: LibraryTileCorner;
   /**
    * 参与本次拖动的照片 id 列表（拖入侧栏相册）：null 表示只有当前卡片自己；
    * 未选中的卡片拿稳定 null，memo 才不会因选中集合变化而全部重渲染。

@@ -16,6 +16,7 @@ import {
   type AgentMcpServer,
   type AgentMcpServerInput,
   type AgentSkill,
+  type AgentSkillContent,
   type AgentSkillType,
   type BuiltinSkillDescriptor,
   AGENT_SKILL_TYPE_OPTIONS,
@@ -26,6 +27,7 @@ import { useDataRevision } from '@/hooks/useDataRevision'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -337,23 +339,28 @@ function Header({ icon: Icon, title, description, actions }: { icon: LucideIcon;
 
 function SkillDetail({ skill, busy, onToggle, onScriptToggle, onTypeChange, onDelete }: { skill: AgentSkill; busy: string | null; onToggle: (enabled: boolean) => void; onScriptToggle: (enabled: boolean) => void; onTypeChange: (skillType: AgentSkillType) => void; onDelete: () => void }) {
   const [readme, setReadme] = useState('')
+  const [skillContent, setSkillContent] = useState<AgentSkillContent | null>(null)
   const [readmeLoading, setReadmeLoading] = useState(true)
   const [readmeError, setReadmeError] = useState('')
 
   useEffect(() => {
     let active = true
     setReadme('')
+    setSkillContent(null)
     setReadmeError('')
     setReadmeLoading(true)
     void agentExtensions.readSkill(skill.id).then(content => {
-      if (active) setReadme(content.readme)
+      if (active) {
+        setReadme(content.readme)
+        setSkillContent(content)
+      }
     }).catch(error => {
       if (active) setReadmeError(getErrorMessage(error))
     }).finally(() => {
       if (active) setReadmeLoading(false)
     })
     return () => { active = false }
-  }, [skill.id])
+  }, [skill.id, skill.contentHash, skill.updatedAt])
 
   return (
     <div>
@@ -388,6 +395,35 @@ function SkillDetail({ skill, busy, onToggle, onScriptToggle, onTypeChange, onDe
             <p className="rounded-md border border-dashed px-4 py-8 text-center text-[11px]" style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}>此 Skill 未提供 README.md</p>
           )}
         </DetailSection>
+        {skillContent && (
+          <>
+            <DetailSection title="工具依赖" description="依赖声明不会授予工具权限；执行前由客户端检查实际可用性。">
+              <p className="break-words text-xs text-muted-foreground">
+                {skillContent.manifest
+                  ? skillContent.manifest.requiredTools.length > 0 ? skillContent.manifest.requiredTools.join('、') : '未声明必需客户端工具；仍需满足技能正文中的输入与环境要求。'
+                  : '此包未提供 Emulsion 工具依赖清单。'}
+              </p>
+            </DetailSection>
+            <Collapsible>
+              <CollapsibleTrigger asChild>
+                <Button type="button" variant="outline" size="sm">查看专业指令与参考资料</Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent className="space-y-4 pt-4">
+                <MarkdownView className="rounded-md border border-border p-4 text-xs leading-relaxed">{skillContent.instructions}</MarkdownView>
+                {skillContent.references.map(reference => (
+                  <Collapsible key={reference.path}>
+                    <CollapsibleTrigger asChild>
+                      <Button type="button" variant="ghost" size="sm" className="max-w-full justify-start whitespace-normal break-all text-left">{reference.path}</Button>
+                    </CollapsibleTrigger>
+                    <CollapsibleContent>
+                      <MarkdownView className="rounded-md border border-border p-4 text-xs leading-relaxed">{reference.content}</MarkdownView>
+                    </CollapsibleContent>
+                  </Collapsible>
+                ))}
+              </CollapsibleContent>
+            </Collapsible>
+          </>
+        )}
         <DetailSection title="安装信息"><DetailRow label="版本" value={skill.version || '未声明'} /><DetailRow label="来源" value={skill.sourcePath} mono /><DetailRow label="管理目录" value={skill.installPath} mono /><DetailRow label="能力指纹" value={skill.contentHash} mono /></DetailSection>
         <DetailSection title="安全策略" description="脚本权限独立于 Skill 启用状态。首次真实执行仍需用户确认。"><div className="flex items-center justify-between rounded-md border px-3 py-3" style={{ borderColor: 'var(--border)' }}><div><p className="text-xs font-medium">允许执行包内脚本</p><p className="mt-1 text-[10px]" style={{ color: 'var(--muted-foreground)' }}>默认关闭；仅对当前 Skill 生效。</p></div><Switch checked={skill.scriptExecutionEnabled} disabled={busy !== null} onCheckedChange={onScriptToggle} aria-label="允许 Skill 脚本" /></div></DetailSection>
         <DetailSection title="校验"><StatusCard healthy={skill.validationStatus === 'valid'} title={skill.validationStatus === 'valid' ? 'Skill 可用' : 'Skill 校验失败'} description={skill.validationError || 'SKILL.md 元数据与安装快照完整。'} /></DetailSection>
@@ -629,18 +665,18 @@ function Modal({ title, description, children, footer, onClose, icon: Icon = Ser
   return (
     <Dialog open onOpenChange={next => { if (!next) onClose() }}>
       <DialogContent showCloseButton={false} className="max-h-[85vh] sm:max-w-2xl gap-0 overflow-hidden p-0">
-        <DialogHeader className="flex flex-row items-start gap-3 border-b px-5 py-4">
+        <DialogHeader className="flex flex-row items-start gap-3 px-5 py-4">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted"><Icon size={16} /></span>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="text-sm font-semibold">{title}</DialogTitle>
-            <DialogDescription className="mt-1 text-[10px] leading-4 text-muted-foreground">{description}</DialogDescription>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription className="mt-1 text-muted-foreground">{description}</DialogDescription>
           </div>
           <DialogClose asChild>
             <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭"><X className="size-3.5" /></Button>
           </DialogClose>
         </DialogHeader>
         <div className="max-h-[70vh] overflow-y-auto p-5 custom-scrollbar">{children}</div>
-        {footer && <DialogFooter className="mx-0 mb-0 flex shrink-0 justify-end gap-2 rounded-b-xl border-t bg-transparent px-5 py-4">{footer}</DialogFooter>}
+        {footer && <DialogFooter className="mx-0 mb-0 flex shrink-0 justify-end gap-2 px-5 py-4">{footer}</DialogFooter>}
       </DialogContent>
     </Dialog>
   )

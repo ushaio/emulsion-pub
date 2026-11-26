@@ -51,15 +51,14 @@
 # 4. 要让发版通道**把包发到 R2 更新通道**，再建一个组 r2_publish（3 个变量：
 #    R2_ACCOUNT_ID / R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY，取值与 GitHub 侧
 #    release-macos.yml 用的那份一致）。只有 macos-pkg-release 引用它。
-#    **顺序很重要**：R2 上的 releases/latest.json 是三个平台共用的一份，macOS 只能往
-#    「已经存在的同一个 tag」上合并。新版本必须由 Windows 主流程（.github/workflows/
-#    release.yml 的 windows-release job）先把清单推到 vX.Y.Z，之后这里才能跟发；远端停在
-#    别的 tag 而又没给 --force-manifest 时脚本失败关闭（不污染清单），此时重跑一次即可。
+#    **顺序很重要**：R2 上的 releases/latest.json 是三个平台共用的一份，但各平台版本允许不一致
+#    （版本/发布时间/说明各写各的 `releases.<platform>`）。macOS 这一路只写 releases.macos，
+#    Windows 那条原样保留，所以单平台发版不会把别的平台挤掉；远端清单还是老形状时也能合并
+#    （资产会自动补上平台字段）。要整体覆盖才给 --force-manifest。
 # 5. GitHub Release 那一半是可选的：配了 GITHUB_TOKEN 才会把 DMG 补进该版本的 Release，
 #    没配就只发 R2（消息里会明说）。
-#    注意这条通道出的是 **.dmg**，而桌面端的应用内更新目前只认 **.pkg**
-#    （services/updater.go 的资产选择表）——所以经这里发出去的 DMG 还不会被「检查更新」选中，
-#    要么给那张表补上 .dmg 规则，要么这个通道只当手动下载用。
+#    这条通道出的是 **.dmg**；桌面端的应用内更新已支持 macOS DMG（services/updater.go 的
+#    资产选择按 platform/arch/install_mode 字段匹配），所以经这里发出去的 DMG 能被「检查更新」选中。
 #
 # 版本以 RELEASE.md 为准：要发新版本，先改 RELEASE.md 顶部那条 `## vX.Y.Z` 并同步各版本文件
 # （package-macos.sh 会调 build/release-metadata.mjs 逐一校验），否则只会重打当前版本。
@@ -399,9 +398,13 @@ workflows:
             fi
 
         # 把 DMG 合并进 R2 更新清单（与 .github/workflows/release-macos.yml 同一条命令）。
-        # 注意：桌面端的应用内更新目前只认 -macos-<架构>.pkg（services/updater.go 的资产选择表），
-        # 所以经这一步发出去的 DMG 还不会被「检查更新」选中——要么给那张表补上 .dmg 规则，要么
-        # 这个通道只当手动下载用。
+        # 清单结构（assets 带 platform/arch/install_mode/version、releases 按平台挂版本）是
+        # 客户端与官网的共同契约，合并/校验规则的用例先过一遍再写 R2。
+        - name: Verify update manifest rules
+          script: |
+            set -euo pipefail
+            node build/latest-manifest.test.mjs
+
         - name: Publish DMG to R2
           script: |
             set -euo pipefail
@@ -410,9 +413,8 @@ workflows:
               exit 1
             fi
             version="$(node build/release-metadata.mjs --print version)"
-            # --merge：releases/latest.json 是三个平台共用一份，先读回远端按同 tag 合并再写回，
-            # 单平台补发不会把 Windows 的资产挤掉；远端停在别的 tag 时失败关闭——新版本必须
-            # 由 Windows 主流程先发（这也正是这个通道只能当备胎的原因）。重跑一次即可。
+            # --merge：releases/latest.json 是三个平台共用一份，先读回远端按平台槽位合并再写回，
+            # 本次只更新 releases.macos，Windows 的资产与版本原样保留；远端是老形状清单也能合并。
             node build/publish-r2.mjs \
               --asset "release-assets/emulsion-${version}-macos-arm64.dmg" \
               --platform macos-arm64 \

@@ -284,6 +284,13 @@ workflows:
 
     publishing:
       scripts:
+        - name: Verify update manifest rules
+          script: |
+            set -euo pipefail
+            # 清单结构（assets 带平台字段、releases 按平台挂版本）是客户端与官网的共同契约，
+            # 合并/校验规则的用例必须先在 CI 里过一遍，再往 R2 写。
+            node build/latest-manifest.test.mjs
+
         - name: Publish DMG to R2
           script: |
             set -euo pipefail
@@ -303,7 +310,7 @@ workflows:
             fi
             echo "==> 待发布：${dmgs[*]}"
             # --merge：releases/latest.json 各平台共用一份；按「平台槽位」合并，允许各平台版本不一致。
-            # 每个平台槽位保留版本最高的资产，tag 取清单最高版本；只有 --force-manifest 才整体覆盖。
+            # 版本/发布时间/说明写进 releases.macos，Windows 那条原样保留；只有 --force-manifest 才整体覆盖。
             node build/publish-r2.mjs \
               --asset "${dmgs[0]}" \
               --platform macos-arm64 \

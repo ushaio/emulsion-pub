@@ -61,14 +61,14 @@ export function LocalLibrarySettingsDialog({ copy, onClose }: Props) {
         aria-labelledby="local-library-settings-title"
         // 与系统设置同一套面板，也同一套层级接力：里面打开的确认框 / 下拉要能压在 170 之上。
         layerZ={settingsModalLayerZ}
-        className="z-[170] flex h-[min(760px,calc(100vh-64px))] w-full sm:max-w-5xl flex-col gap-0 overflow-hidden rounded-xl border bg-background p-0"
-        style={{ borderColor: 'var(--border)' }}
+        className="z-[170] flex h-[min(760px,calc(100vh-64px))] w-full sm:max-w-5xl flex-col gap-0 overflow-hidden p-0"
+
       >
         <div className="flex shrink-0 items-center gap-3 border-b p-4" style={{ borderColor: 'var(--border)' }}>
           <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
             <Settings size={17} />
           </span>
-          <DialogTitle id="local-library-settings-title" className="min-w-0 flex-1 font-sans text-sm font-semibold">{copy.settings}</DialogTitle>
+          <DialogTitle id="local-library-settings-title" className="min-w-0 flex-1">{copy.settings}</DialogTitle>
           <DialogClose asChild>
             <Button variant="ghost" size="icon-sm" aria-label={copy.settings}><X size={15} /></Button>
           </DialogClose>

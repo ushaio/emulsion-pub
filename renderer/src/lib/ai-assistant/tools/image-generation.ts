@@ -207,7 +207,7 @@ async function readImageStream(
   return { messageId, error: errorText }
 }
 
-async function executeGenerateImage(
+export async function executeGenerateImage(
   value: unknown,
   _context: unknown,
   input: GenerateImageInput,

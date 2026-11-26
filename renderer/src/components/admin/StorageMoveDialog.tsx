@@ -193,8 +193,8 @@ export function StorageMoveDialog({ photos, sources, onClose, onMoved }: Storage
         showCloseButton={false}
         className="z-50 flex max-h-[86vh] sm:max-w-2xl flex-col gap-0 overflow-hidden p-0"
       >
-        <DialogHeader className="flex shrink-0 flex-row items-center justify-between space-y-0 border-b border-border px-4 py-3">
-          <DialogTitle className="text-sm font-semibold">{t("admin.storage_move_title", language)}</DialogTitle>
+        <DialogHeader className="flex shrink-0 flex-row items-center justify-between space-y-0 px-5 py-3">
+          <DialogTitle>{t("admin.storage_move_title", language)}</DialogTitle>
           <Button
             type="button"
             variant="ghost"
@@ -398,7 +398,7 @@ export function StorageMoveDialog({ photos, sources, onClose, onMoved }: Storage
 
         {/* 外壳是 p-0 的 DialogContent：抵消 DialogFooter 基础类里的 -mx-4 -mb-4，
             否则页脚被负外边距推出弹窗、被 overflow-hidden 裁掉一圈。 */}
-        <DialogFooter showCloseButton={false} className="mx-0 mb-0 flex shrink-0 flex-row items-center justify-end gap-2 border-t border-border px-4 py-3">
+        <DialogFooter showCloseButton={false} className="mx-0 mb-0 flex shrink-0 flex-row items-center justify-end gap-2 px-5 py-3">
           <Button
             type="button"
             variant="outline"

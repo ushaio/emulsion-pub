@@ -692,7 +692,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
       {/* 删卡片先确认：卡片里可能写着半天想清楚的思路，误点一次就没了。 */}
       <AlertDialog open={!!deletingCardId} onOpenChange={(open) => { if (!open) setDeletingCardId(null) }}>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader icon={Trash2} tone="destructive">
             <AlertDialogTitle>{t('admin.board_card_delete')}</AlertDialogTitle>
             <AlertDialogDescription>{t('admin.board_card_delete_confirm')}</AlertDialogDescription>
           </AlertDialogHeader>
@@ -713,7 +713,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
       {/* 删除分组：卡片回到第一列，不跟着删。 */}
       <AlertDialog open={!!deletingColumn} onOpenChange={(open) => { if (!open) setDeletingColumn(null) }}>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader icon={Trash2} tone="destructive">
             <AlertDialogTitle>{t('admin.board_column_delete')}</AlertDialogTitle>
             <AlertDialogDescription>{t('admin.board_column_delete_hint')}</AlertDialogDescription>
           </AlertDialogHeader>
@@ -734,7 +734,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
       {/* 恢复默认分组 */}
       <AlertDialog open={resetOpen} onOpenChange={setResetOpen}>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader icon={RotateCcw}>
             <AlertDialogTitle>{t('admin.board_reset')}</AlertDialogTitle>
             <AlertDialogDescription>{t('admin.board_reset_confirm')}</AlertDialogDescription>
           </AlertDialogHeader>

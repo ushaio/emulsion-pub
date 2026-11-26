@@ -8,7 +8,7 @@ import { usePreferences } from '@/store/preferences'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogHeader, DialogMedia, DialogTitle } from '@/components/ui/dialog'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
 export interface ZineCreateOptions {
@@ -71,13 +71,13 @@ export function ZineCreateDialog({ open, creating, onCancel, onCreate }: ZineCre
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="z-[121] w-full sm:max-w-md gap-0 rounded-xl border border-border bg-background p-6"
+        className="z-[121] w-full sm:max-w-md gap-0 p-5"
       >
         <DialogHeader className="mb-5 flex flex-row items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+          <DialogMedia>
             <BookImage size={18} className="text-primary" />
-          </div>
-          <DialogTitle className="font-serif text-lg font-medium tracking-tight">{t('admin.zine_new', language)}</DialogTitle>
+          </DialogMedia>
+          <DialogTitle>{t('admin.zine_new', language)}</DialogTitle>
         </DialogHeader>
 
         <p className="mb-2 text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">

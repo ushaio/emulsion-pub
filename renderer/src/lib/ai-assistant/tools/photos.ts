@@ -8,7 +8,7 @@
  * 与 page-tools.ts 相同的两副面孔：
  *
  * - 内建 Agent：`buildPhotosTools()` 在 `editor-ai-local.ts` 里与文章工具合并注册；
- * - 外部 CLI（Claude Code / Codex / opencode / DSH）：Go 侧 desktop MCP 目录
+ * - 外部 CLI（Claude Code / Codex / opencode）：Go 侧 desktop MCP 目录
  *   （`services/desktop_mcp.go`）宣传同名工具，`page-mcp-bridge.ts` 转发到这里执行。
  *
  * 两边的名称、描述与入参 schema 必须一致 —— 改一边必须同步另一边。

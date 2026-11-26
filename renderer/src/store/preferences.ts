@@ -4,7 +4,7 @@ import { persist } from 'zustand/middleware'
 import { detectSystemLocale } from '@/lib/i18n'
 import { DEFAULT_ZINE_VIEW_OPTIONS, type ZineViewOptionKey, type ZineViewOptions } from '@/lib/zine/editor/view-options'
 import type { ZineAiMode } from '@/lib/zine/ai/permission'
-import type { LibraryPhotoViewMode, LibraryTileCaptionPlacement } from '@/lib/library/view-modes'
+import type { LibraryPhotoViewMode, LibraryTileCaptionPlacement, LibraryTileCorner } from '@/lib/library/view-modes'
 
 /** 深色模式配色族：neutral = 黑白（默认）；gold = 金色（对齐 web 端夜间配色）。 */
 export type NightPalette = 'neutral' | 'gold'
@@ -54,6 +54,12 @@ interface AdminPreferences {
   libraryCaptionPlacement: LibraryTileCaptionPlacement
   /** 瓦片右上角是否显示文件类型角标（本地资源库的 JPG / PNG 这类后缀）。 */
   libraryShowTypeBadge: boolean
+  /**
+   * 瓦片外壳的圆角：`rounded` 是原有的 8px 圆角，`square` 是直角。
+   * 与文件名落点同层：本地网格、云端网格、AI 检索卡片与设置页预览共用这一份
+   * （它们都走 `libraryCardShellClassName`；微信素材页是自己的一套小方块，不吃这里）。
+   */
+  libraryTileCorners: LibraryTileCorner
   /**
    * 以图搜图用哪套方案：`semantic` = embedding 语义向量（找内容相似，需要模型与索引）；
    * `phash` = 感知哈希（找近乎同一张的副本，无需模型、即时可用）。两者互不替代，
@@ -116,6 +122,7 @@ interface AdminPreferences {
   setPhotoViewMode: (mode: PhotoViewMode) => void
   setLibraryCaptionPlacement: (placement: LibraryTileCaptionPlacement) => void
   setLibraryShowTypeBadge: (show: boolean) => void
+  setLibraryTileCorners: (corners: LibraryTileCorner) => void
   setLibraryImageSearchScheme: (scheme: LibraryImageSearchScheme) => void
   setLibraryDetailsFooterHeight: (n: number) => void
   setLibraryLightboxScope: (scope: LibraryLightboxScope) => void
@@ -140,6 +147,8 @@ export const usePreferences = create<AdminPreferences>()(
       // 缺省保持改动前的观感：文件名在瓦片内部悬停浮层、右上角显示文件类型角标。
       libraryCaptionPlacement: 'overlay',
       libraryShowTypeBadge: true,
+      // 缺省保持改动前的观感：瓦片仍是 8px 圆角。
+      libraryTileCorners: 'rounded',
       // 缺省与改动前一致：以图搜图仍走 embedding 语义向量；切到 pHash 是用户显式选择。
       libraryImageSearchScheme: 'semantic',
       // 默认高度与拖动前的观感一致（单行描述 + 两行操作按钮）。
@@ -182,6 +191,7 @@ export const usePreferences = create<AdminPreferences>()(
       setPhotoViewMode: (mode) => set({ photoViewMode: mode }),
       setLibraryCaptionPlacement: (libraryCaptionPlacement) => set({ libraryCaptionPlacement }),
       setLibraryShowTypeBadge: (libraryShowTypeBadge) => set({ libraryShowTypeBadge }),
+      setLibraryTileCorners: (libraryTileCorners) => set({ libraryTileCorners }),
       setLibraryImageSearchScheme: (libraryImageSearchScheme) => set({ libraryImageSearchScheme }),
       setLibraryDetailsFooterHeight: (libraryDetailsFooterHeight) => set({ libraryDetailsFooterHeight }),
       setLibraryLightboxScope: (libraryLightboxScope) => set({ libraryLightboxScope }),

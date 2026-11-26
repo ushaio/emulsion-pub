@@ -1,22 +1,27 @@
 import { Aperture, Check, Copy, FolderOpen, GitBranch, Loader2, Quote, RotateCcw, Sparkles } from 'lucide-react'
 import { readEditorAiAssistantTrace, type EditorAiTraceBlock } from '@mo-gallery/ai-agent'
+import { agentBackendIcon } from '@/components/ai/agent-backend'
+import type { AiAgentBackend } from '@/pages/settings/ai/config'
 import type { AiImageMetadata, EditorAiMessageDto } from '@/lib/api/types'
 import type { AgentSkill } from '@/lib/agent/extensions'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { getMessageImages } from '@/lib/ai-assistant/chat/images'
 import { stripArticleFences } from '@/lib/ai-assistant/draft/message-content'
 import {
+  formatCompactTokenCount,
   formatGenerationDuration,
   formatTokenCount,
   getGenerationDurationMs,
   getGenerationUsage,
+  resolveContextWindow,
 } from '@/lib/ai-assistant/chat/utils'
+import { useAiConfigStore } from '@/store/ai-config'
 import { ImagePreview } from '@/components/ai/image/ImagePreview'
 import { ImageViewer } from '@/components/ai/image/ImageViewer'
 import { MessageImage } from '@/components/ai/image/MessageImage'
 import { AssistantTrace } from './AssistantTrace'
 import { MessageContent } from './MessageContent'
-import { LIBRARY_SEARCH_RESULT_KIND, pickLibrarySearchCardOutput } from '@/lib/ai-assistant/tools/library-result'
+import { LIBRARY_SEARCH_RESULT_KIND, pickLibrarySearchCardOutput, type LibrarySearchItem } from '@/lib/ai-assistant/tools/library-result'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { LibrarySearchResults } from './LibrarySearchResults'
 import { useState, type ReactNode } from 'react'
@@ -77,7 +82,7 @@ function ModelRouteSummary({ route, fallbackModel, t }: {
   )
 }
 
-export function DesktopMessageBubble({ message, persistedMessageId, trace, copiedId, onCopy, onQuote, onRetry, onBranch, branching, skills, agentWorkspace, extras, messageAnchorId, footer, t }: {
+export function DesktopMessageBubble({ message, persistedMessageId, trace, copiedId, onCopy, onQuote, onRetry, onBranch, onEdit, agent, userName, onUseLibraryItem, onStageLibraryItems, branching, skills, agentWorkspace, extras, messageAnchorId, footer, t }: {
   message: EditorAiMessageDto
   /** 落在根节点上的消息 id，供宿主按 id 定位（如 Fork 面包屑跳回分叉点）。 */
   messageAnchorId?: string
@@ -89,6 +94,29 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   onQuote?: (msg: EditorAiMessageDto) => void
   onRetry?: (msg: EditorAiMessageDto) => void
   onBranch?: (msg: EditorAiMessageDto) => void | Promise<void>
+  /**
+   * 「编辑并重发」：用户改掉自己这条消息后，宿主负责截断这条之后的消息并重新发出。
+   * 只有支持截断的宿主（AI 对话页）才传；窄栏宿主不传就没有这支笔。
+   */
+  onEdit?: (msg: EditorAiMessageDto, content: string) => void | Promise<void>
+  /**
+   * 这一轮是谁答的：身份行左侧那枚小图标画它的后端标志（Mastra / Claude / Codex /
+   * opencode），title 里带 Agent 名字。宿主不传（浮窗、zine 没有 Agent 概念）就退回
+   * 旧的通用标记。
+   */
+  agent?: { backend: AiAgentBackend; external_kind?: string | null; name?: string | null }
+  /** 用户身份行的名字：Emulsion 账号名。宿主不传（浮窗等）就写「你」。 */
+  userName?: string
+  /**
+   * 资源库检索网格里「用这张继续」：把这张照片的地址交回宿主，由宿主读成附件、让用户接着
+   * 说下一步（修图、出图、做文章配图……）。只有能接附件的宿主（AI 对话页）才传。
+   */
+  onUseLibraryItem?: (item: LibrarySearchItem) => void | Promise<void>
+  /**
+   * 网格里勾选若干张后「加入暂存区」：交回宿主，由它收进右侧暂存区。
+   * 不传就没有复选框与悬浮工具条（浮窗、纸刊这类没有暂存区）。
+   */
+  onStageLibraryItems?: (items: LibrarySearchItem[]) => void | Promise<void>
   branching?: boolean
   skills?: AgentSkill[]
   /**
@@ -111,6 +139,10 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   // 本轮消息里的图片按顺序收集，点击任一张都能在同一个查看器里左右翻页。
   const viewerUrls = messageImages.map((image) => image.url)
   const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  // 编辑并重发：`draft === null` 表示没在改。点笔之后这条用户气泡原地变成输入框，
+  // 发送时把改后的整句交给宿主（截断 + 重发在宿主里做，本组件不管对话链）。
+  const [draft, setDraft] = useState<string | null>(null)
+  const [submittingEdit, setSubmittingEdit] = useState(false)
   const saveMessageId = persistedMessageId || message.id
   const traceBlocks = trace ?? readEditorAiAssistantTrace(message.metadata)
   const processTraceBlocks = traceBlocks.filter(block => block.type !== 'text')
@@ -125,16 +157,37 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   ))
   const modelRoute = readModelRoute(message.metadata)
   const skillChip = readSkillChip(message.metadata)
+  // 身份图标：这条对话绑定的 Agent 的后端标志；没有就用通用标记。
+  const AgentGlyph = agent ? agentBackendIcon(agent.backend, agent.external_kind ?? undefined) : null
   const generationDurationMs = getGenerationDurationMs(message.metadata)
   // 消息首次挂载时淡入 + 上移 4px（原 CSS 的 ai-workspace-enter，240ms）。
   const rise = useRiseIn(0.22)
   const generationUsage = getGenerationUsage(message.metadata)
+  const inputTokens = generationUsage?.inputTokens
   const cacheReadTokens = generationUsage?.cacheReadTokens
+  // 分母来自设置里的 context_windows：消息只带模型名，按已保存配置反查这个模型的窗口。
+  // 没配窗口时保持「上下文 N」的原样，不臆造一个上限。
+  const aiConfig = useAiConfigStore(state => state.config)
+  const contextWindow = resolveContextWindow(aiConfig, modelRoute?.outputModel ?? message.model)
   const createdAtLabel = message.createdAt
     ? new Date(message.createdAt).toLocaleTimeString(locale === 'zh' ? 'zh-CN' : 'en-US', { hour: '2-digit', minute: '2-digit', hour12: false })
     : ''
   const showActions = !isUser && (Boolean(message.content) || message.status !== 'streaming')
-  const showMeta = !isUser && (generationDurationMs !== null || cacheReadTokens !== undefined || showActions)
+  const showMeta = !isUser && (generationDurationMs !== null || inputTokens !== undefined || cacheReadTokens !== undefined || showActions)
+  // 用户消息的编辑入口：双击气泡正文，不再另排一支笔。流式中的那条与没有 onEdit 的宿主不给进。
+  const canEdit = Boolean(onEdit) && message.status !== 'streaming' && draft === null
+
+  const submitEdit = async () => {
+    const next = (draft ?? '').trim()
+    if (!onEdit || !next || submittingEdit) return
+    setSubmittingEdit(true)
+    try {
+      await onEdit(message, next)
+      setDraft(null)
+    } finally {
+      setSubmittingEdit(false)
+    }
+  }
 
   return (
     <motion.article {...rise} data-ai-message-id={messageAnchorId} className={`ai-message ${isUser ? 'ai-message--user' : 'ai-message--assistant'}`}>
@@ -142,11 +195,17 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
         {/* 身份行：谁在说 + 用哪个模型 + 什么时候说的，一眼可扫，不再各占一行。 */}
         <div className="ai-message__identity">
           {!isUser && (
-            <span className="ai-message__assistant-mark" aria-hidden="true">
-              <Aperture size={14} strokeWidth={1.6} />
+            <span className="ai-message__assistant-mark" aria-hidden="true" title={agent?.name || undefined}>
+              {AgentGlyph
+                ? <AgentGlyph size={14} strokeWidth={1.6} />
+                : <Aperture size={14} strokeWidth={1.6} />}
             </span>
           )}
-          <span className="ai-message__identity-label">{isUser ? t('admin.ai_you') : t('admin.ai_assistant')}</span>
+          <span className="ai-message__identity-label" title={!isUser ? (agent?.name || undefined) : undefined}>
+            {isUser
+              ? (userName?.trim() || t('admin.ai_you'))
+              : (agent?.name?.trim() || t('admin.ai_assistant'))}
+          </span>
           {!isUser && <ModelRouteSummary route={modelRoute} fallbackModel={message.model} t={t} />}
           {createdAtLabel && <time className="ai-message__time" dateTime={message.createdAt}>{createdAtLabel}</time>}
         </div>
@@ -164,16 +223,61 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
 
         {isUser ? (
           <div className="ai-message__user-surface">
-            <div className="whitespace-pre-wrap break-words">
-              {/* 技能跟着用户自己的话一起显示：标签在前、正文紧跟，和输入框里的排布一致。 */}
-              {skillChip && (
-                <span className="ai-message__skill" title={skillChip.name}>
-                  <Sparkles size={11} className="shrink-0" aria-hidden="true" />
-                  <span className="ai-message__skill-label">{skillChip.name}</span>
-                </span>
-              )}
-              {message.content}
-            </div>
+            {draft !== null ? (
+              // 原地编辑：抄 DeepSeek 那套 —— 气泡变成输入框，取消不写库，发送才截断重发。
+              <div className="ai-message__editor">
+                <textarea
+                  className="ai-message__editor-input"
+                  value={draft}
+                  rows={Math.min(10, Math.max(2, draft.split('\n').length))}
+                  autoFocus
+                  disabled={submittingEdit}
+                  onChange={event => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      event.preventDefault()
+                      setDraft(null)
+                      return
+                    }
+                    if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                      event.preventDefault()
+                      void submitEdit()
+                    }
+                  }}
+                  aria-label={locale === 'zh' ? '编辑消息' : 'Edit message'}
+                />
+                <div className="ai-message__editor-actions">
+                  <span className="ai-message__editor-hint">{locale === 'zh' ? 'Ctrl/⌘ + Enter 发送' : 'Ctrl/⌘ + Enter to send'}</span>
+                  <Button type="button" variant="ghost" size="sm" className="ai-message__editor-button" onClick={() => setDraft(null)} disabled={submittingEdit}>
+                    {locale === 'zh' ? '取消' : 'Cancel'}
+                  </Button>
+                  <Button type="button" size="sm" className="ai-message__editor-button" onClick={() => void submitEdit()} disabled={submittingEdit || !draft.trim()}>
+                    {submittingEdit
+                      ? <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                      : (locale === 'zh' ? '发送' : 'Send')}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div
+                className={`ai-message__user-text whitespace-pre-wrap break-words${canEdit ? ' ai-message__user-text--editable' : ''}`}
+                // 编辑入口就是气泡本身：深色下也只在可编辑的那条上挂「双击编辑」的提示。
+                title={canEdit ? (locale === 'zh' ? '双击编辑并重发' : 'Double-click to edit and resend') : undefined}
+                onDoubleClick={() => {
+                  if (!canEdit) return
+                  setDraft(message.content)
+                }}
+              >
+                {/* 技能跟着用户自己的话一起显示：标签在前、正文紧跟，和输入框里的排布一致。 */}
+                {skillChip && (
+                  <span className="ai-message__skill" title={skillChip.name}>
+                    <Sparkles size={11} className="shrink-0" aria-hidden="true" />
+                    <span className="ai-message__skill-label">{skillChip.name}</span>
+                  </span>
+                )}
+                {message.content}
+              </div>
+            )}
             {messageImages.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {messageImages.map((image, index) => (
@@ -184,6 +288,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
             {viewerIndex !== null && (
               <ImageViewer images={viewerUrls} index={viewerIndex} onIndexChange={setViewerIndex} onClose={() => setViewerIndex(null)} t={t} />
             )}
+            {/* 编辑入口不占一行：双击气泡正文就进编辑，免得每轮多排一条只有一支笔的条。 */}
           </div>
         ) : (
           <>
@@ -194,6 +299,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                   streaming={message.status === 'streaming'}
                   status={message.status === 'streaming' ? 'running' : message.status === 'failed' || message.status === 'stopped' ? message.status : 'completed'}
                   skills={skills ?? []}
+                  reasoningTokens={generationUsage?.reasoningTokens}
                   t={t}
                 />
               </div>
@@ -230,7 +336,14 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
               )}
 
               {/* 资源库检索的缩略图结果：最后一次有结果的查询渲染成网格（空结果不占位）。 */}
-              {librarySearchResult && <LibrarySearchResults result={librarySearchResult} t={t} />}
+              {librarySearchResult && (
+                <LibrarySearchResults
+                  result={librarySearchResult}
+                  t={t}
+                  {...(onUseLibraryItem ? { onUseItem: onUseLibraryItem } : {})}
+                  {...(onStageLibraryItems ? { onStageItems: onStageLibraryItems } : {})}
+                />
+              )}
 
               {message.status === 'stopped' && (
                 <div className="mt-2 text-xs text-muted-foreground" role="status">{t('admin.ai_generation_stopped')}</div>
@@ -248,6 +361,20 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
         {showMeta && (
           <div className="ai-message__meta">
             {generationDurationMs !== null && <span>{formatGenerationDuration(generationDurationMs)}</span>}
+            {/* 上下文用量：本轮真正送进模型的 token（usage.inputTokens）。比「会话累计」更有用——
+                它直接回答「这一轮把多少上下文喂进去了」，模型换大换小时能立刻看出水位。 */}
+            {inputTokens !== undefined && (
+              <span
+                title={contextWindow
+                  ? (locale === 'zh'
+                    ? `本轮上下文 ${formatTokenCount(inputTokens)} / 窗口 ${formatTokenCount(contextWindow)}（${Math.round(inputTokens / contextWindow * 100)}%）`
+                    : `Context ${formatTokenCount(inputTokens)} / window ${formatTokenCount(contextWindow)} (${Math.round(inputTokens / contextWindow * 100)}%)`)
+                  : (locale === 'zh' ? '本轮上下文（输入 tokens）' : 'Context used this turn (input tokens)')}
+              >
+                {locale === 'zh' ? '上下文' : 'Context'} {formatCompactTokenCount(inputTokens)}
+                {contextWindow ? ` / ${formatCompactTokenCount(contextWindow)}` : ''}
+              </span>
+            )}
             {cacheReadTokens !== undefined && (
               <span>
                 {cacheReadTokens > 0

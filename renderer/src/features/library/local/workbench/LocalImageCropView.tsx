@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { Check, ChevronDown, Crop as CropIcon, FlipHorizontal, FlipVertical, Loader2, Redo2, RotateCcw, RotateCw, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { recallDecodedImage } from '@/lib/ui/decoded-images'
 import { localLibraryApi, parseLocalLibraryError } from '@/features/library/local/api'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
 import type { LocalAsset, LocalImageEditMode, LocalImageEditResult } from '@/features/library/local/types'
@@ -18,8 +19,12 @@ import type { CropRect, FreeRotation } from './crop-geometry'
 
 /** Smallest crop the handles will produce, in screen pixels. */
 const MIN_CROP_PIXELS = 24
-/** Breathing room between the image and the stage edges. */
-const STAGE_PADDING = 56
+/** Breathing room between the image and the stage edges.
+ *
+ * 必须和浏览大图那边的 `p-5`（两侧共 40px）严丝合缝：编辑器与预览共用同一个外壳，
+ * 切进来时图片如果换了个大小，用户就会看到一次「跳一下」的闪烁。两个舞台的图片都
+ * 是 contain 到 `舞台尺寸 - STAGE_PADDING` 并居中，所以数值一致才换得无缝。 */
+const STAGE_PADDING = 40
 /** While Shift is held a drag turns a quarter as fast, for dialling in a tenth. */
 const ANGLE_FINE_SCALE = 0.25
 
@@ -185,6 +190,15 @@ interface Props {
   copy: LocalLibraryCopy
   onClose: () => void
   onSaved: (result: LocalImageEditResult) => void
+  /**
+   * 进入编辑器时先铺在舞台上的同一张图（就是浏览大图正在显示的那个原图地址）。
+   *
+   * 编辑器要自己 `new Image()` 拿一份全分辨率原图再画进 canvas，从点「裁剪」到
+   * canvas 第一帧之间必然有一段异步空档；这段时间舞台原本只有一个转圈，观感就是
+   * 「图片先白一下再出来」。铺一层同源的占位图，解码结果与已经显示的那张共用缓存，
+   * 画面从第一帧起就是同一张照片，等 canvas 就绪再让位。
+   */
+  placeholderSrc?: string
 }
 
 function percent(value: number) {
@@ -207,7 +221,7 @@ function percent(value: number) {
  * opens up are cut away rather than left empty — the same thing the backend
  * does, which is what keeps the preview and the saved file identical.
  */
-export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
+export function LocalImageCropView({ asset, copy, onClose, onSaved, placeholderSrc }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const boxRef = useRef<HTMLDivElement>(null)
@@ -220,7 +234,8 @@ export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
    */
   const rotateRef = useRef({ angle: 0, x: 0, y: 0 })
   const [stage, setStage] = useState({ width: 0, height: 0 })
-  const [image, setImage] = useState<HTMLImageElement | null>(null)
+  // 初值直接取浏览大图刚画过的那张已解码元素：挂载时就有图，首帧就能画进 canvas。
+  const [image, setImage] = useState<HTMLImageElement | null>(() => recallDecodedImage(asset.originalUrl))
   const [loadFailed, setLoadFailed] = useState(false)
   const [rotation, setRotation] = useState(0)
   const [angle, setAngle] = useState(0)
@@ -286,7 +301,9 @@ export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
     setHistory({ stack: history.stack, index: history.index + 1 })
   }
 
-  useEffect(() => {
+  // 量舞台必须在绘制之前：`useEffect` 是画完才跑，首帧的舞台尺寸还是 0，
+  // canvas 拿不到尺寸就会先空一帧。
+  useLayoutEffect(() => {
     const element = stageRef.current
     if (!element) return
     const measure = () => setStage({ width: element.clientWidth, height: element.clientHeight })
@@ -298,8 +315,15 @@ export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
 
   useEffect(() => {
     let disposed = false
-    setImage(null)
     setLoadFailed(false)
+    // 浏览大图刚刚画的正是这个地址，元素已经解码完：直接拿来当首帧，别走异步加载
+    // —— 那 1~2 帧的空档就是切进裁剪时看到的闪屏。拿不到才走 new Image()。
+    const cached = recallDecodedImage(asset.originalUrl)
+    if (cached) {
+      setImage(cached)
+      return () => { disposed = true }
+    }
+    setImage(null)
     const next = new Image()
     next.onload = () => { if (!disposed) setImage(next) }
     next.onerror = () => { if (!disposed) setLoadFailed(true) }
@@ -359,7 +383,9 @@ export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
     return { width: floorFor(display.width), height: floorFor(display.height) }
   }, [display.width, display.height])
 
-  useEffect(() => {
+  // 必须在 DOM 提交后、浏览器绘制前把第一帧画进 canvas：canvas 一旦挂载就带着内容
+  // 出现，才不会在「占位图 → canvas」的接替里闪一帧空白（useEffect 是绘制之后才跑）。
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !image || display.width <= 0 || display.height <= 0) return
     const dpr = window.devicePixelRatio || 1
@@ -744,11 +770,20 @@ export function LocalImageCropView({ asset, copy, onClose, onSaved }: Props) {
           turns the frame instead of panning it. */}
       <div ref={stageRef} onPointerDown={beginRotateDrag} onPointerMove={trackCursorSide}
         style={{ cursor: cursorOnLeft ? ROTATE_CURSOR_LEFT : ROTATE_CURSOR_RIGHT }}
-        className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-6">
+        className="relative flex min-h-0 flex-1 touch-none items-center justify-center overflow-hidden p-5">
         {loadFailed ? (
           <p className="text-xs text-muted-foreground">{copy.editLoadFailed}</p>
         ) : !image ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin" />{copy.loading}</div>
+          placeholderSrc ? (
+            /* 原图解码的这段空档里不能只有转圈：同一张图先占住舞台，几何尺寸与
+               canvas 完全一致（同一个 STAGE_PADDING、同样 contain 居中），canvas
+               就绪后是同尺寸接替，画面不跳、也不空。 */
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-5">
+              <img src={placeholderSrc} alt="" aria-hidden draggable={false} className="max-h-full max-w-full object-contain" />
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={15} className="animate-spin" />{copy.loading}</div>
+          )
         ) : (
           <div ref={boxRef} className="relative" style={{ width: display.width, height: display.height }}>
             <canvas ref={canvasRef} className="block h-full w-full" />

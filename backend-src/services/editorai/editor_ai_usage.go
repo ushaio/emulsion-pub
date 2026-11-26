@@ -14,7 +14,7 @@ import (
 // 数据来源只有一个：本地 `editor-ai.db` 的 `AiMessage`。
 //   1. 带 `metadata.usage` 的 assistant 消息 = 一轮对话的真实 token 消耗
 //      （前端编排放最后一条 assistant 消息时写入，见 lib/api/editor-ai-local.ts
-//      的 buildTraceMetadata）——本地模型、DSH、外部 CLI 三条链路最终都落到同一个字段；
+//      的 buildTraceMetadata）——本地模型、Mastra、外部 CLI 三条链路最终都落到同一个字段；
 //   2. `metadata.type === "image"` 的 assistant 消息 = 一次生图（图片按张计费，
 //      没有 token 概念，所以单独计数，不和 token 相加）。
 //

@@ -32,6 +32,8 @@ import { SimpleDeleteDialog } from '@/components/admin/SimpleDeleteDialog'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { PlatformWebPane } from '@/components/wechat-web/PlatformWebPane'
 import { PlatformWebToolbar } from '@/components/wechat-web/PlatformWebToolbar'
+import { PlatformBrowserActions, PlatformBookmarkButton } from '@/components/wechat-web/PlatformBrowserActions'
+import type { PlatformBrowserOpenResult } from '@/lib/desktop/platform-browser'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -366,6 +368,15 @@ export function OpsAccountPage() {
     })
     // 顺序跟左侧账号列表一致，避免每次轮询拿到的页签顺序不同导致列表来回跳。
     .sort((a, b) => accounts.indexOf(a.account) - accounts.indexOf(b.account))
+
+  const accountNames = useMemo(() => new Map(accounts.map(account => [`${account.platform}#${account.id}`, socialAccountName(account)])), [accounts])
+  const openSavedWeb = (result: PlatformBrowserOpenResult) => {
+    usePlatformWebViews.getState().setPages(result.pages)
+    const separator = result.page.accountKey.indexOf('#')
+    setSelectedPlatform(result.page.accountKey.slice(0, separator))
+    setSelectedAccountId(result.page.accountKey.slice(separator + 1))
+    setSelectedPageKey(result.page.key === result.page.accountKey ? null : result.page.key)
+  }
 
   const selectAfterPageClosed = useCallback((key: string) => {
     const activeKey = selectedWebKeyRef.current
@@ -1081,11 +1092,14 @@ export function OpsAccountPage() {
           })}
           </div>
           <section className="flex max-h-[45%] shrink-0 flex-col border-t border-border/70 py-2" aria-label={isZh ? '已打开的网页' : 'Open pages'}>
-            <h2 className="mb-1 flex items-center gap-2 px-4 text-label font-medium text-muted-foreground">
-              <PanelTop size={14} aria-hidden />
-              {isZh ? '已打开' : 'Open pages'}
-              <span className="ml-auto tabular-nums">{openedAccounts.length}</span>
-            </h2>
+            <div className="mb-1 flex items-center gap-1 px-3 text-muted-foreground">
+              <h2 className="flex min-w-0 flex-1 items-center gap-2 text-label font-medium">
+                <PanelTop size={14} aria-hidden />
+                <span>{isZh ? '已打开' : 'Open pages'}</span>
+                <span className="tabular-nums">{openedAccounts.length}</span>
+              </h2>
+              <PlatformBrowserActions isZh={isZh} accountNames={accountNames} onOpen={openSavedWeb} />
+            </div>
             <div className="custom-scrollbar min-h-0 overflow-y-auto px-2">
               {openedAccounts.length === 0 ? (
                 <p className="px-2 py-1.5 text-label-sm text-muted-foreground">{isZh ? '暂无打开的网页' : 'No open pages'}</p>
@@ -1104,6 +1118,7 @@ export function OpsAccountPage() {
                       <PlatformMark platform={account.platform ?? 'other'} size={14} />
                       <span className="min-w-0 truncate">{name}</span>
                     </Button>
+                    <PlatformBookmarkButton instanceKey={key} isZh={isZh} />
                     <Button type="button" variant="ghost" size="icon-xs"
                       aria-label={isZh ? `关闭 ${name} 网页` : `Close ${name} page`}
                       title={isZh ? '关闭网页' : 'Close page'}
@@ -1122,6 +1137,7 @@ export function OpsAccountPage() {
                         <PanelTop size={14} aria-hidden />
                         <span className="min-w-0 truncate">{page.title || (isZh ? '新标签页' : 'New tab')}</span>
                       </Button>
+                      <PlatformBookmarkButton instanceKey={page.key} isZh={isZh} />
                       <Button type="button" variant="ghost" size="icon-xs"
                         aria-label={isZh ? `关闭页签 ${page.title}` : `Close tab ${page.title}`}
                         onClick={() => void closeAccountWeb(page.key)}><X aria-hidden /></Button>

@@ -6,7 +6,7 @@ import (
 	"syscall"
 )
 
-func configureDSHProcess(command *exec.Cmd) {
+func configureChildProcess(command *exec.Cmd) {
 	command.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	command.Cancel = func() error {
 		kill := exec.Command("taskkill", "/T", "/F", "/PID", strconv.Itoa(command.Process.Pid))

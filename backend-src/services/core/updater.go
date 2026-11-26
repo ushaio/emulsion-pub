@@ -26,16 +26,16 @@ const (
 	updateCheckCacheTTL = 15 * time.Minute
 )
 
-// 自有更新清单（唯一来源）：发布流程把与 Release **同形**的 JSON 传到 R2 的
-// `releases/latest.json`，官网 `/api/desktop/releases/latest` 是它的转发入口
-// （见 .github/workflows/release.yml 与 build/publish-r2.mjs）。
+// 自有更新清单（唯一来源）：发布流程把清单写到 R2 的 `releases/latest.json`，
+// 官网 `/api/desktop/releases/latest` 是它的转发入口（见 build/publish-r2.mjs 与 docs/update-manifest.md）。
 //
 // 客户端不再访问 github.com：更新检查与更新包下载都只走自有域，既不受第三方站点
 // 的可达性影响，也不再消耗 GitHub 的速率额度。两个地址按顺序尝试，第一个成功的
 // 即采信：官网入口便于观察，官网不可用时直接读 R2 对象。
 //
-// 因为清单与 Release 同形，下面的 releaseDocument 解码结构、选包规则、SHA-256
-// 校验一行都不用改——这是这套方案改动面能这么小的关键。
+// 清单是 schema_version 2：`releases.<platform>` 分平台挂版本/时间/说明，`assets[]` 带
+// platform/arch/install_mode/version 字段。清单顶层没有全局版本——各平台版本本来就可能不同，
+// 所以版本、发布时间、说明都只从本平台那一条读。选包按字段匹配，文件名后缀表只作兜底。
 //
 // 用 var 而不是 const：测试要把它指到 httptest 服务器上。
 var releaseManifestURLs = []string{
@@ -43,7 +43,7 @@ var releaseManifestURLs = []string{
 	"https://mo-dl.shaio.top/releases/latest.json",
 }
 
-// 更新清单 / Release JSON 的体积上限（GitHub 的 release body 可能很大，2MB 够用）。
+// 更新清单的体积上限（2MB 够用：清单只放版本、说明与资产列表）。
 const maxReleaseBodyBytes = 2 << 20
 
 // 自有下载域的域名后缀白名单：R2 自定义域（如 mo-dl.shaio.top），以及将来可能换上的
@@ -65,6 +65,7 @@ type UpdateAsset struct {
 	Platform    string `json:"platform"`
 	Arch        string `json:"arch"`
 	InstallMode string `json:"installMode"`
+	Version     string `json:"version,omitempty"`
 }
 
 type UpdateInfo struct {
@@ -89,19 +90,35 @@ type UpdateDownloadResult struct {
 	InstallMode string `json:"installMode"`
 }
 
-// releaseDocument 是更新清单的解码结构：字段与 GitHub Release 的 JSON 形状一致，
-// 所以发布流程（CI 与 build/publish-r2.mjs）产出的是同一份东西，客户端只认这一种形状。
-type releaseDocument struct {
-	TagName     string `json:"tag_name"`
-	HTMLURL     string `json:"html_url"`
+// releaseLane 是清单里一个平台的发布信息（schema_version 2 的 `releases.<platform>`）。
+// 各平台版本允许不一致（macOS 可以先发 0.9.7、Windows 还停在 0.9.5），所以版本号、发布时间与
+// 发布说明挂在平台这一层，而不是清单顶层；客户端只读自己平台那一条。
+type releaseLane struct {
+	Version     string `json:"version"`
 	PublishedAt string `json:"published_at"`
-	Body        string `json:"body"`
-	Assets      []struct {
-		Name               string `json:"name"`
-		BrowserDownloadURL string `json:"browser_download_url"`
-		Size               int64  `json:"size"`
-		Digest             string `json:"digest"`
-	} `json:"assets"`
+	Notes       string `json:"notes"`
+}
+
+// releaseAsset 是清单里的一个文件。platform / arch / install_mode / version 由发布流程写入，
+// 官网与客户端按字段直接匹配，不用再从文件名里猜；老清单没有这些字段时回落到后缀匹配。
+type releaseAsset struct {
+	Name               string `json:"name"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+	Size               int64  `json:"size"`
+	Digest             string `json:"digest"`
+	Platform           string `json:"platform"`
+	Arch               string `json:"arch"`
+	InstallMode        string `json:"install_mode"`
+	Version            string `json:"version"`
+}
+
+// releaseDocument 是更新清单的解码结构（schema_version 2）。清单顶层只有 schema_version /
+// html_url / generated_at 与两个集合：版本属于平台，不属于这份文件。
+type releaseDocument struct {
+	SchemaVersion int                    `json:"schema_version"`
+	HTMLURL       string                 `json:"html_url"`
+	Releases      map[string]releaseLane `json:"releases"`
+	Assets        []releaseAsset         `json:"assets"`
 }
 
 type UpdateService struct {
@@ -196,16 +213,22 @@ func (s *UpdateService) fetchRelease(ctx context.Context, rawURL, userAgent stri
 	return &release, nil
 }
 
-// buildUpdateInfo 把一份发布 JSON 折叠成面向界面的更新信息。两个来源同形，所以只有
-// 这一份实现，选包与发布说明的处理不会在两个来源之间跑偏。
+// buildUpdateInfo 把一份清单折叠成面向界面的更新信息。两个清单地址内容一致，所以只有
+// 这一份实现，选包与发布说明的处理不会在两个入口之间跑偏。
 func buildUpdateInfo(release *releaseDocument, currentVersion string) (*UpdateInfo, error) {
 	asset := selectReleaseAsset(*release, runtime.GOOS, runtime.GOARCH)
-	latestVersion := normalizeVersion(release.TagName)
-	// 各平台版本允许不一致：优先用本平台资产名里的版本（tag_name 只是清单里最高的版本）。
+	lane, hasLane := release.Releases[manifestPlatformName(runtime.GOOS)]
+	// 版本只认本平台：资产自带 version 字段 → 资产名里的版本 → 本平台 lane。
+	// 清单顶层没有「全局版本」可退，这正是结构要保证的事。
+	latestVersion := ""
 	if asset != nil {
-		if version := versionFromAssetName(asset.Name); version != "" {
-			latestVersion = version
+		latestVersion = normalizeVersion(asset.Version)
+		if latestVersion == "" {
+			latestVersion = versionFromAssetName(asset.Name)
 		}
+	}
+	if latestVersion == "" && hasLane {
+		latestVersion = normalizeVersion(lane.Version)
 	}
 	if _, ok := parseVersion(latestVersion); !ok {
 		return nil, errors.New("最新版本号无效")
@@ -215,15 +238,37 @@ func buildUpdateInfo(release *releaseDocument, currentVersion string) (*UpdateIn
 		// 本平台没有可用资产时不要提示「有更新」，否则用户点了却没包可下。
 		updateAvailable = false
 	}
+
+	// 发布时间与说明跟着 lane 走；lane 版本必须与选中的资产一致，不能拿别的版本的说明凑。
+	publishedAt := ""
+	notes := ""
+	if hasLane && normalizeVersion(lane.Version) == latestVersion {
+		publishedAt = lane.PublishedAt
+		notes = releaseNotesForVersion(lane.Notes, latestVersion)
+	}
+
 	return &UpdateInfo{
 		CurrentVersion:  currentVersion,
 		LatestVersion:   latestVersion,
 		UpdateAvailable: updateAvailable,
 		ReleaseURL:      release.HTMLURL,
-		PublishedAt:     release.PublishedAt,
-		Notes:           releaseNotesForVersion(release.Body, latestVersion),
+		PublishedAt:     publishedAt,
+		Notes:           notes,
 		Asset:           asset,
 	}, nil
+}
+
+// manifestPlatformName 把 runtime.GOOS 对齐到清单里的平台名（清单用 macos，Go 用 darwin）。
+func manifestPlatformName(goos string) string {
+	switch goos {
+	case "windows":
+		return "windows"
+	case "darwin":
+		return "macos"
+	case "linux":
+		return "linux"
+	}
+	return ""
 }
 
 // versionFromAssetName 从 `emulsion-<version>-<platform...>` 里取版本；取不到返回空串。
@@ -448,10 +493,52 @@ func copyWithProgress(dst io.Writer, src io.Reader, total int64, progress func(U
 }
 
 func selectReleaseAsset(release releaseDocument, platform, arch string) *UpdateAsset {
-	archName := arch
-	if archName == "386" {
-		archName = "386"
+	// 桌面端只发布 Windows 与 macOS：Linux 资产即便出现在清单里也不选。
+	if platform != "windows" && platform != "darwin" {
+		return nil
 	}
+
+	// 1) 结构化匹配（schema_version 2）：平台 / 架构 / 安装方式三个字段与 runtime.GOOS / GOARCH
+	//    直接对齐，不再依赖文件名的后缀表。下载页与客户端共用同一套字段，匹配规则只有一份。
+	if asset := selectStructuredAsset(release, platform, arch); asset != nil {
+		return asset
+	}
+
+	// 2) 文件名后缀兜底：兼容还没有结构化字段的老清单（客户端落后于发布侧时照样能更新）。
+	return selectLegacyAsset(release, platform, arch)
+}
+
+// selectStructuredAsset 按字段选包：精确架构优先，其次 universal，最后接受未标注架构的条目；
+// 只认 installer（portable 包不能用来覆盖安装）。
+func selectStructuredAsset(release releaseDocument, platform, arch string) *UpdateAsset {
+	platformName := manifestPlatformName(platform)
+	if platformName == "" {
+		return nil
+	}
+	for _, wantArch := range []string{arch, "universal", ""} {
+		for _, candidate := range release.Assets {
+			if candidate.Platform != platformName || candidate.Arch != wantArch {
+				continue
+			}
+			mode := candidate.InstallMode
+			if mode == "" {
+				mode = "installer"
+			}
+			if mode != "installer" {
+				continue
+			}
+			return &UpdateAsset{
+				Name: candidate.Name, DownloadURL: candidate.BrowserDownloadURL,
+				Size: candidate.Size, Digest: candidate.Digest, Platform: platform,
+				Arch: arch, InstallMode: mode, Version: normalizeVersion(candidate.Version),
+			}
+		}
+	}
+	return nil
+}
+
+// selectLegacyAsset 是 v1 清单的选包规则（按文件名后缀），只在结构化匹配失败时使用。
+func selectLegacyAsset(release releaseDocument, platform, arch string) *UpdateAsset {
 	patterns := []struct {
 		suffix      string
 		installMode string
@@ -461,12 +548,12 @@ func selectReleaseAsset(release releaseDocument, platform, arch string) *UpdateA
 		patterns = append(patterns, struct {
 			suffix      string
 			installMode string
-		}{"-windows-" + archName + "-setup.exe", "installer"})
+		}{"-windows-" + arch + "-setup.exe", "installer"})
 	case "darwin":
 		patterns = append(patterns,
-			struct{ suffix, installMode string }{"-macos-" + archName + ".dmg", "installer"},
+			struct{ suffix, installMode string }{"-macos-" + arch + ".dmg", "installer"},
 			struct{ suffix, installMode string }{"-macos-universal.dmg", "installer"},
-			struct{ suffix, installMode string }{"-macos-" + archName + ".pkg", "installer"},
+			struct{ suffix, installMode string }{"-macos-" + arch + ".pkg", "installer"},
 			struct{ suffix, installMode string }{"-macos-universal.pkg", "installer"},
 		)
 	}
@@ -477,7 +564,7 @@ func selectReleaseAsset(release releaseDocument, platform, arch string) *UpdateA
 				return &UpdateAsset{
 					Name: candidate.Name, DownloadURL: candidate.BrowserDownloadURL,
 					Size: candidate.Size, Digest: candidate.Digest, Platform: platform,
-					Arch: arch, InstallMode: pattern.installMode,
+					Arch: arch, InstallMode: pattern.installMode, Version: normalizeVersion(candidate.Version),
 				}
 			}
 		}

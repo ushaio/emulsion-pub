@@ -4,7 +4,7 @@
  * 「专家」与「Agent」是两个正交的概念，这里只负责**专家**：
  *   - 专家 = 谁来思考（人设 + 方法），对话中随时可切 —— 换专家只是换一种工作方式，
  *     不改变上下文作者身份；
- *   - Agent = 用什么执行（MO Agent / DSH / Claude Code / Codex / opencode），
+ *   - Agent = 用什么执行（Mastra / Claude Code / Codex / opencode），
  *     发出第一条消息后锁定。
  *
  * 所以这一层**没有**「选定后不可切换」的说明，也没有锁定态：那是 Agent 浮层的事。
@@ -48,27 +48,20 @@ export function ExpertPopover(props: ExpertPopoverProps) {
         collisionPadding={8}
         role="dialog"
         aria-label={text('专家', 'Expert')}
-        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[300px] max-w-[calc(100vw-2rem)] gap-0"
+        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[300px] max-w-[calc(100vw-2rem)] gap-1"
         onEscapeKeyDown={() => closeRef.current(true)}
         onOpenAutoFocus={event => {
           event.preventDefault()
           requestAnimationFrame(() => currentRef.current?.focus({ preventScroll: true }))
         }}
       >
-        <p className="model-settings-note">
-          {text(
-            '专家决定以什么身份和方法回答，随时可换。',
-            'An expert sets how the assistant thinks — switch any time.',
-          )}
-        </p>
-
         {/* 「不使用专家」：留出回到裸模型的路，否则一旦选过就回不去。 */}
         <Button
           ref={!props.expertId ? currentRef : undefined}
           type="button"
           variant="ghost"
           size="sm"
-          className="model-settings-option"
+          className="model-settings-option model-settings-expert-option"
           aria-pressed={!props.expertId}
           onClick={() => { props.onSelect(''); closeRef.current(true) }}
         >
@@ -91,14 +84,14 @@ export function ExpertPopover(props: ExpertPopoverProps) {
               type="button"
               variant="ghost"
               size="sm"
-              className="model-settings-option"
+              className="model-settings-option model-settings-expert-option"
               aria-pressed={active}
+              // 一句话说明挪到 title：列表里只留名字，悬停才看擅长什么，一屏能扫下更多专家。
               title={expert.tagline || expert.system_prompt.slice(0, 120) || undefined}
               onClick={() => { props.onSelect(expert.id); closeRef.current(true) }}
             >
               <span className="min-w-0 flex-1">
                 <span className="model-settings-name">{expert.name}</span>
-                {expert.tagline && <span className="model-settings-option-sub">{expert.tagline}</span>}
               </span>
               {active && <Check aria-hidden="true" />}
             </Button>

@@ -1,55 +1,32 @@
-# 各模型语法习惯与常见翻车修法
+# 模型适配与可比较迭代
 
-## 一、模型语法差异
+## 以当前接口为准
 
-### Stable Diffusion（SD 1.5 / SDXL）
-- 权重语法：`(word:1.3)` 加强，`(word:0.7)` 减弱，范围建议 0.6–1.6，超过会失稳。
-- 支持负面提示词，善加利用：`lowres, bad anatomy, extra fingers, watermark, text`。
-- SDXL 对自然语言更友好，关键词堆叠收益下降。
-- 常用参数：CFG 6–8，步数 25–35。
+生成模型、版本和接入平台共同决定参数。不能把某个产品的命令行语法当成通用提示词标准。
 
-### Midjourney（v6 / v7）
-- 自然语言描述优先，权重用 `::`（如 `cat::2 dog::1`）。
-- 参数：`--ar 3:2`（画幅）、`--style raw`（弱化风格化）、`--s 0–1000`（风格化强度，默认 100）、`--no xxx`（负面）。
-- 没有独立负面提示词框，用 `--no`。
-- 描述语序影响权重：越靠前的词越重要。
+1. 确认用户是在写可复制提示词，还是调用当前应用工具。
+2. 调工具时先读本轮实际 schema，参数只使用已列字段。
+3. 用户指定外部模型语法时查其官方当前文档；未能核实时交付自然语言简报并明确未适配私有参数。
+4. 不在不知道采样器、版本和工作流时推荐固定 CFG、步数或权重区间。
+5. 不承诺某个负面词、摄影品牌或“8K”字样一定修复结果。
 
-### Flux
-- 长自然语言描述效果最好，接近「写一段画面说明」。
-- 对具体名词、材质、光线描述敏感，对「艺术家人名」弱化。
-- 关键词堆叠反而劣化，简洁完整句子最优。
+## Emulsion 当前生图工具
 
-### 国产模型（即梦、可图、通义万相等）
-- 多数对中文友好，可直接中文描述。
-- 风格词用中文（「国风」「水墨」「电影感」）。
-- 部分模型支持「参考图」与「风格参考」，比纯文字更稳。
+generate_image 的 schema 支持 prompt，以及可选 aspect、userConfirmedSlots 和 recompose。画幅枚举是 square、portrait、landscape，当前映射分别为 1:1、2:3、16:9。以运行时实际 schema 为准；其他尺寸要求不能通过编造字段实现。
 
-## 二、常见翻车与修法
+有输入照片时属于编辑任务。保持用户未要求改变的主体、身份、机位、裁切和布局；用户明确要求重构时才使用 recompose。生成式改色可能重绘细节，不等于原片可逆的曲线／HSL 调整。
 
-| 问题 | 原因 | 修法 |
-|---|---|---|
-| 手指多/粘连 | 人物手部出现，模型短板 | 负面加 `extra fingers, fused fingers, mutated hands`；或让手出画/藏起来 |
-| 画面出现乱码文字 | 模型试图生成文字 | 负面加 `text, letters, watermark, signature, logo` |
-| 构图跑偏（主体跑边） | 缺少构图描述 | 提示词加「centered composition」「rule of thirds」「subject in left third」 |
-| 脸崩/多人脸不协调 | 人数多 | 减少人数；或加 `symmetrical faces, consistent faces` |
-| 风格不统一（一半写实一半插画） | 风格词冲突 | 删到只剩一个主风格词 |
-| 过曝/死白 | 缺光线描述 | 明确「soft overcast light」「golden hour, warm rim light」 |
-| 质感假（塑料感） | 缺材质/胶片描述 | 加「Kodak Portra 400 grain」「matte skin texture」等具体材质词 |
-| 出现水印/边框 | 训练数据残留 | 负面加 `watermark, border, frame, ui` |
+## 提示词检查
 
-## 三、负面提示词通用底版
+- 主体数量、位置与动作是否明确？
+- 同一属性是否被互相矛盾的要求约束？
+- 用户提供的准确文字是否逐字保留？
+- 参考图中必须保持的内容是否写清？
+- 是否把材质、照明和色彩混成含糊的风格词？
+- 是否有必须由用户确认而被擅自填写的槽位？
 
-```
-lowres, blurry, jpeg artifacts, bad anatomy, extra fingers, fused fingers,
-mutated hands, extra limbs, disfigured, deformed, watermark, signature, text,
-letters, logo, cropped, out of frame, duplicate, cloned face
-```
+## 迭代方法
 
-按需增删：不要文字就去掉 `text/letters`；要文字时反而要从负面里删掉，并加「清晰排版、正确拼写」。
+固定主体、构图和必须项，只改变一项主要变量，例如照明、色彩关系或表现媒介。记录本次改了什么、预期影响及结果证据。生成失败不能当成视觉失败；生成成功但文字错误也不能当成验收通过。
 
-## 四、画幅与构图
-
-- 人像竖构图：`--ar 2:3` 或 `3:4`。
-- 风光/电影感：`--ar 16:9` 或 `21:9`。
-- 方图：`--ar 1:1`。
-- 想要大面积留白（用于排版）：提示词写「negative space on the right」「minimal composition」，或画幅选竖长。
+手部、文字、复杂空间或一致性问题需要实际结果核验，不能宣称加一串通用负面词就能保证正确。若当前工具不能完成指定修复，明确说明边界，不偷偷裁掉重要对象掩盖问题。

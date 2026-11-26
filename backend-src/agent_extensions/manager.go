@@ -297,6 +297,13 @@ func (m *Manager) importSkillRoot(sourcePath, contentRoot string) (Skill, error)
 		return Skill{}, errors.New("SKILL.md 缺少 description")
 	}
 	id := slugID(name)
+	manifest, err := readSkillManifest(contentRoot)
+	if err != nil {
+		return Skill{}, fmt.Errorf("Skill %s: %w", name, err)
+	}
+	if manifest == nil && strings.HasPrefix(sourcePath, SourceTypeBuiltin+"://") {
+		return Skill{}, fmt.Errorf("内置 Skill %s 缺少工具依赖清单", name)
+	}
 	hash, err := hashDirectory(contentRoot)
 	if err != nil {
 		return Skill{}, err
@@ -317,6 +324,8 @@ func (m *Manager) importSkillRoot(sourcePath, contentRoot string) (Skill, error)
 	_ = instructions
 	for index := range m.snapshot.Skills {
 		if m.snapshot.Skills[index].ID == id {
+			skill.Enabled = m.snapshot.Skills[index].Enabled
+			skill.ScriptExecutionEnabled = m.snapshot.Skills[index].ScriptExecutionEnabled
 			// 更新导入只刷新内容，保留用户手工设置的用途类型（否则每次更新 Skill 都要重设一次）。
 			skill.SkillType = m.snapshot.Skills[index].SkillType
 			if skill.SkillType == "" {
@@ -368,6 +377,10 @@ func (m *Manager) ReadSkill(id string) (SkillContent, error) {
 	if skill == nil {
 		return SkillContent{}, errors.New("Skill 不存在")
 	}
+	manifest, err := readInstalledSkillManifest(*skill)
+	if err != nil {
+		return SkillContent{}, err
+	}
 	instructions, _, err := readSkillMarkdown(filepath.Join(skill.InstallPath, "SKILL.md"))
 	if err != nil {
 		return SkillContent{}, err
@@ -393,7 +406,7 @@ func (m *Manager) ReadSkill(id string) (SkillContent, error) {
 		}
 		return nil
 	})
-	return SkillContent{Skill: *skill, Instructions: instructions, Readme: readme, References: refs}, nil
+	return SkillContent{Skill: *skill, Instructions: instructions, Readme: readme, References: refs, Manifest: manifest}, nil
 }
 
 func (m *Manager) ReadSkillResource(id, requestedPath string) (SkillResource, error) {
@@ -408,7 +421,11 @@ func (m *Manager) ReadSkillResource(id, requestedPath string) (SkillResource, er
 	}
 	m.mu.Unlock()
 	if skill == nil || !skill.Enabled || skill.ValidationStatus != "valid" {
-		return SkillResource{}, errors.New("Skill 不存在或不可用")
+		return SkillResource{}, fmt.Errorf("Skill %s 不存在、已停用或校验未通过", id)
+	}
+	manifest, err := readInstalledSkillManifest(*skill)
+	if err != nil {
+		return SkillResource{}, err
 	}
 
 	references := []string{}
@@ -431,7 +448,7 @@ func (m *Manager) ReadSkillResource(id, requestedPath string) (SkillResource, er
 		if err != nil {
 			return SkillResource{}, err
 		}
-		return SkillResource{Skill: *skill, Path: "SKILL.md", Content: instructions, References: references}, nil
+		return SkillResource{Skill: *skill, Path: "SKILL.md", Content: instructions, References: references, Manifest: manifest}, nil
 	}
 
 	normalized := filepath.Clean(filepath.FromSlash(resourcePath))
@@ -453,7 +470,7 @@ func (m *Manager) ReadSkillResource(id, requestedPath string) (SkillResource, er
 	if err != nil {
 		return SkillResource{}, err
 	}
-	return SkillResource{Skill: *skill, Path: relative, Content: string(data), References: references}, nil
+	return SkillResource{Skill: *skill, Path: relative, Content: string(data), References: references, Manifest: manifest}, nil
 }
 
 // resolveSkillFile 把 Skill 内的相对路径解析成真实文件，返回绝对路径与相对 Skill 根的斜杠路径。

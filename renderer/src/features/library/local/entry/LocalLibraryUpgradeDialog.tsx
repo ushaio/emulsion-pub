@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { CheckCircle2, Database, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -40,16 +41,16 @@ export function LocalLibraryUpgradeDialog({ copy, info, phase, error, progress, 
         showCloseButton={false}
         aria-labelledby="local-library-upgrade-title"
         // 层级沿用原来的 z-[160]（放在 cn() 末尾压过 Dialog 默认的 z-50）。
-        className="z-[160] flex max-h-[min(560px,calc(100vh-40px))] w-full sm:max-w-md flex-col gap-0 overflow-hidden rounded-xl border bg-background p-0 shadow-2xl"
-        style={{ borderColor: 'var(--border)' }}
+        className="z-[160] flex max-h-[min(560px,calc(100vh-40px))] w-full sm:max-w-md flex-col gap-0 overflow-hidden p-0"
+
       >
-        <div className="flex shrink-0 items-start gap-3 border-b p-5" style={{ borderColor: 'var(--border)' }}>
-          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
+        <div className="flex shrink-0 items-start gap-3.5 p-5">
+          <DialogMedia>
             {completed ? <CheckCircle2 size={18} className="text-emerald-500" /> : <Database size={17} />}
-          </span>
+          </DialogMedia>
           <div className="min-w-0 flex-1">
-            <DialogTitle id="local-library-upgrade-title" className="font-sans text-sm font-semibold">{completed ? copy.upgradeDoneTitle : copy.upgradeTitle}</DialogTitle>
-            <DialogDescription className="mt-2 text-xs leading-5 text-muted-foreground">{completed ? copy.upgradeDoneBody : copy.upgradeBody}</DialogDescription>
+            <DialogTitle id="local-library-upgrade-title">{completed ? copy.upgradeDoneTitle : copy.upgradeTitle}</DialogTitle>
+            <DialogDescription className="mt-2 text-muted-foreground">{completed ? copy.upgradeDoneBody : copy.upgradeBody}</DialogDescription>
           </div>
           <DialogClose asChild>
             <Button variant="ghost" size="icon-sm" aria-label={copy.upgradeCancel} disabled={busy || completed}><X size={15} /></Button>

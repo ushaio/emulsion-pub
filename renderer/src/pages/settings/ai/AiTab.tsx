@@ -50,8 +50,6 @@ export function AiTab() {
             onAdd={ai.addAgent}
             onRemove={ai.removeAgent}
             onUpdate={ai.updateAgent}
-            onWorkspaceChange={ai.setDshWorkspaceRoot}
-            onProfileBundlesChange={ai.setDshProfileBundles}
             dirty={ai.dirty}
             saving={ai.saving}
             onSave={() => void ai.save()}
@@ -77,6 +75,8 @@ export function AiTab() {
           <WebSearchSettings
             aiConfig={aiConfig}
             onUpdateSearch={ai.setSearch}
+            onSetEnabled={provider => void ai.setSearchEnabled(provider)}
+            enabling={ai.enablingSearch}
             dirty={ai.dirty}
             saving={ai.saving}
             onSave={() => void ai.save()}

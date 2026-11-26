@@ -1,5 +1,7 @@
 'use client'
 
+import { Unlink } from 'lucide-react'
+
 import {
   Check,
   CircleAlert,
@@ -243,7 +245,7 @@ export function PublishDraftCard({
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent>
-                <AlertDialogHeader>
+                <AlertDialogHeader icon={Send}>
                   <AlertDialogTitle>发布这篇小红书笔记？</AlertDialogTitle>
                   <AlertDialogDescription>
                     会通过接口提交并发布这篇小红书笔记。发布不可撤销，确认后请勿重复点击。
@@ -308,7 +310,7 @@ export function PublishDraftCard({
               </Button>
             </AlertDialogTrigger>
             <AlertDialogContent>
-              <AlertDialogHeader>
+              <AlertDialogHeader icon={Unlink}>
                 <AlertDialogTitle>取消挂载「{title}」？</AlertDialogTitle>
                 <AlertDialogDescription>
                   只解除「这篇要发到 {MOUNT_PLATFORM_LABEL[platform]} ·{' '}

@@ -8,10 +8,13 @@
 
 1. 插件仓的 `tests/sidecar-parity.test.mjs` 拿它跟新实现逐字段对照（旧实现一删，那两条测试
    就永久跳过，迁移保真的证据再也拿不回来）。
-2. 发布时 `build/fetch-inference-runtime.mjs` 仍从这里 staging 出 `resources/inference/<平台>`。
-   宿主实际只需要其中的 `node_modules/onnxruntime-node`（原生 addon）与 `node_modules/@huggingface/tokenizers`（纯 JS 分词器解析库，桌面端的 `embedding@1` 靠它解析 262k 词表的 `tokenizer.json`）：`MO_GALLERY_FACE_RUNTIME`
-   指到那个目录，插件按路径加载它；`main.js` 与 `lib/` 对运行中的插件没有用处，只是还在
-   staging 清单里。
+2. 发布时 `build/fetch-inference-runtime.mjs` 仍从这里 staging 出 `backend/inference/<平台>`（
+   Electron 安装包里对应 `resources/backend/inference/<平台>`，与 sidecar 同目录；Wails 布局下
+   用 `--out build/bin/resources/inference/<平台>` 落到 `Contents/Resources/inference`）。
+   宿主实际只需要其中的 `node_modules/onnxruntime-node`（原生 addon）、`node_modules/onnxruntime-common`、几枚纯 JS
+   依赖与 `node_modules/@huggingface/tokenizers`（纯 JS 分词器解析库，桌面端的 `embedding@1` 靠它解析 262k 词表的 `tokenizer.json`）：`MO_GALLERY_FACE_RUNTIME` / `MO_GALLERY_EMBEDDING_RUNTIME`
+   指到那个目录，插件按路径加载它；`main.js` 与 `lib/` 也在 staging 清单里，因为桌面端内置编码器
+   仍从 `lib/embedding-worker.mjs` 起来（`storage_plugins/embedding.go` 的 `embeddingWorkerRelPath`）。
 
 下面这份文档描述的是这套 NDJSON 协议（今天只有对照测试与手工调试还在用它）：
 

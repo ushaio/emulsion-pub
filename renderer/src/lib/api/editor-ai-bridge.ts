@@ -4,7 +4,7 @@ import { requireWailsResult } from '@/lib/desktop/wails-contracts'
 import type { EditorAiConversationDto } from './types'
 
 // ListExternalModels：让 AI 助手按需读取外部 CLI Agent 自己的模型清单（带来源标注）。
-export { DeleteEditorAiConversation, GetAiConfig, GetAiHttpPort, GetAiImageDataURL, GetDshAgentToken, ListExternalModels } from '@/../bindings/mo-gallery-desktop/app'
+export { DeleteEditorAiConversation, GetAgentToken, GetAiConfig, GetAiHttpPort, GetAiImageDataURL, ListExternalModels } from '@/../bindings/mo-gallery-desktop/app'
 // 工作区目录：左栏信息卡要显示 Agent 这一轮实际能读到的目录（资源库根 / 文章存放位置）。
 // 两者都可能拿不到（资源库没打开、文章位置没设置），拿不到就是空串，不当异常。
 export { GetArticleWorkspaceDir, GetLocalLibraryRoot } from '@/../bindings/mo-gallery-desktop/app'

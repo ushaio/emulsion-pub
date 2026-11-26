@@ -258,7 +258,7 @@ export function Sidebar() {
         transition: 'width 180ms ease',
       }}
     >
-      
+
 
       <TooltipProvider delayDuration={200}>
       {/* 导航 */}
@@ -514,11 +514,11 @@ export function Sidebar() {
           非模态浮层、或任何后续新增的弹窗盖住。 */}
       <AlertDialog open={showLogoutConfirm} onOpenChange={setShowLogoutConfirm}>
         <AlertDialogContent className={`desktop-dialog-surface sm:max-w-sm ${topLayerZClass}`}>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="text-sm font-medium" style={{ color: 'var(--popover-foreground)' }}>
+          <AlertDialogHeader icon={LogOut}>
+            <AlertDialogTitle style={{ color: 'var(--popover-foreground)' }}>
               {t('admin.logout_confirm_title', language)}
             </AlertDialogTitle>
-            <AlertDialogDescription className="text-xs leading-relaxed" style={{ color: 'var(--muted-foreground)' }}>
+            <AlertDialogDescription style={{ color: 'var(--muted-foreground)' }}>
               {t('admin.official_logout_confirm', language)}
             </AlertDialogDescription>
           </AlertDialogHeader>

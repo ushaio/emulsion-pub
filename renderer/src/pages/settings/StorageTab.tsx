@@ -14,7 +14,6 @@ import { Skeleton } from '@/components/admin/Skeleton'
 import { SimpleDeleteDialog } from '@/components/admin/SimpleDeleteDialog'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
-import { isDevelopmentBuild } from '@/lib/desktop/app-updater'
 import { openSourceFormWindow } from '@/lib/desktop/settings-window'
 import { definedRecord } from '@/lib/desktop/wails-contracts'
 import { marketplaceText, marketplaceTextValues, type MarketplaceText } from '@/lib/plugin/marketplace-text'
@@ -35,7 +34,6 @@ import {
   Database,
   Github,
   ExternalLink,
-  Puzzle,
   Archive,
   Download,
   CircleCheck,
@@ -363,7 +361,6 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
   const { language } = usePreferences()
   // MO云 模式下插件市场照常可用，只把「依托自部署」的插件类型摘掉（见 isSelfHostedOnlyPlugin）。
   const moCloud = useCloudService(state => state.service) === 'mo'
-  const [developmentBuild, setDevelopmentBuild] = useState(false)
   const [activePluginTab, setActivePluginTab] = useState('')
   const [sources, setSources] = useState<StorageSource[]>([])
   const [plugins, setPlugins] = useState<PluginDescriptor[]>([])
@@ -452,16 +449,6 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
     if (mode === 'plugins' || mode === 'sources') void fetchMarketplace(false)
   }, [fetchMarketplace, mode])
 
-  useEffect(() => {
-    let active = true
-    void isDevelopmentBuild().then((isDev) => {
-      if (active) setDevelopmentBuild(isDev)
-    }).catch(() => {
-      if (active) setDevelopmentBuild(false)
-    })
-    return () => { active = false }
-  }, [])
-
   const installedPlugins = plugins.filter(plugin => plugin.installed)
   const storagePlugins = installedPlugins.filter(supportsStorage)
   const resolvedPluginTab = storagePlugins.some(plugin => plugin.id === activePluginTab)
@@ -474,11 +461,6 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
   const orphanedSources = sources.filter(source => !storagePlugins.some(plugin => plugin.id === (source.pluginId || source.type)))
 
   const installPlugin = async () => {
-    if (!developmentBuild) {
-      // 目录安装仍限开发构建（打包好的插件包，包括未签名的，走「导入插件包」即可）。
-      toast.error('生产构建不能直接安装未打包的插件目录，请改用「导入插件包」')
-      return
-    }
     try {
       const pluginDirectory = await SelectDesktopStoragePluginManifest()
       if (!pluginDirectory) return
@@ -658,7 +640,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                 { value: 'installed', label: `已安装 (${installedSystemPlugins.length})` },
               ]}
             />
-            {pluginView === 'marketplace' ? (
+            {pluginView === 'marketplace' && (
               <div className="flex min-w-0 flex-1 items-center justify-end gap-2">
                 <InputGroup className="h-9 w-full max-w-64 rounded-md" style={{ borderColor: 'var(--border)' }}>
                   <InputGroupAddon align="inline-start">
@@ -674,30 +656,21 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                   <RefreshCw size={15} className={marketplaceLoading ? 'animate-spin' : ''} />
                 </Button>
               </div>
-            ) : (
-              /* 安装入口贴着标签行最右侧：它原先压在列表底部，插件多了要滚到底才看得见。
-                 尺寸与「插件市场」那一侧的搜索框、刷新按钮同高（36px），切换视图时不跳动。
-                 早前这两个入口只有图标，另配一行虚线说明「开发模式可导入未打包插件目录；正式
-                 构建仅允许安装经过签名校验的插件包」——说明行说的正是这两个按钮的区别，等于
-                 把同一件事讲两遍。现在按钮自己带文字、未签名与目录限制挂在 title 上，那一行
-                 整条去掉。（未签名包现在允许安装与使用，只在已安装卡片上打「未签名」徽章。） */
-              <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                <Button variant="outline" size="sm" type="button" onClick={() => void installPluginPackage()}
-                  title="导入插件包；未签名的包会标记为「未签名」，仍可正常安装与使用"
-                  className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-secondary"
-                  style={{ borderColor: 'var(--border)' }}>
-                  <Archive size={15} />导入插件包
-                </Button>
-                {developmentBuild && (
-                  <Button variant="outline" size="sm" type="button" onClick={() => void installPlugin()}
-                    title="安装未打包的插件目录（仅开发构建）"
-                    className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-secondary"
-                    style={{ borderColor: 'var(--border)' }}>
-                    <Puzzle size={15} />安装开发目录
-                  </Button>
-                )}
-              </div>
             )}
+            <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              <Button variant="outline" size="sm" type="button" onClick={() => void installPluginPackage()}
+                title="导入插件包；未签名的包会标记为「未签名」，仍可正常安装与使用"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-secondary"
+                style={{ borderColor: 'var(--border)' }}>
+                <Archive size={15} aria-hidden="true" />导入插件包
+              </Button>
+              <Button variant="outline" size="sm" type="button" onClick={() => void installPlugin()}
+                title="选择包含 manifest.json 的插件文件夹"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors hover:bg-secondary"
+                style={{ borderColor: 'var(--border)' }}>
+                <FolderOpen size={15} aria-hidden="true" />从文件夹导入
+              </Button>
+            </div>
           </div>
 
           {/* Node 运行时是插件与人脸识别共用的宿主依赖，安装包已不再内置它：就排在页签头部

@@ -757,13 +757,17 @@ func (m *Manager) AssetHandler() http.Handler {
 			return
 		}
 		kind, id := parts[0], AssetID(parts[1])
-		if kind != "thumbnail" && kind != "preview" && kind != "original" && kind != "livephoto" && kind != "face" {
+		if kind != "thumbnail" && kind != "preview" && kind != "original" && kind != "livephoto" && kind != "face" && kind != "file-preview" && kind != "file-preview-formats" {
 			http.NotFound(w, r)
 			return
 		}
 		scope, scopeErr := m.libraryAssetScope(LibraryID(r.URL.Query().Get("library")))
 		if scopeErr != nil {
 			http.Error(w, "asset unavailable", http.StatusNotFound)
+			return
+		}
+		if kind == "file-preview" || kind == "file-preview-formats" {
+			m.handleFilePreview(w, r, scope, id, kind == "file-preview-formats")
 			return
 		}
 		if kind == "face" {

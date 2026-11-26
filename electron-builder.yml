@@ -40,6 +40,12 @@ win:
   extraResources:
     - from: backend/emulsion-backend.exe
       to: backend/emulsion-backend.exe
+    # ONNX 推理运行时（onnxruntime-node 原生 addon + 分词器库 + embedding worker），
+    # 由 scripts/build-backend.mjs 在编译后 stage 到 backend/inference/<平台>。
+    # 少了它，语义搜索与人脸都会报「缺少原生 ONNX 运行时」——exe 与它同目录，
+    # Go 侧 ResolveInferenceRuntimeDir 才找得到。
+    - from: backend/inference
+      to: backend/inference
 
 nsis:
   oneClick: false
@@ -62,6 +68,9 @@ mac:
   extraResources:
     - from: backend/emulsion-backend
       to: backend/emulsion-backend
+    # 与 Windows 同一份 staging 产物：Contents/Resources/backend/inference/<平台>。
+    - from: backend/inference
+      to: backend/inference
 
 dmg:
   title: ${productName} ${version}

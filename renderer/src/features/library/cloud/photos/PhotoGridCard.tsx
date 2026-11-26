@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n";
 import {
   formatLibraryCardSize,
   libraryJustifiedTileStyle,
+  LIBRARY_MASONRY_MARGIN,
   LibraryCardBadge,
   LibraryCardCaption,
   LibraryCardCaptionBelow,
@@ -44,6 +45,7 @@ export const PhotoGridCard = memo(function PhotoGridCard({
   language,
   viewMode,
   captionBelow,
+  corners,
   onCardClick,
   onCardDoubleClick,
   onContextOpen,
@@ -65,12 +67,12 @@ export const PhotoGridCard = memo(function PhotoGridCard({
   // tile 取自 CSS 变量（不接收 prop）：缩放滑杆每帧改尺寸时卡片样式不该跟着变，
   // 否则 memo 失效、每张卡都会重渲染（详见 components/ui/library/zoom.ts）。
   const shellClass = masonry
-    ? "mb-2 inline-block w-full align-top"
+    ? "inline-block w-full align-top"
     : fit
       ? "inline-block align-top"
       : "aspect-square w-full";
   const shellStyle = masonry
-    ? { aspectRatio: ratio }
+    ? { aspectRatio: ratio, marginBottom: LIBRARY_MASONRY_MARGIN }
     : fit
       ? libraryJustifiedTileStyle(ratio)
       : undefined;
@@ -94,7 +96,7 @@ export const PhotoGridCard = memo(function PhotoGridCard({
       <div
         tabIndex={0}
         // 与本地库瓦片同步去掉投影（理由见 LocalAssetGrid 的 AssetCard）：云图库这里是同一套网格。
-        className={libraryCardShellClassName(`${shellClass} ${isDeleting ? "cursor-wait opacity-75" : "cursor-pointer"}`)}
+        className={libraryCardShellClassName(`${shellClass} ${isDeleting ? "cursor-wait opacity-75" : "cursor-pointer"}`, corners)}
         draggable={dragIds !== undefined && !isDeleting}
         onDragStart={(event) => {
           if (dragIds === undefined || isDeleting) return;

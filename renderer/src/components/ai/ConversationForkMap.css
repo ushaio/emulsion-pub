@@ -1,0 +1,24 @@
+.conversation-fork-map {
+  --fork-map-grab: url('./cursors/grab.svg') 12 12, grab;
+  --fork-map-grabbing: url('./cursors/grabbing.svg') 12 12, grabbing;
+  cursor: var(--fork-map-grab);
+}
+
+.conversation-fork-map [data-fork-node] {
+  cursor: var(--fork-map-grab);
+}
+
+.conversation-fork-map[data-panning='true'],
+.conversation-fork-map[data-panning='true'] [data-fork-node],
+.conversation-fork-map [data-fork-node]:active {
+  cursor: var(--fork-map-grabbing);
+}
+
+.conversation-fork-map [data-fork-overlay],
+.conversation-fork-map [data-fork-controls] {
+  cursor: auto;
+}
+
+.conversation-fork-map :is([data-fork-overlay], [data-fork-controls]) button {
+  cursor: pointer;
+}

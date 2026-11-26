@@ -226,9 +226,9 @@ func normalizeManifest(manifest *Manifest) error {
 	manifest.CoreAPIVersion = coreManifest.CoreAPIVersion
 	manifest.Contributions = coreManifest.Contributions
 	for _, contribution := range manifest.Contributions {
-		if contribution.Domain == "image-preview" {
+		if contribution.Domain == "image-preview" || contribution.Domain == "file-preview" {
 			if contribution.APIVersion != "1" || manifest.Type != PluginTypeNode || len(manifest.Permissions) != 0 || len(contribution.Capabilities) != 1 || contribution.Capabilities[0] != "preview" {
-				return errors.New("image-preview@1 requires Node, preview capability and empty permissions")
+				return fmt.Errorf("%s@1 requires Node, preview capability and empty permissions", contribution.Domain)
 			}
 		}
 		if contribution.Domain == facesDomain {

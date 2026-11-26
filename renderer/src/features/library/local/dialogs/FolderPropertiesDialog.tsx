@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { Folder } from 'lucide-react'
 import { formatBytes } from '@/lib/utils'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -28,8 +29,8 @@ export function FolderPropertiesDialog({ copy, properties, loading, onClose }: P
       <DialogContent className="z-[130] sm:max-w-md" aria-busy={loading}>
         <DialogHeader>
           <div className="flex items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary"><Folder size={17} /></span>
-            <DialogTitle className="min-w-0 flex-1 truncate text-sm font-semibold">{copy.folderProperties}</DialogTitle>
+            <DialogMedia className="bg-secondary"><Folder size={17} /></DialogMedia>
+            <DialogTitle className="min-w-0 flex-1 truncate">{copy.folderProperties}</DialogTitle>
           </div>
         </DialogHeader>
         <dl className="divide-y rounded-lg border px-3">

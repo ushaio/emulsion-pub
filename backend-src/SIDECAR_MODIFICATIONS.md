@@ -10,6 +10,12 @@
 
 ## 改动清单
 
+- **`app_platform_restore.go`、`electron_rpc.go`**：Electron 收藏与网页恢复按账号批量登记页签；校验账号与 HTTP(S) 地址，已有页签不覆盖，根页关闭级联删除子页元数据。收藏与关闭会话由 Electron 主进程保存。
+
+- **`services/editorai/editor_ai_library.go`、`app.go`**：新增暂存区标题重命名入口，校验后只更新既有素材的 `title`，供 Electron 渲染器双击原位编辑；绑定由 Wails 生成。未指定标题的文本在创建事务内按同 scope 现有最大「文本N」编号递增命名。
+
+- **`app_storage_plugins.go`**：插件 ZIP / 目录选择使用 `openFileDialog`，不以 `a.wails` 判定应用是否启动；Electron sidecar 的 Wails 实例按设计为空。
+
 1. **新增 `electron_rpc.go`**（Electron sidecar 入口，唯一新增文件）
    - 反射索引 `App` 全部导出方法，`id = FNV-1a-32("main.App."+Method)`（与 Wails 生成 bindings 一致）。
    - HTTP `POST /rpc` 分发；`/health`；同端口用 `NewDesktopAssetMiddleware` 提供

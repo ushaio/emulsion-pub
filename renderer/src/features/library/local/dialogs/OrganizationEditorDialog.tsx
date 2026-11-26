@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FolderPlus, Loader2, Tags } from 'lucide-react'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -72,8 +73,8 @@ export function OrganizationEditorDialog({ target, groups, copy, busy, onClose, 
       <DialogContent className="z-[130]">
         <DialogHeader>
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">{icon}</span>
-            <DialogTitle className="min-w-0 flex-1 text-sm font-semibold">{title}</DialogTitle>
+            <DialogMedia className="bg-secondary">{icon}</DialogMedia>
+            <DialogTitle className="min-w-0 flex-1">{title}</DialogTitle>
           </div>
         </DialogHeader>
         <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); submit() }}>

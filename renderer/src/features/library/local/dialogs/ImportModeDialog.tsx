@@ -51,8 +51,8 @@ export function ImportModeDialog({ copy, initialMode, busy, onClose, onConfirm }
     <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose() }}>
       <DialogContent className="z-[80] sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base font-medium">{copy.importModeTitle}</DialogTitle>
-          <DialogDescription className="text-xs leading-5">{copy.importModeBody}</DialogDescription>
+          <DialogTitle>{copy.importModeTitle}</DialogTitle>
+          <DialogDescription>{copy.importModeBody}</DialogDescription>
         </DialogHeader>
         <div className="grid gap-2 sm:grid-cols-2" role="radiogroup">
           {option('copy', <Copy size={18} />, copy.copyIntoLibrary, copy.copyIntoLibraryHint)}

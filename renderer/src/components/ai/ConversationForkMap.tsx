@@ -11,6 +11,8 @@ import {
 import type { EditorAiMessageDto } from '@/lib/api/types'
 import type { EditorAiConversationForksDTO } from '@/types/service-models'
 import { MarkdownView } from '@/components/ui/MarkdownView'
+import { cn } from '@/lib/utils'
+import './ConversationForkMap.css'
 
 /**
  * 把一段文本压成节点里的预览：去代码块、图片、链接徽标、Markdown 记号，折叠成一行，截到 max 字。
@@ -377,6 +379,11 @@ export function ConversationForkMap({
     if (event.button !== 0 && event.button !== 1) return
     const target = event.target as HTMLElement
     if (target.closest('[data-fork-node="true"]')) return
+    // 工具条 / 内容卡是画布上的「按钮」：这里一旦 setPointerCapture，pointerup 会被画布接管，
+    // 浏览器随之把 click 派发给 pointerdown 与 pointerup 的公共祖先（也就是画布本身），
+    // 按钮自己的 onClick 永远等不到 —— 表现就是点缩放、适配全都没反应。
+    // 所以凡是可交互控件都直接放行，只让真正的空白画布起手平移。
+    if (target.closest('button, a, input, textarea, select, [data-fork-overlay="true"], [data-fork-controls="true"]')) return
     setOpenNodeId(null)
     setSelectedId(null)
     const rect = event.currentTarget.getBoundingClientRect()
@@ -561,15 +568,15 @@ export function ConversationForkMap({
   return (
     <div
       ref={viewportRef}
+      data-panning={panning}
       tabIndex={0}
       onKeyDown={handleKeyDown}
-      className="relative h-full w-full select-none overflow-hidden outline-none"
+      className="conversation-fork-map relative h-full w-full select-none overflow-hidden outline-none"
       style={{
         backgroundColor: 'var(--background)',
         backgroundImage: 'radial-gradient(circle, color-mix(in srgb, var(--muted-foreground) 22%, transparent) 1px, transparent 1px)',
         backgroundSize: grid.backgroundSize,
         backgroundPosition: grid.backgroundPosition,
-        cursor: panning ? 'grabbing' : 'grab',
         touchAction: 'none',
       }}
       onPointerDown={handlePointerDown}
@@ -636,7 +643,11 @@ export function ConversationForkMap({
               onPointerUp={handleNodePointerUp}
               onPointerCancel={handleNodePointerUp}
               title={isDraft ? (zh ? '按 Delete 删除这个空节点' : 'Press Delete to delete this empty node') : title}
-              className="absolute flex flex-col justify-center overflow-hidden rounded-xl border px-3 text-left leading-normal transition-shadow"
+              className={cn(
+                'absolute flex flex-col justify-center overflow-hidden rounded-xl border px-3 text-left leading-normal focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-primary',
+                isSelected ? 'outline-2 -outline-offset-2 outline-primary' : 'outline-none',
+                isSelected && (isBranch || isDraft ? 'outline-dashed' : 'outline-solid'),
+              )}
               style={{
                 left: x,
                 top: y,
@@ -644,15 +655,10 @@ export function ConversationForkMap({
                 height: NODE_H,
                 borderStyle: isBranch || isDraft ? 'dashed' : 'solid',
                 borderColor: isSelected ? 'var(--primary)' : (isBranch || isDraft ? 'var(--border)' : 'color-mix(in srgb, var(--primary) 40%, var(--border))'),
-                borderWidth: isSelected ? 2 : 1,
                 backgroundColor: isBranch || isDraft
                   ? 'color-mix(in srgb, var(--muted-foreground) 8%, var(--background))'
                   : 'var(--background)',
                 opacity: isDraft ? 0.9 : 1,
-                boxShadow: isSelected
-                  ? '0 0 0 4px color-mix(in srgb, var(--primary) 18%, transparent)'
-                  : '0 1px 2px rgba(0,0,0,0.05)',
-                cursor: 'grab',
               }}
             >
               <span className="flex flex-col gap-1">
@@ -744,8 +750,8 @@ export function ConversationForkMap({
         </div>
       )}
 
-      {/* 工具条：适配 / 缩放 */}
-      <div className="absolute bottom-3 right-4 z-10 flex items-center gap-1 rounded-full border px-1 py-1 shadow-lg" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}>
+      {/* 工具条：适配 / 缩放（悬在画布上方，不参与画布的起手平移） */}
+      <div data-fork-controls="true" className="absolute bottom-3 right-4 z-10 flex items-center gap-1 rounded-full border px-1 py-1 shadow-lg" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}>
         <button type="button" onClick={() => zoomStep(1 / 1.2)} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-accent" style={{ color: 'var(--muted-foreground)' }} title={zh ? '缩小' : 'Zoom out'}>
           <Minus size={13} className="size-[13px]" />
         </button>

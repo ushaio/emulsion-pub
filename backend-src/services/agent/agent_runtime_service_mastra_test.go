@@ -2,10 +2,7 @@ package agent
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,7 +59,7 @@ func TestStreamAgentMastraRequiresVisionCapabilityForImages(t *testing.T) {
 	service, _ := newMastraTestService(t, "local:gpt-text", nil, "", 0)
 
 	var events []agent_runtime.Event
-	err := service.StreamAgent(context.Background(), "描述这张图", "mastra", "", "", "", "", []string{dataURLImage("image/png", mastraPNG())}, func(event agent_runtime.Event) error {
+	err := service.StreamAgent(context.Background(), "描述这张图", "mastra", "", "", "", "", []string{dataURLImage("image/png", mastraPNG())}, nil, func(event agent_runtime.Event) error {
 		events = append(events, event)
 		return nil
 	})
@@ -76,7 +73,7 @@ func TestStreamAgentMastraRequiresVisionCapabilityForImages(t *testing.T) {
 
 	// 同一个模型、不带图：不能因为「没有视觉标记」被挡，只会在后面的 Node / 代理检查
 	// 上失败（这个 service 两者都没配）。
-	err = service.StreamAgent(context.Background(), "只聊文字", "mastra", "", "", "", "", nil, func(agent_runtime.Event) error { return nil })
+	err = service.StreamAgent(context.Background(), "只聊文字", "mastra", "", "", "", "", nil, nil, func(agent_runtime.Event) error { return nil })
 	if err == nil {
 		t.Fatal("没有 Node / 代理端口时纯文本轮次也该失败")
 	}
@@ -85,80 +82,12 @@ func TestStreamAgentMastraRequiresVisionCapabilityForImages(t *testing.T) {
 	}
 }
 
-// TestStreamAgentMastraSendsImagesToSidecar 跑通一整轮：视觉模型 + 附图，事件照常转发，
-// 且 sidecar 收到的 RunRequest 里带着 base64 图片；工作目录里不落任何文件（图片直接进
-// stdin，与 external 的落盘路径相反）。
-func TestStreamAgentMastraSendsImagesToSidecar(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("未安装 node，跳过 Mastra 图片端到端用例")
-	}
-	root := mastraFakeSidecarRoot(t)
-	t.Setenv("MO_GALLERY_MASTRA_ROOT", root)
-	dump := filepath.Join(t.TempDir(), "request.json")
-	t.Setenv("MASTRA_FAKE_DUMP", dump)
-	t.Setenv("MASTRA_FAKE_MODE", "events")
-	service, articles := newMastraTestService(t, mastraTestModel, []string{"gpt-vision"}, node, 51234)
-
-	image := mastraPNG()
-	var events []agent_runtime.Event
-	if err := service.StreamAgent(context.Background(), "这两张图里是什么", "mastra", "", AgentWorkspaceArticle, "", "", []string{dataURLImage("image/png", image)}, func(event agent_runtime.Event) error {
-		events = append(events, event)
-		return nil
-	}); err != nil {
-		t.Fatalf("带图的 Mastra 轮次失败: %v; events=%#v", err, events)
-	}
-	if len(events) == 0 || events[0].Kind != agent_runtime.EventWorkspace || events[0].Workspace != articles {
-		t.Fatalf("首条事件应是工作目录通报: %#v", events)
-	}
-	if events[len(events)-1].Kind != agent_runtime.EventStop {
-		t.Fatalf("末条事件应是 stop: %#v", events)
-	}
-
-	raw, err := os.ReadFile(dump)
-	if err != nil {
-		t.Fatalf("读取 sidecar 收到的 RunRequest: %v", err)
-	}
-	var request struct {
-		Version int    `json:"version"`
-		BaseURL string `json:"baseURL"`
-		Model   string `json:"model"`
-		Task    string `json:"task"`
-		Images  []struct {
-			MediaType string `json:"mediaType"`
-			Data      string `json:"data"`
-		} `json:"images"`
-	}
-	if err := json.Unmarshal(raw, &request); err != nil {
-		t.Fatalf("RunRequest 不是合法 JSON: %v", err)
-	}
-	if request.Version != agent_runtime.MastraRunRequestVersion || request.BaseURL != "http://127.0.0.1:51234/v1" || request.Model != mastraTestModel {
-		t.Fatalf("RunRequest 头部 = %+v", request)
-	}
-	if !strings.Contains(request.Task, "这两张图里是什么") {
-		t.Fatalf("RunRequest.task = %q", request.Task)
-	}
-	if len(request.Images) != 1 {
-		t.Fatalf("RunRequest.images = %#v，want 1 项", request.Images)
-	}
-	if request.Images[0].MediaType != "image/png" || request.Images[0].Data != base64.StdEncoding.EncodeToString(image) {
-		t.Fatalf("RunRequest.images[0] = %#v", request.Images[0])
-	}
-	if strings.HasPrefix(request.Images[0].Data, "data:") {
-		t.Fatal("RunRequest.images[0].data 不应带 data: 前缀")
-	}
-	// 图片不落盘：工作目录里连 .emulsion-agent 都不该出现。
-	if entries, err := os.ReadDir(articles); err != nil || len(entries) != 0 {
-		t.Fatalf("图片不该在工作目录留下文件: %v, %v", entries, err)
-	}
-}
-
 // TestStreamAgentMastraRejectsImagesOutsideLimits 覆盖三条上限与 MIME 白名单。四个用例都
 // 直接命中图片校验，因此在 Node / 代理检查之前返回。
 func TestStreamAgentMastraRejectsImagesOutsideLimits(t *testing.T) {
 	service, _ := newMastraTestService(t, mastraTestModel, []string{"gpt-vision"}, "", 0)
 	run := func(images []string) error {
-		return service.StreamAgent(context.Background(), "看图", "mastra", "", "", "", "", images, func(agent_runtime.Event) error { return nil })
+		return service.StreamAgent(context.Background(), "看图", "mastra", "", "", "", "", images, nil, func(agent_runtime.Event) error { return nil })
 	}
 
 	t.Run("count", func(t *testing.T) {
@@ -200,25 +129,24 @@ func TestStreamAgentMastraRejectsImagesOutsideLimits(t *testing.T) {
 		// 全空引用等于没有图片：不查视觉能力，也不该拷出空图。这里用一个没有视觉标记
 		// 的模型来证明「先过滤再判能力」的顺序。
 		plainService, _ := newMastraTestService(t, "local:gpt-text", nil, "", 0)
-		err := plainService.StreamAgent(context.Background(), "看图", "mastra", "", "", "", "", []string{"  ", ""}, func(agent_runtime.Event) error { return nil })
+		err := plainService.StreamAgent(context.Background(), "看图", "mastra", "", "", "", "", []string{"  ", ""}, nil, func(agent_runtime.Event) error { return nil })
 		if err == nil || strings.Contains(err.Error(), "视觉理解") {
 			t.Fatalf("全空图片引用应按纯文本轮次处理，实际 error = %v", err)
 		}
 	})
 }
 
-// mastraFakeSidecarRoot 把仓库里的假 sidecar 复制成一个「装好了」的运行时目录：解析器
-// 要求 main.mjs + node_modules 两处标记，而 testdata 里不（也不该）放一个 node_modules。
-func mastraFakeSidecarRoot(t *testing.T) string {
+// mastraFakeRuntimeRoot 造一个「装好了」的运行时目录：解析器要求入口文件与
+// node_modules 两处标记，测试里不需要真的能跑，只要能通过解析。
+func mastraFakeRuntimeRoot(t *testing.T) string {
 	t.Helper()
-	source := filepath.Join("..", "agent_runtime", "testdata", "mastra-fake", agent_runtime.MastraRuntimeEntryFile)
-	data, err := os.ReadFile(source)
-	if err != nil {
-		t.Fatalf("读取假 sidecar: %v", err)
-	}
 	root := t.TempDir()
-	if err := os.WriteFile(filepath.Join(root, agent_runtime.MastraRuntimeEntryFile), data, 0o600); err != nil {
-		t.Fatalf("写入假 sidecar: %v", err)
+	entry := filepath.Join(root, agent_runtime.MastraRuntimeEntryFile)
+	if err := os.MkdirAll(filepath.Dir(entry), 0o700); err != nil {
+		t.Fatalf("创建假运行时入口目录: %v", err)
+	}
+	if err := os.WriteFile(entry, []byte("// fake\n"), 0o600); err != nil {
+		t.Fatalf("写入假运行时入口: %v", err)
 	}
 	if err := os.MkdirAll(filepath.Join(root, agent_runtime.MastraRuntimeModulesDir), 0o700); err != nil {
 		t.Fatalf("创建假依赖树: %v", err)
@@ -226,10 +154,10 @@ func mastraFakeSidecarRoot(t *testing.T) string {
 	return root
 }
 
-// TestMastraFakeSidecarRootIsResolvable 防止上面那个夹具与实际解析逻辑脱节：解析器认的
+// TestMastraFakeRuntimeRootIsResolvable 防止上面那个夹具与实际解析逻辑脱节：解析器认的
 // 标记一旦变化，这个用例会先失败，而不是让端到端用例莫名其妙地报「运行时未安装」。
-func TestMastraFakeSidecarRootIsResolvable(t *testing.T) {
-	root := mastraFakeSidecarRoot(t)
+func TestMastraFakeRuntimeRootIsResolvable(t *testing.T) {
+	root := mastraFakeRuntimeRoot(t)
 	t.Setenv("MO_GALLERY_MASTRA_ROOT", root)
 	if got := agent_runtime.ResolveMastraRuntimeRoot("", true); got != root {
 		t.Fatalf("ResolveMastraRuntimeRoot = %q，want %q", got, root)

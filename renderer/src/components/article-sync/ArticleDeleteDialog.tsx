@@ -107,12 +107,12 @@ export function ArticleDeleteDialog({
       }}
     >
       <AlertDialogContent className="z-[121] w-full sm:max-w-lg data-[size=default]:max-w-lg data-[size=default]:sm:max-w-lg">
-        <AlertDialogHeader className="mb-4 flex items-center gap-4 text-left">
-          <AlertDialogMedia className="w-12 h-12 shrink-0 rounded-lg bg-destructive/10">
+        <AlertDialogHeader className="flex flex-row items-start gap-3.5">
+          <AlertDialogMedia className="bg-destructive/10 text-destructive">
             <AlertTriangle className="w-6 h-6 text-destructive" />
           </AlertDialogMedia>
           <div className="min-w-0">
-            <AlertDialogTitle className="font-serif text-xl font-light uppercase tracking-tight">
+            <AlertDialogTitle>
               {title}
             </AlertDialogTitle>
             {articleTitle ? (
@@ -124,7 +124,7 @@ export function ArticleDeleteDialog({
         </AlertDialogHeader>
 
         {message ? (
-          <AlertDialogDescription className="mb-4 text-sm text-foreground leading-relaxed">
+          <AlertDialogDescription>
             {message}
           </AlertDialogDescription>
         ) : null}
@@ -133,7 +133,7 @@ export function ArticleDeleteDialog({
           value={scope}
           onValueChange={(value) => setScope(value as ArticleDeleteScope)}
           disabled={isDeleting}
-          className="mb-5 space-y-2"
+          className="space-y-2"
         >
           {options.map((option) => {
             const checked = scope === option.scope
@@ -165,7 +165,7 @@ export function ArticleDeleteDialog({
           })}
         </RadioGroup>
 
-        <AlertDialogFooter className="mx-0 mb-0 flex flex-row gap-3 border-0 bg-transparent p-0 sm:justify-start">
+        <AlertDialogFooter>
           <Button
             autoFocus
             onClick={handleCancel}

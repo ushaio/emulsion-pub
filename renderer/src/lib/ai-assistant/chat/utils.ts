@@ -1,6 +1,7 @@
 import {GetAiHttpPort} from '@/../bindings/mo-gallery-desktop/app'
 import type { EditorAiUsage } from '@mo-gallery/ai-agent'
 import type { EditorAiMessageDto, StoryAiModelOption } from '@/lib/api/types'
+import type { AiConfig } from '@/pages/settings/ai/config'
 
 // Local AI HTTP service port
 let aiHttpPort = 0
@@ -78,6 +79,22 @@ export function formatGenerationDuration(durationMs: number): string {
 
 export function formatTokenCount(tokens: number): string {
   return new Intl.NumberFormat().format(tokens)
+}
+
+/**
+ * 一条消息的「上下文水位」分母。
+ *
+ * 消息里只记了模型名（`message.model`），没有 provider —— 同一个模型名可能挂在多个
+ * provider 下，所以按已保存配置扫一遍 `context_windows[模型名]`，取第一个命中。窗口
+ * 没配就返回 undefined：宁可只显示 token 数，也不编一个假分母。
+ */
+export function resolveContextWindow(config: AiConfig | null | undefined, model: string | undefined): number | undefined {
+  if (!config || !model) return undefined
+  for (const provider of Object.values(config.providers ?? {})) {
+    const window = provider?.context_windows?.[model]
+    if (typeof window === 'number' && Number.isFinite(window) && window > 0) return window
+  }
+  return undefined
 }
 
 /** 状态行里的紧凑写法：33,364 → 33.4k。逐条消息的元信息仍用 `formatTokenCount`。 */

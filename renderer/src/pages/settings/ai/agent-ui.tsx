@@ -14,7 +14,7 @@
  */
 import { useId, useState } from 'react'
 import type { CSSProperties, ComponentType, ReactNode } from 'react'
-import type { LucideIcon } from 'lucide-react'
+import type { AgentBackendGlyph } from '@/components/ai/agent-backend'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { InfoTip } from '@/components/ui/HoverTip'
 import { Label } from '@/components/ui/label'
@@ -98,7 +98,7 @@ export function Chip({
 }: {
   children: ReactNode
   tone?: Tone
-  icon?: LucideIcon
+  icon?: AgentBackendGlyph
 }) {
   return (
     <span
@@ -169,7 +169,7 @@ export function Panel({
   children,
   className,
 }: {
-  icon: LucideIcon
+  icon: AgentBackendGlyph
   title: string
   subtitle?: string
   hint?: string
@@ -263,7 +263,7 @@ export interface ChoiceOption<T extends string = string> {
   value: T
   label: string
   description?: string
-  icon?: LucideIcon
+  icon?: AgentBackendGlyph
 }
 
 /**
@@ -283,7 +283,7 @@ export function Choice<T extends string>({
   columns?: number
   ariaLabel: string
 }) {
-  // 4 个选项按 3 列铺会剩一个孤格（Agent 后端正好是 4 个），改成 2×2；
+  // 4 个选项按 3 列铺会剩一个孤格，所以 4 个时改成 2×2；
   // 列数交给 Tailwind 断点而不是 inline gridTemplateColumns —— 窄窗口一律单列。
   const cols = columns ?? (options.length === 4 ? 2 : Math.min(options.length, 3))
   return (
@@ -354,7 +354,7 @@ export function Callout({
   action,
 }: {
   tone?: Tone
-  icon?: LucideIcon
+  icon?: AgentBackendGlyph
   title: string
   description?: string
   action?: ReactNode

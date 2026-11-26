@@ -90,7 +90,7 @@ export function ImageViewer({ images, index, onIndexChange, onClose, t }: {
       <DialogContent
         showCloseButton={false}
         aria-label={t('admin.ai_view_image')}
-        className="inset-x-0 top-9 bottom-0 left-0 z-[80] flex max-h-none sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0"
+        className="inset-x-0 top-9 bottom-0 left-0 z-[80] flex max-h-none sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-black p-0 text-white ring-0 border-0 shadow-none"
       >
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4">
           <span className="font-mono text-xs tabular-nums text-white/60">

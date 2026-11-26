@@ -36,7 +36,7 @@
 .model-settings-row > span:not(.model-settings-value) { flex-shrink: 0; }
 /* 浮层里显示完整名称，但仍是单行：放不下由省略号收尾（`title` 挂着全名），不折行。 */
 .model-settings-value { min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
-.model-settings-effort { padding: 6px 10px 4px; }
+.model-settings-effort { padding: 6px 10px 10px; }
 /* 滑杆改用 Nova 的 Slider（Radix）：轨道 / 滑块样式随之由它自带的工具类负责，
    这里只留外层的间距与刻度。 */
 .model-settings-ticks { display: flex; justify-content: space-between; gap: 2px; margin-top: 8px; }
@@ -73,20 +73,23 @@
 .model-settings-option[aria-pressed="true"] { background: var(--accent); }
 .model-settings-option > svg { color: var(--primary); }
 .model-settings-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 专家选项的第二行：一句话说明这个专家擅长什么。单行省略，不与名字抢高度。 */
-.model-settings-option-sub {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  font-size: 10px;
-  line-height: 1.4;
-}
+/* 专家列表：每行只留名字（原来还挂一行 tagline，四条就挤成一片），靠行高与行距透气；
+   「擅长什么」挪到 title，悬停看。 */
+.model-settings-expert-option { padding: 9px 10px; }
 /* 「更多」是这份短列表的出口（去智能体广场挑现成角色），和上面的选项分开一段：
    加一条上边框 + 额外上外边距，视觉上收束成「列表结束，还有别的去处」。 */
 .model-settings-more {
-  margin-top: 2px;
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  color: var(--muted-foreground);
+}
+/* 模型清单的「退路」：撤回手动指定、回到模型源默认。只在手动指定时出现，
+   所以和上面那份清单分开一段（上边框 + 额外间距），别让人把它当成又一枚模型。 */
+.model-settings-footer {
+  justify-content: flex-start;
+  margin-top: 6px;
   border-top: 1px solid var(--border);
   border-top-left-radius: 0;
   border-top-right-radius: 0;

@@ -26,10 +26,11 @@ const (
 
 // BuiltinSkillDescriptor 描述一个尚未安装（或已安装）的内置 Skill，供前端列表展示。
 type BuiltinSkillDescriptor struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Installed   bool   `json:"installed"`
+	ID          string         `json:"id"`
+	Name        string         `json:"name"`
+	Description string         `json:"description"`
+	Installed   bool           `json:"installed"`
+	Manifest    *SkillManifest `json:"manifest,omitempty"`
 }
 
 // ListBuiltinSkills 只读地枚举 embed 内的内置 Skill，不触碰磁盘与快照。
@@ -49,6 +50,14 @@ func ListBuiltinSkills() ([]BuiltinSkillDescriptor, error) {
 			return nil, fmt.Errorf("内置 Skill %s 无效: %w", id, readErr)
 		}
 		_ = instructions
+		data, err := builtinSkillsFS.ReadFile(path.Join(builtinSkillsDir, id, skillManifestFilename))
+		if err != nil {
+			return nil, fmt.Errorf("内置 Skill %s 缺少有效工具依赖清单: %w", id, err)
+		}
+		manifest, err := parseSkillManifest(data)
+		if err != nil {
+			return nil, fmt.Errorf("内置 Skill %s: %w", id, err)
+		}
 		name := metadata["name"]
 		if name == "" {
 			name = id
@@ -57,6 +66,7 @@ func ListBuiltinSkills() ([]BuiltinSkillDescriptor, error) {
 			ID:          id,
 			Name:        name,
 			Description: metadata["description"],
+			Manifest:    manifest,
 		})
 	}
 	sort.Slice(descriptors, func(i, j int) bool { return descriptors[i].ID < descriptors[j].ID })

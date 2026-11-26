@@ -10,7 +10,6 @@ import { WeChatLibrary } from "@/features/library/wechat/WeChatLibrary";
 import { useAuth } from "@/contexts/AuthContext";
 import { useOfficialAuth } from "@/contexts/OfficialAuthContext";
 import { SegmentedTabs } from "@/components/ui/SegmentedTabs";
-import { BrowseAreaProvider } from "@/components/ui/browse-area";
 import { usePreferences } from "@/store/preferences";
 import { useCloudService } from "@/store/cloud-service";
 import { t } from "@/lib/i18n";
@@ -20,6 +19,7 @@ import { LocalLibrarySettingsDialog } from "@/features/library/local/entry/Local
 import {
   isLibrarySource,
   SOURCE_STORAGE_KEY,
+  WECHAT_SOURCE_ENABLED,
   type LibrarySource,
 } from "./source";
 
@@ -105,11 +105,17 @@ export function ResourceLibrary() {
       label: t("admin.resource_library_local", language),
       icon: HardDrive,
     },
-    {
-      value: "wechat" as const,
-      label: t("admin.resource_library_wechat", language),
-      icon: WechatIcon,
-    },
+    // 公众号来源先收起来（见 `WECHAT_SOURCE_ENABLED` 的注释）：页面留着、入口不摆，
+    // 想恢复只改那一个开关。
+    ...(WECHAT_SOURCE_ENABLED
+      ? [
+          {
+            value: "wechat" as const,
+            label: t("admin.resource_library_wechat", language),
+            icon: WechatIcon,
+          },
+        ]
+      : []),
   ];
 
   // 方向键 / Home / End 的键盘导航不再手写：SegmentedTabs 内部（Nova ToggleGroup）
@@ -179,51 +185,49 @@ export function ResourceLibrary() {
         </div>
       </div>
 
-      {/* 三个来源标签页常驻挂载（只切显示），大图浏览的「仅浏览区域」由各页把预览
-          渲染在自己的浏览区里实现；这一层只标记「这里是资源库」，让编辑器里的预览
-          不被这条设置带走（见 components/ui/browse-area.tsx）。 */}
-      <BrowseAreaProvider>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {cloudAvailable && (
-            <div
-              id="resource-library-cloud"
-              role="tabpanel"
-              aria-label={cloudTabLabel}
-              className={
-                source === "cloud"
-                  ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-                  : "hidden"
-              }
-            >
-              <CloudLibrary />
-            </div>
-          )}
+      {/* 三个来源标签页常驻挂载（只切显示）。大图浏览的「仅浏览区域」不靠这一层：
+          各页把预览渲染在自己的浏览区 `<main data-library-browse-region>` 里，浮层
+          按根节点所在的那块 DOM 区域决定占位（见 components/ui/browse-area.tsx）。 */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        {cloudAvailable && (
           <div
-            id="resource-library-local"
+            id="resource-library-cloud"
             role="tabpanel"
-            aria-label={t("admin.resource_library_local", language)}
+            aria-label={cloudTabLabel}
             className={
-              source === "local"
+              source === "cloud"
                 ? "flex min-h-0 flex-1 flex-col overflow-hidden"
                 : "hidden"
             }
           >
-            <LocalLibrary active={source === "local"} />
+            <CloudLibrary />
           </div>
-          <div
-            id="resource-library-wechat"
-            role="tabpanel"
-            aria-label={t("admin.resource_library_wechat", language)}
-            className={
-              source === "wechat"
-                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-                : "hidden"
-            }
-          >
-            <WeChatLibrary active={source === "wechat"} />
-          </div>
+        )}
+        <div
+          id="resource-library-local"
+          role="tabpanel"
+          aria-label={t("admin.resource_library_local", language)}
+          className={
+            source === "local"
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "hidden"
+          }
+        >
+          <LocalLibrary active={source === "local"} />
         </div>
-      </BrowseAreaProvider>
+        <div
+          id="resource-library-wechat"
+          role="tabpanel"
+          aria-label={t("admin.resource_library_wechat", language)}
+          className={
+            source === "wechat"
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "hidden"
+          }
+        >
+          <WeChatLibrary active={source === "wechat"} />
+        </div>
+      </div>
     </div>
   );
 }

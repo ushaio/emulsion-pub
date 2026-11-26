@@ -1,5 +1,4 @@
-import { Camera } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { LibraryMetaList } from "@/components/ui/library/index";
 
 export interface CameraParameter {
   label: string;
@@ -15,6 +14,17 @@ interface CameraParametersProps {
   details?: CameraParameter[];
 }
 
+/** 多行值压成一行：EXIF 的某些字段（朝向、说明）自带换行，行内展示不留空。 */
+function singleLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 拍摄参数：**一行一对 key-value，键在左、值在右，不换行**。
+ *
+ * 云端照片信息栏与本地素材信息栏共用这一份 —— 设备 / 镜头在最前，随后是曝光参数
+ * （等宽数字），最后是其余 EXIF 明细。值超长时省略，悬停看全称。
+ */
 export function CameraParameters({
   cameraLabel,
   cameraValue,
@@ -23,83 +33,23 @@ export function CameraParameters({
   parameters,
   details = [],
 }: CameraParametersProps) {
-  const hasEquipment = Boolean(cameraValue || lensValue);
+  const items = [
+    cameraValue ? { key: "camera", label: cameraLabel, value: singleLine(cameraValue) } : null,
+    lensValue ? { key: "lens", label: lensLabel, value: singleLine(lensValue) } : null,
+    ...parameters.map((parameter) => ({
+      key: `param-${parameter.label}`,
+      label: parameter.label,
+      value: singleLine(parameter.value),
+      mono: true,
+    })),
+    ...details.map((detail) => ({
+      key: `detail-${detail.label}`,
+      label: detail.label,
+      value: singleLine(detail.value),
+    })),
+  ].filter((item): item is NonNullable<typeof item> => Boolean(item?.value));
 
-  return (
-    <div className="space-y-2.5">
-      {hasEquipment && (
-        <div
-          className="rounded-lg border border-border/40 bg-secondary/25 p-2.5"
-        >
-          {cameraValue && (
-            <div className="flex min-w-0 items-start gap-2.5">
-              <span
-                className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-secondary/80 text-muted-foreground/90"
-              >
-                <Camera size={13} strokeWidth={1.8} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
-                  {cameraLabel}
-                </p>
-                <p className="mt-0.5 break-words text-[11px] font-semibold leading-snug text-foreground">
-                  {cameraValue}
-                </p>
-              </div>
-            </div>
-          )}
-          {lensValue && (
-            <div
-              className={cn(
-                "min-w-0",
-                cameraValue && "mt-2 border-t border-border/40 pt-2 pl-[2.125rem]",
-              )}
-            >
-              <p className="truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
-                {lensLabel}
-              </p>
-              <p className="mt-0.5 break-words text-[11px] leading-snug text-foreground/90">
-                {lensValue}
-              </p>
-            </div>
-          )}
-        </div>
-      )}
+  if (items.length === 0) return null;
 
-      {parameters.length > 0 && (
-        <div className="grid grid-cols-2 gap-2">
-          {parameters.map((parameter) => (
-            <div
-              key={`${parameter.label}-${parameter.value}`}
-              className="min-w-0 rounded-md border border-border/40 bg-secondary/35 px-2.5 py-1.5 transition-colors hover:bg-secondary/50"
-            >
-              <p className="truncate text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
-                {parameter.label}
-              </p>
-              <p
-                className="mt-0.5 truncate font-mono text-[11px] font-semibold tracking-tight tabular-nums text-foreground"
-                title={parameter.value}
-              >
-                {parameter.value}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-      {details.length > 0 && (
-        <dl className="space-y-2 rounded-lg border border-border/40 bg-secondary/25 p-2.5">
-          {details.map((detail) => (
-            <div key={detail.label} className="min-w-0">
-              <dt className="text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80">
-                {detail.label}
-              </dt>
-              <dd className="mt-0.5 whitespace-pre-wrap break-words text-[11px] leading-snug [overflow-wrap:anywhere] text-foreground">
-                {detail.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
-  );
+  return <LibraryMetaList items={items} />;
 }

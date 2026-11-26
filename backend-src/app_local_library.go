@@ -98,22 +98,19 @@ func (a *App) SelectLocalLibraryFolder(title string) (string, error) {
 	}).PromptForSingleSelection()
 }
 
+// SelectLocalLibraryImportFiles 打开「导入文件」的原生选择器。
+//
+// 刻意**不设**任何类型过滤器：资源库索引的不只是照片/视频，任何普通文件都会以
+// `file` 类别入库（文本、代码、表格、PDF 都能被预览插件接住），而以前默认的
+// 「照片资源」过滤器会把其余类型全挡在选择器外面，用户必须手动切到「所有文件」
+// 才能导入——看上去就像资源库不支持这些类型。这里既不筛类型，也不筛「已入库的
+// 类型」，真正的准入判断只在 ImportFiles 里（拒绝隐藏/系统垃圾文件），且失败会
+// 逐条回给界面，不在选择器里静默过滤。
 func (a *App) SelectLocalLibraryImportFiles() ([]string, error) {
 	files, err := a.openFileDialog(&application.OpenFileDialogOptions{
 		Title:                   "选择要移入资源库的文件",
 		CanChooseFiles:          true,
 		AllowsMultipleSelection: true,
-		Filters: []application.FileFilter{
-			{
-				DisplayName: "照片资源 (*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif;*.heic;*.heif;*.tif;*.tiff;*.cr2;*.cr3;*.nef;*.arw;*.dng;*.raf;*.rw2;*.3fr)",
-				Pattern:     "*.jpg;*.jpeg;*.png;*.webp;*.gif;*.avif;*.heic;*.heif;*.tif;*.tiff;*.cr2;*.cr3;*.nef;*.arw;*.dng;*.raf;*.rw2;*.3fr",
-			},
-			{
-				DisplayName: "视频/音频 (*.mp4;*.mov;*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg)",
-				Pattern:     "*.mp4;*.mov;*.mp3;*.m4a;*.aac;*.wav;*.flac;*.ogg",
-			},
-			{DisplayName: "所有文件 (*.*)", Pattern: "*.*"},
-		},
 	}).PromptForMultipleSelection()
 	if files == nil {
 		return []string{}, err
@@ -662,11 +659,31 @@ func (a *App) DetectLocalLibraryFFmpeg() (string, error) {
 	return local_library.DetectFFmpeg(), nil
 }
 
+// GetLocalLibraryFFmpegStatus reports whether a usable ffmpeg is available and,
+// on platforms with a downloadable build, how far an install has progressed.
+// The renderer polls this while the user is waiting on a download.
+func (a *App) GetLocalLibraryFFmpegStatus() (local_library.FFmpegStatus, error) {
+	return local_library.FFmpegStatusSnapshot(), nil
+}
+
+// InstallLocalLibraryFFmpeg downloads a static ffmpeg into the app data
+// directory in the background and returns the current snapshot immediately.
+// Progress is polled from GetLocalLibraryFFmpegStatus; repeating the call while
+// a download is running is a no-op.
+func (a *App) InstallLocalLibraryFFmpeg() (local_library.FFmpegStatus, error) {
+	return local_library.StartFFmpegInstall()
+}
+
 // ExportLocalAssetClip asks for a destination, then cuts the clip with the
 // system ffmpeg in the background. Progress and the final result arrive on
 // the "local-library:clip-export" Wails event; the return value only reports
 // whether the export started (or the save dialog was cancelled).
 func (a *App) ExportLocalAssetClip(clipID string) (local_library.ClipExportProgress, error) {
+	// 先确认 ffmpeg 还在：文件可能在上一次解析之后被删掉，这种情况下不该再弹
+	// 一次保存对话框，直接回 FFMPEG_UNAVAILABLE 让前端把下载入口亮出来。
+	if local_library.DetectFFmpeg() == "" {
+		return local_library.ClipExportProgress{}, local_library.FFmpegUnavailableError("ffmpeg 不可用，请重新下载")
+	}
 	plan, err := a.LocalLibrary.PrepareClipExport(local_library.AssetID(clipID))
 	if err != nil {
 		return local_library.ClipExportProgress{}, err

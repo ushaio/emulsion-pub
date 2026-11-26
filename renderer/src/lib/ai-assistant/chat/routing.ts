@@ -30,7 +30,7 @@ export function resolveAssistantRoute(input: {
   imageMode?: boolean
 }) {
   const { agent, catalog, imageMode = false, hasImages = false } = input
-  // DSH 与外部 CLI Agent 都自带模型选择，不经过桌面模型源目录，因此没有可校验的
+  // 外部 CLI Agent 自带模型选择，不经过桌面模型源目录，因此没有可校验的
   // catalog 路由；只要不是生图就直接放行。
   //
   // Mastra **故意不在**这里：它是经桌面 /v1 代理调模型的 Node sidecar，模型必须来自桌面
@@ -39,7 +39,7 @@ export function resolveAssistantRoute(input: {
   // 图片不再让路由失效：外部 CLI Agent 没有「视觉/图像」这种桌面模型分工，附带
   // 的图片会以文件形式落进本轮工作目录交给 CLI（见 /ai/agent/run 的 images）。
   // 仍然挡住的只有生图——那是桌面模型循环的能力，CLI 后端没有。
-  if (agent?.backend === 'dsh' || agent?.backend === 'external') {
+  if (agent?.backend === 'external') {
     return { outputModel: agent.backend, mode: 'primary', valid: !imageMode }
   }
   const manual = input.manualModel !== undefined

@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,10 +13,10 @@ import (
 	"mo-gallery-desktop/db"
 	agent_runtime "mo-gallery-desktop/services/agent_runtime"
 	"mo-gallery-desktop/services/editorai"
+	"mo-gallery-desktop/services/mcp"
 )
 
-// MaxDSHTaskBytes 是一轮本地 Agent 任务的字节上限。名字保留是为了不打断既有
-// 调用点；它同时约束 DSH 与外部 CLI Agent。
+// MaxAgentTaskBytes 是一轮本地 Agent 任务的字节上限，外部 CLI 与 Mastra 共用。
 
 // 外部 CLI Agent 的工作目录按使用场景解析，用户不再手工配置。调用方在
 // /ai/agent/run 的 workspace 字段里声明场景；不声明时按「文章创作」处理——
@@ -44,11 +43,12 @@ const (
 	// 问题都当成「先去翻工作区」。library / article / zine / editor 老场景语义不变。
 	AgentWorkspaceAll = "all"
 )
-const MaxDSHTaskBytes = 512 * 1024
+const MaxAgentTaskBytes = 512 * 1024
 
-// AgentRuntimeService owns desktop-side agent processes. A runtime — the DSH
-// sidecar or a user-installed CLI agent — is short-lived per turn so
-// cancellation cannot leak a child process between conversations.
+// AgentRuntimeService owns desktop-side agent processes. 外部 CLI 仍然是每轮起
+// 一个子进程（取消 = 杀进程树，不会在会话之间泄漏）；Mastra 不同，它是常驻服务，
+// 进程由 mastraServer 单例管，每轮只是一次 HTTP 请求。内建后端由渲染层驱动，
+// 不经过这里。
 type AgentRuntimeService struct {
 	configDir             string
 	allowExternalFallback bool
@@ -68,13 +68,20 @@ type AgentRuntimeService struct {
 	// editorMCPServer 是编辑器直控场景的 MCP 服务（stdio 桥）。它回答的是实时
 	// TipTap 状态、选区、工具栏与草稿库，与 desktop 那份是两条授权语义不同的写通道。
 	editorMCPServer agent_runtime.ExternalMCPServer
+	// extensionsMCPServer 是扩展场景的 MCP 服务（stdio 桥）：Skill 只读与用户 MCP
+	// server 的只读工具。它的工具目录是动态的，所以 ExternalMCPServer.Tools 留空 ——
+	// 静态白名单会把 mcp_* 代理工具过滤掉。
+	extensionsMCPServer agent_runtime.ExternalMCPServer
 	// httpPortGetter 返回本地模型代理端口（/v1），由 app 注入
 	// (EditorAi.GetHTTPPort)。Mastra sidecar 只拿到 http://127.0.0.1:<port>/v1，
 	// 密钥在代理侧注入；注入成回调是因为端口要等本地 HTTP 服务起来才知道。
 	httpPortGetter func() int
-	closed         bool
-	mu             sync.Mutex
-	runtimes       map[agent_runtime.Runtime]struct{}
+	// mastraServer 是常驻 Mastra 服务的管家，进程级单例、跨轮次复用：它只负责
+	// 端口 / token / 探活 / 重启，不参与任何一轮的编排。首次使用时才拉起进程。
+	mastraServer *MastraServer
+	closed       bool
+	mu           sync.Mutex
+	runtimes     map[agent_runtime.Runtime]struct{}
 }
 
 // SetZineMCPBridge 登记 zine 场景的 MCP 服务。传空 server 即关闭注入。
@@ -96,6 +103,13 @@ func (s *AgentRuntimeService) SetEditorMCPServer(server agent_runtime.ExternalMC
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.editorMCPServer = server
+}
+
+// SetExtensionsMCPServer 登记扩展场景的 MCP 服务。传空 server 即关闭注入。
+func (s *AgentRuntimeService) SetExtensionsMCPServer(server agent_runtime.ExternalMCPServer) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.extensionsMCPServer = server
 }
 
 // SetHTTPPortGetter 注入本地模型代理端口来源（app 侧传 EditorAi.GetHTTPPort）。
@@ -130,26 +144,6 @@ func NewAgentRuntimeService(configDir, nodePath string, development bool, config
 	}
 }
 
-// StreamDSH executes one DSH headless turn and forwards transport events to the
-// caller. It only accepts Agent profiles whose backend is dsh, so the legacy
-// /ai/agent/dsh endpoint keeps its original contract;外部 CLI Agent 走 StreamAgent。
-func (s *AgentRuntimeService) StreamDSH(ctx context.Context, task, agentID, selectedModel string, emit func(agent_runtime.Event) error) error {
-	if err := validateAgentTask(task); err != nil {
-		return err
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if s.configuration == nil {
-		return errors.New("DSH 桌面 AI 配置不可用")
-	}
-	selected, ai, err := s.resolveAgentProfile(agentID)
-	if err != nil || !selected.Enabled || selected.Backend != config.AIAgentBackendDSH {
-		return errors.New("DSH Agent 不存在或已停用")
-	}
-	return s.streamDSH(ctx, task, selected, ai, selectedModel, "", "", emit)
-}
-
 // StreamAgent executes one local Agent turn and dispatches on the profile's
 // backend. The caller owns serialization and flushing so this service stays
 // independent of HTTP and Wails.
@@ -169,7 +163,7 @@ func (s *AgentRuntimeService) StreamDSH(ctx context.Context, task, agentID, sele
 // reasoningEffort 是本轮请求的思考强度（low/medium/high，空串=不指定）。只有外部
 // CLI Agent 用它：执行侧把它映射成各 CLI 自己的旋钮。内建后端的思考强度走别的
 // 通道（/v1/chat/completions），不经过这里。
-func (s *AgentRuntimeService) StreamAgent(ctx context.Context, task, agentID, selectedModel, workspace, workspaceTarget, reasoningEffort string, images []string, emit func(agent_runtime.Event) error) error {
+func (s *AgentRuntimeService) StreamAgent(ctx context.Context, task, agentID, selectedModel, workspace, workspaceTarget, reasoningEffort string, images, requiredTools []string, emit func(agent_runtime.Event) error) error {
 	if err := validateAgentTask(task); err != nil {
 		return err
 	}
@@ -187,14 +181,12 @@ func (s *AgentRuntimeService) StreamAgent(ctx context.Context, task, agentID, se
 		return errors.New("Agent 已停用")
 	}
 	switch selected.Backend {
-	case config.AIAgentBackendDSH:
-		return s.streamDSH(ctx, task, selected, ai, selectedModel, workspace, workspaceTarget, emit)
 	case config.AIAgentBackendExternal:
 		return s.streamExternal(ctx, task, selected, selectedModel, workspace, workspaceTarget, reasoningEffort, images, emit)
 	case config.AIAgentBackendMastra:
-		return s.streamMastra(ctx, task, selected, ai, selectedModel, workspace, workspaceTarget, reasoningEffort, images, emit)
+		return s.streamMastra(ctx, task, selected, ai, selectedModel, workspace, workspaceTarget, reasoningEffort, images, requiredTools, emit)
 	default:
-		return errors.New("该 Agent 使用内建（Built-in）后端，不由桌面 Agent runtime 执行")
+		return fmt.Errorf("该 Agent 的后端 %q 不由桌面 Agent runtime 执行", selected.Backend)
 	}
 }
 
@@ -220,8 +212,8 @@ func validateAgentTask(task string) error {
 	if strings.TrimSpace(task) == "" {
 		return errors.New("本地 Agent 任务不能为空")
 	}
-	if len([]byte(task)) > MaxDSHTaskBytes {
-		return fmt.Errorf("本地 Agent 任务超过 %d 字节限制", MaxDSHTaskBytes)
+	if len([]byte(task)) > MaxAgentTaskBytes {
+		return fmt.Errorf("本地 Agent 任务超过 %d 字节限制", MaxAgentTaskBytes)
 	}
 	return nil
 }
@@ -239,87 +231,6 @@ func (s *AgentRuntimeService) resolveAgentProfile(agentID string) (config.AIAgen
 		}
 	}
 	return config.AIAgentProfile{}, ai, fmt.Errorf("Agent 不存在: %s", agentID)
-}
-
-// streamDSH 执行一轮 DSH。workspaceScope / workspaceTarget 是这条对话的工作区归属
-// 与具体落点：DSH 的沙箱边界就是子进程的 cwd，所以「这条对话绑在某个文件夹 / 某篇
-// 文章下」只能在这里体现。两者都为空时按缺省目录（文章存放位置）跑。
-func (s *AgentRuntimeService) streamDSH(ctx context.Context, task string, selected config.AIAgentProfile, ai config.AIConfig, selectedModel, workspaceScope, workspaceTarget string, emit func(agent_runtime.Event) error) error {
-	// 模型来源与其它后端保持一致：本轮显式指定的 provider:model 优先，否则用
-	// profile 的 PrimaryModel。凭据始终归 AIProviderConfig，这里只解析出 provider。
-	reference := strings.TrimSpace(selectedModel)
-	if reference == "" {
-		reference = strings.TrimSpace(selected.PrimaryModel)
-	}
-	if reference == "" {
-		return errors.New("DSH Agent 未配置主模型")
-	}
-	_, provider, model, err := ai.ResolveModel(reference)
-	if err != nil {
-		return fmt.Errorf("DSH 需要有效的桌面模型源和模型: %w", err)
-	}
-	// 工作目录按「具体落点 → 工作区归属 → Agent 设置里的目录 → 本机文章存放位置」
-	// 依次取，谁都拿不到才报错。工作区是这条对话的归属（左栏那两栏），所以资源库
-	// 工作区优先落在当前的资源库根；而 DSH 的沙箱边界只有这一个目录（见
-	// agent_runtime/runtime.go 里 SessionOptions.WorkspaceRoot 的说明），库没打开
-	// 时仍然往下退——把家安在资源库里换不来「资源库也能读写」，报错却会让整轮
-	// 直接跑不了。
-	workspace := ""
-	// 具体落点最具体，先看它。落点解析不出来（文件夹被删、文章被移走）时静默退回
-	// 上一级：一个过期的落点不该让整轮对话报错，用户要的是继续干活，换目录这件事
-	// 会通过 EventWorkspace 如实通报给界面。
-	if target, targetErr := s.resolveWorkspaceTarget(workspaceScope, workspaceTarget); targetErr == nil && target != "" {
-		workspace = target
-	}
-	if workspace == "" && workspaceScope == AgentWorkspaceLibrary {
-		workspace = s.libraryRootPath()
-	}
-	if workspace == "" {
-		workspace = strings.TrimSpace(ai.DSHWorkspaceRoot)
-	}
-	if workspace == "" {
-		workspace = s.articlesWorkspacePath()
-	}
-	if workspace == "" {
-		return errors.New("工作目录不可用；请在 Agent 设置中为 DSH 选择工作目录，或打开本地资源库")
-	}
-	workspace, err = resolveAgentWorkspace(workspace, "DSH 工作目录")
-	if err != nil {
-		return err
-	}
-	homeRoot := filepath.Join(s.configDir, "dsh")
-	if err := os.MkdirAll(homeRoot, 0700); err != nil {
-		return err
-	}
-	home, err := os.MkdirTemp(homeRoot, "turn-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(home)
-	patch, err := buildDSHProviderPatch(provider, model)
-	if err != nil {
-		return err
-	}
-	patchPath := filepath.Join(home, "desktop.patch.yml")
-	if err := os.WriteFile(patchPath, patch, 0600); err != nil {
-		return err
-	}
-	root := agent_runtime.ResolveDSHRuntimeRoot("", s.allowExternalFallback)
-	runtimeBackend := agent_runtime.NewDSHRuntime(agent_runtime.DSHOptions{
-		Root: root, WorkspaceRoot: workspace, NodePath: s.nodePath, Home: home,
-		PatchPath: patchPath, APIKey: provider.APIKey,
-		Profile: agent_runtime.DefaultDSHProfile,
-		Bundles: ai.DSHProfileBundles,
-		// 能力面同样不随入口收窄：DSH 也拿全部桌面 MCP server，workspace 只
-		// 决定子进程 cwd。
-		MCPServers: s.externalMCPServers(),
-	})
-	return s.runAgentTurn(ctx, runtimeBackend, agent_runtime.SessionOptions{
-		WorkspaceRoot:  workspace,
-		PermissionMode: agent_runtime.PermissionWorkspaceWrite,
-	}, task, func(event agent_runtime.Event) agent_runtime.Event {
-		return redactDSHEvent(event, provider.APIKey)
-	}, emit)
 }
 
 // streamExternal executes one turn of a locally installed CLI agent.
@@ -340,7 +251,7 @@ func (s *AgentRuntimeService) streamExternal(ctx context.Context, task string, s
 		return err
 	}
 	// 对话绑定的具体落点优先于按场景解析出来的缺省目录；解析不出来就沿用缺省目录
-	// （理由同 streamDSH：过期的绑定不该让整轮失败，实际目录由 EventWorkspace 通报）。
+	// （过期的绑定不该让整轮失败，实际目录由 EventWorkspace 通报）。
 	if target, targetErr := s.resolveWorkspaceTarget(workspaceScope, workspaceTarget); targetErr == nil && target != "" {
 		workspace = target
 	}
@@ -364,7 +275,7 @@ func (s *AgentRuntimeService) streamExternal(ctx context.Context, task string, s
 		// 思考强度交给 runtime 归一化：只放行 low/medium/high，空串不产生任何 argv。
 		ReasoningEffort: reasoningEffort,
 		PermissionMode:  config.NormalizeExternalPermissionMode(selected.ExternalKind, selected.ExternalPermissionMode),
-		MCPServers:      s.externalMCPServers(),
+		MCPServers:      s.externalMCPServers(config.AIAgentBackendExternal),
 		ImageFiles:      imagePaths,
 	})
 	// 先把这一轮的工作目录通报出去：目录是按场景算出来的、设置里已经看不到，
@@ -388,7 +299,7 @@ func (s *AgentRuntimeService) streamExternal(ctx context.Context, task string, s
 //
 // images：**后端不设限制**，能不能带图只由本轮实际使用的模型决定（设置页的「视觉理
 // 解」标记，见 mastraImages）；图片以 base64 直接进 RunRequest，不落盘、不进工作目录。
-func (s *AgentRuntimeService) streamMastra(ctx context.Context, task string, selected config.AIAgentProfile, ai config.AIConfig, selectedModel, workspaceScope, workspaceTarget, reasoningEffort string, images []string, emit func(agent_runtime.Event) error) error {
+func (s *AgentRuntimeService) streamMastra(ctx context.Context, task string, selected config.AIAgentProfile, ai config.AIConfig, selectedModel, workspaceScope, workspaceTarget, reasoningEffort string, images, requiredTools []string, emit func(agent_runtime.Event) error) error {
 	// 模型引用保持 provider:model 原形交给代理解析；先本地校验一次，让用户看到
 	// 「模型源不存在」而不是等到代理返回一个 400。
 	reference := strings.TrimSpace(selectedModel)
@@ -408,7 +319,7 @@ func (s *AgentRuntimeService) streamMastra(ctx context.Context, task string, sel
 	if err != nil {
 		return err
 	}
-	// Node 运行时与 DSH 共用一份；没装好就直接失败，不猜系统 PATH 上的那个。
+	// Node 运行时与存储插件共用一份；没装好就直接失败，不猜系统 PATH 上的那个。
 	if strings.TrimSpace(s.nodePath) == "" {
 		return errors.New("Mastra 需要随包的 Node 运行时；请重新安装桌面端，或在设置中安装 Node 运行时")
 	}
@@ -434,9 +345,13 @@ func (s *AgentRuntimeService) streamMastra(ctx context.Context, task string, sel
 	if maxSteps <= 0 {
 		maxSteps = agent_runtime.DefaultMastraMaxSteps
 	}
-	runtimeBackend := agent_runtime.NewMastraRuntime(agent_runtime.MastraOptions{
-		Root:            root,
-		NodePath:        s.nodePath,
+	// 常驻服务：进程只起一次，之后每轮只发一次 /run。工作目录不再靠 cwd 表达，
+	// 而是跟着 RunRequest 走（常驻进程的 cwd 是固定的运行时目录）。
+	endpoint, err := s.mastraEndpoint(ctx, root)
+	if err != nil {
+		return err
+	}
+	runtimeBackend := agent_runtime.NewMastraRuntime(endpoint, agent_runtime.MastraOptions{
 		BaseURL:         fmt.Sprintf("http://127.0.0.1:%d/v1", port),
 		Model:           reference,
 		Instructions:    selected.SystemPrompt,
@@ -444,7 +359,8 @@ func (s *AgentRuntimeService) streamMastra(ctx context.Context, task string, sel
 		Temperature:     selected.Temperature,
 		ReasoningEffort: reasoningEffort,
 		Images:          imageParts,
-		MCPServers:      s.externalMCPServers(),
+		RequiredTools:   requiredTools,
+		MCPServers:      s.externalMCPServers(config.AIAgentBackendMastra),
 		Workspace:       workspace,
 	})
 	// 与 streamExternal 一样先把本轮工作目录通报出去：目录是按场景算出来的，设置里
@@ -472,7 +388,7 @@ const (
 // mastraImages 把本轮的图片引用读成 sidecar 协议里的 image part。
 //
 // 「能不能带图」只看本轮实际使用的模型是否标记了视觉能力（ResolveDesktopModelCapabilities
-// 读的就是设置页的「视觉理解」开关），后端本身不设限制——这样带图与否跟 built-in / dsh
+// 读的就是设置页的「视觉理解」开关），后端本身不设限制——这样带图与否跟 built-in
 // 是同一套判断，而不是按后端分裂。没有图片时整段跳过，连能力都不查。
 //
 // 图片以 base64 直接进 RunRequest，不落盘：sidecar 把字节交给模型，工作目录里不该出现
@@ -789,14 +705,22 @@ func (s *AgentRuntimeService) zineWorkspacePath() string {
 // 写通道的分工写在各自的 instructions 里：改稿走 page_apply_edit（有差异确认），
 // 影集走 zine_submit_operations（可整批撤销），编辑器格式/选区走 editor_*（无二次
 // 确认）。模型按用户的意思挑一条，而不是按自己被注入在哪一份目录里挑。
-func (s *AgentRuntimeService) externalMCPServers() []agent_runtime.ExternalMCPServer {
+func (s *AgentRuntimeService) externalMCPServers(runtimeBackend string) []agent_runtime.ExternalMCPServer {
 	s.mu.Lock()
-	servers := []agent_runtime.ExternalMCPServer{s.desktopMCPServer, s.zineMCPServer, s.editorMCPServer}
+	servers := []agent_runtime.ExternalMCPServer{s.desktopMCPServer, s.zineMCPServer, s.editorMCPServer, s.extensionsMCPServer}
 	s.mu.Unlock()
 	usable := make([]agent_runtime.ExternalMCPServer, 0, len(servers))
 	for _, server := range servers {
 		if strings.TrimSpace(server.Name) == "" || strings.TrimSpace(server.Command) == "" {
 			continue
+		}
+		if server.Name == mcp.ExtensionsMCPServerName {
+			environment := make(map[string]string, len(server.Env)+1)
+			for key, value := range server.Env {
+				environment[key] = value
+			}
+			environment[mcp.ExtensionsMCPRuntimeEnv] = runtimeBackend
+			server.Env = environment
 		}
 		usable = append(usable, server)
 	}
@@ -852,15 +776,6 @@ func (s *AgentRuntimeService) runAgentTurn(ctx context.Context, runtimeBackend a
 	return runtimeError
 }
 
-func redactDSHEvent(event agent_runtime.Event, secret string) agent_runtime.Event {
-	if secret == "" {
-		return event
-	}
-	event.Text = strings.ReplaceAll(event.Text, secret, "[redacted]")
-	event.Error = strings.ReplaceAll(event.Error, secret, "[redacted]")
-	return event
-}
-
 func (s *AgentRuntimeService) register(runtimeBackend agent_runtime.Runtime) {
 	s.mu.Lock()
 	s.runtimes[runtimeBackend] = struct{}{}
@@ -881,15 +796,39 @@ func (s *AgentRuntimeService) Close() {
 		runtimes = append(runtimes, runtimeBackend)
 	}
 	s.runtimes = make(map[agent_runtime.Runtime]struct{})
+	server := s.mastraServer
+	s.mastraServer = nil
 	s.mu.Unlock()
 	for _, runtimeBackend := range runtimes {
 		_ = runtimeBackend.Close()
 	}
+	// 服务进程是我们拉起的，退出时必须回收；否则下次启动会撞上一个占着端口的孤儿。
+	if server != nil {
+		server.Stop()
+	}
+}
+
+// mastraEndpoint 取常驻服务的连接信息；首次调用会拉起进程。
+//
+// 进程的 root 在服务生命周期内固定：它由 ResolveMastraRuntimeRoot 解析一次，之后
+// 即使开发态挪动目录也不需要重新解析——重启进程走的是同一份 root。
+func (s *AgentRuntimeService) mastraEndpoint(ctx context.Context, root string) (agent_runtime.MastraEndpoint, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return agent_runtime.MastraEndpoint{}, errors.New("Agent 运行时已关闭")
+	}
+	if s.mastraServer == nil {
+		s.mastraServer = NewMastraServer(root, s.nodePath, nil)
+	}
+	server := s.mastraServer
+	s.mu.Unlock()
+	return server.Endpoint(ctx)
 }
 
 // resolveAgentWorkspace validates one agent working directory: an existing
-// absolute directory. DSH and external CLIs both derive their file sandbox
-// boundary from it, so the check is deliberately identical.
+// absolute directory. External CLIs derive their file sandbox boundary from it,
+// so the check is deliberately strict.
 func resolveAgentWorkspace(workspace, label string) (string, error) {
 	if !filepath.IsAbs(workspace) {
 		return "", fmt.Errorf("%s必须是绝对路径", label)
@@ -903,20 +842,4 @@ func resolveAgentWorkspace(workspace, label string) (string, error) {
 		return "", fmt.Errorf("%s不可用或不是目录", label)
 	}
 	return resolved, nil
-}
-
-func buildDSHProviderPatch(provider config.AIProviderConfig, model string) ([]byte, error) {
-	window := provider.ContextWindows[model]
-	if window <= 0 {
-		window = 8192
-	}
-	return json.Marshal([]any{
-		map[string]any{"id": "llm-pi-ai", "config": map[string]any{"providers": map[string]any{"mo-gallery-desktop": map[string]any{
-			"displayName": "Desktop", "api": "openai-completions", "baseURL": provider.BaseURL,
-			"apiKeyEnv": "MO_GALLERY_DSH_KEY", "models": []any{map[string]any{"id": model, "contextWindow": window}},
-		}}}},
-		map[string]any{"id": "agent-default-model", "config": map[string]any{"provider": "mo-gallery-desktop", "model": model}},
-		map[string]any{"id": "approval", "config": map[string]any{"policy": "never"}},
-		map[string]any{"id": "permission", "config": map[string]any{"defaultPreset": "workspace-write", "presets": map[string]any{"workspace-write": map[string]any{"sandbox": "workspace-write", "approval": "never"}}}},
-	})
 }

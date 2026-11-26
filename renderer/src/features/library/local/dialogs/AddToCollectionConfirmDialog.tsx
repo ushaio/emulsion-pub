@@ -21,8 +21,8 @@ export function AddToCollectionConfirmDialog({ assetCount, collectionName, copy,
       <AlertDialogContent className="z-[130]">
         <AlertDialogHeader>
           <AlertDialogMedia className="bg-secondary"><FolderHeart /></AlertDialogMedia>
-          <AlertDialogTitle className="text-sm font-semibold">{copy.addToCollectionTitle}</AlertDialogTitle>
-          <AlertDialogDescription className="text-xs leading-5">{body}</AlertDialogDescription>
+          <AlertDialogTitle>{copy.addToCollectionTitle}</AlertDialogTitle>
+          <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-wrap justify-end">
           <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>{copy.cancelAction}</Button>

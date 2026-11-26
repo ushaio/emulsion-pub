@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -202,12 +201,10 @@ type AIConfig struct {
 	DefaultModel      string                      `json:"default_model"`                 // provider:model
 	DefaultImageModel string                      `json:"default_image_model,omitempty"` // provider:model
 	DefaultAgentID    string                      `json:"default_agent_id,omitempty"`
-	DSHWorkspaceRoot  string                      `json:"dsh_workspace_root,omitempty"`
-	DSHProfileBundles []string                    `json:"dsh_profile_bundles,omitempty"` // 每轮生成的 DSH profile 追加挂载的插件 bundle（npm 包名，每项一个）
 	Providers         map[string]AIProviderConfig `json:"providers"`
 	Agents            []AIAgentProfile            `json:"agents,omitempty"`
 	// Experts 是「专家」：只描述**这个对话由谁来思考**（人设 + 方法），不绑定运行时。
-	// 与 Agents 正交：同一个专家可以跑在 MO Agent、DSH 或任意外部 CLI 上，
+	// 与 Agents 正交：同一个专家可以跑在 MO Agent 或任意外部 CLI 上，
 	// 换运行时不该换掉「谁在回答」。见 AIExpertProfile。
 	Experts []AIExpertProfile `json:"experts,omitempty"`
 	// DefaultExpertID 是新建对话默认选中的专家；空表示「不指定」（沿用旧行为）。
@@ -299,7 +296,7 @@ func (s *AISearchConfig) Normalize() {
 //
 // 它与 AIAgentProfile 正交，两者在输入区是两个独立入口：
 //   - Experts 决定人设与方法（这段 system_prompt、建议的模型与思考强度）；
-//   - Agents 决定运行时后端（MO Agent / DSH / Claude Code / Codex / opencode）。
+//   - Agents 决定运行时后端（MO Agent / Mastra / Claude Code / Codex / opencode）。
 //
 // 拆开的原因：以前每条 Agent 记录同时装着「人设」与「后端」，于是换后端等于换掉
 // 回答的人，一个对话里只能锁死一位；现在换专家只是换一种工作方式，不涉及上下文
@@ -307,10 +304,11 @@ func (s *AISearchConfig) Normalize() {
 //
 // 一条专家**不持有凭据**，也不持有可执行文件路径 —— 那些归 Agent 与供应商所有。
 type AIExpertProfile struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Enabled      bool   `json:"enabled"`
-	SystemPrompt string `json:"system_prompt,omitempty"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Enabled      bool     `json:"enabled"`
+	SystemPrompt string   `json:"system_prompt,omitempty"`
+	SkillIDs     []string `json:"skill_ids"`
 	/** 建议的模型（provider:model）；空表示跟随所选 Agent / 模型源。 */
 	SuggestedModel string `json:"suggested_model,omitempty"`
 	/** 建议的思考强度（default/low/medium/high）；空表示不指定。 */
@@ -352,11 +350,10 @@ type AIAgentProfile struct {
 }
 
 const (
-	AIAgentBackendBuiltin  = "builtin"
-	AIAgentBackendDSH      = "dsh"
 	AIAgentBackendExternal = "external"
-	// AIAgentBackendMastra 是随包的 Mastra sidecar 后端：每轮 spawn 一个 Node
-	// 子进程（runtime/mastra/main.mjs），模型经桌面本地 /v1 代理走。
+	// AIAgentBackendMastra 是随包的 Mastra 后端：一个常驻的本地 Node 服务
+	// （runtime/mastra，dist/index.js），每轮只发一次 HTTP 请求，模型经桌面本地
+	// /v1 代理走。进程由 Go 侧 supervisor 拉起并复用，不再每轮 spawn。
 	AIAgentBackendMastra = "mastra"
 	// 外部 CLI Agent 的内置预设。每个预设对应一个本机已安装的 CLI coding
 	// agent，由 Desktop 以子进程方式驱动。
@@ -373,7 +370,26 @@ const (
 
 	AIAgentVisionOutputVision  = "vision"
 	AIAgentVisionOutputPrimary = "primary"
+
+	// 配置里一个 Agent 都没有时补的那一位。id 取固定值，NormalizedCopy 才幂等，
+	// 会话上的 agentKind 也稳定。
+	AIAgentDefaultID   = "mo-agent"
+	AIAgentDefaultName = "MO Agent"
 )
+
+// DefaultAgentProfile 是随包下发的那位 Agent：Mastra 后端、桌面模型源。
+// 它只在配置里没有任何 Agent 时出现，用户之后可以照常改名、换模型或换成外部 CLI。
+func DefaultAgentProfile() AIAgentProfile {
+	return AIAgentProfile{
+		ID:               AIAgentDefaultID,
+		Name:             AIAgentDefaultName,
+		Enabled:          true,
+		Backend:          AIAgentBackendMastra,
+		MaxSteps:         8,
+		Temperature:      0.3,
+		VisionOutputMode: AIAgentVisionOutputVision,
+	}
+}
 
 // AI 供应商类型：既记录图像协议族，也记录设置页里选中的是哪家预置供应商。
 // 空值与未知值一律按 openai 处理，因此老配置不需要迁移，新增预置也不会影响既有用户。
@@ -459,21 +475,17 @@ func ExternalAgentPermissionModes(kind string) []string {
 	return []string{AIAgentPermissionReadOnly, AIAgentPermissionWorkspaceWrite, AIAgentPermissionDangerFullAccess}
 }
 
-// NormalizeAgentBackend 把未知或空的后端归一成 builtin，白名单放行 dsh、
-// external 与 mastra。dsh 自 0.8.13 起随包恢复（单文件载荷 + 首启解压），历史
-// 配置里的 "dsh" 重新可用。白名单只做小写精确匹配：大小写写错的值（"DSH"、
-// "MASTRA"）一律回到 builtin，与既有 dsh 行为一致，不猜用户意图。
+// NormalizeAgentBackend 把后端归一成 mastra 或 external：白名单只放行 external，
+// 其余（空、未知、以及历史配置里的 "builtin"/"dsh"）一律落到 mastra。
+//
+// 2026-11 起 Mastra 是唯一的内建执行路径，内建模型循环不再是一档可选后端：
+// 桌面把配置数据直接切到 mastra，不做存量兼容，所以旧值在这里静默改道，而不是
+// 报错把整条对话打死。
 func NormalizeAgentBackend(backend string) string {
-	switch strings.TrimSpace(backend) {
-	case AIAgentBackendDSH:
-		return AIAgentBackendDSH
-	case AIAgentBackendExternal:
+	if strings.TrimSpace(backend) == AIAgentBackendExternal {
 		return AIAgentBackendExternal
-	case AIAgentBackendMastra:
-		return AIAgentBackendMastra
-	default:
-		return AIAgentBackendBuiltin
 	}
+	return AIAgentBackendMastra
 }
 
 // NormalizeExternalPermissionMode 把档位夹到该预设支持的集合内，非法值回到
@@ -504,32 +516,8 @@ func normalizeExternalExecutableArgs(args []string) []string {
 	return normalized
 }
 
-// dshBundleNamePattern 只接受 npm 包名（可带 scope）。生成的 DSH profile 会按
-// 原样写入 bundle 列表，因此不合法项直接丢弃，而不是留给运行时启动失败。
-var dshBundleNamePattern = regexp.MustCompile(`^(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*$`)
-
-// normalizeDSHProfileBundles 去空白、过滤非法包名并按出现顺序去重。
-func normalizeDSHProfileBundles(bundles []string) []string {
-	normalized := make([]string, 0, len(bundles))
-	seen := make(map[string]struct{}, len(bundles))
-	for _, bundle := range bundles {
-		bundle = strings.TrimSpace(bundle)
-		if bundle == "" || !dshBundleNamePattern.MatchString(bundle) {
-			continue
-		}
-		if _, exists := seen[bundle]; exists {
-			continue
-		}
-		seen[bundle] = struct{}{}
-		normalized = append(normalized, bundle)
-	}
-	return normalized
-}
-
 // Normalize 迁移旧版单源配置并补齐默认值
 func (c *AIConfig) Normalize() {
-	c.DSHWorkspaceRoot = strings.TrimSpace(c.DSHWorkspaceRoot)
-	c.DSHProfileBundles = normalizeDSHProfileBundles(c.DSHProfileBundles)
 	if c.Providers == nil {
 		c.Providers = map[string]AIProviderConfig{}
 	}
@@ -653,6 +641,12 @@ func (c *AIConfig) normalizeAgents() {
 		normalized = append(normalized, agent)
 	}
 	c.Agents = normalized
+	// 一个 Agent 都没有时补一位默认的 Mastra Agent。Mastra 成为唯一的内建执行
+	// 路径之后，「没有 Agent」不再等于「走渲染层的内建循环」，而是等于「没有执行
+	// 者」；首次启动的桌面因此也应当有一条可直接编辑、可换模型的 Agent。
+	if len(c.Agents) == 0 {
+		c.Agents = []AIAgentProfile{DefaultAgentProfile()}
+	}
 	if c.DefaultAgentID != "" {
 		for _, agent := range c.Agents {
 			if agent.ID == c.DefaultAgentID {
@@ -684,7 +678,7 @@ func (c *AIConfig) normalizeAgents() {
 // 幂等：清空之后本轮循环不再命中，重复调用不会重复生成专家。已经存在同 ID 的专家
 // （用户手动迁过或新建过）时跳过，不覆盖用户的编辑。
 //
-// 人设搬走之后，那条 Agent 往往只剩一个应用自带的运行时（内建 / DSH / Mastra）——
+// 人设搬走之后，那条 Agent 往往只剩一个应用自带的运行时（内建 / Mastra）——
 // 它在默认那几位 Agent 里已经有了。留着它，Agent 清单里就会多一份与专家同名的副本，
 // 而「专家」本该与 Agent 正交、谁都能用；所以这种没有自己运行时配置的空壳随迁移清掉。
 // 外部 CLI（Backend == external）是用户在本机配过的运行时，绝不动。
@@ -742,8 +736,8 @@ func (c *AIConfig) migrateAgentPromptsToExperts() {
 // agentIsPersonaLegacy 判断一条 Agent 在把人设搬成专家之后，是否已经不剩「自己的」
 // 运行时配置。
 //
-// 只有外部 CLI 把运行时写进了 profile（可执行文件、权限档位、模型）；内建 / DSH /
-// Mastra 的运行时由应用提供，同一个后端在默认 Agent 里已经有了。所以只看两件事：
+// 只有外部 CLI 把运行时写进了 profile（可执行文件、权限档位、模型）；内建 / Mastra
+// 的运行时由应用提供，同一个后端在默认 Agent 里已经有了。所以只看两件事：
 // 后端是不是 external、有没有留下可执行文件。注意归一化会给**所有** Agent 预填
 // ExternalKind / 权限档位（即使后端不是 external），那两个字段不能拿来当依据。
 func agentIsPersonaLegacy(agent AIAgentProfile) bool {
@@ -773,6 +767,7 @@ func (c *AIConfig) normalizeExperts() {
 			expert.Name = expert.ID
 		}
 		expert.SystemPrompt = strings.TrimSpace(expert.SystemPrompt)
+		expert.SkillIDs = normalizeModelIDs(expert.SkillIDs)
 		expert.SuggestedModel = strings.TrimSpace(expert.SuggestedModel)
 		expert.Tagline = strings.TrimSpace(expert.Tagline)
 		expert.SuggestedReasoningEffort = NormalizeReasoningEffort(expert.SuggestedReasoningEffort)
@@ -830,11 +825,11 @@ func (c AIConfig) NormalizedCopy() AIConfig {
 			clone.Prompts[key] = value
 		}
 	}
-	// Agents / Experts 的元素是纯值类型（只有标量字段），按值复制已经独立，
-	// 但 Normalize 会就地改写成新的 slice，这里显式给一份自己的底层数组，
-	// 避免调用方的 append 撞到共享容量。
 	clone.Agents = append([]AIAgentProfile(nil), c.Agents...)
 	clone.Experts = append([]AIExpertProfile(nil), c.Experts...)
+	for index := range clone.Experts {
+		clone.Experts[index].SkillIDs = append([]string(nil), c.Experts[index].SkillIDs...)
+	}
 	clone.Normalize()
 	return clone
 }

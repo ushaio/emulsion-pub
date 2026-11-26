@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useLanguage } from '@/contexts/LanguageContext'
+import { useAuth } from '@/contexts/AuthContext'
+import { useOfficialAuth } from '@/contexts/OfficialAuthContext'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { fetchOfficialAiCatalog, type OfficialAiSkill } from '@/lib/official/ai'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { useDataRevision } from '@/hooks/useDataRevision'
+import { EASE_OUT_EXPO } from '@/lib/ui/motion-presets'
 import type {
   EditorAiConversationDto,
   EditorAiMessageAppendInput,
@@ -42,6 +45,7 @@ import { UserQuestionBar } from '@/components/ai/UserQuestionBar'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { ConversationSidebar } from '@/components/ai/ConversationSidebar'
 import { DesktopEmptyState } from '@/components/ai/EmptyState'
+import { ConversationWelcome, ConversationStarters } from '@/components/ai/ConversationWelcome'
 import { DesktopMessageBubble } from '@/components/ai/message/MessageBubble'
 import { AssistantTrace } from '@/components/ai/message/AssistantTrace'
 import { ConversationForkMap } from '@/components/ai/ConversationForkMap'
@@ -52,9 +56,9 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import {ClearEditorAiConversation, CreateEditorAiConversation, DeleteEditorAiConversation, GetEditorAiConversationForkSource, GetEditorAiConversationForks, GetEditorAiConversationMessagesPage, GetEditorAiConversationPage, ListExternalModels, UpdateEditorAiConversation} from '@/lib/api/editor-ai-bridge'
-import type { EditorAiConversationForksDTO, EditorAiConversationForkSourceDTO } from '@/types/service-models'
-import { AI_EXTERNAL_MODEL_SOURCE_LABELS, normalizeAiConfig, normalizeExternalKind, type AiExpertProfile, type AiExternalModel } from '@/pages/settings/ai/config'
-import { CornerUpLeft, Eraser, GitBranch, LayoutGrid, Loader2, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Pencil, Settings2, Sparkles, Waypoints, X, ArrowDown, Brain } from 'lucide-react'
+import type { EditorAiConversationForksDTO, EditorAiConversationForkSourceDTO, AiLibraryItemDTO } from '@/types/service-models'
+import { AI_EXTERNAL_MODEL_SOURCE_LABELS, normalizeAgentBackend, normalizeAiConfig, normalizeExternalKind, type AiAgentBackend, type AiExpertProfile, type AiExternalModel } from '@/pages/settings/ai/config'
+import { CornerUpLeft, Eraser, GitBranch, LayoutGrid, Loader2, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Settings2, Waypoints, X, ArrowDown, Brain } from 'lucide-react'
 import {
   buildAgentMentionCandidates,
   filterAgentMentionCandidates,
@@ -102,9 +106,11 @@ import {
 import { getMessageImages, readImageAsDataUrl } from '@/lib/ai-assistant/chat/images'
 import { HANDOFF_PARAMS, readHandoffImages } from '@/lib/ai-assistant/chat/handoff'
 import { fetchImageAsDataUrl } from '@/lib/ai-assistant/chat/image-data'
+import type { LibrarySearchItem } from '@/lib/ai-assistant/tools/library-result'
 import type { ComposerInputHandle } from '@/lib/ai-assistant/chat/composer-editable'
 import { resolveAssistantRoute } from '@/lib/ai-assistant/chat/routing'
-import { AddEditorAiLibraryItem, ListArticles } from '@/../bindings/mo-gallery-desktop/app'
+import { registerActiveAgentConversation } from '@/lib/ai-assistant/chat/active-surface'
+import { AddEditorAiLibraryItem, DeleteEditorAiMessagesFrom, GetEditorAiConversations, GetEditorAiLibraryItems, ListArticles } from '@/../bindings/mo-gallery-desktop/app'
 import type { AiArticleSummaryDTO } from '@/../bindings/mo-gallery-desktop/models'
 
 /**
@@ -119,6 +125,14 @@ const SHOW_AGENT_WORKSPACE = true
  * 与 `useConversationRuntime` 里同名常量保持同一个值，两个宿主的删除手感一致。
  */
 const DELETE_ARM_TIMEOUT_MS = 3000
+
+/**
+ * 两侧栏展开 / 收起的抽屉宽度（px）。两栏的定宽写在 CSS 里
+ * （.ai-conversation-sidebar、.ai-library-rail 都是 248px），而宽度动画要的是像素值：
+ * 这里同步抄一份，改宽度时两处一起改。
+ */
+const CONVERSATION_PANE_WIDTH = 248
+const LIBRARY_PANE_WIDTH = 248
 
 type AiAgentOption = {
   backend?: string
@@ -162,6 +176,8 @@ export function AiAssistantPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const { t, locale } = useLanguage()
+  /** 系统「减少动态效果」开关：打开时抽屉与图标的动效直接跳过。 */
+  const reduceMotion = useReducedMotion()
 
   // 一条扁平的会话列表：老的「工作区」分组已经取消，任何 workspace 取值的历史对话都
   // 排在同一列表里（服务端按 updatedAt DESC 排序），分页游标也只有这一个。
@@ -169,6 +185,9 @@ export function AiAssistantPage() {
   const [hasMoreConversations, setHasMoreConversations] = useState(false)
   const [loadingMoreConversations, setLoadingMoreConversations] = useState(false)
   const [activeConversation, setActiveConversation] = useState<string | null>(null)
+  // 桥上的交互式工具（run_command / ask_user_question）拿不到会话身份，靠这张登记表把
+  // 审批条与提问卡投到用户正看着的这个对话；切走或关页即注销，卡片也就不会乱投。
+  useEffect(() => registerActiveAgentConversation(activeConversation), [activeConversation])
   const [messages, setMessages] = useState<EditorAiMessageDto[]>([])
   /** 当前对话的出处（从哪条对话的哪条消息分出来的）；原创对话为 null。 */
   const [forkSource, setForkSource] = useState<EditorAiConversationForkSourceDTO | null>(null)
@@ -176,8 +195,18 @@ export function AiAssistantPage() {
   const [forkGroups, setForkGroups] = useState<EditorAiConversationForksDTO[]>([])
   /** 切到源对话后要定位到的那条消息 id（面包屑跳转用，滚到位即清空）。 */
   const pendingForkScrollRef = useRef<string | null>(null)
+  /**
+   * 右栏素材「定位到出处」要跳的那条消息（存的是**落库** id，外加被剪的那段原文）。
+   * 切对话后消息是异步来的，先记在这里，等 messages 到位再换算成 DOM 锚点并滚过去。
+   */
+  const pendingLocateRef = useRef<{ messageId: string; excerpt: string } | null>(null)
   /** 会话 → Agent 绑定：一个对话只用一位 Agent，随偏好设置一起存档。 */
   const conversationAgents = usePreferences(state => state.conversationAgents)
+  // 用户身份行的名字：优先 MO云（侧栏「我的账号」显示的就是它），没登官方号时退回
+  // 连接站点用的账号名；两个都没有才写「你」。
+  const { user: officialUser } = useOfficialAuth()
+  const { user: siteUser } = useAuth()
+  const accountName = (officialUser?.username || siteUser?.username || '').trim()
   const pinConversationAgent = usePreferences(state => state.pinConversationAgent)
   const forgetConversationAgent = usePreferences(state => state.forgetConversationAgent)
   /**
@@ -238,6 +267,12 @@ export function AiAssistantPage() {
   const [showSidebar, setShowSidebar] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   // 右栏（AI 资源库）默认只在宽屏铺开：窄窗口里它会把对话区挤成一条。
   const [showLibrary, setShowLibrary] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
+  /**
+   * 左栏此刻是「真列」还是「浮层」。两种形态的展开动画不一样：真列占布局宽度，
+   * 用宽度抽屉（对话区跟着让位）；浮层盖在对话区上、旁边还挂着栏外的关闭按钮，
+   * 就用整块平移滑入，别去裁它。
+   */
+  const [sidebarIsColumn, setSidebarIsColumn] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [libraryVersion, setLibraryVersion] = useState(0)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   /** 删除武装：行上的垃圾桶被点了一次、正等第二次点击确认（图标同时换成勾）。 */
@@ -250,7 +285,6 @@ export function AiAssistantPage() {
   const [conversationTitleDraft, setConversationTitleDraft] = useState('')
   const [generatingTitleId, setGeneratingTitleId] = useState<string | null>(null)
   const [branchingMessageId, setBranchingMessageId] = useState<string | null>(null)
-  const [conversationMenu, setConversationMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [quotedMessage, setQuotedMessage] = useState<AiQuotedMessage | null>(null)
   const [showSystemPrompt, setShowSystemPrompt] = useState(false)
   /** 血缘图视图：把消息列表换成「对话 → 分叉」的结构视图，输入框照常留在底部。 */
@@ -330,7 +364,10 @@ export function AiAssistantPage() {
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 768px)')
-    const onBreakpoint = () => setShowSidebar(media.matches)
+    const onBreakpoint = () => {
+      setSidebarIsColumn(media.matches)
+      setShowSidebar(media.matches)
+    }
     media.addEventListener('change', onBreakpoint)
     return () => media.removeEventListener('change', onBreakpoint)
   }, [])
@@ -362,6 +399,19 @@ export function AiAssistantPage() {
     return Boolean(mime && !IMAGE_EDIT_MIME_TYPES.has(mime))
   }
   const selectedAgent = agents.find(agent => agent.id === selectedAgentId)
+  // 助手气泡的身份图标 = 这条对话绑定的 Agent：绑定 id 只存在本地偏好里，换台设备打开
+  // 老对话查不到，这时按落库的 agentKind 反推后端（一个对话只用一位 Agent，看会话级就够）。
+  const bubbleAgent: { backend: AiAgentBackend; external_kind?: string | null; name?: string | null } | undefined = (() => {
+    const pinned = pinnedAgentId ? agents.find(item => item.id === pinnedAgentId) : undefined
+    if (pinned) return { backend: normalizeAgentBackend(pinned.backend ?? ''), external_kind: pinned.external_kind ?? null, name: pinned.name }
+    const kind = (activeConversation ? conversations.find(item => item.id === activeConversation)?.agentKind : '') || ''
+    if (!kind) return undefined
+    // 老对话只知道「哪种 Agent 跑的」，没有具体配置项：名字用后端的默认叫法。
+    if (kind === 'claude-code') return { backend: 'external' as AiAgentBackend, external_kind: kind, name: 'Claude Code' }
+    if (kind === 'codex') return { backend: 'external' as AiAgentBackend, external_kind: kind, name: 'Codex' }
+    if (kind === 'opencode') return { backend: 'external' as AiAgentBackend, external_kind: kind, name: 'opencode' }
+    return { backend: 'mastra' as AiAgentBackend, external_kind: null, name: 'Mastra' }
+  })()
   // 选中即记忆：手动切换、恢复草稿都会走到这里，写回统一状态，下一条新对话据此起手。
   useEffect(() => {
     if (selectedModel) rememberUsedModel(selectedModel)
@@ -374,7 +424,7 @@ export function AiAssistantPage() {
   useEffect(() => {
     if (selectedAgentId) rememberUsedAgent(selectedAgentId)
   }, [selectedAgentId, rememberUsedAgent])
-  const selectedAgentIsCli = selectedAgent?.backend === 'dsh' || selectedAgent?.backend === 'external'
+  const selectedAgentIsCli = selectedAgent?.backend === 'external'
   // 附带图片不再是错误：外部 CLI Agent 这一轮会陆续把图片落进工作目录交给 CLI。
   // 拦住的只有生图——那是桌面模型循环的能力，CLI 后端没有。
   const attachmentError = selectedAgentIsCli && imageMode
@@ -397,10 +447,10 @@ export function AiAssistantPage() {
   const effectiveRoute = imageMode ? imageRoute : chatRoute
   const effectiveModelId = effectiveRoute.valid ? effectiveRoute.outputModel : ''
   // 模型清单只有一个来源：系统设置里配置的模型源（桌面模型目录），内部 Agent 与外部 CLI
-  // Agent 共用它 —— 所以查表也走同一套。CLI 的 id 是路由占位符（external / dsh），查不到
+  // Agent 共用它 —— 所以查表也走同一套。CLI 的 id 是路由占位符（external），查不到
   // 时回落到它当前实际在用的模型：手动覆盖 → Agent 配置里的默认值 → CLI 自己的默认值。
   const modelLabel = (id: string) => {
-    if (id === 'external' || id === 'dsh') {
+    if (id === 'external') {
       const configured = (modelOverride ? selectedModel : '').trim() || (selectedAgent?.external_model ?? '').trim()
       if (!configured) return locale === 'zh' ? 'CLI 默认' : 'CLI default'
       return models?.models.find(model => model.id === configured)?.label || configured
@@ -412,13 +462,6 @@ export function AiAssistantPage() {
   const effectiveModelLabel = shortModelName(modelLabel(effectiveRoute.outputModel))
   const effectiveModelLabelFull = modelLabel(effectiveRoute.outputModel)
   const composerBusy = loading || loadingConversation || sending || clearingConversation || Boolean(branchingMessageId) || Boolean(deletingConversationId)
-  // 右栏（AI 资源库）刷新：图片是后端在消息落定时自动收进去的，界面这边只有「忙完了」
-  // 这一个信号，所以盯 composerBusy 的下降沿重新取一遍。
-  const libraryBusyRef = useRef(false)
-  useEffect(() => {
-    if (libraryBusyRef.current && !composerBusy) setLibraryVersion(version => version + 1)
-    libraryBusyRef.current = composerBusy
-  }, [composerBusy])
   const canSend = !composerBusy && !loadingImages && !attachmentError && Boolean(effectiveModelId)
     && (input.trim().length > 0 || readyImages.length > 0)
 
@@ -535,24 +578,6 @@ export function AiAssistantPage() {
     cacheActiveConversation()
   }, [cacheActiveConversation])
 
-  useEffect(() => {
-    if (!conversationMenu) return
-    const closeMenu = () => setConversationMenu(null)
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeMenu()
-    }
-    window.addEventListener('pointerdown', closeMenu)
-    window.addEventListener('blur', closeMenu)
-    window.addEventListener('scroll', closeMenu, true)
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', closeMenu)
-      window.removeEventListener('blur', closeMenu)
-      window.removeEventListener('scroll', closeMenu, true)
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [conversationMenu])
-
   const scrollToBottom = useCallback((instant?: boolean) => {
     // 只滚消息视口本身：scrollIntoView 会连带滚动 overflow-hidden 的祖先
     //（窗口框 / 主区 / AI 工作区），发送后整个界面被顶出视口（页面上移、底部露出桌面）。
@@ -612,7 +637,13 @@ export function AiAssistantPage() {
           const chatModels = modelsData.models.filter(supportsChat)
           const imageModels = modelsData.models.filter(supportsImageGeneration)
           setModels(modelsData)
-          setSelectedModel(selectAvailableModel(chatModels, usePreferences.getState().lastUsedModelId || modelsData.defaultModel))
+          // 上一次手选的那枚模型若还在清单里，就当成本次的起手模型 —— 新开一轮不该悄悄
+          // 退回 Agent 自己的默认模型；找不到（被删 / 模型源停用）才按默认回落。
+          const rememberedModel = usePreferences.getState().lastUsedModelId
+          const rememberedUsable = Boolean(rememberedModel)
+            && chatModels.some(model => model.id === rememberedModel)
+          setSelectedModel(selectAvailableModel(chatModels, rememberedUsable ? rememberedModel : modelsData.defaultModel))
+          if (rememberedUsable) setModelOverride(true)
           setSelectedImageModel(selectAvailableModel(imageModels, modelsData.defaultImageModel))
         }
         setOfficialSkills(officialCatalog.skills)
@@ -623,7 +654,7 @@ export function AiAssistantPage() {
               id: agent.id,
               name: agent.name || agent.id,
               enabled: agent.enabled !== false,
-              backend: agent.backend ?? 'builtin',
+              backend: agent.backend ?? 'mastra',
               system_prompt: agent.system_prompt,
               external_kind: agent.external_kind,
               external_model: agent.external_model,
@@ -650,10 +681,12 @@ export function AiAssistantPage() {
           .experts.filter(expert => expert.enabled !== false)
         setExperts(configuredExperts)
         setSelectedExpertId(current => {
-          // 已经在用的专家保持不动（刷新不该重置用户的选择）；否则用配置里的默认专家。
+          // 已经在用的专家保持不动（刷新不该重置用户的选择）；否则回到「不使用专家」。
+          // 这里曾经会回落到配置里的 `default_expert_id`，而那个值只由专家广场「装模板时顺手设为默认」
+          // 写过 —— 于是启动/新开对话就自动挂上了「暗房评论家」这类用户没挑过的人设。
+          // 专家是「这一轮以什么身份回答」，必须由用户在输入区的专家浮层里显式指定。
           if (current && configuredExperts.some(expert => expert.id === current)) return current
-          const preferred = aiConfig?.default_expert_id
-          return preferred && configuredExperts.some(expert => expert.id === preferred) ? preferred : ''
+          return ''
         })
       } catch (error) {
         console.error('[AI] Failed to load data:', error)
@@ -708,11 +741,20 @@ export function AiAssistantPage() {
   const captureComposerDraft = () => ({
     input, images: attachedImages, quote: quotedMessage, imageMode, agentId: selectedAgentId,
     expertId: selectedExpertId,
-    modelOverride, imageModelOverride, model: selectedModel, imageModel: selectedImageModel,
+    modelOverride, imageModelOverride,
+    // 只有「手动指定」时才把模型写进草稿：默认态（模型源自动路由）不该把自己的模型也存下来，
+    // 否则下次恢复草稿又变成「手动覆盖」，切换会话时会悄悄钉死一个用户没选过的模型。
+    model: modelOverride ? selectedModel : '',
+    imageModel: selectedImageModel,
     systemPrompt: systemPromptDraft, showSystemPrompt,
   })
 
   const applyComposerDraft = (draft: PendingComposerDraft | undefined) => {
+    // 新会话（没有草稿）从「上一次手选的模型」起手 —— 这是用户调完模型再开一轮时唯一合理的预期。
+    // 只认清单里仍然存在的模型：模型被删、模型源被停用就退回「模型源默认」。
+    const rememberedModel = usePreferences.getState().lastUsedModelId
+    const rememberedUsable = Boolean(rememberedModel)
+      && (models?.models ?? []).some(model => model.id === rememberedModel && supportsChat(model))
     setInput(draft?.input ?? '')
     setAttachedImages(draft?.images ?? [])
     setQuotedMessage(draft?.quote ?? null)
@@ -720,9 +762,9 @@ export function AiAssistantPage() {
     setSelectedAgentId(draft?.agentId ?? defaultAgentIdRef.current)
     // 专家不锁定，草稿里的选择恢复回来即可；没有草稿时回到「不使用专家」。
     setSelectedExpertId(draft?.expertId ?? '')
-    setModelOverride(draft?.modelOverride ?? false)
+    setModelOverride(draft?.modelOverride ?? rememberedUsable)
     setImageModelOverride(draft?.imageModelOverride ?? false)
-    setSelectedModel(draft?.model ?? '')
+    setSelectedModel(draft?.model ?? (rememberedUsable ? rememberedModel : ''))
     setSelectedImageModel(draft?.imageModel ?? '')
     setSystemPromptDraft(draft?.systemPrompt ?? '')
     setShowSystemPrompt(draft?.showSystemPrompt ?? false)
@@ -823,6 +865,118 @@ export function AiAssistantPage() {
     return () => { cancelled = true }
   }, [activeConversation])
 
+  /**
+   * 把「落库 id」换算成气泡上的锚点 id。刚发出去那一轮的内存消息还挂着临时 id，
+   * 真正的库 id 记在 persistedMessageIds 里；重新载入过的对话两者相同。
+   */
+  const messageAnchorFor = useCallback((databaseMessageId: string) => {
+    if (!databaseMessageId) return ''
+    return messages.find(message => (
+      message.id === databaseMessageId || persistedMessageIds[message.id] === databaseMessageId
+    ))?.id ?? ''
+  }, [messages, persistedMessageIds])
+
+  /**
+   * 在消息正文里找回剪藏的那段文字。
+   *
+   * 逐字符建一份「折叠空白后的下标 → (文本节点, 偏移)」的映射：Markdown 渲染后换行
+   * 常被折成一个空格、行内标记又会把一段话拆进好几个节点，直接 indexOf 对不上；
+   * 折叠后再比，映射能回指真实位置，跨节点的选中也能用一个 Range 圈出来。
+   */
+  const findSelectionRange = (root: Element, raw: string): Range | null => {
+    const target = raw.replace(/\s+/g, ' ').trim()
+    if (!target) return null
+    const positions: { node: Text; offset: number }[] = []
+    let normalized = ''
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let textNode = walker.nextNode() as Text | null
+    while (textNode) {
+      const value = textNode.nodeValue ?? ''
+      for (let index = 0; index < value.length; index += 1) {
+        const char = value[index]!
+        if (/\s/.test(char)) {
+          // 连续空白折成一个空格，并且不留在开头
+          if (normalized.length > 0 && !normalized.endsWith(' ')) {
+            normalized += ' '
+            positions.push({ node: textNode, offset: index })
+          }
+          continue
+        }
+        normalized += char
+        positions.push({ node: textNode, offset: index })
+      }
+      textNode = walker.nextNode() as Text | null
+    }
+    const startIndex = normalized.indexOf(target)
+    if (startIndex < 0) return null
+    const start = positions[startIndex]
+    const end = positions[startIndex + target.length - 1]
+    if (!start || !end) return null
+    const range = document.createRange()
+    range.setStart(start.node, start.offset)
+    range.setEnd(end.node, end.offset + 1)
+    return range
+  }
+
+  /**
+   * 给这段 Range 打一层「闪一下」的高亮。
+   *
+   * 用 CSS Custom Highlight API 而不是往正文里插 `<span>`：正文是 React 渲染的，
+   * 手插节点会在下一次重渲染时被抹掉、还可能让 React 认不出自己的子树；
+   * Highlighter 只挂在渲染层之上，随手撤掉不留痕迹。
+   * 两段式（强 → 弱 → 撤）模拟一次闪烁；环境不支持时返回 false，由整条消息描边兜底。
+   */
+  const flashRange = (range: Range): boolean => {
+    const registry = (CSS as unknown as { highlights?: Map<string, unknown> }).highlights
+    const HighlightCtor = (window as unknown as { Highlight?: new () => { add: (range: Range) => void } }).Highlight
+    if (!registry || typeof HighlightCtor !== 'function') return false
+    const highlight = new HighlightCtor()
+    highlight.add(range)
+    registry.set('ai-locate-text-strong', highlight)
+    window.setTimeout(() => {
+      registry.delete('ai-locate-text-strong')
+      registry.set('ai-locate-text-soft', highlight)
+    }, 520)
+    window.setTimeout(() => registry.delete('ai-locate-text-soft'), 1600)
+    return true
+  }
+
+  /**
+   * 滚到某条消息：整条气泡描一圈，若给了剪藏原文，正文里那一段再单独闪一下
+   * （只描气泡的话，长回复里还是找不到是哪句）。返回是否真找到了。
+   */
+  const revealMessage = useCallback((anchorId: string, excerpt?: string) => {
+    if (!anchorId) return false
+    const element = document.querySelector(`[data-ai-message-id="${anchorId}"]`)
+    if (!element) return false
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    element.classList.add('ai-message--locate-target')
+    window.setTimeout(() => element.classList.remove('ai-message--locate-target'), 1600)
+    if (excerpt) {
+      const content = element.querySelector('.ai-message__assistant-content')
+      if (content) {
+        const range = findSelectionRange(content, excerpt)
+        if (range) flashRange(range)
+      }
+    }
+    return true
+  }, [])
+
+  // 右栏素材跳到别的对话后，消息是异步加载的：等 messages 到位再把落库 id 换算成锚点滚过去。
+  useEffect(() => {
+    const target = pendingLocateRef.current
+    if (!target || !messages.length) return
+    const anchorId = messageAnchorFor(target.messageId)
+    if (!anchorId) {
+      // 这一轮已经加载完了还没找到：那条消息在被折叠的更早的历史里，别再挂着等，
+      // 否则下一次消息刷新会莫名其妙地滚走。
+      if (!loadingConversation) pendingLocateRef.current = null
+      return
+    }
+    pendingLocateRef.current = null
+    revealMessage(anchorId, target.excerpt)
+  }, [messages, loadingConversation, messageAnchorFor, revealMessage])
+
   // 面包屑跳到源对话后，消息是异步加载的：等这一轮的 messages 到位再滚到分叉点那条。
   useEffect(() => {
     const targetMessageId = pendingForkScrollRef.current
@@ -886,7 +1040,6 @@ export function AiAssistantPage() {
     composerTransitionRef.current = true
     setLoadingConversation(true)
     clearDeleteArm()
-    setConversationMenu(null)
     setRenameTarget(null)
     if (activeConversationRef.current) composerDraftsRef.current.set(activeConversationRef.current, captureComposerDraft())
     // Reuse an unpersisted temporary conversation so its parked input comes back.
@@ -944,7 +1097,6 @@ export function AiAssistantPage() {
     clearDeleteArm()
     // 手动切会话一律清掉待定位目标：只有面包屑会在调用本函数之后重新把它设上。
     pendingForkScrollRef.current = null
-    setConversationMenu(null)
     setRenameTarget(null)
     if (id === activeConversationRef.current) return
 
@@ -965,6 +1117,44 @@ export function AiAssistantPage() {
     // Only fall back to the conversation's stored prompt when this conversation has no parked draft.
     if (!draft) setSystemPromptDraft(cached?.systemPrompt ?? '')
     setLoadingConversation(!cached)
+  }
+
+  /**
+   * 右栏素材的「定位到出处」：切回它被剪 / 被收进来的那条对话，滚到对应那一轮，
+   * 并把这一轮里被剪的那段字闪一下。messageId 为空时（老素材、或只是手挑的照片）
+   * 就只切对话，不硬编一个落点。
+   *
+   * 返回 false ＝ 定位失败，右栏据此把这颗按钮收掉。会失败只有一种原因：
+   * 那条对话已经删了（素材是独立行的，删对话不会连带删它）。
+   */
+  const locateLibraryItem = async (item: AiLibraryItemDTO): Promise<boolean> => {
+    const conversationId = item.conversationId || ''
+    if (!conversationId) return false
+    // 会话列表是分页的，素材指向的对话可能只是没被翻到；本地找不到再问一次后端。
+    let exists = conversations.some(conversation => conversation.id === conversationId)
+    if (!exists) {
+      try {
+        exists = (await GetEditorAiConversations(SCOPE_ID)).some(conversation => conversation.id === conversationId)
+      } catch {
+        exists = false
+      }
+    }
+    if (!exists) {
+      toast.error(locale === 'zh' ? '这条对话已经删除了，没法定位回去' : 'That conversation was deleted, so there is nothing to jump back to')
+      return false
+    }
+    // 血缘图是另一种视图，定位要落到消息气泡上，先切回来。
+    setShowForkMap(false)
+    const messageId = item.messageId || ''
+    if (conversationId !== activeConversationRef.current) {
+      // 切过去之后消息是异步来的，先记下要跳的那条，等 messages 到位由上面的 effect 接手。
+      pendingLocateRef.current = messageId ? { messageId, excerpt: item.text || '' } : null
+      switchConversation(conversationId)
+      return true
+    }
+    const anchorId = messageAnchorFor(messageId)
+    if (anchorId) revealMessage(anchorId, item.text || '')
+    return true
   }
 
   const handleDeleteConversation = async (id: string) => {
@@ -999,7 +1189,6 @@ export function AiAssistantPage() {
 
   const handleDeleteClick = (id: string) => {
     if (id === replyingConversationId || conversationListLocked()) return
-    setConversationMenu(null)
     // 两次点击：第一次只是武装（图标换勾），同一条再点一次才真删。
     if (deleteConfirmId === id) {
       clearDeleteArm()
@@ -1013,7 +1202,6 @@ export function AiAssistantPage() {
     const conversation = conversations.find(item => item.id === id)
     if (!conversation) return
     clearDeleteArm()
-    setConversationMenu(null)
     setConversationTitleDraft(conversation.title || t('admin.ai_new_chat'))
     setRenameTarget({ id, surface })
   }
@@ -1040,7 +1228,6 @@ export function AiAssistantPage() {
   const handleGenerateConversationTitle = async (id: string) => {
     if (generatingTitleId) return
     clearDeleteArm()
-    setConversationMenu(null)
     setRenameTarget(null)
     setGeneratingTitleId(id)
     try {
@@ -1152,6 +1339,120 @@ export function AiAssistantPage() {
     }))
   }, [activeConversation, attachedImages.length, composerBusy, imageMode, loadingImages, locale, removeAttachedImage, t])
 
+  /**
+   * 把一张本地照片读成 data URL 挂进附件区 —— 「用这张继续」的唯一落点。
+   * 资源库网格的瓦片与右栏暂存区的瓦片都走这里，只是去重 key 的来源不同
+   * （前者用 libraryId + 照片 id，后者只有落库时存下的地址）。
+   */
+  const attachLibraryPhoto = useCallback(async (url: string, key: string) => {
+    if (composerBusy || loadingImages || sendInFlightRef.current || composerTransitionRef.current || activeConversationRef.current !== activeConversation) return
+    if (attachedImages.some(image => image.id === key)) {
+      toast.info(locale === 'zh' ? '这张已经在附件里了' : 'That photo is already attached')
+      return
+    }
+    if (attachedImages.length >= MAX_ATTACHED_IMAGES) {
+      toast.info(locale === 'zh' ? `附件最多 ${MAX_ATTACHED_IMAGES} 张，先移掉一张再加` : `Up to ${MAX_ATTACHED_IMAGES} attachments — remove one first`)
+      return
+    }
+    if (!url) {
+      toast.error(locale === 'zh' ? '这张照片没有可读取的地址' : 'This photo has no readable address')
+      return
+    }
+    pendingImageIdsRef.current.add(key)
+    setAttachedImages(prev => [...prev, { id: key, url: '', status: 'loading' as const }])
+    try {
+      const dataUrl = await fetchImageAsDataUrl(url)
+      if (!pendingImageIdsRef.current.has(key)) return
+      pendingImageIdsRef.current.delete(key)
+      setAttachedImages(prev => prev.map(image => (
+        image.id === key ? { ...image, url: dataUrl, status: 'ready' as const } : image
+      )))
+      toast.success(locale === 'zh' ? '已加进附件，接着说下一步要做什么' : 'Attached — tell me what to do with it')
+    } catch (error) {
+      pendingImageIdsRef.current.delete(key)
+      setAttachedImages(prev => prev.filter(image => image.id !== key))
+      toast.error(error instanceof Error ? error.message : t('admin.ai_upload_failed'))
+    }
+  }, [activeConversation, attachedImages, composerBusy, loadingImages, locale, t])
+
+  /**
+   * 资源库网格里的「用这张继续」：把用户挑中的那张读成 data URL 挂进附件区，
+   * 接下来他说「做成黑白」「当文章头图」「照这个风格再拍一组」都直接续着发。
+   *
+   * 走附件而不是直接发一轮：照片一旦进附件，用户既能看到它、也能改主意删掉；而直接发
+   * 出去会替他决定「这张图要干什么」。读取仍按 `image-data.ts` 的既定规矩（本地素材
+   * 只在渲染层的资源链上，AI 端口读不到）。
+   */
+  const handleUseLibraryItem = useCallback(async (item: LibrarySearchItem) => {
+    await attachLibraryPhoto(item.preview || item.thumb, `library-${item.libraryId}-${item.id}`)
+  }, [attachLibraryPhoto])
+
+  /**
+   * 右栏暂存区的「用这张继续」：那里的一条素材已经落库，手头只有落库时存下的地址，
+   * 去重 key 就用这个地址本身。
+   */
+  const handleUseStagedImage = useCallback(async (url: string) => {
+    await attachLibraryPhoto(url, `staged-${url}`)
+  }, [attachLibraryPhoto])
+
+  /**
+   * 「加入暂存区」：把网格里勾出来的那几张收进右栏（暂存区面板里的「图片」段）。
+   *
+   * 落库而不是放内存：暂存区是「手头要用的那一撮」，关掉应用再打开还得在，否则用户
+   * 挑过的照片等于白挑。写的是 `AiLibraryItem`（kind=image、source=manual、workspace=library）——
+   * 与对话自动收的生成图同一张表，右栏的「来源」靠 source 区分，不再需要另一份清单；
+   * 分区写「资源库」：照片是从资源库里挑出来的，右栏切到「资源库」也该看得见。
+   *
+   * 存的是库给的地址（`/__local-library/preview/<id>?library=<库>&v=<内容版本>`）：
+   * 相对路径、带内容版本，重启后仍然有效；不能存带端口的绝对地址（端口每次都不一样）。
+   * 去重靠 `(messageId, url)` 上的部分唯一索引，所以同一张重复加入只当「已存在」。
+   */
+  const handleStageLibraryItems = useCallback(async (items: LibrarySearchItem[]) => {
+    if (items.length === 0) return
+    let existing: Set<string>
+    try {
+      const rows = await GetEditorAiLibraryItems(SCOPE_ID, '', 'image', 0, 200)
+      existing = new Set(rows.filter(row => row.source === 'manual' && row.url).map(row => row.url as string))
+    } catch {
+      existing = new Set()
+    }
+    let added = 0
+    let duplicated = 0
+    for (const item of items) {
+      const url = item.preview || item.thumb
+      if (!url || existing.has(url)) {
+        duplicated += 1
+        continue
+      }
+      try {
+        await AddEditorAiLibraryItem(SCOPE_ID, {
+          workspace: 'library',
+          conversationId: activeConversation ?? '',
+          kind: 'image',
+          title: item.title || item.fileName,
+          url,
+        })
+        existing.add(url)
+        added += 1
+      } catch (error) {
+        // 只取到最近 200 条时有漏判：同一张图写的行已经存在，插入会被
+        // (messageId, url) 的部分唯一索引挡回来 —— 这仍然算「已经在暂存区里」。
+        const message = error instanceof Error ? error.message : ''
+        if (/unique|constraint/i.test(message)) {
+          duplicated += 1
+          continue
+        }
+        toast.error(message || t('common.error'))
+      }
+    }
+    if (added > 0) {
+      setLibraryVersion(previous => previous + 1)
+      toast.success(locale === 'zh' ? `已加入暂存区：${added} 张` : `Added ${added} to staging`)
+    } else if (duplicated > 0) {
+      toast.info(locale === 'zh' ? '这些已经在暂存区里了' : 'Already in staging')
+    }
+  }, [activeConversation, locale, t])
+
   const handlePaste = (event: React.ClipboardEvent<HTMLElement>) => {
     const files = Array.from(event.clipboardData.items)
       .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
@@ -1173,7 +1474,6 @@ export function AiAssistantPage() {
     ? imageModels
     : chatModels.length > 0 ? chatModels : (selectedAgentIsCli ? externalModelOptions : chatModels)
   // 侧栏底部显示的模型名与模型按钮同源，不再露出内部的占位符 "external"。
-  const activeModelLabel = imageMode ? (effectiveImageModel || 'image model') : (effectiveChatModel ? effectiveModelLabel : 'default')
 
   const handleSend = async (overrides?: SendOverrides & { preserveDraft?: boolean }) => {
     const sendableImages = overrides?.images
@@ -1669,7 +1969,7 @@ export function AiAssistantPage() {
         }, {
           onContent: content => {
             accumulated = content
-            liveTraceRef.current = liveTraceRef.current.filter(block => block.type !== 'text' || block.id === 'dsh-final')
+            liveTraceRef.current = liveTraceRef.current.filter(block => block.type !== 'text' || block.id === 'agent-final')
             setLiveTrace(liveTraceRef.current)
             updateAssistant(accumulated, 'streaming')
           },
@@ -1718,6 +2018,7 @@ export function AiAssistantPage() {
       sendInFlightRef.current = false
       setSending(false)
       setReplyingConversationId(null)
+      setLibraryVersion(version => version + 1)
     }
   }
 
@@ -1837,6 +2138,38 @@ export function AiAssistantPage() {
     })
   }
 
+  /**
+   * 「编辑并重发」：改掉用户这条消息，把这条之后的尾巴（含它自己那条回答）从库里删掉，
+   * 再把改后的句子当成新的一轮发出去。
+   *
+   * 为什么连它自己一起删、而不是原地改库：发送链路（handleSend）总是「追加一条 user +
+   * 一条 assistant」，旧的那条留在原地就会在对话里出现两条几乎一样的提问。截断后从这句
+   * 重发，等价于「从这句话重来」，但留在同一条对话里 —— 想留副本请用「从此处分叉」。
+   */
+  const handleEditUserMessage = async (message: EditorAiMessageDto, content: string) => {
+    if (!activeConversation || composerBusy || loadingImages || sendInFlightRef.current || pendingImageIdsRef.current.size > 0) return
+    const index = messages.findIndex(item => item.id === message.id)
+    if (index < 0) return
+    const persistedId = persistedMessageIds[message.id] ?? message.id
+    try {
+      await DeleteEditorAiMessagesFrom(activeConversation, persistedId)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('common.error'))
+      return
+    }
+    // 先把本地镜像截断：handleSend 的乐观追加接在这之后；缓存一份也作废，
+    // 免得切回这条对话时又看到已经删掉的尾巴。
+    setMessages(previous => previous.slice(0, index))
+    conversationCacheRef.current.delete(activeConversation)
+    const sourceSkillId = readMessageSkillId(message.metadata)
+    await handleSend({
+      input: content,
+      images: getMessageImages(message.metadata).map(image => image.url),
+      preserveDraft: true,
+      ...(sourceSkillId ? { skillId: sourceSkillId } : {}),
+    })
+  }
+
   const handleBranch = async (message: EditorAiMessageDto) => {
     if (composerBusy || loadingImages || sendInFlightRef.current || pendingImageIdsRef.current.size > 0 || !activeConversation) return
     setBranchingMessageId(message.id)
@@ -1889,7 +2222,6 @@ export function AiAssistantPage() {
       if (branchAgentId) pinConversationAgent(branch.id, branchAgentId)
       conversationCacheRef.current.set(branch.id, { messages: copiedMessages, hasMoreMessages: false, systemPrompt: sourceConversation?.systemPrompt || '' })
       clearDeleteArm()
-      setConversationMenu(null)
       setRenameTarget(null)
       activeConversationRef.current = branch.id
       setActiveConversation(branch.id)
@@ -2003,15 +2335,18 @@ export function AiAssistantPage() {
     composerRef.current?.focus({ preventScroll: true })
   }
 
-  /** 「加入资源库」：存成一条文本素材，右栏若开着立刻能看到它。 */
-  const clipSelectionToLibrary = async (text: string) => {
-    const firstLine = text.split('\n').map(line => line.trim()).find(line => line.length > 0) || text
+  /** 「加入暂存区」：存成一条文本素材，右栏若开着立刻能看到它。 */
+  const clipSelectionToLibrary = async (text: string, messageAnchorId: string) => {
     try {
-      // 对话不再归属工作区，剪藏也就不再挂分区：右栏「全部」里能看到它。
+      // 文本素材归「文章」区：它被剪下来就是为了写进文章里（当引文、当论点、当开头），
+      // 右栏切到「文章」就该看得见；留在未分组里只能靠「全部」才找得到。
+      // messageId 记的是**落库后的**消息 id：刚发出去那一轮还是临时 id，靠 map 换一次，
+      // 否则右栏那条「定位到出处」会指向一条查不到的消息。
       await AddEditorAiLibraryItem(SCOPE_ID, {
+        workspace: 'article',
         conversationId: activeConversation ?? '',
+        messageId: persistedMessageIds[messageAnchorId] ?? messageAnchorId,
         kind: 'text',
-        title: firstLine.slice(0, 60),
         text,
       })
       setLibraryVersion(previous => previous + 1)
@@ -2020,6 +2355,26 @@ export function AiAssistantPage() {
       toast.error(error instanceof Error ? error.message : t('common.error'))
     }
   }
+
+  /**
+   * 两侧栏的展开 / 收起动效。真列走宽度（0 ↔ 248px，对话区跟着让位，内层保持定宽被裁切
+   * 而不是一路被挤变形），浮层走整块平移。`initial={false}` 配合 AnimatePresence，
+   * 首帧（含页面加载、断点切换）不做入场动画，只有用户点开关时才动。
+   */
+  const paneTransition = reduceMotion ? { duration: 0 } : { duration: 0.24, ease: EASE_OUT_EXPO }
+  const sidebarEnter = reduceMotion
+    ? false
+    : sidebarIsColumn ? { width: 0, opacity: 0 } : { x: '-100%' }
+  const sidebarRest = sidebarIsColumn ? { width: CONVERSATION_PANE_WIDTH, opacity: 1 } : { x: '0%', opacity: 1 }
+  const sidebarLeave = sidebarIsColumn ? { width: 0, opacity: 0 } : { x: '-100%' }
+  /** 顶栏开关的图标切换（PanelLeft ⇄ PanelLeftClose、PanelRight ⇄ PanelRightClose）时的一下轻旋。 */
+  const toggleIconMotion = {
+    initial: reduceMotion ? false : { opacity: 0, scale: 0.72, rotate: -35 },
+    animate: { opacity: 1, scale: 1, rotate: 0 },
+    transition: reduceMotion ? { duration: 0 } : { duration: 0.24, ease: EASE_OUT_EXPO },
+  }
+
+  const showWelcome = !loadingConversation && messages.length === 0 && !sending && !imageMode && !showForkMap
 
   if (loading) return (
     <div className="ai-workspace flex-1 min-h-0 flex overflow-hidden">
@@ -2035,42 +2390,65 @@ export function AiAssistantPage() {
   return (
     <div className="ai-workspace relative flex-1 min-h-0 flex overflow-hidden">
 
-      {/* ── Conversation Sidebar (desktop-style: fixed, scrollable, no animations) ── */}
-      {showSidebar && (
-        <>
-        {/* 全屏遮罩只是一块点击区域（无文案、无焦点样式），保留原生 button */}
-        <button type="button" className="absolute inset-0 z-30 md:hidden" style={{ backgroundColor: 'color-mix(in srgb, var(--foreground) 25%, transparent)' }}
-          aria-label={locale === 'zh' ? '收起会话列表' : 'Hide conversations'} onClick={() => { setShowSidebar(false); sidebarToggleRef.current?.focus() }} />
-        <div ref={sidebarHostRef} className="ai-workspace-sidebar-host absolute inset-y-0 left-0 z-40 flex max-w-[85%] md:static md:z-auto md:max-w-none shrink-0 [&>aside]:max-w-full" style={{ backgroundColor: 'var(--background)' }}>
-        <Button type="button" variant="ghost" size="icon" className="absolute left-full ml-2 top-3 z-10 md:hidden" style={{ backgroundColor: 'var(--background)' }}
-          aria-label={locale === 'zh' ? '收起会话列表' : 'Hide conversations'} onClick={() => { setShowSidebar(false); sidebarToggleRef.current?.focus() }}><X size={16} /></Button>
-        <ConversationSidebar
-          conversations={conversations}
-          hasMoreConversations={hasMoreConversations}
-          loadingMoreConversations={loadingMoreConversations}
-          activeConversation={activeConversation}
-          deletingConversationId={deletingConversationId}
-          renameTarget={renameTarget}
-          conversationTitleDraft={conversationTitleDraft}
-          generatingTitleId={generatingTitleId}
-          activeModelLabel={activeModelLabel}
-          t={t}
-          busy={loading}
-          replyingConversationId={replyingConversationId}
-          armedDeleteId={deleteConfirmId}
-          onNew={() => void handleNewConversation()}
-          onSwitch={switchConversation}
-          onLoadMore={() => void loadMoreConversations()}
-          onStartRename={startRenamingConversation}
-          onCommitTitle={commitConversationTitle}
-          onTitleDraftChange={setConversationTitleDraft}
-          onCancelRename={() => setRenameTarget(null)}
-          onDeleteClick={handleDeleteClick}
-          onConversationMenu={menu => { clearDeleteArm(); setConversationMenu(menu) }}
-        />
-        </div>
-        </>
-      )}
+      {/* ── Conversation Sidebar：宽屏是真列（宽度抽屉），窄屏是浮层（整块滑入） ── */}
+      <AnimatePresence initial={false}>
+        {showSidebar && !sidebarIsColumn && (
+          // 全屏遮罩只是一块点击区域（无文案、无焦点样式），保留原生 button
+          <motion.button
+            key="conversation-sidebar-scrim"
+            type="button"
+            className="absolute inset-0 z-30 md:hidden"
+            style={{ backgroundColor: 'color-mix(in srgb, var(--foreground) 25%, transparent)' }}
+            initial={reduceMotion ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: reduceMotion ? 0 : 0.18 }}
+            aria-label={locale === 'zh' ? '收起会话列表' : 'Hide conversations'}
+            onClick={() => { setShowSidebar(false); sidebarToggleRef.current?.focus() }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence initial={false}>
+        {showSidebar && (
+          <motion.div
+            key="conversation-sidebar"
+            ref={sidebarHostRef}
+            initial={sidebarEnter}
+            animate={sidebarRest}
+            exit={sidebarLeave}
+            transition={paneTransition}
+            className={`ai-workspace-sidebar-host absolute inset-y-0 left-0 z-40 flex max-w-[85%] md:static md:z-auto md:max-w-none shrink-0 [&>aside]:max-md:max-w-full ${sidebarIsColumn ? 'overflow-hidden' : ''}`}
+            style={{ backgroundColor: 'var(--background)' }}
+          >
+            <Button type="button" variant="ghost" size="icon" className="absolute left-full ml-2 top-3 z-10 md:hidden" style={{ backgroundColor: 'var(--background)' }}
+              aria-label={locale === 'zh' ? '收起会话列表' : 'Hide conversations'} onClick={() => { setShowSidebar(false); sidebarToggleRef.current?.focus() }}><X size={16} /></Button>
+            <ConversationSidebar
+              conversations={conversations}
+              hasMoreConversations={hasMoreConversations}
+              loadingMoreConversations={loadingMoreConversations}
+              activeConversation={activeConversation}
+              deletingConversationId={deletingConversationId}
+              renameTarget={renameTarget}
+              conversationTitleDraft={conversationTitleDraft}
+              generatingTitleId={generatingTitleId}
+              t={t}
+              busy={loading}
+              replyingConversationId={replyingConversationId}
+              armedDeleteId={deleteConfirmId}
+              onNew={() => void handleNewConversation()}
+              onSwitch={switchConversation}
+              onLoadMore={() => void loadMoreConversations()}
+              onStartRename={startRenamingConversation}
+              onCommitTitle={commitConversationTitle}
+              onTitleDraftChange={setConversationTitleDraft}
+              onCancelRename={() => setRenameTarget(null)}
+              onDeleteClick={handleDeleteClick}
+              onGenerateTitle={id => void handleGenerateConversationTitle(id)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── Main Chat Area ── */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0" style={{ backgroundColor: 'var(--background)' }}>
@@ -2086,7 +2464,14 @@ export function AiAssistantPage() {
             style={{ color: 'var(--muted-foreground)' }}
             aria-label={showSidebar ? (locale === 'zh' ? '收起会话列表' : 'Hide conversations') : (locale === 'zh' ? '展开会话列表' : 'Show conversations')}
           >
-            {showSidebar ? <PanelLeftClose size={15} className="size-[15px]" /> : <PanelLeft size={15} className="size-[15px]" />}
+            {/* 图标切换（展开 / 收起）时原地轻旋一下，点下去能立刻看见「它变了」。 */}
+            <motion.span
+              key={showSidebar ? 'open' : 'closed'}
+              {...toggleIconMotion}
+              className="inline-flex items-center justify-center"
+            >
+              {showSidebar ? <PanelLeftClose size={15} className="size-[15px]" /> : <PanelLeft size={15} className="size-[15px]" />}
+            </motion.span>
           </Button>
 
           <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -2210,7 +2595,13 @@ export function AiAssistantPage() {
               aria-label={t('admin.ai_library')}
               title={t('admin.ai_library')}
             >
-              {showLibrary ? <PanelRightClose size={15} className="size-[15px]" /> : <PanelRight size={15} className="size-[15px]" />}
+              <motion.span
+                key={showLibrary ? 'open' : 'closed'}
+                {...toggleIconMotion}
+                className="inline-flex items-center justify-center"
+              >
+                {showLibrary ? <PanelRightClose size={15} className="size-[15px]" /> : <PanelRight size={15} className="size-[15px]" />}
+              </motion.span>
             </Button>
           </div>
         </div>
@@ -2243,6 +2634,7 @@ export function AiAssistantPage() {
         )}
 
         {/* Messages area: clean, flat, minimal scrollbar */}
+        <div className="ai-chat-body" data-welcome={showWelcome}>
         {showForkMap && activeConversation ? (
           <div className="relative min-h-0 flex-1">
             <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-2">
@@ -2316,12 +2708,14 @@ export function AiAssistantPage() {
           </div>
         ) : (
         <>
-        <div className="relative min-h-0 flex-1">
+        <div className="ai-chat-timeline relative min-h-0 flex-1">
         <div ref={messagesScrollRef} onScroll={handleMessagesScroll} className="ai-workspace-messages h-full overflow-y-auto overscroll-contain custom-scrollbar">
           {loadingConversation && activeConversation ? (
             <div className="flex h-full items-center justify-center" style={{ color: 'var(--muted-foreground)' }}>
               <Loader2 size={18} className="animate-spin" />
             </div>
+          ) : showWelcome ? (
+            <ConversationWelcome />
           ) : messages.length === 0 && !sending ? (
             <div className="flex min-h-full flex-col justify-center"><DesktopEmptyState
               t={t}
@@ -2365,6 +2759,11 @@ export function AiAssistantPage() {
                     onQuote={handleQuote}
                     onRetry={handleRetry}
                     onBranch={handleBranch}
+                    onEdit={handleEditUserMessage}
+                    onUseLibraryItem={handleUseLibraryItem}
+                    onStageLibraryItems={handleStageLibraryItems}
+                    agent={bubbleAgent}
+                    userName={accountName}
                     branching={branchingMessageId === msg.id}
                     skills={agentExtensionSnapshot?.skills ?? []}
                     agentWorkspace={SHOW_AGENT_WORKSPACE ? agentWorkspaces[msg.id] : undefined}
@@ -2421,7 +2820,7 @@ export function AiAssistantPage() {
           hostRef={messagesScrollRef}
           t={t}
           onAsk={askAboutSelection}
-          onClip={text => void clipSelectionToLibrary(text)}
+          onClip={(text, messageAnchorId) => void clipSelectionToLibrary(text, messageAnchorId)}
         />
         </>
         )}
@@ -2429,7 +2828,7 @@ export function AiAssistantPage() {
         {/* 这层 relative 是工具审批卡与模型提问卡的共同定位基准：两张卡都盖住输入框、自己
             向上长，卡片多高都只压住消息区，不会把整块对话顶上去再缩回来。放在消息区顶部
             也不行——展开的执行过程越长，正在滚动的对话越容易把卡推到视野之外。 */}
-        <div className="relative">
+        <div className="ai-chat-composer-host relative shrink-0">
           <AgentToolApprovalBar conversationId={activeConversation} />
           <UserQuestionBar conversationId={activeConversation} />
           {composerRecovery}
@@ -2452,7 +2851,13 @@ export function AiAssistantPage() {
             if (imageMode) { setSelectedImageModel(modelId); setImageModelOverride(true) }
             else { setSelectedModel(modelId); setModelOverride(true) }
           }}
-          onResetRoute={() => imageMode ? setImageModelOverride(false) : setModelOverride(false)}
+          onResetRoute={() => {
+            if (imageMode) { setImageModelOverride(false); return }
+            // 回到「模型源默认」时把「上一次手选的模型」一并清掉：否则下一条新会话
+            // 又按那份记录把手动指定装回来，用户在「恢复默认」之后还会被拉回旧选择。
+            setModelOverride(false)
+            rememberUsedModel('')
+          }}
           onModelPanelOpen={() => void loadExternalModels()}
           reasoning={reasoningEffort} onReasoningChange={setReasoningEffort}
           imageSize={selectedImageSize} onImageSizeChange={setSelectedImageSize}
@@ -2464,63 +2869,42 @@ export function AiAssistantPage() {
           agentLocked={agentLocked}
           />
         </div>
+        {showWelcome && <ConversationStarters inputRef={composerRef} setInput={setInput} />}
+        </div>
       </div>
 
-      {/* ── AI 资源库（右栏）：与左栏对称，窄窗口下改成浮层 ── */}
-      {showLibrary && (
-        <div className="ai-library-host absolute inset-y-0 right-0 z-40 flex shrink-0 xl:static xl:z-auto" style={{ backgroundColor: 'var(--background)' }}>
-          {/* 对话不再归属工作区：右栏默认落在「全部」，三块分区仍可手动切。 */}
-          <AiLibraryRail
-            scopeId={SCOPE_ID}
-            workspace=""
-            refreshKey={libraryVersion}
-            t={t}
-            onClose={() => setShowLibrary(false)}
-          />
-        </div>
-      )}
-
-      {/* Conversation context menu */}
-      {conversationMenu && createPortal(
-        <div
-          role="menu"
-          className="fixed z-[100] min-w-40 rounded-md border p-1 shadow-xl"
-          style={{ left: conversationMenu.x, top: conversationMenu.y, borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}
-          onPointerDown={event => event.stopPropagation()}
-        >
-          <Button
-            type="button"
-            role="menuitem"
-            variant="ghost"
-            disabled={Boolean(generatingTitleId)}
-            onClick={() => void handleGenerateConversationTitle(conversationMenu.id)}
-            className="h-auto w-full justify-start gap-2 rounded px-2.5 py-2 text-left text-xs font-normal hover:bg-accent disabled:cursor-default disabled:opacity-50"
-            style={{ color: 'var(--foreground)' }}
+      {/* ── AI 资源库（右栏）：与左栏对称，窄窗口下改成浮层 ──
+           展开 / 收起同样走宽度抽屉；内容右对齐（justify-end）+ 外层裁切，面板看起来
+           是从右边缘滑出来，而不是被一路挤扁。 */}
+      <AnimatePresence initial={false}>
+        {showLibrary && (
+          <motion.div
+            key="ai-library"
+            initial={reduceMotion ? false : { width: 0, opacity: 0 }}
+            animate={{ width: LIBRARY_PANE_WIDTH, opacity: 1 }}
+            exit={{ width: 0, opacity: 0 }}
+            transition={paneTransition}
+            className="ai-library-host absolute inset-y-0 right-0 z-40 flex shrink-0 justify-end overflow-hidden xl:static xl:z-auto"
+            style={{ backgroundColor: 'var(--background)' }}
           >
-            {generatingTitleId === conversationMenu.id
-              ? <Loader2 className="size-3.5 animate-spin" />
-              : <Sparkles className="size-3.5" />}
-            {t('admin.ai_generate_title')}
-          </Button>
-          <Button
-            type="button"
-            role="menuitem"
-            variant="ghost"
-            onClick={() => startRenamingConversation(conversationMenu.id, 'sidebar')}
-            className="h-auto w-full justify-start gap-2 rounded px-2.5 py-2 text-left text-xs font-normal hover:bg-accent"
-            style={{ color: 'var(--foreground)' }}
-          >
-            <Pencil className="size-3.5" />
-            {t('admin.ai_rename_conversation')}
-          </Button>
-        </div>,
-        document.body,
-      )}
+            {/* 对话不再归属工作区：右栏默认落在「全部」，三块分区仍可手动切。 */}
+            <AiLibraryRail
+              scopeId={SCOPE_ID}
+              workspace=""
+              refreshKey={libraryVersion}
+              onUseStaged={handleUseStagedImage}
+              onLocate={locateLibraryItem}
+              t={t}
+              onClose={() => setShowLibrary(false)}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* 清空整条会话走 AlertDialog（一次清掉全部消息，不可撤销）；删除是行上的两次点击，不弹窗。 */}
       <AlertDialog open={clearConfirmOpen} onOpenChange={setClearConfirmOpen}>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader icon={Eraser} tone="destructive">
             <AlertDialogTitle>{locale === 'zh' ? '清空当前会话？' : 'Clear this conversation?'}</AlertDialogTitle>
             <AlertDialogDescription>
               {locale === 'zh'
@@ -2542,7 +2926,6 @@ export function AiAssistantPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* 删除没有确认弹窗：行上的垃圾桶点两次即删（第一次换确认图标），见 ConversationRow。 */}
 
     </div>
   )

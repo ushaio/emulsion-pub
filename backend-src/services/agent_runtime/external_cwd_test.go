@@ -60,8 +60,8 @@ func TestAgentEnvironmentNormalizesWorkingDirectory(t *testing.T) {
 	if _, ok := lookupEnv(agentEnvironment(""), "PSModulePath"); !ok {
 		t.Skip("当前环境本来就没有 PSModulePath，跳过透传检查")
 	}
-	if _, ok := lookupEnv(agentEnvironment(""), "DSH_HOME"); ok {
-		t.Error("DSH_HOME 必须被剔除")
+	if _, ok := lookupEnv(agentEnvironment(""), "NODE_OPTIONS"); ok {
+		t.Error("NODE_OPTIONS 必须被剔除")
 	}
 }
 

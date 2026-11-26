@@ -13,6 +13,10 @@ import remarkGfm from 'remark-gfm'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { splitMessageContent } from '@/lib/ai-assistant/draft/message-content'
 import { ArticlePreview } from './ArticlePreview'
+import { markdownPre } from './CodeBlock'
+
+// 围栏代码块换成带语言条与复制按钮的卡片（见 CodeBlock.tsx）。行内 `code` 不经过这里。
+const MARKDOWN_COMPONENTS = { pre: markdownPre }
 
 export function MessageContent({ content, streaming = false }: {
   content: string
@@ -29,7 +33,7 @@ export function MessageContent({ content, streaming = false }: {
       {blocks.map((block, index) => (block.kind === 'article' ? (
         <ArticlePreview key={index} source={block.source} language={language} streaming={streaming} />
       ) : (
-        <Markdown key={index} remarkPlugins={[remarkGfm]}>{block.source}</Markdown>
+        <Markdown key={index} remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>{block.source}</Markdown>
       )))}
     </>
   )

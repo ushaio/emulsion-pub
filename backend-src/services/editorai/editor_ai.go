@@ -45,11 +45,13 @@ const (
 // 取值与前端 conversationAgentKind（frontend/src/lib/api/editor-ai-local.ts）
 // 以及 AgentPopover 的归属标签一一对应：
 //   - builtin 后端在应用里叫 MO Agent；
-//   - dsh / mastra 是随包的两个 Agent runtime；
+//   - mastra 是随包的常驻 Agent runtime；
 //   - external 再按本机 CLI 的 external_kind 细分。
+//
+// DSH 已下线：历史会话里记着 "dsh" 的，写入时归到 MO Agent，而不是留一个前端不认识
+// 的种类。
 const (
 	AiAgentKindMoAgent    = "moagent"
-	AiAgentKindDSH        = "dsh"
 	AiAgentKindMastra     = "mastra"
 	AiAgentKindClaudeCode = "claude-code"
 	AiAgentKindCodex      = "codex"
@@ -61,10 +63,8 @@ const (
 // 返回空串（＝不记录），避免在会话上写进一个前端拼错的字符串。
 func normalizeAiAgentKind(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
-	case AiAgentKindMoAgent, "builtin", "mo-agent", "mo_agent":
+	case AiAgentKindMoAgent, "builtin", "mo-agent", "mo_agent", "dsh":
 		return AiAgentKindMoAgent
-	case AiAgentKindDSH:
-		return AiAgentKindDSH
 	case AiAgentKindMastra:
 		return AiAgentKindMastra
 	case AiAgentKindClaudeCode, "claudecode":
@@ -139,9 +139,9 @@ type EditorAiConversationDTO struct {
 	Summary         *string `json:"summary,omitempty"`
 	LastModel       *string `json:"lastModel,omitempty"`
 	SystemPrompt    *string `json:"systemPrompt,omitempty"`
-	// AgentKind 是这条对话用的运行时种类（moagent / dsh / mastra / claude-code /
+	// AgentKind 是这条对话用的运行时种类（moagent / mastra / claude-code /
 	// codex / opencode），空串＝未记录 / 老对话。它只记录来源，不参与每一轮的
-	// 运行时选择——那仍由请求里的 agentId 决定。
+	// 运行时选择——那仍由请求里的 agentId 决定。历史值 "dsh" 落库时归成 moagent。
 	AgentKind string `json:"agentKind,omitempty"`
 	// ForkedFrom* 是分叉血缘（空串＝原创对话）。分叉走复制语义，历史已经整段复制
 	// 过来，这三个字段只描述「从哪来」，不影响这一轮怎么发。
@@ -866,6 +866,53 @@ func (s *EditorAiService) FinishMessage(_ string, input EditorAiMessageFinishInp
 	}
 	dto := s.toMessageDTO(result)
 	return &dto, nil
+}
+
+// DeleteMessagesFrom 删掉这条消息以及它之后的全部消息，供会话里的「编辑并重发」。
+//
+// 用户改掉自己那一句之后，后面那条回答和更晚的轮次都必须一起作废：留着它们，下一轮
+// 模型会同时看到「改过的问题」和「原来那个问题的答案」，等于把两条互相矛盾的对话喂进去。
+//
+// 边界按「这个对话当前的插入顺序」定位，而不是拿时间戳做范围比较：本地 SQLite 存的是
+// 系统时钟（Windows 上约 0.5ms 一跳），同一轮追加的 user 消息与 assistant 占位经常落在
+// 同一时刻，这时候按 `createdAt` 取「之后」根本分不出谁在后。SQLite 用隐式 rowid（插入
+// 序、单调递增），Postgres 仍用 `createdAt, id`（微秒精度，撞不上）。
+// 返回实际删除的条数：0 通常意味着前端拿的消息 id 不是库里的 id。
+func (s *EditorAiService) DeleteMessagesFrom(_ string, conversationId string, messageId string) (int, error) {
+	if conversationId == "" || messageId == "" {
+		return 0, errors.New("conversationId 和 messageId 必填")
+	}
+	database := s.persistenceDB()
+	orderBy := `"createdAt" ASC, "id" ASC`
+	if database.Dialector.Name() == "sqlite" {
+		orderBy = "rowid ASC"
+	}
+	var ordered []db.AiMessage
+	if err := database.Select(`"id"`).
+		Where(`"conversationId" = ?`, conversationId).
+		Order(orderBy).
+		Find(&ordered).Error; err != nil {
+		return 0, fmt.Errorf("查询消息失败: %w", err)
+	}
+	boundary := -1
+	for index, message := range ordered {
+		if message.ID == messageId {
+			boundary = index
+			break
+		}
+	}
+	if boundary < 0 {
+		return 0, errors.New("消息不存在")
+	}
+	ids := make([]string, 0, len(ordered)-boundary)
+	for _, message := range ordered[boundary:] {
+		ids = append(ids, message.ID)
+	}
+	result := database.Where(`"conversationId" = ? AND "id" IN ?`, conversationId, ids).Delete(&db.AiMessage{})
+	if result.Error != nil {
+		return 0, fmt.Errorf("删除消息失败: %w", result.Error)
+	}
+	return int(result.RowsAffected), nil
 }
 
 // UpdateTaskState mutates only the persisted task change-set state.

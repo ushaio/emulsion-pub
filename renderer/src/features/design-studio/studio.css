@@ -172,7 +172,6 @@
 
 .studio-search:focus-within {
   border-color: var(--ring);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--ring) 15%, transparent);
 }
 
 .studio-search input {

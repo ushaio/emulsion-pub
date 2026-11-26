@@ -182,7 +182,7 @@ export function StoryCoverCropModal({
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
       <DialogContent
         showCloseButton={false}
-        className="z-[130] grid max-h-[90vh] w-full sm:max-w-[calc(100%-2rem)] gap-0 overflow-hidden border border-border bg-background p-0 shadow-[0_32px_80px_rgba(0,0,0,0.4)] sm:max-w-6xl lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_minmax(0,1fr)_auto]"
+        className="z-[130] grid max-h-[90vh] w-full sm:max-w-[calc(100%-2rem)] gap-0 overflow-hidden p-0 sm:max-w-6xl lg:grid-cols-[minmax(0,1fr)_320px] lg:grid-rows-[auto_minmax(0,1fr)_auto]"
       >
         <div className={`${PANEL_HEADER_CLASSNAME} lg:border-r`}>
           <div className="flex items-center gap-3">
@@ -190,10 +190,10 @@ export function StoryCoverCropModal({
               <Crop className="h-3.5 w-3.5 text-muted-foreground" />
             </div>
             <div>
-              <DialogTitle className="text-[11px] font-semibold uppercase tracking-[0.2em] text-foreground">
+              <DialogTitle className="text-foreground">
                 {modalTitle}
               </DialogTitle>
-              <DialogDescription className="mt-0.5 max-w-[36ch] text-[10px] leading-relaxed text-muted-foreground/75">
+              <DialogDescription className="mt-0.5 max-w-[36ch] text-muted-foreground/75">
                 {modalHint}
               </DialogDescription>
             </div>

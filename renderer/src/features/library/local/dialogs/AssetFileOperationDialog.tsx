@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { useEffect, useRef, useState } from 'react'
 import { FilePenLine, FolderInput, Loader2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -48,10 +49,10 @@ export function AssetFileOperationDialog({ mode, asset, selectedCount, folders, 
       <DialogContent className="z-[130]">
         <DialogHeader>
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">{mode === 'rename' ? <FilePenLine size={17} /> : <FolderInput size={17} />}</span>
+            <DialogMedia className="bg-secondary">{mode === 'rename' ? <FilePenLine size={17} /> : <FolderInput size={17} />}</DialogMedia>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-sm font-semibold">{mode === 'rename' ? copy.renameAssetTitle : copy.moveAssetsTitle}</DialogTitle>
-              <DialogDescription className="mt-1 truncate text-[11px]">{mode === 'rename' ? asset?.relativePath : `${selectedCount} ${copy.selectedItems}`}</DialogDescription>
+              <DialogTitle>{mode === 'rename' ? copy.renameAssetTitle : copy.moveAssetsTitle}</DialogTitle>
+              <DialogDescription className="mt-1 truncate">{mode === 'rename' ? asset?.relativePath : `${selectedCount} ${copy.selectedItems}`}</DialogDescription>
             </div>
           </div>
         </DialogHeader>

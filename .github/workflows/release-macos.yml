@@ -55,6 +55,11 @@ jobs:
           node-version: '22'
           cache: pnpm
 
+      # 更新清单结构（assets 带平台字段、releases 按平台挂版本）是客户端与官网的共同契约，
+      # 合并/校验规则先过用例，再谈打包发布。
+      - name: Verify update manifest rules
+        run: node build/latest-manifest.test.mjs
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:

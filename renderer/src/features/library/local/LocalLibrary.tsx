@@ -332,11 +332,11 @@ export function LocalLibrary({ active = false, selectionMode = false, existingAs
     <Dialog open onOpenChange={(next) => { if (!next) setInitializePath(null) }}>
       <DialogContent
         aria-labelledby="initialize-library-title"
-        className="z-[170] w-full sm:max-w-md gap-0 rounded-xl border bg-background p-5"
-        style={{ borderColor: 'var(--border)' }}
+        className="z-[170] w-full sm:max-w-md gap-0 p-5"
+
       >
-        <DialogTitle id="initialize-library-title" className="text-base font-semibold">{copy.initializeConfirmTitle}</DialogTitle>
-        <DialogDescription className="mt-2 text-sm leading-6 text-muted-foreground">{copy.initializeConfirmBody}</DialogDescription>
+        <DialogTitle id="initialize-library-title">{copy.initializeConfirmTitle}</DialogTitle>
+        <DialogDescription className="mt-2 text-muted-foreground">{copy.initializeConfirmBody}</DialogDescription>
         <p className="mt-3 truncate text-xs text-muted-foreground" title={initializePath}>{initializePath}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="outline" onClick={() => setInitializePath(null)}>{copy.cancelAction}</Button>

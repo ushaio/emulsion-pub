@@ -275,8 +275,6 @@ func describeScanError(sourceID string, err error) error {
 			return fmt.Errorf("该存储插件不支持列出文件，无法扫描存储源 %s", sourceID)
 		case storage_plugins.ErrorRuntimeMissing:
 			return fmt.Errorf("存储插件运行时不可用，请检查插件安装状态（存储源 %s）", sourceID)
-		case storage_plugins.ErrorDeveloperModeRequired:
-			return errors.New("该插件需要在开发模式下运行")
 		}
 	}
 	return err

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { CheckCircle, Filter, X } from "lucide-react";
+import { Filter, Search } from "lucide-react";
 import { t } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
-import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
   Popover,
@@ -11,7 +11,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useLibraryBrowseBoundary } from "@/components/ui/library";
-import { Toggle as TogglePrimitive } from "@/components/ui/toggle";
+import { LibraryFilterPanel, LibraryFilterSection as FilterSection, LibraryFilterOption as FilterToggle } from "@/components/ui/library/filter-panel";
 import { CLOUD_PHOTO_FORMATS } from "./constants";
 
 /**
@@ -40,8 +40,9 @@ export function CloudPhotoFilters({
   onFileFormatsChange: (value: string[]) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [tagQuery, setTagQuery] = useState("");
   // 与本地资源库同一套取数：面板只在文件浏览区内展开（按钮在工具栏末尾，按窗口避让会盖到详情栏）。
-  const { setTriggerRef, boundary } = useLibraryBrowseBoundary(open);
+  const { setTriggerRef, boundary, placement } = useLibraryBrowseBoundary(open);
   const location = useLocation();
   // 资源库 keep-alive，Popover portal 到 body；切到其它功能菜单（history.pushState，
   // 不触发 hashchange）时主动关闭，避免浮窗孤儿残留到新页面。用 router 的 location 变化监听。
@@ -52,6 +53,8 @@ export function CloudPhotoFilters({
     (tag.length ? 1 : 0) +
     (photoType ? 1 : 0) +
     (fileFormats.length ? 1 : 0);
+
+  const visibleTags = Array.from(new Set([...tag, ...tags])).filter(item => item.toLocaleLowerCase().includes(tagQuery.trim().toLocaleLowerCase()));
 
   const label = language === "zh" ? "筛选" : "Filters";
 
@@ -95,7 +98,7 @@ export function CloudPhotoFilters({
   if (fileFormats.length) {
     chips.push({
       key: "formats",
-      label: `${language === "zh" ? "照片类型" : "Photo format"}: ${fileFormats
+      label: `${language === "zh" ? "文件格式" : "File format"}: ${fileFormats
         .map((format) => format.toUpperCase())
         .join("/")}`,
       remove: () => onFileFormatsChange([]),
@@ -143,35 +146,17 @@ export function CloudPhotoFilters({
 
       <PopoverContent
         align="start"
+        alignOffset={placement?.alignOffset ?? 0}
         sideOffset={6}
         collisionPadding={16}
         collisionBoundary={boundary}
         instantClose
         aria-label={language === "zh" ? "照片筛选" : "Photo filters"}
-        className="flex max-h-[min(60vh,32rem)] w-[min(54rem,calc(100vw-2rem))] max-w-(--radix-popover-content-available-width) flex-col gap-0 overflow-hidden p-0"
+        style={placement ? { width: placement.width } : undefined}
+        className="library-filter-panel"
       >
-        <div className="flex items-start justify-between gap-4 px-4 pb-3 pt-4">
-          <div>
-            <h2 className="text-sm font-semibold">{label}</h2>
-            <p className="mt-0.5 text-[10px] text-muted-foreground">
-              {language === "zh"
-                ? "不同筛选项之间为“并且”；格式可多选（任一命中），标签可多选（需全部命中）。"
-                : "Filters use AND. Multiple formats match any; multiple tags must all match."}
-            </p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={() => setOpen(false)}
-            aria-label={language === "zh" ? "关闭筛选" : "Close filters"}
-          >
-            <X size={15} />
-          </Button>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-auto px-4 pb-4">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-5">
+        <LibraryFilterPanel title={label} hint={language === 'zh' ? '格式匹配任一项，标签需全部匹配' : 'Match any format and all selected tags.'} count={activeCount} chips={chips}
+          clearLabel={language === 'zh' ? '清除全部' : 'Clear all'} closeLabel={language === 'zh' ? '关闭筛选' : 'Close filters'} doneLabel={language === 'zh' ? '完成' : 'Done'} onClear={clearAll} onClose={() => setOpen(false)}>
           <FilterSection title={language === "zh" ? "成像方式" : "Capture type"}>
             <div className="flex flex-wrap gap-1">
               <FilterToggle
@@ -194,8 +179,7 @@ export function CloudPhotoFilters({
               </FilterToggle>
             </div>
           </FilterSection>
-
-          <FilterSection title={language === "zh" ? "照片类型" : "Photo format"}>
+          <FilterSection title={language === "zh" ? "文件格式" : "File format"}>
             <div className="flex flex-wrap gap-1">
               {CLOUD_PHOTO_FORMATS.map((format) => (
                 <FilterToggle
@@ -208,114 +192,18 @@ export function CloudPhotoFilters({
               ))}
             </div>
           </FilterSection>
-
-          <FilterSection title={language === "zh" ? "照片标签" : "Tag"}>
-            <div className="flex max-h-28 flex-wrap gap-1 overflow-auto pr-1">
-              {tags.map((item) => (
-                <FilterToggle
-                  key={item}
-                  active={tag.includes(item)}
-                  onClick={() => toggleTag(item)}
-                >
-                  {item}
-                </FilterToggle>
-              ))}
+          <FilterSection title={language === 'zh' ? '照片标签' : 'Tags'}>
+            <div className="relative mb-2">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <Input type="search" value={tagQuery} onChange={event => setTagQuery(event.target.value)} aria-label={language === 'zh' ? '搜索标签' : 'Search tags'} placeholder={language === 'zh' ? '搜索标签' : 'Search tags'} className="h-8 pl-8 text-xs md:text-xs" />
+            </div>
+            <div className="library-filter-tags flex flex-wrap gap-1">
+              {visibleTags.map(item => <FilterToggle key={item} active={tag.includes(item)} onClick={() => toggleTag(item)}>{item}</FilterToggle>)}
+              {visibleTags.length === 0 && <p className="library-filter-empty">{language === 'zh' ? (tags.length ? '没有匹配的标签' : '暂无标签') : (tags.length ? 'No matching tags' : 'No tags yet')}</p>}
             </div>
           </FilterSection>
-        </div>
-        </div>
-
-        <div className="flex items-center gap-3 border-t px-4 py-3">
-          <Button
-            type="button"
-            variant="outline"
-            size="xs"
-            disabled={activeCount === 0}
-            onClick={clearAll}
-            className="shrink-0 gap-1 text-[10px]"
-          >
-            <X size={11} />
-            {language === "zh" ? "清除全部" : "Clear all"}
-          </Button>
-          {/* 已选条件移到「清除全部」右侧，横向排开，避免顶部再占一整行。 */}
-          <div
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5"
-            aria-live="polite"
-          >
-            {chips.map((chip) => (
-              <Badge
-                key={chip.key}
-                asChild
-                variant="outline"
-                className="cursor-pointer gap-1 px-2 py-1 text-[10px]"
-              >
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={chip.remove}
-                  className="hover:bg-transparent"
-                >
-                  {chip.label}
-                  <X size={10} />
-                </Button>
-              </Badge>
-            ))}
-          </div>
-          <Button
-            type="button"
-            size="xs"
-            onClick={() => setOpen(false)}
-            className="shrink-0 px-4 text-[10px]"
-          >
-            {language === "zh" ? "完成" : "Done"}
-          </Button>
-        </div>
+        </LibraryFilterPanel>
       </PopoverContent>
     </Popover>
-  );
-}
-
-function FilterSection({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <section>
-      <h3 className="mb-2 text-[11px] font-medium">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-/** 筛选胶囊：与本地资源库同一套 Nova Toggle 规格与勾选态（选中显示 primary 圆圈勾）。 */
-function FilterToggle({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <TogglePrimitive
-      type="button"
-      variant="outline"
-      size="sm"
-      pressed={active}
-      onPressedChange={() => onClick()}
-      className="h-auto min-w-0 gap-1 rounded-md px-2 py-1 text-[10px] aria-pressed:border-primary aria-pressed:text-foreground"
-    >
-      {children}
-      {active ? (
-        <CheckCircle
-          aria-hidden="true"
-          className="size-3 shrink-0 text-primary"
-        />
-      ) : null}
-    </TogglePrimitive>
   );
 }

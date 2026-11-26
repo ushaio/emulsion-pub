@@ -146,7 +146,7 @@ func textExternalModelCommand(ctx context.Context, argv []string, environment []
 	stdout := &boundedBuffer{limit: externalModelOutputLimit}
 	stderr := &boundedBuffer{limit: externalDiagnosticLimit}
 	cmd.Stdout, cmd.Stderr = stdout, stderr
-	configureDSHProcess(cmd)
+	configureChildProcess(cmd)
 	if err := cmd.Run(); err != nil {
 		return nil, externalListCommandError(argv, err, stderr.String())
 	}
@@ -161,7 +161,7 @@ func streamExternalModelCommand(ctx context.Context, argv []string, environment 
 	cmd.WaitDelay = 2 * time.Second
 	stderr := &boundedBuffer{limit: externalDiagnosticLimit}
 	cmd.Stderr = stderr
-	configureDSHProcess(cmd)
+	configureChildProcess(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("读取 %s 输出失败: %w", externalArgvLabel(argv), err)

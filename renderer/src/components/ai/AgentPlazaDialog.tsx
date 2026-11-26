@@ -6,8 +6,8 @@
  * 清单里加东西。所以这里不重做任何业务，只负责给它一个模态外壳：浮在输入框旁边的小浮层
  * 装不下那批卡片，用户挑角色时也不该被输入区的点按打断。
  *
- * 层级取 `z-[200]`：它由输入区的专家浮层（`z-[140]`）打开，必须盖在其上；与草稿恢复
- * 弹窗同档（见 `lib/ui/overlay-layers.ts` 的阶梯表）。
+ * 通过 `layerZ={200}` 盖在输入区的专家浮层（`z-[140]`）上，并向嵌套确认弹窗传递层级；
+ * 与草稿恢复弹窗同档（见 `lib/ui/overlay-layers.ts` 的阶梯表）。
  */
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -22,12 +22,13 @@ export function AgentPlazaDialog({ open, onClose }: { open: boolean; onClose: ()
   return (
     <Dialog open={open} onOpenChange={next => { if (!next) onClose() }}>
       <DialogContent
+        layerZ={200}
         showCloseButton={false}
         aria-describedby={undefined}
-        className="desktop-dialog-surface z-[200] flex max-h-[min(86vh,760px)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
+        className="desktop-dialog-surface flex max-h-[min(86vh,760px)] w-full flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
       >
-        <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: 'var(--border)' }}>
-          <DialogTitle className="text-sm font-medium" style={{ color: 'var(--popover-foreground)' }}>
+        <div className="flex items-center justify-between px-5 pt-5 pb-3">
+          <DialogTitle style={{ color: 'var(--popover-foreground)' }}>
             {text('专家广场', 'Expert gallery')}
           </DialogTitle>
           <Button

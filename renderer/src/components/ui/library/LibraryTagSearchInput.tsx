@@ -204,7 +204,7 @@ export function LibraryTagSearchInput({
         // 标签多到放不下时横向滚动（scrollbar-hide 藏起滚动条），而不是换行、也不是把胶囊压成省略号。
         className={cn(
           'flex h-8 min-w-0 items-center gap-1.5 overflow-x-auto scrollbar-hide rounded-lg border border-input bg-input/40 pl-2.5 text-xs transition-colors',
-          'focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 focus-within:bg-background',
+          'focus-within:border-ring focus-within:bg-background',
           'dark:bg-input/30 dark:focus-within:bg-background',
           rightPadding
         )}

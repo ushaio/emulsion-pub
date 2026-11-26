@@ -405,12 +405,12 @@ export function AiImageJobCard({ job, language, onDelete, onRetry, onEdit }: AiI
           // 层级沿用原来的 z-[130]（放在 cn() 末尾）：右键菜单与「保存至本地资源库」都以 z-[140] 压过它。
           // 放大态与正常详情共用这一个弹窗 —— 放大时整块内容换成一张图，而不是压在它上面。
           className={cn(
-            'z-[130] w-full sm:max-w-6xl gap-0 rounded-xl border bg-card',
+            'z-[130] w-full sm:max-w-6xl gap-0',
             zoomedImage
               ? 'flex max-h-[92vh] items-center justify-center overflow-hidden p-2'
               : 'flex max-h-[90vh] flex-col overflow-auto p-5',
           )}
-          style={{ borderColor: 'var(--border)' }}
+
         >
           {zoomedImage ? (
             <>
@@ -422,8 +422,8 @@ export function AiImageJobCard({ job, language, onDelete, onRetry, onEdit }: AiI
             <>
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <DialogTitle className="truncate text-sm font-semibold">{job.title}</DialogTitle>
-                <DialogDescription className="mt-1 text-[11px] text-muted-foreground">
+                <DialogTitle className="truncate">{job.title}</DialogTitle>
+                <DialogDescription className="mt-1 text-muted-foreground">
                   {[subtitle, detailTime, durationLabel].filter(Boolean).join(' · ')}
                 </DialogDescription>
               </div>

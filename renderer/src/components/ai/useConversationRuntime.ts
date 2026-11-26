@@ -88,7 +88,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
   const [renameTarget, setRenameTarget] = useState<ConversationRenameTarget | null>(null)
   const [conversationTitleDraft, setConversationTitleDraft] = useState('')
   const [generatingTitleId, setGeneratingTitleId] = useState<string | null>(null)
-  const [conversationMenu, setConversationMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [storedSystemPrompt, setStoredSystemPromptState] = useState('')
 
   const activeConversationRef = useRef<string | null>(null)
@@ -220,7 +219,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
     // 而下面已经设了 loadingConversation=true，于是面板会永远转圈。
     if (id !== null && id === activeConversationRef.current) {
       clearDeleteArm()
-      setConversationMenu(null)
       setRenameTarget(null)
       return
     }
@@ -229,7 +227,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
     isSwitchingRef.current = true
     setActiveConversation(id)
     clearDeleteArm()
-    setConversationMenu(null)
     setRenameTarget(null)
     if (!id) {
       applyMessages([], false)
@@ -293,7 +290,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
     transitionRef.current = true
     setLoadingConversation(true)
     clearDeleteArm()
-    setConversationMenu(null)
     setRenameTarget(null)
     const current = activeConversationRef.current
     if (current) handlers?.park?.(current)
@@ -465,7 +461,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
     const conversation = conversations.find(item => item.id === id)
     if (!conversation) return
     clearDeleteArm()
-    setConversationMenu(null)
     setConversationTitleDraft(conversation.title || defaultTitle)
     setRenameTarget({ id, surface })
   }, [clearDeleteArm, conversations, defaultTitle])
@@ -492,7 +487,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
   const generateTitle = useCallback(async (id: string, model?: string) => {
     if (generatingTitleId) return
     clearDeleteArm()
-    setConversationMenu(null)
     setRenameTarget(null)
     setGeneratingTitleId(id)
     try {
@@ -730,9 +724,6 @@ export function useConversationRuntime(options: UseConversationRuntimeOptions) {
     // 清空
     clearingConversation,
     clearConversation,
-    // 会话菜单
-    conversationMenu,
-    setConversationMenu,
     // 草稿停放
     parkDraft,
     readDraft,

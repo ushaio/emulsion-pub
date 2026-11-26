@@ -576,6 +576,19 @@ export interface LocalClipExportProgress {
   error?: string
 }
 
+/** ffmpeg 探测与按需下载的状态快照，字段与后端 local_library.FFmpegStatus 对齐。 */
+export interface LocalFFmpegStatus {
+  available: boolean
+  installable: boolean
+  state: 'idle' | 'downloading' | 'extracting' | 'verifying' | 'installed' | 'failed' | string
+  path?: string
+  version?: string
+  receivedBytes?: number
+  totalBytes?: number
+  error?: string
+  hint?: string
+}
+
 /** Format milliseconds as m:ss or h:mm:ss. Pass showTenths for a trimming-grade timecode. */
 export function formatTimecode(ms: number, showTenths = false): string {
   const totalSeconds = Math.max(0, ms / 1000)

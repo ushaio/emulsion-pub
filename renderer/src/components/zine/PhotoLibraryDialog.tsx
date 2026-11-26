@@ -196,11 +196,11 @@ export function PhotoLibraryDialog(props: PhotoLibraryDialogProps) {
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="z-[121] flex h-[min(90vh,900px)] w-[min(96vw,1400px)] sm:max-w-none flex-col gap-0 overflow-hidden rounded-lg border border-border bg-background p-0 shadow-2xl ring-0"
+        className="z-[121] flex h-[min(90vh,900px)] w-[min(96vw,1400px)] sm:max-w-none flex-col gap-0 overflow-hidden p-0"
       >
-        <DialogHeader className="flex h-12 shrink-0 flex-row items-center gap-2 border-b border-border px-4">
+        <DialogHeader className="flex h-12 shrink-0 flex-row items-center gap-2 px-5">
           <Icon size={16} className="text-muted-foreground" />
-          <DialogTitle className="min-w-0 max-w-[40%] truncate text-sm font-semibold">{title}</DialogTitle>
+          <DialogTitle className="min-w-0 max-w-[40%] truncate">{title}</DialogTitle>
           {availableSources.length > 1 ? (
             <div className="flex shrink-0 items-center gap-0.5 rounded-md border border-border p-0.5">
               {availableSources.map((item) => {
@@ -239,7 +239,7 @@ export function PhotoLibraryDialog(props: PhotoLibraryDialogProps) {
             <LocalLibrary selectionMode existingAssetIds={existingLocalIds} onSelectionChange={handleLocalSelection} />
           )}
         </div>
-        <DialogFooter className="mx-0 mb-0 flex shrink-0 flex-row items-center justify-between gap-3 border-t border-border bg-transparent px-4 py-3 sm:justify-between">
+        <DialogFooter className="mx-0 mb-0 flex shrink-0 flex-row items-center justify-between gap-3 px-5 py-3 sm:justify-between">
           <span className="text-xs text-muted-foreground">{t('admin.zine_selected_count', language, { count: selectedCount })}</span>
           <Button type="button" size="sm" disabled={selectedCount === 0} onClick={handleImport} className="rounded-md px-4">
             {t('admin.zine_import_selected', language)}

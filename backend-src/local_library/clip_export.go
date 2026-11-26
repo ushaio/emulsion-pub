@@ -17,22 +17,30 @@ import (
 )
 
 // Clip export runs ffmpeg with stream copy so a segment is cut losslessly in
-// roughly the time it takes to read the source range. The binary is bundled
-// next to the application executable by the installer; a system ffmpeg on the
-// PATH or the MO_GALLERY_FFMPEG override are also accepted. When none is
-// usable, export is disabled and the library keeps working (playback and
-// logical clips never need it).
+// roughly the time it takes to read the source range. The application ships
+// without ffmpeg: the managed copy installed on demand by the UI (see
+// ffmpeg_install.go), a system ffmpeg on the PATH, and the MO_GALLERY_FFMPEG
+// override are all accepted. When none is usable, export stays disabled and the
+// library keeps working (playback and logical clips never need it).
+
+// missingFFmpegMessage is shown when an export cannot start because the binary
+// is gone. It deliberately names no location: the download entry lives wherever
+// the user first saw it (player clip rail, details panel), and the renderer re-
+// reads the ffmpeg status when this error lands so both entries come back.
+const missingFFmpegMessage = "ffmpeg 不可用，请重新下载"
 
 // ffmpegCandidates lists the ffmpeg binaries probed by ResolveFFmpeg, in
 // priority order: the explicit MO_GALLERY_FFMPEG override (development and
-// exotic setups), then the binary bundled next to the application executable
-// by the installers. The sidecar is named emulsion-ffmpeg so it never
-// collides with a system ffmpeg, which is looked up on the PATH afterwards.
+// exotic setups), the copy the app installs on demand into the user config
+// directory, then a binary that sits next to the sidecar executable (legacy
+// bundled layout, still honoured so old installs keep working), and finally a
+// system ffmpeg looked up on the PATH.
 func ffmpegCandidates() []string {
 	candidates := make([]string, 0, 2)
 	if override := strings.TrimSpace(os.Getenv("MO_GALLERY_FFMPEG")); override != "" {
 		candidates = append(candidates, override)
 	}
+	candidates = append(candidates, managedFFmpegPath())
 	if exe, err := os.Executable(); err == nil {
 		name := "emulsion-ffmpeg"
 		if runtime.GOOS == "windows" {
@@ -43,43 +51,120 @@ func ffmpegCandidates() []string {
 	return candidates
 }
 
-func ffmpegAnswersVersion(binary string) bool {
+// probeFFmpeg runs `-version` and returns the version token (for example
+// "N-129267-g9ec5cf1aac-20261124") when the binary actually works. A broken or
+// blocked binary reports false so the caller can fall through to the next
+// candidate.
+func probeFFmpeg(binary string) (string, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, "-hide_banner", "-version")
 	configureHiddenProcess(cmd)
-	return cmd.Run() == nil
+	output, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	line, _, _ := strings.Cut(string(output), "\n")
+	line = strings.TrimSpace(line)
+	if line == "" {
+		return "", true
+	}
+	if rest, ok := strings.CutPrefix(line, "ffmpeg version "); ok {
+		if token, _, found := strings.Cut(rest, " "); found {
+			return token, true
+		}
+		return rest, true
+	}
+	return line, true
 }
 
 var (
-	ffmpegResolveOnce sync.Once
-	ffmpegResolved    string
+	ffmpegResolveMu       sync.Mutex
+	ffmpegResolveGeneration uint64
+	ffmpegResolveDone     bool
+	ffmpegResolvedPath    string
+	ffmpegResolvedVersion string
 )
 
-// ResolveFFmpeg returns the absolute path of a usable ffmpeg binary, or an
-// empty string when none is. The lookup runs once per process: candidates are
-// probed in order (override, bundled sidecar, system PATH) and each must
-// answer -version, so a broken or blocked binary falls through to the next.
-func ResolveFFmpeg() string {
-	ffmpegResolveOnce.Do(func() { ffmpegResolved = resolveFFmpeg() })
-	return ffmpegResolved
+// ResolveFFmpegInfo returns the absolute path of a usable ffmpeg binary and its
+// version token, or empty strings when there is none. The probe runs once and
+// is cached; invalidateFFmpegResolution drops the cache after an on-demand
+// install lands, so a running app picks the new binary up without a restart.
+//
+// A cached hit is re-checked against the filesystem: the managed binary lives in
+// the user's app data and can be deleted between two calls (manual cleanup, a
+// changed drive, another instance installing and removing it). Without the
+// check the app would keep reporting "available" for a file that is gone, and
+// the on-demand install would short circuit on that stale answer.
+func ResolveFFmpegInfo() (string, string) {
+	ffmpegResolveMu.Lock()
+	cachedPath, cachedVersion := ffmpegResolvedPath, ffmpegResolvedVersion
+	done, generation := ffmpegResolveDone, ffmpegResolveGeneration
+	ffmpegResolveMu.Unlock()
+
+	if done && (cachedPath == "" || ffmpegBinaryExists(cachedPath)) {
+		return cachedPath, cachedVersion
+	}
+	if done {
+		ffmpegResolveMu.Lock()
+		if ffmpegResolveDone && ffmpegResolvedPath == cachedPath {
+			ffmpegResolveDone = false
+			ffmpegResolveGeneration++
+			ffmpegResolvedPath, ffmpegResolvedVersion = "", ""
+			generation = ffmpegResolveGeneration
+		}
+		ffmpegResolveMu.Unlock()
+	}
+
+	probedPath, probedVersion := probeFFmpegCandidates()
+
+	ffmpegResolveMu.Lock()
+	defer ffmpegResolveMu.Unlock()
+	if !ffmpegResolveDone && generation == ffmpegResolveGeneration {
+		ffmpegResolvedPath, ffmpegResolvedVersion, ffmpegResolveDone = probedPath, probedVersion, true
+	}
+	return ffmpegResolvedPath, ffmpegResolvedVersion
 }
 
-func resolveFFmpeg() string {
-	candidates := ffmpegCandidates()
+// ffmpegBinaryExists reports whether a previously resolved path still points at
+// a file. Used to distrust a cached hit whose binary was removed underneath us.
+func ffmpegBinaryExists(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func probeFFmpegCandidates() (string, string) {	candidates := ffmpegCandidates()
 	if path, err := exec.LookPath("ffmpeg"); err == nil && path != "" {
 		candidates = append(candidates, path)
 	}
 	for _, candidate := range candidates {
-		if !ffmpegAnswersVersion(candidate) {
+		version, ok := probeFFmpeg(candidate)
+		if !ok {
 			continue
 		}
 		if resolved, absErr := filepath.Abs(candidate); absErr == nil {
-			return resolved
+			return resolved, version
 		}
-		return candidate
+		return candidate, version
 	}
-	return ""
+	return "", ""
+}
+
+// invalidateFFmpegResolution forces the next ResolveFFmpeg call to walk the
+// candidate chain again. Called after a managed install completes.
+func invalidateFFmpegResolution() {
+	ffmpegResolveMu.Lock()
+	ffmpegResolveGeneration++
+	ffmpegResolveDone = false
+	ffmpegResolvedPath, ffmpegResolvedVersion = "", ""
+	ffmpegResolveMu.Unlock()
+}
+
+// ResolveFFmpeg returns the absolute path of a usable ffmpeg binary, or an
+// empty string when none is.
+func ResolveFFmpeg() string {
+	path, _ := ResolveFFmpegInfo()
+	return path
 }
 
 // DetectFFmpeg returns the absolute path of a usable ffmpeg binary, or an
@@ -154,7 +239,10 @@ func (m *Manager) PrepareClipExport(clipID AssetID) (ClipExportPlan, error) {
 func (m *Manager) ExportClipToPath(clipID AssetID, destination string, progress func(ClipExportProgress)) error {
 	ffmpeg := DetectFFmpeg()
 	if ffmpeg == "" {
-		return newError(ErrFFmpegUnavailable, "未检测到可用的 ffmpeg，无法导出片段", nil)
+		if progress != nil {
+			progress(ClipExportProgress{ClipID: clipID, State: "failed", Error: missingFFmpegMessage})
+		}
+		return newError(ErrFFmpegUnavailable, missingFFmpegMessage, nil)
 	}
 	session, err := m.requireAvailableSession()
 	if err != nil {
@@ -218,6 +306,13 @@ func runFFmpegClipExport(ctx context.Context, ffmpeg, source, destination string
 	}
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
+		// 解析成功到真正 fork 之间文件可能已经被删掉（手动清理、杀软、另一个实例）。
+		// 这种失败必须归成「ffmpeg 不可用」而不是裸的 fork/exec 报错，前端才会把
+		// 重新下载的入口亮出来。
+		if !ffmpegBinaryExists(ffmpeg) {
+			invalidateFFmpegResolution()
+			return newError(ErrFFmpegUnavailable, missingFFmpegMessage, nil)
+		}
 		return err
 	}
 	// out_time_ms is microseconds despite its name (a long-standing ffmpeg

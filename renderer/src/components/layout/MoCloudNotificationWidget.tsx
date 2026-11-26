@@ -244,11 +244,11 @@ function NotificationDetailDialog({
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className={`desktop-dialog-surface flex max-h-[80vh] w-full sm:max-w-lg flex-col gap-0 overflow-hidden rounded-xl border border-border bg-popover p-0 text-popover-foreground shadow-2xl ${topLayerZClass}`}
+        className={`desktop-dialog-surface flex max-h-[80vh] w-full sm:max-w-lg flex-col gap-0 overflow-hidden p-0 ${topLayerZClass}`}
       >
-        <DialogHeader className="flex flex-row items-start gap-2.5 border-b border-border px-5 py-3">
+        <DialogHeader className="flex flex-row items-start gap-2.5 px-5 py-3">
           <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-secondary text-emerald-500"><Icon size={15} /></span>
-          <DialogTitle className="min-w-0 flex-1 text-sm font-medium leading-7">{activity.title}</DialogTitle>
+          <DialogTitle className="min-w-0 flex-1">{activity.title}</DialogTitle>
           <Button
             type="button"
             variant="ghost"
@@ -272,7 +272,7 @@ function NotificationDetailDialog({
         </div>
 
         {(action && action.type !== 'none') || activity.dismissible ? (
-          <DialogFooter className="mx-0 mb-0 flex flex-row items-center justify-end gap-2 border-t border-border bg-transparent px-5 py-3 sm:justify-end">
+          <DialogFooter className="mx-0 mb-0 flex flex-row items-center justify-end gap-2 px-5 py-3 sm:justify-end">
             {activity.dismissible && action?.type !== 'claim-quota' && (
               <Button
                 type="button"

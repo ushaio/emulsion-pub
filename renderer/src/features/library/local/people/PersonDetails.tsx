@@ -24,7 +24,7 @@ import {
   LibraryDetailsPanel,
   LibraryDetailsPreview,
   LibraryDetailsSection,
-  LibraryMetaRow,
+  LibraryMetaList,
   LibraryQuickMark,
 } from '@/components/ui/library/index'
 import {
@@ -266,11 +266,7 @@ export function PersonDetails({ personId, copy, onChanged, onGone, onOpenGroup, 
             open={infoOpen}
             onToggle={() => setInfoOpen((value) => !value)}
           >
-            <div className="grid grid-cols-2 gap-2">
-              {metaRows.map((item) => (
-                <LibraryMetaRow key={item.key} card label={item.label} value={item.value} />
-              ))}
-            </div>
+            <LibraryMetaList items={metaRows} />
             {error && (
               <p className="mt-2 text-[10px] leading-relaxed" style={{ color: 'var(--destructive)' }}>
                 {error}

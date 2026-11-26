@@ -280,7 +280,7 @@ func (m *Manager) SetLibraryExtensionEnabled(id string, enabled bool) error {
 	}
 	found := false
 	for _, p := range m.ListPlugins() {
-		if p.ID == id && p.Installed && (descriptorSupportsContribution(p, "library", "1") || descriptorSupportsContribution(p, "image-preview", "1")) {
+		if p.ID == id && p.Installed && (descriptorSupportsContribution(p, "library", "1") || descriptorSupportsContribution(p, "image-preview", "1") || descriptorSupportsContribution(p, "file-preview", "1")) {
 			found = true
 			break
 		}
@@ -350,7 +350,7 @@ func (m *Manager) openLibraryRuntime(ctx context.Context, id string, discovery b
 }
 
 func (m *Manager) openExtensionRuntime(ctx context.Context, id string, discovery bool, domain string) (*LibraryRuntime, []LibraryCommand, error) {
-	if domain != "library" && domain != "image-preview" {
+	if domain != "library" && domain != "image-preview" && domain != "file-preview" {
 		return nil, nil, errors.New("unsupported extension domain")
 	}
 	if m == nil {
@@ -399,15 +399,15 @@ func (m *Manager) openExtensionRuntime(ctx context.Context, id string, discovery
 		}
 		declared := false
 		for _, c := range manifest.CoreManifest().Contributions {
-			if c.Domain == domain && c.APIVersion == "1" && ((domain == "library" && slices.Contains(c.Capabilities, "library.getCommands") && slices.Contains(c.Capabilities, "library.run")) || (domain == "image-preview" && slices.Contains(c.Capabilities, "preview"))) {
+			if c.Domain == domain && c.APIVersion == "1" && ((domain == "library" && slices.Contains(c.Capabilities, "library.getCommands") && slices.Contains(c.Capabilities, "library.run")) || ((domain == "image-preview" || domain == "file-preview") && slices.Contains(c.Capabilities, "preview"))) {
 				declared = true
 			}
 		}
 		if !declared {
 			return nil, nil, errors.New("library capabilities not declared")
 		}
-		if domain == "image-preview" && (manifest.Type != PluginTypeNode || len(manifest.Permissions) != 0 || hasUnsupportedContribution(manifest)) {
-			return nil, nil, errors.New("image-preview requires Node and empty permissions")
+		if (domain == "image-preview" || domain == "file-preview") && (manifest.Type != PluginTypeNode || len(manifest.Permissions) != 0 || hasUnsupportedContribution(manifest)) {
+			return nil, nil, fmt.Errorf("%s requires Node and empty permissions", domain)
 		}
 		command, args, env, e := m.resolver.Resolve(ctx, manifest, filepath.Dir(p.ManifestPath))
 		if e != nil {
@@ -418,7 +418,7 @@ func (m *Manager) openExtensionRuntime(ctx context.Context, id string, discovery
 		_ = env // resolver environment is for storage adapters, not this domain
 		if manifest.Type == PluginTypeNode {
 			args = append([]string{"--max-old-space-size=128"}, args...)
-			if domain == "image-preview" {
+			if domain == "image-preview" || domain == "file-preview" {
 				args = append([]string{"--experimental-permission", "--allow-fs-read=" + filepath.Dir(p.ManifestPath)}, args...)
 			}
 		}
@@ -483,7 +483,7 @@ func (m *Manager) ListLibraryExtensions(ctx context.Context) []LibraryExtension 
 		if len(result) >= 16 {
 			break
 		}
-		if !p.Installed || (!descriptorSupportsContribution(p, "library", "1") && !descriptorSupportsContribution(p, "image-preview", "1")) {
+		if !p.Installed || (!descriptorSupportsContribution(p, "library", "1") && !descriptorSupportsContribution(p, "image-preview", "1") && !descriptorSupportsContribution(p, "file-preview", "1")) {
 			continue
 		}
 		m.mu.Lock()
@@ -496,7 +496,7 @@ func (m *Manager) ListLibraryExtensions(ctx context.Context) []LibraryExtension 
 		if settingsErr != nil {
 			continue
 		}
-		if descriptorSupportsContribution(p, "image-preview", "1") && !descriptorSupportsContribution(p, "library", "1") {
+		if (descriptorSupportsContribution(p, "image-preview", "1") || descriptorSupportsContribution(p, "file-preview", "1")) && !descriptorSupportsContribution(p, "library", "1") {
 			result = append(result, LibraryExtension{PluginID: p.ID, Name: p.Name, Description: p.Description, Commands: []LibraryCommand{}, Enabled: !disabled})
 			continue
 		}

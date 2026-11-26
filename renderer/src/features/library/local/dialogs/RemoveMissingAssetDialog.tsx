@@ -16,8 +16,8 @@ export function RemoveMissingAssetDialog({ asset, copy, busy, onClose, onConfirm
       <AlertDialogContent className="z-[80]">
         <AlertDialogHeader>
           <AlertDialogMedia className="bg-secondary text-destructive"><AlertTriangle /></AlertDialogMedia>
-          <AlertDialogTitle className="text-base font-medium">{copy.removeMissingTitle}</AlertDialogTitle>
-          <AlertDialogDescription className="text-xs leading-5">
+          <AlertDialogTitle>{copy.removeMissingTitle}</AlertDialogTitle>
+          <AlertDialogDescription>
             {copy.removeMissingBody}
             <span className="mt-2 block truncate text-foreground">{asset.fileName}</span>
           </AlertDialogDescription>

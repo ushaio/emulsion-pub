@@ -14,7 +14,7 @@ import (
 )
 
 // 本文件覆盖「自有更新清单」这套单来源逻辑（多地址按顺序尝试），以及下载地址/重定向
-// 的主机白名单。清单与 GitHub Release 同形，所以下面构造的样本直接复用那个形状；
+// 的主机白名单。样本按 schema_version 2 构造（版本/时间/说明在 releases.<platform> 里），
 // 客户端已不再访问 github.com，任何越界请求都会让测试失败。
 
 const testDigest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
@@ -31,18 +31,37 @@ func testAssetName(version string) string {
 	return "emulsion-" + version + suffix
 }
 
-// testReleaseJSON 造一份同形发布 JSON：任一清单地址都能直接喂进去。
+// requireDesktopPlatform 跳过不在桌面端支持范围内的平台（清单只会给 windows/macos 发包）。
+func requireDesktopPlatform(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" {
+		t.Skip("只在 Windows / macOS 上验证更新检查")
+	}
+}
+
+// testReleaseJSON 造一份 v2 清单：任一清单地址都能直接喂进去。
 func testReleaseJSON(tag string) string {
-	// 资产名跟着版本号走、不带 `v` 前缀，与 release.yml 的重命名规则一致。
-	name := testAssetName(strings.TrimPrefix(tag, "v"))
+	version := strings.TrimPrefix(tag, "v")
+	name := testAssetName(version)
+	platformName := manifestPlatformName(runtime.GOOS)
 	encoded, _ := json.Marshal(map[string]any{
-		"tag_name":     tag,
-		"html_url":     "https://mo.shaio.top/download",
-		"published_at": "2026-01-02T03:04:05Z",
-		"body":         "## " + tag + "\n说明",
+		"schema_version": 2,
+		"html_url":       "https://mo.shaio.top/download",
+		"generated_at":   "2026-01-02T03:04:05Z",
+		"releases": map[string]any{
+			platformName: map[string]any{
+				"version":      version,
+				"published_at": "2026-01-02T03:04:05Z",
+				"notes":        "## v" + version + "\n说明",
+			},
+		},
 		"assets": []map[string]any{{
 			"name":                 name,
-			"browser_download_url": "https://mo-dl.shaio.top/releases/" + name,
+			"platform":             platformName,
+			"arch":                 runtime.GOARCH,
+			"install_mode":         "installer",
+			"version":              version,
+			"browser_download_url": "https://mo-dl.shaio.top/releases/" + version + "/" + name,
 			"size":                 1024,
 			"digest":               testDigest,
 		}},
@@ -97,6 +116,7 @@ func guardManifestHosts(service *UpdateService) {
 }
 
 func TestDesktopUsesOwnManifest(t *testing.T) {
+	requireDesktopPlatform(t)
 	var primaryCalls, fallbackCalls int32
 	primary := stubReleaseServer(t, testReleaseJSON("v0.9.0"), &primaryCalls)
 	fallback := stubReleaseServer(t, testReleaseJSON("v0.1.0"), &fallbackCalls)
@@ -130,6 +150,7 @@ func TestDesktopUsesOwnManifest(t *testing.T) {
 }
 
 func TestDesktopFallsBackToSecondManifestSource(t *testing.T) {
+	requireDesktopPlatform(t)
 	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "manifest unavailable", http.StatusServiceUnavailable)
 	}))

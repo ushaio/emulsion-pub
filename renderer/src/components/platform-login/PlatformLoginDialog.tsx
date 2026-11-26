@@ -140,11 +140,11 @@ export function PlatformLoginDialog() {
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(780px,86vh)] w-[min(1080px,92vw)] max-w-none flex-col gap-0 overflow-hidden rounded-xl p-0 sm:max-w-none"
+        className="flex h-[min(780px,86vh)] w-[min(1080px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
       >
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <Globe className="size-4 text-muted-foreground" aria-hidden />
-          <DialogTitle className="text-ui font-medium">
+          <DialogTitle>
             {platformTitle ? `${platformTitle} · 登录` : '登录平台账号'}
           </DialogTitle>
           <span className="ml-1 flex items-center gap-1.5 text-label-sm text-muted-foreground">

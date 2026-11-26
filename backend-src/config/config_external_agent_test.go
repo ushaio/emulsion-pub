@@ -6,23 +6,23 @@ import (
 )
 
 func TestNormalizeAgentBackendWhitelist(t *testing.T) {
+	// Mastra 是唯一的内建执行路径：白名单只放行 external，其余一律改道 mastra。
+	// 历史配置里的 builtin / dsh 走的就是这条线，不做存量兼容。
 	cases := map[string]string{
-		"":        AIAgentBackendBuiltin,
-		"  ":      AIAgentBackendBuiltin,
-		"bogus":   AIAgentBackendBuiltin,
-		"BUILTIN": AIAgentBackendBuiltin,
-		"builtin": AIAgentBackendBuiltin,
-		// dsh 自 0.8.13 起随包恢复，历史配置重新可用。
-		"dsh":         AIAgentBackendDSH,
-		" dsh ":       AIAgentBackendDSH,
-		"DSH":         AIAgentBackendBuiltin,
+		"":        AIAgentBackendMastra,
+		"  ":      AIAgentBackendMastra,
+		"bogus":   AIAgentBackendMastra,
+		"BUILTIN": AIAgentBackendMastra,
+		"builtin": AIAgentBackendMastra,
+		"dsh":     AIAgentBackendMastra,
+		" dsh ":   AIAgentBackendMastra,
+		"DSH":     AIAgentBackendMastra,
 		"external":    AIAgentBackendExternal,
 		" external  ": AIAgentBackendExternal,
-		// mastra 与 dsh 同一条规则：只认小写精确匹配，大小写写错回到 builtin。
 		"mastra":   AIAgentBackendMastra,
 		" mastra ": AIAgentBackendMastra,
-		"MASTRA":   AIAgentBackendBuiltin,
-		"Mastra":   AIAgentBackendBuiltin,
+		"MASTRA":   AIAgentBackendMastra,
+		"Mastra":   AIAgentBackendMastra,
 	}
 	for input, want := range cases {
 		if got := NormalizeAgentBackend(input); got != want {

@@ -1114,7 +1114,7 @@ export function PublishAssistantPanel() {
 
       <AlertDialog open={confirmBatchOpen} onOpenChange={setConfirmBatchOpen}>
         <AlertDialogContent>
-          <AlertDialogHeader>
+          <AlertDialogHeader icon={Send}>
             <AlertDialogTitle>向「{current?.name ?? '当前账号'}」发布 {pendingRows.length} 篇？</AlertDialogTitle>
             <AlertDialogDescription>
               按顺序逐篇处理，不会并发（并发更容易触发平台风控）。

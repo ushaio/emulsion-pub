@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -37,19 +38,6 @@ const (
 	ZineMCPProtocolVersion = "2025-06-18"
 )
 
-// zineMCPInstructions 会随 initialize 一起交给外部 Agent：说明它现在处在什么
-// 场景、可以调用哪些工具。它是「场景说明」而不是「工作流」——不规定步骤顺序。
-const zineMCPInstructions = `This desktop capability is the Emulsion Zine editor (a photo-album layout project). It acts on the zine project currently loaded in the app; if none is loaded, the zine tools report that and you should ask the user to open a project instead of pretending to read one.
-
-The article (desktop) and editor capabilities may be attached in the same turn. Use whichever matches what the user is actually asking about, and name the project/spread you are changing when it is not obvious.
-
-Use the zine tools instead of guessing:
-- zine_operations_guide: the exact operation vocabulary the host accepts.
-- zine_read_spread: the current spread plus its stable revision and asset index.
-- zine_submit_operations: submit one operation batch against that revision. The host validates target identity, authorization and the operation schema, simulates the batch, and commits it as an undoable change set. Deletions are refused unless the user authorized them.
-
-Read before you write, and submit only operations you can justify from the snapshot. Anything you cannot express with the operation vocabulary must be reported to the user instead of being approximated.`
-
 // MCPTool is one tool advertised to the external agent. 工具类型与场景无关：zine 与
 // desktop 各有一份目录（ZineMCPTools / DesktopMCPTools），但共用这一个结构。
 type MCPTool struct {
@@ -64,31 +52,7 @@ type ZineMCPTool = MCPTool
 // ZineMCPTools returns the tool catalog. Order is stable: tools/list output is
 // part of what the model sees, so it must not shuffle between turns.
 func ZineMCPTools() []MCPTool {
-	return []MCPTool{
-		{
-			Name: ZineMCPReadSpread,
-			Description: "Read the Zine spread the user currently has open: its revision, pages, text/image slots, geometry and the asset index available for assignment. " +
-				"Pass the returned revision back to zine_submit_operations; a batch built on a stale revision is rejected instead of being applied to different content.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-		},
-		{
-			Name: ZineMCPOperationsGuide,
-			Description: "Return the operation vocabulary the Zine editor accepts (operation types, required fields, units and limits). " +
-				"Read this before writing operations; unknown or malformed operations are rejected by the host.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`),
-		},
-		{
-			Name: ZineMCPSubmitOperations,
-			Description: "Submit exactly one operation batch for the current spread. The host validates the batch against the revision from zine_read_spread, " +
-				"checks authorization (deletions are refused unless the user allowed them), simulates it, and commits it as an undoable change set. " +
-				"The user can undo the whole batch as one step.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{` +
-				`"baseRevision":{"type":"string","description":"The revision returned by zine_read_spread."},` +
-				`"summary":{"type":"array","items":{"type":"string"},"description":"One short line per user-visible change; shown to the user in the change-set card."},` +
-				`"operations":{"type":"array","items":{"type":"object","additionalProperties":true},"description":"Zine operations as described by zine_operations_guide."}` +
-				`},"required":["baseRevision","summary","operations"],"additionalProperties":false}`),
-		},
-	}
+	return catalogTools(catalogSceneZine)
 }
 
 // ZineMCPToolNames returns the catalog's names, for CLI allow-lists.
@@ -126,6 +90,9 @@ type mcpScene struct {
 	tools func() []MCPTool
 	// toolCallPath 是应用回环桥上的工具调用路径；每个场景有各自的监听与 token。
 	toolCallPath string
+	// toolListPath 非空表示工具目录不在本地、要问运行中的应用（extensions 场景：
+	// 用户装的 MCP 工具是动态的，启动时还不知道）。空表示用 tools 返回的静态目录。
+	toolListPath string
 	// bridgeLabel 用在回环 HTTP 客户端的错误文案里，让 Agent 一眼看出断的是哪条桥。
 	bridgeLabel string
 	// unavailableMessage 在应用不可达时代替工具结果交给 Agent。
@@ -139,7 +106,7 @@ type mcpScene struct {
 func zineMCPScene() mcpScene {
 	return mcpScene{
 		serverName:         "emulsion-zine",
-		instructions:       zineMCPInstructions,
+		instructions:       catalogInstructions(catalogSceneZine),
 		tools:              ZineMCPTools,
 		toolCallPath:       ZineMCPToolCallPath,
 		bridgeLabel:        "Zine MCP",
@@ -410,11 +377,19 @@ func mcpToolError(fallback, message string) map[string]any {
 // MCPHTTPClient posts one tool call to the running app's loopback bridge.
 // 传输本身与场景无关：路径与错误文案来自构造时的 mcpScene。
 type MCPHTTPClient struct {
-	baseURL string
-	token   string
-	path    string
-	label   string
-	client  *http.Client
+	runtimeBackend string
+	baseURL        string
+	token          string
+	path           string
+	listPath       string
+	label          string
+	client         *http.Client
+
+	// 动态工具目录的短缓存（仅 extensions 场景用得到）。每次 tools/list 都打一次应用
+	// 的回环端点没有意义：目录只在用户增删 MCP server / 重新发现工具时变。
+	cacheMu     sync.Mutex
+	cachedAt    time.Time
+	cachedTools []MCPTool
 }
 
 // ZineMCPHTTPClient 是 MCPHTTPClient 的旧名字（zine 是第一个场景）。
@@ -423,11 +398,12 @@ type ZineMCPHTTPClient = MCPHTTPClient
 // newMCPHTTPClient 是回环客户端的唯一构造点。
 func newMCPHTTPClient(baseURL, token string, scene mcpScene) *MCPHTTPClient {
 	return &MCPHTTPClient{
-		baseURL: strings.TrimRight(baseURL, "/"),
-		token:   token,
-		path:    scene.toolCallPath,
-		label:   scene.bridgeLabel,
-		client:  &http.Client{Timeout: ZineMCPCallTimeout},
+		baseURL:  strings.TrimRight(baseURL, "/"),
+		token:    token,
+		path:     scene.toolCallPath,
+		listPath: scene.toolListPath,
+		label:    scene.bridgeLabel,
+		client:   &http.Client{Timeout: ZineMCPCallTimeout},
 	}
 }
 
@@ -459,6 +435,9 @@ func (c *MCPHTTPClient) CallZineMCPTool(ctx context.Context, tool string, argume
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.token)
+	if c.runtimeBackend != "" {
+		request.Header.Set(ExtensionsMCPRuntimeHeader, c.runtimeBackend)
+	}
 	response, err := c.client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("%s bridge 不可达：%w", c.label, err)

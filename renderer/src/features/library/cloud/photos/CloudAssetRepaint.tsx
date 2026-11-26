@@ -18,7 +18,7 @@ import {
 import { Slider } from '@/components/ui/slider'
 import { Textarea } from '@/components/ui/textarea'
 import { Toggle } from '@/components/ui/toggle'
-import { useLightboxScope } from '@/components/ui/browse-area'
+import { useLightboxBoundedScope } from '@/components/ui/browse-area'
 import { lightboxBoundedZClass } from '@/lib/ui/overlay-layers'
 import { usePreferences } from '@/store/preferences'
 import { useAiImageJobs } from '@/store/ai-image-jobs'
@@ -99,8 +99,10 @@ interface Props {
  * - 模型：由站点管理员在官网后台配置，桌面端不可选（选择器只显示一个只读项）。
  */
 export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }: Props) {
-  // 与大图浏览、裁剪编辑器同一个占位范围（设置 → 资源库 → 个性化）。
-  const bounded = useLightboxScope()
+  // 与大图浏览、裁剪编辑器同一个占位范围（设置 → 资源库 → 个性化）。这里的渲染位置
+  // 由这条设置决定（满窗 portal 到 body、收进时留在浏览区里），所以没法拿自己的根节点
+  // 当探针，交给 hook 去判断「当前文档里有没有看得见的浏览区」。
+  const bounded = useLightboxBoundedScope()
   const language = usePreferences((state) => state.language)
   const copy = localLibraryCopy[language]
   const [models, setModels] = useState<RepaintModelSelection>({ options: [], selected: '' })
@@ -242,7 +244,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
         // 浏览区那一列；遮罩也跟着收进去（满窗模式下两者都铺满整个应用窗口）。
         portal={!bounded}
         overlayClassName={bounded ? 'absolute inset-0' : undefined}
-        className={cn('flex w-full sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0',
+        className={cn('flex w-full sm:max-w-none translate-x-0 translate-y-0 flex-col gap-0 rounded-none bg-background p-0 text-foreground ring-0 border-0 shadow-none',
           bounded ? `absolute inset-0 ${lightboxBoundedZClass}` : 'fixed inset-x-0 bottom-0 top-9 z-[75]')}
       >
         {/* 顶栏与大图浏览、裁剪视图同一套规范：图标 + 主行 + 次行，动作区靠右，

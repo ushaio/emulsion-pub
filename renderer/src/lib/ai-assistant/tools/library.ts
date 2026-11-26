@@ -61,7 +61,7 @@ export const LIBRARY_SEARCH_DESCRIPTION = [
   'By default it searches EVERY library the user has registered, newest first GLOBALLY (all libraries merged, never grouped per library), and each result says which library it came from; pass library to look at just one (id, name or root path).',
   'Each result carries the asset id, title, when it was added to the library (user local time), when it was taken (the camera\'s own time), camera, lens, exposure, folder and whether it has GPS — usually enough to answer without photos_context.',
   'sort "added" (default) orders by when the asset entered the library, "captured" by when the photo was taken; both newest first.',
-  'Filter with search (keyword), addedOn / addedWithinDays (one local calendar day — "latest", "today", "yesterday" or "2026-10-17" — or the last N days, today included), addedAfter / addedBefore (dates in the user\'s local calendar), capturedOn / capturedWithinDays / capturedAfter / capturedBefore (the same shapes on the camera\'s own clock), favoritesOnly, tags (names) and camera (EXIF make or model).',
+  'Filter with search (keyword), addedOn / addedWithinDays (one local calendar day — "latest", "today", "yesterday" or "2026-10-17" — or a rolling window of the last N×24 hours ending now, so 1 = the last 24 hours), addedAfter / addedBefore (dates in the user\'s local calendar), capturedOn / capturedWithinDays / capturedAfter / capturedBefore (the same shapes on the camera\'s own clock), favoritesOnly, tags (names) and camera (EXIF make or model).',
   'Call it whenever the request is about photos in their library — what was just added, photos from a date or a trip, photos shot with a certain camera, a keyword — instead of asking the user for photo ids.',
   'The app renders the matches as a thumbnail grid under your reply. Reply with one or two plain sentences (which day, roughly how many, the album folder, the camera when it helps) and let the grid show the pictures: no file names, no ids, no disk paths, no resolutions, no counts of the whole library, no tool names, no error text.',
   'Never go looking for photos with run_command: the shell runs in the article workspace and the libraries are not there.',
@@ -89,7 +89,7 @@ export const LIBRARY_SEARCH_INPUT_SCHEMA = {
     },
     addedWithinDays: {
       type: 'integer',
-      description: 'Only assets added within the last N local days, today included (1 = today, 7 = the last week). Use for "最近一周" / "这周" / "最近几天".',
+      description: 'Only assets added in a rolling window of the last N×24 hours, ending now: 1 = the last 24 hours, 7 = the last week. Use for "最近一天" / "最近一周" / "这周" / "最近几天". For one calendar day ("今天", "昨天", a specific date) use addedOn instead.',
     },
     capturedOn: {
       type: 'string',
@@ -158,7 +158,7 @@ const LIBRARY_SEARCH_HINT_RULES = [
   'The user\'s photo libraries (资源库) are local catalogs of everything they have added to the app; the tools library_search_assets and library_list read them.',
   'Call library_search_assets instead of asking for photo ids whenever the request is about photos in their library ("最近添加了哪些照片", "上个月拍的照片", "用某台相机拍的", "收藏的照片").',
   // 「最近一天」那次实测：模型查了一批再在回复里口头挑，卡片却画的是整批。
-  'A time range in the question must go INTO the query, because the grid under your reply shows exactly what that query returned — a broad search plus a mental filter shows the user photos from other days. 最近一天 / 最近一次 / 最新的一批 → addedOn:"latest"; 今天 → addedOn:"today"; 昨天 → addedOn:"yesterday"; 这周 / 最近一周 / 最近几天 → addedWithinDays:7 (or the real number of days); 10 月 16 号 → addedOn:"2026-10-16"; a whole month → addedAfter and addedBefore on that month. Never run one broad search and then pick days out of the result in prose.',
+  'A time range in the question must go INTO the query, because the grid under your reply shows exactly what that query returned — a broad search plus a mental filter shows the user photos from other days. 最近一天 / 过去一天 → addedWithinDays:1 (a rolling 24 hours, not "today"); 最近一次 / 最新的一批 → addedOn:"latest"; 今天 → addedOn:"today"; 昨天 → addedOn:"yesterday"; 这周 / 最近一周 / 最近几天 → addedWithinDays:7 (or the real number of days); 10 月 16 号 → addedOn:"2026-10-16"; a whole month → addedAfter and addedBefore on that month. Never run one broad search and then pick days out of the result in prose.',
   'addedOn:"latest" is the most recent local calendar day that has any newly added asset, searched across every registered library: use it for "最近上传的照片" / "最近一次" instead of guessing a date. The tool tells you which day it resolved to — say that day in the reply.',
   'A follow-up that narrows the same question ("只要 10 月 16 号的", "只要图片资源库", "那昨天呢") is answered by calling the tool again with those filters — the grid shows the last query that had results, so the last call must already be the range the user wants. Do not ask them to restate what they already said.',
   'A day filter can legitimately come back empty ("今天" with nothing new): say so in one sentence (like 「今天还没有新添加的照片」). You may then call the tool once more with addedOn:"latest" to tell them when the last addition was — only after actually running that query, and say the date out loud, because the grid shows the last query that had results.',
@@ -181,7 +181,7 @@ const LIBRARY_SEARCH_HINT_RULES = [
  */
 export function buildLibrarySearchToolHint(now: Date = new Date()): string {
   const today = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date()
-  const todayLine = `Today is ${libraryToday(today)} (${WEEKDAY_NAMES[today.getDay()]}) in the user's local time: every added* date filter (addedOn, addedWithinDays, addedAfter, addedBefore) is read on that local calendar, the captured* filters on the camera clock written in EXIF, and "today" / "yesterday" / "最近一周" all count from this date — work them out from here instead of guessing or asking.`
+  const todayLine = `Today is ${libraryToday(today)} (${WEEKDAY_NAMES[today.getDay()]}) in the user's local time: addedOn and addedAfter / addedBefore are read on that local calendar, addedWithinDays is a rolling window ending now (1 = the last 24 hours, not "today"), the captured* filters use the camera clock written in EXIF, and "today" / "yesterday" / "最近一周" all count from this date — work them out from here instead of guessing or asking.`
   return [todayLine, ...LIBRARY_SEARCH_HINT_RULES].join(' ')
 }
 
@@ -236,6 +236,9 @@ function toSearchItem(hit: LibraryAssetHit): LibrarySearchItem {
     ...(fact.lens ? { lens: fact.lens } : {}),
     ...(exposure ? { exposure } : {}),
     ...(hasGps ? { gps: true } : {}),
+    // 瓦片 caption 与心标跟资源库同口径：大小（MB）、收藏。
+    ...(asset.byteSize ? { byteSize: asset.byteSize } : {}),
+    ...(asset.isFavorite ? { favorite: true } : {}),
     thumb: asset.thumbnailUrl || asset.previewUrl || '',
     preview: asset.previewUrl || asset.originalUrl || asset.thumbnailUrl || '',
     width: asset.width,

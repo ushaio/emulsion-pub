@@ -20,7 +20,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { createPortal } from 'react-dom'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { FolderOpen, Loader2, RefreshCw, X } from 'lucide-react'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { HoverTip } from '@/components/ui/HoverTip'
@@ -38,7 +38,6 @@ import type {
   EmbeddingVectorSpace,
 } from '@/features/library/local/embedding/api'
 import { btnOutline, btnPrimary, Section, getErrorMessage } from './shared'
-import { resolveOverlayZ, useEnclosingOverlayZ } from '@/lib/ui/overlay-layers'
 
 /** 格子颜色。绿=已就绪，深绿=跳过（内容没变），红=失败，黄=待处理，灰=未编码。 */
 const CELL_COLORS: Record<string, string> = {
@@ -203,10 +202,6 @@ export function EmbeddingVectorDetails() {
   // 存整格而不只是 assetId：详情还没回来（甚至读失败）时，文件名与状态这些已知信息
   // 已经在宫格里了，先拿它渲染，弹窗就不会退化成「这张照片 + 一行报错」。
   const [picked, setPicked] = useState<EmbeddingVectorCell | null>(null)
-  // 这层详情是自己 portal 出去的（见文件末尾）：设置弹窗是 z-[170]，写死 z-[80] 会被整块盖住，
-  // 所以跟着外层容器浮层抬一档。单独用时仍是原来的 z-[80]。
-  const enclosingOverlayZ = useEnclosingOverlayZ()
-  const detailZ = resolveOverlayZ(undefined, enclosingOverlayZ)
   const [detail, setDetail] = useState<EmbeddingVectorAssetDetail | null>(null)
   const [detailBusy, setDetailBusy] = useState(false)
   const [detailError, setDetailError] = useState('')
@@ -328,7 +323,14 @@ export function EmbeddingVectorDetails() {
       setDetailBusy(true)
       try {
         const next = await embeddingVectorAsset(scope, cell.assetId)
-        if (next.error) setDetailError(next.error)
+        if (next.error) {
+          setDetailError(next.error)
+        } else if (!next.fileName) {
+          // 宿主回了个「什么都认不出来」的壳子（没有文件名也没有 error 字段）：以前这种
+          // 情况会照常渲染，于是整块详情变成一排「—」，看着像数据全是空的。宁可说清
+          // 「这次没拿到」，也别拿一排占位符冒充详情。
+          setDetailError('这次没能读到这张照片的详情（宿主返回的数据是空的），重试一次。')
+        }
         setDetail(next)
       } catch (err) {
         setDetailError(embeddingErrorMessage(err))
@@ -353,15 +355,8 @@ export function EmbeddingVectorDetails() {
     }
   }, [picked, scope])
 
-  // Esc 关弹窗：对着表格逐行读的时候，手不需要离开键盘去点右上角。
-  useEffect(() => {
-    if (!picked) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') closeDetail()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [picked, closeDetail])
+  // Esc 关弹窗交给 Dialog 自己（Radix 的 onOpenChange），不另外监听一次：两层都关
+  // 会连着把外层设置弹窗一起带走。
 
   // 用 memo 化的元素数组：悬停只改浮层状态，不该让两千个格子重新 reconcile。
   // 悬停浮层走公共原子 `@/components/ui/HoverTip`（原地复用，不额外包一层 DOM）。
@@ -545,35 +540,30 @@ export function EmbeddingVectorDetails() {
         )}
       </div>
 
-      {picked &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[80] flex items-center justify-center p-5"
-            role="dialog"
-            aria-modal="true"
-            style={detailZ === null ? undefined : { zIndex: detailZ }}
+      {picked && (
+        <Dialog open onOpenChange={(next) => { if (!next) closeDetail() }}>
+          {/* 走公共 Dialog 而不是自己 portal 一层：设置弹窗是 Radix 的 modal，它会把
+              `body` 的 `pointer-events` 设成 none —— 自己挂在 body 上的那层于是「看得见、
+              点不动」。交给 Dialog 之后，它是叠在外层之上的另一层浮层，层级接力（z 由外面
+              抬一档）与指针事件都归 Radix 管，Esc 也只关这一层。 */}
+          <DialogContent
+            showCloseButton={false}
+            aria-describedby={undefined}
+            className="flex max-h-[calc(100vh_-_2.5rem)] w-full max-w-xl flex-col gap-0 overflow-hidden p-0 sm:max-w-xl"
+
           >
             <div
-              className="absolute inset-0"
-              style={{ backgroundColor: 'rgb(0 0 0 / 0.45)' }}
-              onClick={closeDetail}
-            />
-            <div
-              className="relative z-10 flex max-h-[calc(100vh_-_2.5rem)] w-full max-w-xl flex-col overflow-hidden rounded-xl border shadow-2xl"
-              style={{ backgroundColor: 'var(--card)', borderColor: 'var(--border)' }}
+              className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3"
+              style={{ borderColor: 'var(--border)' }}
             >
-              <div
-                className="flex shrink-0 items-start justify-between gap-3 border-b px-4 py-3"
-                style={{ borderColor: 'var(--border)' }}
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium" title={pickedName}>
-                    {pickedName}
-                  </p>
-                  <p className="mt-0.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                    向量状态 · {STATUS_LABELS[pickedStatus] ?? '未编码'}
-                  </p>
-                </div>
+              <div className="min-w-0">
+                <DialogTitle className="truncate" title={pickedName}>
+                  {pickedName}
+                </DialogTitle>
+                <p className="mt-0.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+                  向量状态 · {STATUS_LABELS[pickedStatus] ?? '未编码'}
+                </p>
+              </div>
                 <Button variant="ghost" size="icon-sm"
                   type="button"
                   className="shrink-0 rounded p-1 hover:bg-secondary"
@@ -618,9 +608,9 @@ export function EmbeddingVectorDetails() {
                     </p>
 
                     <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 text-[11px]">
-                      <DetailRow label="文件名" value={detail.fileName} />
+                      <DetailRow label="文件名" value={detail.fileName || pickedName} />
                       {detail.displayTitle && <DetailRow label="标题" value={detail.displayTitle} />}
-                      <DetailRow label="相对路径" value={detail.relativePath} mono />
+                      {/* 相对路径不单列：完整路径里已经带着它，两行并排只是让人多看一遍同样的字符。 */}
                       <DetailRow label="完整路径" value={detail.absolutePath} mono />
                       <DetailRow label="大小" value={formatBytes(detail.byteSize)} />
                       <DetailRow label="修改时间" value={formatTime(detail.modifiedAt)} />
@@ -669,10 +659,9 @@ export function EmbeddingVectorDetails() {
                   在文件管理器中显示
                 </Button>
               </div>
-            </div>
-          </div>,
-          document.body,
-        )}
+            </DialogContent>
+        </Dialog>
+      )}
     </Section>
   )
 }

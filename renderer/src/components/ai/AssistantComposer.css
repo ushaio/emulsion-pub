@@ -5,6 +5,63 @@
   background: var(--popover);
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
+.assistant-composer-card:has(.assistant-composer-input:focus) { border-color: var(--ring); }
+.assistant-composer-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 12px 8px;
+}
+.assistant-composer-tools {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.assistant-composer-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px 10px;
+}
+.assistant-composer-setting {
+  display: inline-flex;
+  min-width: 0;
+  height: 30px;
+  flex: 0 1 auto;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+}
+.assistant-composer-setting > svg { flex-shrink: 0; width: 14px; height: 14px; }
+.assistant-composer-setting:hover,
+.assistant-composer-setting[aria-expanded='true'] { color: var(--foreground); }
+.assistant-composer-agent,
+.assistant-composer-expert { max-width: min(12rem, 100%); }
+.assistant-composer-model-settings {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
+  align-items: center;
+  gap: 4px;
+}
+.assistant-composer-model-settings > :not(.assistant-composer-model) { flex-shrink: 0; }
+.assistant-composer-model {
+  flex: 0 1 auto;
+  max-width: 17rem;
+  color: var(--foreground);
+}
+.assistant-composer-model > span { text-align: left; }
+.assistant-composer-status:empty { display: none; }
 .assistant-composer[data-dragging] .assistant-composer-card {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);

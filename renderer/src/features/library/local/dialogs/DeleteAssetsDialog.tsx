@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { AlertTriangle, ArchiveRestore, FileQuestion, Trash2 } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -41,10 +42,10 @@ export function DeleteAssetsDialog({
       <DialogContent className="z-[80] sm:max-w-lg">
         <DialogHeader>
           <div className="flex gap-4">
-            <span className={`flex size-10 shrink-0 items-center justify-center rounded-full bg-secondary ${isMissing ? 'text-foreground' : 'text-destructive'}`}><Icon size={19} /></span>
+            <DialogMedia className={`bg-secondary ${isMissing ? 'text-foreground' : 'text-destructive'}`}><Icon size={19} /></DialogMedia>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-base font-medium">{title}</DialogTitle>
-              <DialogDescription className="mt-2 text-xs leading-5">{body.replace('{count}', selectedCount.toLocaleString())}</DialogDescription>
+              <DialogTitle>{title}</DialogTitle>
+              <DialogDescription className="mt-2">{body.replace('{count}', selectedCount.toLocaleString())}</DialogDescription>
             </div>
           </div>
         </DialogHeader>

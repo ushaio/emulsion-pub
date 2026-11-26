@@ -16,10 +16,10 @@
  *     --platform macos-arm64 --merge                    # macOS 多资产发布（见下）
  *
  * `--asset` 可以重复给多个文件（缺省仍是从 build/bin 里挑最近修改的那个安装包）；
- * `--platform` 决定资产名里的平台段，缺省 windows-amd64。
+ * `--platform` 决定资产名里的平台与架构段（`windows-amd64` / `macos-arm64` / `macos-universal`），缺省 windows-amd64。
  * `--merge` 会在上传前**读回远端 releases/latest.json 并按平台合并**：这份清单是各平台共用的一份，
  * 单平台发布不会把别的平台资产挤掉；且**允许平台版本不一致**——每个平台槽位保留版本最高的资产，
- * `tag_name` 取清单里最高版本，客户端按自己平台选到资产后用资产名里的版本判断更新。
+ * 版本 / 发布时间 / 发布说明写进各自的 `releases.<platform>`，顶层不再有版本字段。
  * 需要丢弃远端资产、整体覆盖时才用 `--force-manifest`。合并规则见 build/latest-manifest.mjs。
  *   node build/publish-r2.mjs --selftest-multipart      # 造一个 35 MiB 对象验证分块上传/读回
  *   node build/publish-r2.mjs --selftest-multipart --fail-after-part 1   # 测试钩子：故意中断，再跑一次验证续传
@@ -63,7 +63,7 @@ import { request } from 'node:https'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 
-import { assetNameVersion, assetRecord, planManifest } from './latest-manifest.mjs'
+import { assetVersion, assetRecord, parsePlatformSpec, planManifest } from './latest-manifest.mjs'
 import { ReleaseMetadataError, readRelease } from './release-metadata.mjs'
 
 const repoRoot = resolve(import.meta.dirname, '..')
@@ -141,6 +141,15 @@ function fail(message) {
   console.error(`✗ ${message}`)
   process.exit(1)
 }
+
+// --platform 只在这里解析一次：清单里的 platform / arch 字段与资产名都从它来，不会两处各写一半。
+const platformSpec = (() => {
+  try {
+    return parsePlatformSpec(platform)
+  } catch (error) {
+    fail(error.message)
+  }
+})()
 
 if (!bucket || !publicBaseUrl) {
   fail(
@@ -242,7 +251,7 @@ async function readRemoteManifest() {
 function assetFileName(version, sourcePath) {
   const lower = sourcePath.toLowerCase()
   const suffix = lower.endsWith('.dmg') ? '.dmg' : lower.endsWith('.pkg') ? '.pkg' : '-setup.exe'
-  return `emulsion-${version}-${platform}${suffix}`
+  return `emulsion-${version}-${platformSpec.platform}-${platformSpec.arch}${suffix}`
 }
 
 async function sha256File(path) {
@@ -748,7 +757,9 @@ if (mergeManifest) {
   } else {
     remoteManifest = await readRemoteManifest()
     if (remoteManifest) {
-      console.log(`· 远端 latest.json：${remoteManifest.tag_name ?? '(没有 tag)'}（${remoteManifest.assets?.length ?? 0} 个资产）`)
+      const lanes = Object.keys(remoteManifest.releases ?? {})
+      const shape = remoteManifest.schema_version === 2 ? `平台 ${lanes.join(' / ') || '(无)'}` : 'v1 形状'
+      console.log(`· 远端 latest.json：${shape}（${remoteManifest.assets?.length ?? 0} 个资产）`)
     } else {
       console.log('· 桶里还没有 releases/latest.json，按首次发布处理')
     }
@@ -768,7 +779,10 @@ for (const asset of localAssets) {
   console.log(`安装包      ${localPathsByName.get(asset.name)}`)
   console.log(`            ${asset.size} B  ${asset.digest}  →  ${asset.name}`)
 }
-console.log(`清单        ${manifestPath}（${manifest.assets.length} 个资产）`)
+console.log(`清单        ${manifestPath}（${manifest.assets.length} 个资产 / ${Object.keys(manifest.releases).length} 个平台）`)
+for (const [platformName, lane] of Object.entries(manifest.releases)) {
+  console.log(`平台        ${platformName}: ${lane.version}  ${lane.published_at}`)
+}
 console.log('')
 console.log(JSON.stringify(manifest, null, 2))
 console.log('')
@@ -811,9 +825,7 @@ if (noPrune) {
 } else {
   // 清单可能同时引用多个版本（各平台版本不一致），这些版本目录都必须保留，否则会把
   // 别的平台正在用的安装包删掉。
-  const keepVersions = new Set(
-    manifest.assets.map((asset) => assetNameVersion(asset.name)).filter(Boolean),
-  )
+  const keepVersions = new Set(manifest.assets.map((asset) => assetVersion(asset)).filter(Boolean))
   keepVersions.add(release.version)
   console.log(`清理 releases/ 下除 ${manifestKey} 与清单引用版本目录之外的旧对象`)
   const stale = (await listKeys('releases/')).filter(

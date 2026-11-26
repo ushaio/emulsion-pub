@@ -8,6 +8,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogMedia,
   DialogTitle,
 } from '@/components/ui/dialog'
 
@@ -52,17 +53,18 @@ export function DraftRestoreDialog({
         className="z-[200] w-full sm:max-w-md gap-0 overflow-hidden p-0"
       >
         {/* Header */}
-        <DialogHeader className="flex-row items-center justify-between gap-3 border-b border-border p-6">
+        <DialogHeader className="flex-row items-center justify-between gap-3 p-5">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/10 rounded-lg">
+            <DialogMedia>
               <FileArchive className="w-5 h-5 text-primary" />
-            </div>
-            <DialogTitle className="font-serif text-xl">
+            </DialogMedia>
+            <DialogTitle>
               {t('admin.draft_found')}
             </DialogTitle>
           </div>
           <Button
             onClick={onCancel}
+            aria-label={t('common.cancel')}
             variant="ghost"
             size="none"
             className="p-2 hover:bg-muted text-muted-foreground"
@@ -72,7 +74,7 @@ export function DraftRestoreDialog({
         </DialogHeader>
 
         {/* Content */}
-        <div className="p-6 space-y-4">
+        <div className="px-5 pb-5 space-y-4">
           <DialogDescription>
             {t('admin.draft_found_message')}
           </DialogDescription>
@@ -83,7 +85,7 @@ export function DraftRestoreDialog({
         </div>
 
         {/* Footer */}
-        <DialogFooter className="mx-0 mb-0 flex-row items-center justify-end gap-3 border-t border-border bg-muted/20 p-6 sm:justify-end">
+        <DialogFooter className="mx-0 mb-0 flex-row items-center justify-end gap-3 p-5 sm:justify-end">
           <Button
             onClick={onDiscard}
             variant="link"

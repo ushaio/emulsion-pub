@@ -1,0 +1,155 @@
+/* 代码块：头部条只放语言与复制，代码区独立横滚；颜色全部走 token。
+   规则写成 `.ai-markdown .ai-code*` 两层，是为了压过 index.css 里给所有围栏代码块的
+   `.ai-markdown pre` / `.ai-markdown pre code`（那套灰底与内边距在这里已经由卡片接管）。 */
+
+.ai-code {
+  margin: 0.6em 0;
+  border: 1px solid color-mix(in srgb, var(--border) 78%, transparent);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.ai-code__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+
+.ai-code__lang {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: .02em;
+}
+
+.ai-code__copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.ai-code__copy:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+  color: var(--foreground);
+}
+
+.ai-code__copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ai-markdown .ai-code__body {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--muted) 38%, transparent);
+}
+
+.ai-markdown .ai-code__body code {
+  padding: 0;
+  background: none;
+  color: var(--foreground);
+  font-family: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre;
+}
+
+/* ─── 语法着色 ────────────────────────────────────────────────────────────────
+   调色板跟主题走：亮色用中等明度的低饱和点缀，暗色整体提亮、再降一点饱和 —— 这套
+   界面本身是灰阶的，token 只要能把「关键字 / 字符串 / 注释 / 数字」分开就够，不能
+   抢正文的眼。hljs 的类名是它自己的契约，这里只负责上色。 */
+.ai-code {
+  --code-keyword: oklch(0.47 0.13 285);
+  --code-string: oklch(0.44 0.1 150);
+  --code-number: oklch(0.5 0.13 60);
+  --code-comment: oklch(0.56 0.012 250);
+  --code-title: oklch(0.45 0.1 240);
+  --code-attr: oklch(0.47 0.09 200);
+  --code-meta: oklch(0.5 0.08 320);
+}
+
+.dark .ai-code {
+  --code-keyword: oklch(0.8 0.09 285);
+  --code-string: oklch(0.82 0.1 150);
+  --code-number: oklch(0.83 0.11 70);
+  --code-comment: oklch(0.63 0.012 250);
+  --code-title: oklch(0.8 0.09 235);
+  --code-attr: oklch(0.82 0.08 200);
+  --code-meta: oklch(0.8 0.07 320);
+}
+
+.ai-code__body .hljs-keyword,
+.ai-code__body .hljs-selector-tag,
+.ai-code__body .hljs-literal,
+.ai-code__body .hljs-doctag {
+  color: var(--code-keyword);
+}
+
+.ai-code__body .hljs-string,
+.ai-code__body .hljs-regexp,
+.ai-code__body .hljs-addition {
+  color: var(--code-string);
+}
+
+.ai-code__body .hljs-number,
+.ai-code__body .hljs-symbol,
+.ai-code__body .hljs-bullet,
+.ai-code__body .hljs-deletion {
+  color: var(--code-number);
+}
+
+.ai-code__body .hljs-comment,
+.ai-code__body .hljs-quote {
+  color: var(--code-comment);
+  font-style: italic;
+}
+
+.ai-code__body .hljs-title,
+.ai-code__body .hljs-title.function_,
+.ai-code__body .hljs-title.class_,
+.ai-code__body .hljs-function,
+.ai-code__body .hljs-section {
+  color: var(--code-title);
+}
+
+.ai-code__body .hljs-attr,
+.ai-code__body .hljs-attribute,
+.ai-code__body .hljs-property,
+.ai-code__body .hljs-variable,
+.ai-code__body .hljs-selector-attr,
+.ai-code__body .hljs-selector-class,
+.ai-code__body .hljs-selector-id,
+.ai-code__body .hljs-template-variable {
+  color: var(--code-attr);
+}
+
+.ai-code__body .hljs-type,
+.ai-code__body .hljs-built_in,
+.ai-code__body .hljs-class,
+.ai-code__body .hljs-params,
+.ai-code__body .hljs-meta,
+.ai-code__body .hljs-meta .hljs-keyword {
+  color: var(--code-meta);
+}
+
+/* 强调与删除线保留语义色：diff 的 +/- 和普通 token 不是一回事。 */
+.ai-code__body .hljs-strong { font-weight: 600; }
+.ai-code__body .hljs-emphasis { font-style: italic; }
+

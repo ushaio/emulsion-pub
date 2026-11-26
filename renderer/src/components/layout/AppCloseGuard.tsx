@@ -9,6 +9,7 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogMedia,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { useDownloadQueue, type DownloadTaskStatus } from '@/contexts/DownloadQueueContext'
@@ -152,19 +153,17 @@ export function AppCloseGuard() {
           overlayClassName={topLayerZClass}
         >
             <div className="flex items-start gap-3">
-              <span
-                className={`flex size-9 shrink-0 items-center justify-center rounded-lg ${
-                  risky ? 'bg-destructive/10 text-destructive' : 'bg-secondary'
-                }`}
+              <AlertDialogMedia
+                className={risky ? 'bg-destructive/10 text-destructive' : undefined}
               >
                 {failed ? <TriangleAlert size={17} /> : <Power size={17} />}
-              </span>
+              </AlertDialogMedia>
               <div className="min-w-0 flex-1">
                 <AlertDialogHeader>
-                  <AlertDialogTitle className="text-sm font-semibold">
+                  <AlertDialogTitle>
                     {t(failed ? 'admin.app_close_failed_title' : 'admin.app_close_title', language)}
                   </AlertDialogTitle>
-                  <AlertDialogDescription className="mt-2 text-xs leading-5 text-muted-foreground">{t('admin.app_close_body_idle', language)}</AlertDialogDescription>
+                  <AlertDialogDescription className="mt-2 text-muted-foreground">{t('admin.app_close_body_idle', language)}</AlertDialogDescription>
                 </AlertDialogHeader>
 
                 {failed ? (

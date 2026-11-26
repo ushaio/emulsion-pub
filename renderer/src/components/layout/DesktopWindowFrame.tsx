@@ -166,7 +166,7 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
       style={{ backgroundColor: 'var(--card)', color: 'var(--muted-foreground)' }}
       onDoubleClick={toggleMaximise}
     >
-      
+
       {showSidebar ? (
         <div
           data-site-menu-root
@@ -410,8 +410,8 @@ function ConnectSiteDialog() {
         aria-describedby={undefined}
         className="desktop-dialog-surface sm:max-w-sm gap-0 overflow-hidden p-0"
       >
-        <div className="flex items-center justify-between border-b px-5 py-3" style={{ borderColor: 'var(--border)' }}>
-          <DialogTitle className="text-sm font-medium" style={{ color: 'var(--popover-foreground)' }}>
+        <div className="flex items-center justify-between px-5 pt-5 pb-3">
+          <DialogTitle style={{ color: 'var(--popover-foreground)' }}>
             {t('admin.connect_site', language)}
           </DialogTitle>
           <Button

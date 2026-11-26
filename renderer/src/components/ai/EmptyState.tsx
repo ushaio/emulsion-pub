@@ -1,4 +1,4 @@
-import { Aperture, ArrowUpRight, BookMarked, Compass, Image as ImageIcon, Images, LayoutTemplate, Sparkles, TrendingUp } from 'lucide-react'
+import { ArrowUpRight, BookMarked, Compass, Image as ImageIcon, Images, LayoutTemplate, Sparkles, TrendingUp } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { ImageInspiration } from './ImageInspiration'
 import { Button } from '@/components/ui/button'
@@ -15,9 +15,9 @@ interface PromptItem {
 
 /**
  * 空态挂在哪个宿主上。两处宿主的语境完全不同，文案不能共用：
- * - `page`：整页对话（叙事 / 生图），开场就该是「从一张照片开始」的暗房叙事；
- * - `floating`：悬浮球浮窗 —— 用户是在任意页面上随手叫出来问一句，讲「叙事暗房」
- *   对不上；浮窗也只有 420px 宽，引导卡得短到一两行读完。
+ * - `page`：整页对话 —— 这里是一个**通用助手**（写作、整理、查资料、跑工具都能干），
+ *   开场不能写成暗房口诀：用户第一次打开不该被当成摄影师，更不该被暗示「先给我一张照片」；
+ * - `floating`：悬浮球浮窗 —— 用户是在任意页面上随手叫出来问一句，讲的要短。
  */
 export type EmptyStateContext = 'page' | 'floating'
 
@@ -46,23 +46,23 @@ const SCENE_MARK_ICON: Record<EmptyStateScene, typeof Sparkles> = {
 const EMPTY_STATE_COPY: Record<EmptyStateContext, Record<'zh' | 'en', EmptyStateCopy>> = {
   page: {
     zh: {
-      eyebrow: '叙事暗房',
-      title: '从一张照片开始',
-      promptsLabel: '创作出发点',
+      eyebrow: 'AI 助手',
+      title: '有什么可以帮你？',
+      promptsLabel: '可以这样开始',
       prompts: [
-        { tag: '纸刊编排', text: '把这组旅行照片编成一段有起承转合的纸刊叙事' },
-        { tag: '照片图注', text: '为一张日落照片写一段克制、具体的图注' },
-        { tag: '街头摄影', text: '为一组街头摄影设计标题与三段式编排' },
+        { tag: '写作', text: '写一段 200 字以内的介绍，把一件事讲清楚' },
+        { tag: '选题', text: '给一个主题想五个不同角度，说明各自适合谁看' },
+        { tag: '整理', text: '把一堆零散的信息整理成结论和待办' },
       ],
     },
     en: {
-      eyebrow: 'Darkroom',
-      title: 'Begin with a photograph',
-      promptsLabel: 'Starting Points',
+      eyebrow: 'Assistant',
+      title: 'What can I help with?',
+      promptsLabel: 'Try starting with',
       prompts: [
-        { tag: 'Narrative', text: 'Shape this travel series into a paced photo-zine narrative' },
-        { tag: 'Caption', text: 'Write a restrained, specific caption for a sunset photograph' },
-        { tag: 'Series', text: 'Title and sequence a street photography series in three parts' },
+        { tag: 'Write', text: 'Write a 200-word introduction that explains one thing clearly' },
+        { tag: 'Angles', text: 'Give me five angles on a topic, and who each one suits' },
+        { tag: 'Organize', text: 'Turn scattered notes into conclusions and next steps' },
       ],
     },
   },
@@ -217,13 +217,13 @@ export function DesktopEmptyState({ inputRef, setInput, imageMode, context = 'pa
   const inspiration = imageMode ? skills ?? [] : []
   const pickSkill = imageMode ? onPickSkill : undefined
   const showInspiration = inspiration.length > 0 && Boolean(pickSkill)
-  // 标记图标：生图 > 浮窗场景 > 浮窗通用 > 整页暗房。写成变量而不是嵌套三元，
-  // 免得在 JSX 里塞一层立即执行函数。
+  // 标记图标：生图 > 浮窗场景 > 通用星点。整页空态用星点而不是暗房光圈 ——
+  // 这一屏是通用助手，光圈会先把人往「摄影」上带。
   const MarkIcon = imageMode
     ? ImageIcon
-    : context === 'floating'
-      ? (scene ? SCENE_MARK_ICON[scene] : Sparkles)
-      : Aperture
+    : context === 'floating' && scene
+      ? SCENE_MARK_ICON[scene]
+      : Sparkles
 
   const selectPrompt = (promptText: string) => {
     setInput(promptText)
@@ -244,8 +244,8 @@ export function DesktopEmptyState({ inputRef, setInput, imageMode, context = 'pa
             再压一颗大标、一个 eyebrow 就成了三层标题。目录没拉到时仍走这段。 */}
         {showInspiration ? null : (
           <header className="ai-empty-state__header">
-            {/* 浮窗用闪点（「随手一问」），整页用暗房光圈；认得出场景时换成那一屏的
-                图标（文章 / 资源库 / 影集 / 雷达），用户一眼就知道助手在看哪儿。 */}
+            {/* 浮窗认得出场景时换成那一屏的图标（文章 / 资源库 / 影集 / 雷达），
+                用户一眼就知道助手在看哪儿；其余一律星点。 */}
             <div className="ai-empty-state__mark" aria-hidden="true">
               <MarkIcon size={20} strokeWidth={1.5} />
             </div>

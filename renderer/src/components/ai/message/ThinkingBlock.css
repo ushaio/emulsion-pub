@@ -1,0 +1,122 @@
+/* 思考过程：一块灰色卡，标题是一枚可点的窄条，正文在卡片里自己滚。
+   颜色一律走 token / color-mix，七套浅色主题与深色下都读得出层次。 */
+
+.thinking-block {
+  margin: 2px 0 10px;
+  min-width: 0;
+}
+
+.thinking-block__summary {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.thinking-block__summary:hover {
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+  color: var(--foreground);
+}
+
+.thinking-block__summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+}
+
+.thinking-block__icon,
+.thinking-block__chevron {
+  flex-shrink: 0;
+}
+
+/* 流式时图标轻轻呼吸：这是唯一能说明「它还在想」的动效，不给整块加动画。 */
+@keyframes thinking-pulse {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+
+.thinking-block[data-streaming="true"] .thinking-block__icon {
+  animation: thinking-pulse 1.6s ease-in-out infinite;
+}
+
+.thinking-block__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.thinking-block__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.thinking-block__tokens {
+  color: color-mix(in srgb, var(--muted-foreground) 75%, transparent);
+}
+
+.thinking-block__chevron {
+  transition: transform 120ms ease;
+}
+
+.thinking-block__chevron.is-open {
+  transform: rotate(90deg);
+}
+
+/* 正文：左侧一道淡主色竖条 + 灰底，字号比回答小一档，读起来像「旁注」而不是正文。 */
+.thinking-block__body {
+  margin: 2px 0 0 4px;
+  padding: 8px 12px;
+  max-height: 264px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 26%, transparent);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--muted) 42%, transparent);
+  color: color-mix(in srgb, var(--muted-foreground) 96%, transparent);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* 光标与正文同色但更亮一点，表示「还在往下写」。 */
+.thinking-block__caret {
+  display: inline-block;
+  width: 2px;
+  height: 12px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: var(--muted-foreground);
+  animation: thinking-caret 1s steps(2, start) infinite;
+}
+
+@keyframes thinking-caret {
+  0%, 100% { opacity: .25; }
+  50% { opacity: .9; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .thinking-block__chevron { transition: none; }
+  .thinking-block__caret { animation: none; }
+}

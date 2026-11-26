@@ -1,7 +1,7 @@
 // macOS 打包入口。用同一个 Node 进程持有参数，逐步启动 pnpm、Go 和 Apple 工具。
 import { spawnSync } from 'node:child_process'
 import {
-  chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -104,6 +104,15 @@ function packageMac() {
     }
     log('构建前端（renderer/dist）')
     run('pnpm', ['build:renderer'])
+
+    // ONNX 推理运行时是独立 workspace（不在根 pnpm-workspace.yaml 里），必须单独装：
+    // build-backend 会把它 stage 到 backend/inference/<平台>，缺了 onnxruntime-node
+    // 那一步直接失败（语义搜索与人脸就只剩「缺少原生运行时」的报错）。
+    const inferenceAddon = path.join(repoRoot, 'backend-src', 'runtime', 'inference', 'node_modules', 'onnxruntime-node', 'package.json')
+    if (!existsSync(inferenceAddon)) {
+      log('安装 ONNX 推理运行时依赖（backend-src/runtime/inference）')
+      run('pnpm', ['install', '--prod', '--frozen-lockfile'], { cwd: path.join(repoRoot, 'backend-src', 'runtime', 'inference') })
+    }
 
     log(`构建 Go sidecar（darwin/${arch}）`)
     run(process.execPath, ['scripts/build-backend.mjs', '--platform', 'darwin', '--arch', arch])

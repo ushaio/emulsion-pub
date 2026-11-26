@@ -2,6 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
+import { dialogSurface } from '@/components/ui/dialog-styles'
+import { cn } from '@/lib/utils'
 import { ScaleIn } from '@/lib/ui/motion-presets'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
 
@@ -188,8 +190,8 @@ export function LocalLibraryGuide({ copy, onClose }: Props) {
       )}
       <ScaleIn
         ref={cardRef}
-        className="fixed z-[10000] w-[340px] max-w-[calc(100vw-32px)] rounded-xl border bg-card p-4 shadow-2xl"
-        style={{ borderColor: 'var(--border)', top: -9999, left: -9999 }}
+        className={cn(dialogSurface, 'fixed z-[10000] w-[340px] max-w-[calc(100vw-32px)] p-5')}
+        style={{ top: -9999, left: -9999 }}
         role="dialog"
         aria-modal="true"
         aria-label={copy.guide.label}

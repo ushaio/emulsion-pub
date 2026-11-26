@@ -8,7 +8,7 @@ import {
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
-  AlertDialogMedia,
+  AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { cn } from '@/lib/utils'
@@ -36,7 +36,7 @@ interface SimpleDeleteDialogProps {
  * 通用二次确认弹窗（删除 / 重置等）。
  *
  * 弹窗外壳由 Nova 的 AlertDialog 提供：焦点陷阱、滚动锁定、退场动画与
- * 「点击遮罩不关闭」的强确认语义，均不再手写。Escape 仍等价于取消
+ * 点击遮罩取消由公共组件提供。Escape 仍等价于取消
  * （AlertDialog 会把 Escape 转成 onOpenChange(false)，这里映射回 onCancel）。
  */
 export function SimpleDeleteDialog({
@@ -92,35 +92,16 @@ export function SimpleDeleteDialog({
       <AlertDialogContent
         layerZ={zClassName ? null : undefined}
         className={cn(
-          'z-[121] w-full gap-0 rounded-2xl border border-border/60 bg-popover p-5 shadow-xl ring-1 ring-foreground/5 data-[size=default]:max-w-sm data-[size=default]:sm:max-w-sm',
+          'z-[121] gap-0',
           zClassName,
         )}
       >
-        {/* 左侧柔和图标徽章 + 右侧标题/说明，整体更轻、留白更舒展。 */}
-        <div className="flex items-start gap-3.5">
-          <AlertDialogMedia
-            className={cn(
-              'mb-0 size-10 shrink-0 rounded-full',
-              confirmVariant === 'primary' ? 'bg-primary/10 text-primary' : 'bg-destructive/10 text-destructive',
-            )}
-          >
-            {confirmVariant === 'primary' ? (
-              <RefreshCw className="size-5" />
-            ) : (
-              <AlertTriangle className="size-5" />
-            )}
-          </AlertDialogMedia>
-          <div className="min-w-0 flex-1">
-            <AlertDialogTitle className="text-base font-semibold tracking-tight text-foreground">
-              {title || t('common.confirm')}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="mt-1.5 text-ui-sm leading-relaxed text-muted-foreground">
-              {message || t('admin.confirm_delete_single') + '?'}
-            </AlertDialogDescription>
-          </div>
-        </div>
+        <AlertDialogHeader icon={confirmVariant === 'primary' ? RefreshCw : AlertTriangle} tone={confirmVariant === 'primary' ? 'default' : 'destructive'}>
+          <AlertDialogTitle>{title || t('common.confirm')}</AlertDialogTitle>
+          <AlertDialogDescription>{message || t('admin.confirm_delete_single') + '?'}</AlertDialogDescription>
+        </AlertDialogHeader>
 
-        <AlertDialogFooter className="mx-0 mb-0 mt-5 flex flex-row items-center justify-end gap-2 border-0 bg-transparent p-0 sm:justify-end">
+        <AlertDialogFooter className="mt-5">
           <Button
             autoFocus
             onClick={handleCancel}

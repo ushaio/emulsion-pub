@@ -1,3 +1,4 @@
+import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ListChecks, Loader2, Puzzle, X } from 'lucide-react'
 import { formatBytes } from '@/lib/utils'
@@ -381,14 +382,14 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
       {/* 外观仍由实色底涂成与主资源库页同源的背景，且不留 shadow-2xl —— 50px 的阴影模糊要单独栅格化一遍，
           在遮罩之下它根本读不出来。层级沿用原来的 z-[150]。 */}
       <DialogContent showCloseButton={false}
-        className="z-[150] flex h-[min(88dvh,900px)] w-full sm:max-w-6xl flex-col gap-0 overflow-hidden rounded-xl border bg-background p-0 font-sans text-xs text-foreground">
-        <DialogHeader className="flex shrink-0 flex-row items-center gap-2.5 border-b px-4 py-2.5">
+        className="z-[150] flex h-[min(88dvh,900px)] w-full sm:max-w-6xl flex-col gap-0 overflow-hidden p-0 font-sans text-xs text-foreground">
+        <DialogHeader className="flex shrink-0 flex-row items-center gap-2.5 px-5 py-2.5">
           <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-md bg-secondary"><Puzzle size={14} /></span>
           <div className="min-w-0 flex-1">
-            <DialogTitle id="library-extensions-title" className="truncate text-[13px] font-semibold leading-tight">{copy.extensions}</DialogTitle>
+            <DialogTitle id="library-extensions-title" className="truncate leading-tight">{copy.extensions}</DialogTitle>
             {/* 副标题写清「现在操作的是哪个扩展的哪个命令」：面板里同时有插件列表、参数、任务记录与结果，
                 没有这一行就得从左栏高亮里自己推断。 */}
-            <DialogDescription className="truncate text-[11px] leading-tight text-muted-foreground">
+            <DialogDescription className="truncate leading-tight text-muted-foreground">
               {choice ? `${choice.plugin.name} · ${displayCommand?.title ?? ''}` : copy.extensionChoose}
             </DialogDescription>
           </div>
@@ -555,9 +556,9 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
             层级仍高于面板本体，避免看起来像「取消」却把整个扩展面板关掉。 */}
         <AlertDialog open={confirm} onOpenChange={(next) => { if (!next && action !== 'trash') setConfirm(false) }}>
           <AlertDialogContent className="z-[160]">
-            <AlertDialogHeader>
-              <AlertDialogTitle className="text-[13px] font-semibold">{confirmationText}</AlertDialogTitle>
-              <AlertDialogDescription className="text-[11px] leading-4">{copy.extensionTrashHint}</AlertDialogDescription>
+            <AlertDialogHeader icon={Trash2} tone="destructive">
+              <AlertDialogTitle>{confirmationText}</AlertDialogTitle>
+              <AlertDialogDescription>{copy.extensionTrashHint}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
               <Button type="button" variant="outline" size="sm" disabled={action === 'trash'} onClick={() => setConfirm(false)}>{copy.cancelAction}</Button>

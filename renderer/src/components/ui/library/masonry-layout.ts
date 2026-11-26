@@ -19,11 +19,13 @@
  * 从而每张卡落在哪一列不变），**渲染与占位**用不取整的真实高度（与卡片实际渲染一致）。
  */
 
-/** 列间距，与容器 class `gap-2` 的 8px 一致。 */
-export const LIBRARY_MASONRY_GAP = 8
+import { LIBRARY_TILE_GAP } from './justified-layout'
 
-/** 卡片底边距，与卡片 class `mb-2` 的 8px 一致；改任一侧都要同步另一侧。 */
-export const LIBRARY_MASONRY_MARGIN = 8
+/** 列间距，取自 `LIBRARY_TILE_GAP`，与裁切网格保持一致。 */
+export const LIBRARY_MASONRY_GAP = LIBRARY_TILE_GAP
+
+/** 卡片底边距，与卡片 class `mb-1.5` 的 6px 一致；改任一侧都要同步另一侧。 */
+export const LIBRARY_MASONRY_MARGIN = LIBRARY_TILE_GAP
 
 /** 比例非法（0 / 负数 / NaN）时的退化值，避免出现 ±Infinity 的高度。 */
 const FALLBACK_RATIO = 1

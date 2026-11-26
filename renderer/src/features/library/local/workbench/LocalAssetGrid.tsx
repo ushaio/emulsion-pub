@@ -20,8 +20,8 @@ import { LivePhotoIcon } from '@/components/icons/LivePhotoIcon'
 import { formatTimecode, isAudioAsset, isPhotoAsset, isVideoAsset } from '@/features/library/local/types'
 import type { FolderItem, LocalAsset } from '@/features/library/local/types'
 import type * as wailsTypes from '@/../bindings/mo-gallery-desktop/types/models'
-import { LibraryCountBar, LibraryEmptyState, formatLibraryCardSize, LibraryCardBadge, LibraryCardCaption, LibraryCardCaptionBelow, LibraryCardCheckbox, LibraryCardFavorite, LibraryCardFocusRing, LibraryCardMediaStack, LibraryJustifiedRows, LibraryMasonryColumns, layoutLibraryMasonryColumns, libraryCardShellClassName, libraryJustifiedTileStyle, libraryThumbnailClassName, libraryTileStyle, useLibraryTileDerived, useLibraryTileRoot } from '@/components/ui/library/index'
-import type { LibraryPhotoViewMode } from '@/lib/library/view-modes'
+import { LibraryCountBar, LibraryEmptyState, formatLibraryCardSize, LibraryCardBadge, LibraryCardCaption, LibraryCardCaptionBelow, LibraryCardCheckbox, LibraryCardFavorite, LibraryCardFocusRing, LibraryCardMediaStack, LibraryJustifiedRows, LibraryMasonryColumns, layoutLibraryMasonryColumns, libraryCardShellClassName, libraryJustifiedTileStyle, libraryThumbnailClassName, libraryTileStyle, LIBRARY_TILE_GAP, LIBRARY_MASONRY_MARGIN, useLibraryTileDerived, useLibraryTileRoot } from '@/components/ui/library/index'
+import type { LibraryPhotoViewMode, LibraryTileCorner } from '@/lib/library/view-modes'
 import { usePreferences } from '@/store/preferences'
 import { useStableHandlers } from '@/hooks/useStableHandlers'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
@@ -33,8 +33,17 @@ import { captureAndUploadVideoPoster } from './poster'
  */
 const MASONRY_OVERSCAN_PX = 400
 
-/** 网格内容区左右的 `px-3` 内边距，两列算法（裁切视图的列数、完整比例视图的分行）共用。 */
-const GRID_INLINE_PADDING = 24
+/**
+ * 网格内容区左右的 `px-1.5` 内边距，两列算法（裁切视图的列数、完整比例视图的分行）共用。
+ * 与云端照片页同一档（6px／侧）：浏览区四周留白收窄之后，两边看起来才是一套。
+ */
+const GRID_INLINE_PADDING = 12
+
+/**
+ * 瓦片间距（px）：列间与行底同一个值，取自共享的 `LIBRARY_TILE_GAP`。
+ * 列宽、行高、虚拟化行高、骨架网格都从这里取 —— 改一处四处一起变，行高对不上会露缝。
+ */
+const TILE_GAP = LIBRARY_TILE_GAP
 
 /** 尺寸未测量（或非照片）时的兜底宽高比。 */
 const DEFAULT_TILE_ASPECT = 4 / 3
@@ -122,6 +131,8 @@ export interface AssetCardProps {
   captionBelow: boolean
   /** 是否显示右上角的文件类型角标（整个资源库共用的偏好）。 */
   showTypeBadge: boolean
+  /** 瓦片外壳圆角（整个资源库共用的偏好）：`square` = 直角。 */
+  corners: LibraryTileCorner
   onSelect: (asset: LocalAsset, intent?: { toggle?: boolean, range?: boolean }) => void
   onOpen: (asset: LocalAsset) => void
   onOpenInFileManager: (asset: LocalAsset) => void
@@ -143,7 +154,7 @@ export interface AssetCardProps {
 }
 
 const AssetCard = memo(function AssetCard({
-  asset, dragIds, selected, focused, copy, canUpload, storageSources, storageSourcesLoading, viewMode, captionBelow, showTypeBadge,
+  asset, dragIds, selected, focused, copy, canUpload, storageSources, storageSourcesLoading, viewMode, captionBelow, showTypeBadge, corners,
   onSelect, onOpen, onOpenInFileManager, onRevealInSidebar, onSearchByImage, imageSearchReason, onClipboard, onUpload, onUploadSettings, onUploadToStorage, onRefreshStorageSources, onDelete, onRename, onMove, onRestore, onRetryPreview, onRecheckMissing, onRemoveMissing,
 }: AssetCardProps) {
   const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string | null>(null)
@@ -157,6 +168,13 @@ const AssetCard = memo(function AssetCard({
   }, [asset.thumbnailUrl, asset.previewStatus])
 
   const label = asset.displayTitle || asset.fileName
+  // 没有缩略图的瓦片里，格式角标已经把扩展名写了一遍，文件名不该再带一次后缀。
+  // 只在名字确实以这个扩展结尾时才裁（`fileName` 与 `extension` 的字段来自同一条记录），
+  // 免得把「2024.10.01」这种没有扩展的名字误剪成「2024.10」。
+  const extension = asset.extension.replace(/^\./, '')
+  const labelStem = extension && label.toLowerCase().endsWith(`.${extension.toLowerCase()}`)
+    ? label.slice(0, label.length - extension.length - 1)
+    : label
   const isPhoto = isPhotoAsset(asset)
   const isVideo = isVideoAsset(asset)
   const isAudio = isAudioAsset(asset)
@@ -179,12 +197,12 @@ const AssetCard = memo(function AssetCard({
   // 瓦片壳：瀑布流列内块随图比例；完整比例（设计稿 .just）高度固定、宽度随比例；
   // 裁切为方形瓦片。瀑布流直接用数值比例——CSS 的 aspect-ratio 接受纯数字，等价于 w/h。
   const shellClass = masonry
-    ? 'mb-2 inline-block w-full break-inside-avoid align-top'
+    ? 'inline-block w-full break-inside-avoid align-top'
     : viewMode === 'fit'
       ? 'inline-block align-top'
       : 'h-full w-full'
   const shellStyle = masonry
-    ? { aspectRatio: ratio }
+    ? { aspectRatio: ratio, marginBottom: LIBRARY_MASONRY_MARGIN }
     : viewMode === 'fit'
       ? libraryJustifiedTileStyle(ratio)
       : undefined
@@ -224,7 +242,7 @@ const AssetCard = memo(function AssetCard({
           // 不给瓦片投影：静态阴影会让每张卡都多一层要栅格化的像素（滚动时整屏都在滚带模糊边的
           // 半透明面，核显上直接换成掉帧），悬停投影更贵 —— 它要一帧之内重新绘制一张图，
           // 而拉起的抬升感在密集网格里几乎看不出来。压暗靠缩略图自身与悬停浮层，不靠阴影。
-          className={libraryCardShellClassName(shellClass)}
+          className={libraryCardShellClassName(shellClass, corners)}
           style={{
             ...libraryTileStyle(),
             ...shellStyle,
@@ -244,9 +262,22 @@ const AssetCard = memo(function AssetCard({
                   // 再叠一层浏览器懒加载，等于把解码推到行已经画出来之后，快速滚动时那一块就露白。
                   <img key={`${asset.thumbnailUrl}-${asset.previewStatus}`} src={asset.thumbnailUrl} alt={label} draggable={false} onError={() => setFailedThumbnailUrl(asset.thumbnailUrl)} className={libraryThumbnailClassName(viewMode)} />
                 ) : (
-                  <span className="flex h-full w-full flex-col items-center justify-center gap-2" style={{ color: 'var(--muted-foreground)' }}>
+                  // 没有缩略图的文件（音频、PDF/压缩包等非图片、视频海报还没生成、读取失败）：
+                  // 以前这里只有图标 + 格式，文件名得悬停才从浮层里冒出来 —— 一屏这样的瓦片
+                  // 全是「PDF / PDF / MP4」，根本认不出哪个是哪个。文件名在这里常显，且排在
+                  // 格式之前（识别靠名字，格式只是补充）；名字不带后缀，因为下面这行格式标签
+                  // 已经写了扩展名。「文件名在外部下方」那一档由下方窄条常显名字，瓦片内不再
+                  // 重复一遍。
+                  <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center" style={{ color: 'var(--muted-foreground)' }}>
                     {isVideo ? <Film size={25} strokeWidth={1.4} /> : isAudio ? <Music size={25} strokeWidth={1.4} /> : isPhoto ? <FileImage size={25} strokeWidth={1.4} /> : <File size={25} strokeWidth={1.4} />}
-                    <span className="max-w-[85%] truncate text-[10px] uppercase tracking-wider">{asset.format}</span>
+                    {captionBelow ? (
+                      <span className="max-w-[85%] truncate text-[10px] uppercase tracking-wider">{asset.format}</span>
+                    ) : (
+                      <>
+                        <span className="line-clamp-2 max-w-[92%] break-all text-[11px] font-medium leading-snug text-foreground/80">{labelStem}</span>
+                        <span className="max-w-[85%] truncate text-[10px] uppercase tracking-wider">{asset.format}</span>
+                      </>
+                    )}
                   </span>
                 )}
                 {showLiveVideo && (
@@ -454,11 +485,11 @@ export function LocalAssetGrid({
   const columns = useLibraryTileDerived(
     useCallback((tile: number) => Math.max(1, Math.floor((width - GRID_INLINE_PADDING) / tile)), [width]),
   )
-  const columnWidth = Math.max(1, (width - GRID_INLINE_PADDING - Math.max(0, columns - 1) * 8) / columns)
-  // 与设计稿一致：方形瓦片无标题行，列间距 8px（gap-2）+ 行底 pb-2。
+  const columnWidth = Math.max(1, (width - GRID_INLINE_PADDING - Math.max(0, columns - 1) * TILE_GAP) / columns)
+  // 与设计稿一致：方形瓦片无标题行，列间距 TILE_GAP + 行底同值内边距。
   const isMasonry = viewMode === 'masonry'
   const isFit = viewMode === 'fit'
-  const rowHeight = Math.round(columnWidth) + 8
+  const rowHeight = Math.round(columnWidth) + TILE_GAP
   const rowCount = Math.ceil(assets.length / columns)
   // 文件夹区固定占用内容区约 1/4 高度，横向滚动展示
   const folderStripHeight = folders.length > 0 ? Math.max(128, Math.min(220, Math.round(Math.max(0, height) / 3.5))) : 0
@@ -510,7 +541,7 @@ export function LocalAssetGrid({
   const isEmpty = !showSkeleton && assets.length === 0
   const locationHeader = (
     <LibraryCountBar
-      className="px-3"
+      className="px-1.5"
       icon={FolderOpen}
       title={
         <span className="flex min-w-0 items-center overflow-hidden whitespace-nowrap" title={pathSegments.join(' > ')}>
@@ -575,6 +606,8 @@ export function LocalAssetGrid({
   // 整个资源库共用的浏览偏好（不是单个本地库的设置）：订阅 store，值变了才会让卡片重渲染。
   const captionPlacement = usePreferences((state) => state.libraryCaptionPlacement)
   const showTypeBadge = usePreferences((state) => state.libraryShowTypeBadge)
+  // 瓦片外壳圆角：圆角 / 直角同样是整个资源库共用的一份偏好。
+  const corners = usePreferences((state) => state.libraryTileCorners)
   const captionBelow = captionPlacement === 'below'
   // 让卡片上的 memo 真正生效：这些回调在页面里是每次渲染都新建的普通函数，
   // 若原样透传，任何一次父渲染都会重算全部卡片（见 hooks/useStableHandlers）。
@@ -585,19 +618,19 @@ export function LocalAssetGrid({
   const renderAssetCard = useCallback((asset: LocalAsset) => (
     // dragIds 用 null 表示「只有自己」：未选中卡片因此拿到稳定值，memo 才不会被
     // 每次新建的 [asset.id] 数组击穿。
-    <AssetCard key={asset.id} asset={asset} dragIds={selectedIds.includes(asset.id) ? activeSelectedIds : null} selected={selectedIds.includes(asset.id)} focused={focusedId === asset.id} copy={copy} canUpload={canUpload} viewMode={viewMode} captionBelow={captionBelow} showTypeBadge={showTypeBadge}
+    <AssetCard key={asset.id} asset={asset} dragIds={selectedIds.includes(asset.id) ? activeSelectedIds : null} selected={selectedIds.includes(asset.id)} focused={focusedId === asset.id} copy={copy} canUpload={canUpload} viewMode={viewMode} captionBelow={captionBelow} showTypeBadge={showTypeBadge} corners={corners}
       storageSources={storageSources} storageSourcesLoading={storageSourcesLoading}
       onSelect={handlers.onSelect} onOpen={handlers.onOpen} onOpenInFileManager={handlers.onOpenInFileManager} onRevealInSidebar={handlers.onRevealInSidebar} onSearchByImage={handlers.onSearchByImage} imageSearchReason={imageSearchReason} onClipboard={handlers.onClipboard} onUpload={handlers.onUpload} onUploadSettings={handlers.onUploadSettings} onUploadToStorage={handlers.onUploadToStorage} onRefreshStorageSources={handlers.onRefreshStorageSources} onDelete={handlers.onDelete} onRename={handlers.onRename} onMove={handlers.onMove} onRestore={handlers.onRestore}
       onRetryPreview={handlers.onRetryPreview} onRecheckMissing={handlers.onRecheckMissing} onRemoveMissing={handlers.onRemoveMissing} />
     // 引用必须恒定：完整比例视图按行虚拟化后，它的子组件在拖动缩放滑杆时会逐帧重渲染，
     // 这里若每次新建函数，卡片的 memo 会被击穿，虚拟化省下的开销又还回去了。
-  ), [activeSelectedIds, canUpload, captionBelow, copy, focusedId, handlers, imageSearchReason, selectedIds, showTypeBadge, storageSources, storageSourcesLoading, viewMode])
+  ), [activeSelectedIds, canUpload, captionBelow, copy, corners, focusedId, handlers, imageSearchReason, selectedIds, showTypeBadge, storageSources, storageSourcesLoading, viewMode])
   const folderStrip = folderStripHeight > 0 && (
     <div
       className="shrink-0 border-b"
       style={{ borderColor: 'color-mix(in srgb, var(--border) 65%, transparent)', height: folderStripHeight }}
     >
-      <div className="custom-scrollbar h-full overflow-x-auto overflow-y-hidden px-3 pb-2 pt-2">
+      <div className="custom-scrollbar h-full overflow-x-auto overflow-y-hidden px-1.5 pb-1.5 pt-1.5">
         <div className="flex h-full items-stretch gap-2.5">
           {folders.map((folder) => (
             <FolderStripCard key={folder.id} folder={folder} copy={copy} onOpen={onOpenFolder} cardWidth={folderCardWidth} stripHeight={folderStripHeight} />
@@ -607,10 +640,10 @@ export function LocalAssetGrid({
     </div>
   )
   // 网格区域的外层内边距。文件夹条以下是一条硬分割线，首行贴着线会显得被压住，
-  // 故有文件夹条时补上间距（与下方 pb-4 对称）。
+  // 故有文件夹条时补上间距（与下方 pb-2 对称）。左右 6px 与云端照片页同一档。
   // 没有文件夹条时不补：计数条自身的 mb-1 是刻意留小的，只为避免首行卡片的
   // focus 轮廓被遮住（见 LibraryCountBar 的组件注释），不该顺手改掉那个节奏。
-  const gridAreaClassName = folderStripHeight > 0 ? 'px-3 pb-4 pt-4' : 'px-3 pb-4'
+  const gridAreaClassName = folderStripHeight > 0 ? 'px-1.5 pb-2 pt-2' : 'px-1.5 pb-2'
 
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col overflow-hidden" data-local-library-guide="grid">
@@ -624,9 +657,9 @@ export function LocalAssetGrid({
         {showSkeleton ? (
           // 骨架与真实网格共用同一份 gridStyle 与行高：数据落地时不发生布局跳动。
           // 用一整块 animate-pulse 而不是每格各自动画 —— 那是同一个合成层上的一次透明度变化。
-          <div className="grid animate-pulse gap-2" style={gridStyle} aria-hidden="true">
+          <div className="grid animate-pulse" style={{ ...gridStyle, gap: TILE_GAP }} aria-hidden="true">
             {Array.from({ length: skeletonCells }, (_, index) => (
-              <div key={index} className="rounded-lg bg-secondary/70" style={{ height: Math.max(1, rowHeight - 8) }} />
+              <div key={index} className="rounded-lg bg-secondary/70" style={{ height: Math.max(1, rowHeight - TILE_GAP) }} />
             ))}
           </div>
         ) : isEmpty ? (
@@ -669,8 +702,8 @@ export function LocalAssetGrid({
                   // 读一次 getBoundingClientRect（同步重排），快速滚动时每帧要做十几次，
                   // 主线程被占满 → 新进入视口的行来不及栅格化 → 浏览区露白。
                   return (
-                    <div key={row.key} className="absolute left-0 top-0 grid w-full gap-2 pb-2"
-                      style={{ ...gridStyle, height: rowHeight, transform: `translateY(${row.start}px)`, contain: 'layout style' }}>
+                    <div key={row.key} className="absolute left-0 top-0 grid w-full"
+                      style={{ ...gridStyle, gap: TILE_GAP, paddingBottom: TILE_GAP, height: rowHeight, transform: `translateY(${row.start}px)`, contain: 'layout style' }}>
                       {rowAssets.map((asset) => renderAssetCard(asset))}
                     </div>
                   )

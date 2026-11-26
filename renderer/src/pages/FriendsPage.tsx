@@ -57,7 +57,7 @@ const EMPTY_FORM: FriendForm = {
 };
 
 const formInputClass =
-  "w-full rounded-lg border bg-input px-3 py-2 text-sm outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/20";
+  "w-full rounded-lg border bg-input px-3 py-2 text-sm outline-none transition-colors focus:border-primary";
 
 function formFromFriend(friend: FriendLink): FriendForm {
   return {

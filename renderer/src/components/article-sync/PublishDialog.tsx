@@ -1,8 +1,8 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Link2, Loader2, UploadCloud } from 'lucide-react'
+import { ChevronRight, Cloud, EyeOff, Globe, Link2, Loader2, UploadCloud } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { getDraftRecord } from '@/lib/db/client-db'
@@ -12,6 +12,7 @@ import {
   PendingUploadsError,
   PublishConflictError,
   getRemoteRef,
+  getRemotePhotoIds,
   hasLocalChangesOn,
   hasPendingUploadsRunner,
   pendingUploadIdsOf,
@@ -76,7 +77,11 @@ function defaultPlatform(
   if (!(canSite && canMo)) return platforms[0]
   const siteRef = getRemoteRef(draft, 'site')
   const moRef = getRemoteRef(draft, 'mo')
-  if (siteRef && moRef) return 'both'
+  if (siteRef && moRef) {
+    // 两个目标都有副本时，靠官网那一份的 `imageSource` 分清上次是「备份」还是「两边都发」：
+    // `site` = 官网正文引用站点图（备份），`own` = 官网图床（两边各自存图）。
+    return moRef.imageSource === 'site' ? 'site_mo_backup' : 'both'
+  }
   if (siteRef) return 'site'
   if (moRef) return 'mo'
   return 'site_mo_backup'
@@ -85,7 +90,6 @@ function defaultPlatform(
 /**
  * 发布确认弹窗：先选**发布方式**（主 / 次 / 两者都），再按该方式涉及的平台逐个设置可见性，
  * 然后依次发布。发布是唯一产生远端写的动作；编辑期不写远端。
- *
  * - 可见性默认取该目标上次发布时的 `isPublished`（没发布过默认公开），避免把一篇「不可见」
  *   的文章重发时误设成公开。
  * - 「次 = 官网备份」「两者都」都要求已连接自部署站点：未连接时这两种方式不出现在选项里。
@@ -94,6 +98,126 @@ function defaultPlatform(
  * - 某个目标命中冲突门禁（`PublishConflictError`）只影响它自己：交给调用方打开冲突面板，
  *   其余目标照常发布。
  */
+/** 一个目标当前的落地情况：有没有远端副本、那一份是不是对外可见、本地在那之后又改过没有。 */
+interface TargetState {
+  status: 'published' | 'invisible' | 'unpublished'
+  /** 上次同步到该目标的时刻（0 = 没同步过）。 */
+  syncedAt: number
+  dirty: boolean
+}
+
+function targetStateOf(record: Record<string, unknown> | null, target: RemoteTarget): TargetState {
+  const ref = getRemoteRef(record, target)
+  if (!ref) return { status: 'unpublished', syncedAt: 0, dirty: false }
+  return {
+    status: ref.isPublished ? 'published' : 'invisible',
+    syncedAt: ref.syncedAt ?? 0,
+    dirty: hasLocalChangesOn(record, target),
+  }
+}
+
+/**
+ * 官网那份是不是「从站点拷过去」的备份。
+ *
+ * 权威来源是 `RemoteRef.imageSource`：发布时按「官网备份 → 图片只传站点、官网不存图」这个事实
+ * 写进基线（见 publish.ts 的 backup 分支），`own` / `site` 二选一，直接读它最准。
+ *
+ * 只有老记录（该字段上线之前发布的）才退回推断：官网侧没有任何自己的图片映射、而站点侧有，
+ * 就认为是站点派生来的备份。纯文字稿两边都是空映射，这种情况判不出来，按「各自独立」画 ——
+ * 这正是加字段的原因，推断只能兜底，不能当结论。
+ */
+function isMoBackupOfSite(record: Record<string, unknown> | null): boolean {
+  const moRef = getRemoteRef(record, 'mo')
+  if (moRef?.imageSource === 'site') return true
+  if (moRef?.imageSource === 'own') return false
+  return (
+    Object.keys(getRemotePhotoIds(record, 'mo')).length === 0 &&
+    Object.keys(getRemotePhotoIds(record, 'site')).length > 0
+  )
+}
+
+/**
+ * 「已发布到哪里」的节点图 —— 用画布节点表示**现状**，不是用来选发布方式的。
+ *
+ * 每个目标画成一个节点，三种状态用三种形态说话：
+ *   · 已发布：实心节点（`bg-primary`），一眼看到「这篇在那有东西」；
+ *   · 不可见：描边节点 + EyeOff —— 发过，但别人看不到（远端是草稿态）；
+ *   · 未发布：虚线空壳 + 灰字，只是告诉人「这里还没有」，不抢注意力。
+ * 关系用连线表达：官网那份若是从站点拷过去的备份（正文引用站点的图、官网侧没有自己的
+ * 图片映射），就在站点 → 官网之间画一条虚线箭头；两边各自发则两个节点并排、不连线。
+ */
+function GraphNode({
+  target,
+  state,
+  t,
+  port,
+}: {
+  target: RemoteTarget
+  state: TargetState
+  t: (key: string) => string
+  /** 有连线时节点朝哪一侧露一个端口（画布节点的小圆点），没有连线就不画。 */
+  port?: 'in' | 'out'
+}) {
+  const Icon = target === 'mo' ? Cloud : Globe
+  const label = target === 'mo' ? t('admin.articleSync.node_mo') : t('admin.articleSync.target_site')
+  const statusText =
+    state.status === 'published'
+      ? t('admin.articleSync.target_published')
+      : state.status === 'invisible'
+        ? t('admin.articleSync.target_invisible')
+        : t('admin.articleSync.target_unpublished')
+  const filled = state.status === 'published'
+  return (
+    <span
+      className={cn(
+        'relative flex w-[108px] shrink-0 flex-col gap-0.5 rounded-md border px-2.5 py-2 shadow-sm',
+        filled && 'border-primary bg-primary text-primary-foreground',
+        state.status === 'invisible' && 'border-foreground/45 bg-card text-foreground',
+        state.status === 'unpublished' && 'border-dashed border-border bg-card/80 text-muted-foreground shadow-none',
+      )}
+    >
+      {/* 节点的标题行与状态行分开，像画布节点那样「名字大、meta 小」，而不是把状态另挂到节点外面。 */}
+      <span className="flex min-w-0 items-center gap-1.5 text-label-sm font-medium">
+        {state.status === 'invisible' ? (
+          <EyeOff className={cn('size-3.5 shrink-0', filled ? 'opacity-80' : 'opacity-70')} />
+        ) : (
+          <Icon className={cn('size-3.5 shrink-0', filled ? 'opacity-80' : 'opacity-60')} />
+        )}
+        <span className="truncate">{label}</span>
+      </span>
+      <span
+        className={cn(
+          'truncate text-nano leading-tight',
+          filled ? 'text-primary-foreground/70' : 'text-muted-foreground',
+        )}
+      >
+        {statusText}
+        {state.syncedAt > 0 ? ` · ${formatRelativeTimeLabel(state.syncedAt, t)}` : ''}
+        {state.dirty ? ` · ${t('admin.articleSync.local_modified')}` : ''}
+      </span>
+      {port === 'out' ? (
+        <span className="absolute -right-[3px] top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-foreground/50" />
+      ) : null}
+      {port === 'in' ? (
+        <span className="absolute -left-[3px] top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-foreground/50" />
+      ) : null}
+    </span>
+  )
+}
+
+/** 节点之间的派生连线：虚线 + 箭头 + 一句动作说明（「备份」），两端各接一个节点端口。 */
+function GraphEdge({ label }: { label: string }) {
+  return (
+    <span className="mx-1 flex w-10 shrink-0 flex-col items-center gap-0.5">
+      <span className="text-nano leading-none text-muted-foreground">{label}</span>
+      <span className="flex items-center">
+        <span className="h-px w-6 border-t border-dashed border-foreground/50" />
+        <ChevronRight className="-ml-1 size-3 text-foreground/60" />
+      </span>
+    </span>
+  )
+}
+
 export function PublishDialog({
   isOpen,
   draftKey,
@@ -283,14 +407,14 @@ export function PublishDialog({
   const uploadFirst = pendingCount > 0 && !!draftKey && hasPendingUploadsRunner(draftKey)
   const noTargets = availableTargets.length === 0
 
-  const statusOf = (target: RemoteTarget): string => {
-    const ref = getRemoteRef(record, target)
-    if (!ref) return t('admin.articleSync.target_unpublished')
-    const parts = [ref.isPublished ? t('admin.articleSync.target_published') : t('admin.articleSync.target_invisible')]
-    if (ref.syncedAt > 0) parts.push(formatRelativeTimeLabel(ref.syncedAt, t))
-    if (hasLocalChangesOn(record, target)) parts.push(t('admin.articleSync.local_modified'))
-    return parts.join(' · ')
-  }
+  /** 「已发布到哪里」画哪几个节点：固定按 站点 → 官网 的顺序，只画当前可用的目标。 */
+  const graphTargets = useMemo(
+    () => (['site', 'mo'] as RemoteTarget[]).filter((target) => availableTargets.includes(target)),
+    [availableTargets],
+  )
+  /** 只有两边都真有远端副本、且官网那份是从站点派生来的，才画那条「备份」连线。 */
+  const moBackedUpFromSite =
+    !!record && !!getRemoteRef(record, 'site') && !!getRemoteRef(record, 'mo') && isMoBackupOfSite(record)
 
   return (
     <SyncDrawer
@@ -322,7 +446,9 @@ export function PublishDialog({
         </>
       }
     >
-      <p className="mb-4 text-xs leading-5 text-muted-foreground">
+      {/* 这一屏是「看一眼现状 + 做一次选择」，不是配置面板：三段信息各压到一行，
+          说明收进副行、状态收进节点、选项收进网格，避免一排两个字的卡片把视线拉平。 */}
+      <p className="mb-3 text-label-sm leading-4 text-muted-foreground">
         {t('admin.articleSync.publish_hint')}
       </p>
 
@@ -344,12 +470,71 @@ export function PublishDialog({
           ) : null}
         </div>
       ) : (
-        <div className="flex flex-col gap-5">
-          <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-4">
+          {/* 草稿记录是异步读的（`record` 为 null 时还没有基线），没读到之前整块不画：
+              否则会先闪一遍「全是未发布」，再变成真的已发布。 */}
+          {record ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
+                {t('admin.articleSync.publish_state')}
+              </span>
+              {/* 这块做成一小片画布：点阵底纹 + 带端口的节点 + 虚线连线，与设计画布同一套视觉语言。
+                  为什么在这里用画布而不是列表：这张图要回答的是「发到了哪几处、彼此什么关系」，
+                  关系本身是拓扑问题 —— 「站点 → 官网备份」与「两边各自独立」在列表里长一个样，
+                  画成图之后不用读文字，看有没有箭头就知道。 */}
+              <div
+                className="rounded-lg border border-border bg-muted/25 px-3 py-3"
+                style={{
+                  backgroundImage:
+                    'radial-gradient(circle, color-mix(in srgb, var(--foreground) 14%, transparent) 1px, transparent 1px)',
+                  backgroundSize: '10px 10px',
+                }}
+              >
+                <div className="flex items-center">
+                  {graphTargets.map((target, index) => (
+                    <Fragment key={target}>
+                      {/* 只有确实两边都有、且官网那份是从站点派生来的，才画这条「备份」连线；
+                          各自独立发就是两个并排节点，中间什么都不画。 */}
+                      {index > 0 && moBackedUpFromSite ? (
+                        <GraphEdge label={t('admin.articleSync.platform_edge_backup')} />
+                      ) : null}
+                      <GraphNode
+                        target={target}
+                        state={targetStateOf(record, target)}
+                        t={t}
+                        port={
+                          !moBackedUpFromSite
+                            ? undefined
+                            : index === 0
+                              ? 'out'
+                              : index === graphTargets.length - 1
+                                ? 'in'
+                                : undefined
+                        }
+                      />
+                      {/* 没连线时用一段留白把两个节点分开，免得并排看起来像一条链。 */}
+                      {index < graphTargets.length - 1 && !moBackedUpFromSite ? (
+                        <span aria-hidden="true" className="w-6 shrink-0" />
+                      ) : null}
+                    </Fragment>
+                  ))}
+                </div>
+              </div>
+              {availableTargets.every((target) => !getRemoteRef(record, target)) ? (
+                <span className="text-nano leading-tight text-muted-foreground">
+                  {t('admin.articleSync.publish_state_none')}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className="flex flex-col gap-1.5">
             <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
               {t('admin.articleSync.platform')}
             </span>
-            <div className="flex flex-col gap-2">
+            {/* 四个方式排成 2×2 的小格子：只留标题一行，说明按当前选中的那张单独出一行 ——
+                四段说明同时铺开会把「选哪个」变成读四句话。 */}
+            <div className="grid grid-cols-2 gap-1.5">
               {platforms.map((option) => {
                 const active = platform === option
                 return (
@@ -357,38 +542,42 @@ export function PublishDialog({
                     key={option}
                     type="button"
                     disabled={busy}
+                    aria-pressed={active}
                     onClick={() => setPlatform(option)}
                     className={cn(
-                      'flex flex-col items-start gap-0.5 rounded-md border px-3 py-2.5 text-left transition-colors',
-                      active ? 'border-primary bg-primary/5' : 'border-border hover:bg-muted/40',
+                      'rounded-md border px-2.5 py-2 text-left text-label-sm font-medium transition-colors',
+                      active
+                        ? 'border-primary bg-primary/5 text-foreground'
+                        : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground',
                       busy && 'cursor-not-allowed opacity-60',
                     )}
                   >
-                    <span className="text-xs font-medium">{t(`admin.articleSync.platform_${option}`)}</span>
-                    <span className="text-label-sm leading-4 text-muted-foreground">
-                      {t(`admin.articleSync.platform_${option}_hint`)}
-                    </span>
+                    {t(`admin.articleSync.platform_${option}`)}
                   </button>
                 )
               })}
             </div>
+            {platform ? (
+              <p className="text-label-sm leading-4 text-muted-foreground">
+                {t(`admin.articleSync.platform_${platform}_hint`)}
+              </p>
+            ) : null}
           </div>
 
           {platformTargets.length > 0 ? (
-            <div className="flex flex-col gap-2">
+            <div className="flex flex-col gap-1.5">
               <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
                 {t('admin.articleSync.visibility')}
               </span>
-              <ul className="flex flex-col gap-2">
+              {/* 可见性是这次发布的选择，不是现状：现状在上面的节点里，这里不再重复一遍徽标与时间。
+                  一条分界线串起同一组目标，比每行各套一个盒子更安静。 */}
+              <div className="divide-y divide-border rounded-md border border-border">
                 {platformTargets.map((target) => (
-                  <li key={target} className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5">
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <span className="flex items-center gap-1.5 text-xs font-medium">
-                        {targetLabel(target)}
-                        {activeTarget === target ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : null}
-                      </span>
-                      <span className="truncate text-label-sm text-muted-foreground">{statusOf(target)}</span>
-                    </div>
+                  <div key={target} className="flex items-center gap-2 px-3 py-1.5">
+                    <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-label-sm font-medium text-foreground">
+                      {targetLabel(target)}
+                      {activeTarget === target ? <Loader2 className="size-3.5 animate-spin text-muted-foreground" /> : null}
+                    </span>
                     <Select
                       value={visibilityByTarget[target] ?? 'public'}
                       disabled={busy}
@@ -396,7 +585,7 @@ export function PublishDialog({
                         setVisibilityByTarget((prev) => ({ ...prev, [target]: value as Visibility }))
                       }
                     >
-                      <SelectTrigger size="sm" className="w-28 shrink-0 text-xs" aria-label={`${targetLabel(target)} · ${t('admin.articleSync.visibility')}`}>
+                      <SelectTrigger size="sm" className="w-24 shrink-0 text-xs" aria-label={`${targetLabel(target)} · ${t('admin.articleSync.visibility')}`}>
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent
@@ -408,9 +597,9 @@ export function PublishDialog({
                         <SelectItem value="draft">{t('admin.articleSync.vis_draft')}</SelectItem>
                       </SelectContent>
                     </Select>
-                  </li>
+                  </div>
                 ))}
-              </ul>
+              </div>
             </div>
           ) : null}
 

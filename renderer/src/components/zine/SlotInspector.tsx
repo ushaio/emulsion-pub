@@ -57,7 +57,7 @@ function GeometryField({ label, shortLabel, value, unit, min, step = 0.1, disabl
       <span className="mb-1 block truncate text-[10px] text-muted-foreground" title={label}>{shortLabel}</span>
       <Label
         className={cn(
-          'flex h-8 min-w-0 items-center gap-1.5 rounded-md border bg-background px-2 focus-within:ring-1 focus-within:ring-ring',
+          'flex h-8 min-w-0 items-center gap-1.5 rounded-md border bg-background px-2 has-[:focus-visible]:border-ring has-[[aria-invalid=true]]:border-destructive',
           invalid ? 'border-destructive' : 'border-border',
           disabled && 'opacity-45',
         )}
@@ -136,7 +136,7 @@ function NumberField({ label, value, unit, min, max, step = 1, disabled, invalid
       <span className="mb-1 block truncate text-[10px] text-muted-foreground">{label}</span>
       <Label
         className={cn(
-          'flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-border bg-background px-2 focus-within:ring-1 focus-within:ring-ring',
+          'flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-border bg-background px-2 has-[:focus-visible]:border-ring has-[[aria-invalid=true]]:border-destructive',
           invalid && 'border-destructive',
           disabled && 'opacity-45',
         )}

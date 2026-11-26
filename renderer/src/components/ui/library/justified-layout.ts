@@ -20,8 +20,11 @@
  * 于是虚拟化只需提供分行，宽度与高度仍全权交给 CSS。
  */
 
-/** 行间隙，与容器 class `gap-2` 的 8px 一致。 */
-export const LIBRARY_TILE_GAP = 8
+/**
+ * 行间隙（px），全站瓦片间距的唯一来源：裁切网格、完整比例分行、瀑布流都用它。
+ * 6 → 4：瓦片本身带边框与投影，间距再大整页就散，4px 还是能分清相邻两张。
+ */
+export const LIBRARY_TILE_GAP = 4
 
 /** 比例非法（0 / 负数 / NaN）时的退化值：按 1:1 参与分行，避免整库被挤成一行。 */
 const FALLBACK_RATIO = 1

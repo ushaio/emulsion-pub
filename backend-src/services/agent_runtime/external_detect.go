@@ -313,7 +313,7 @@ func probeExternalVersion(ctx context.Context, executable string, args []string)
 	argv := append(append([]string{}, args...), "--version")
 	cmd := exec.CommandContext(probeCtx, executable, argv...)
 	cmd.Env = agentEnvironment("")
-	configureDSHProcess(cmd)
+	configureChildProcess(cmd)
 	output, err := cmd.CombinedOutput()
 	version := strings.TrimSpace(string(output))
 	if err != nil {

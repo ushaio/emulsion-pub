@@ -1,7 +1,7 @@
 // Mastra fullStream chunk → Event 的映射测试（payload 形状取自 @mastra/core@1.79.0 实测输出）。
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mapChunk, normalizeUsage, stripServerPrefix } from '../lib/stream-map.mjs'
+import { mapChunk, normalizeUsage, stripServerPrefix } from '../dist/protocol/stream-map.js'
 
 const servers = ['emulsion-desktop', 'emulsion']
 
@@ -26,7 +26,7 @@ test('tool-call becomes an in_progress mcp tool_call with the server prefix stri
   })
 })
 
-test('tool-result becomes a completed tool_call_update', () => {
+test('tool-result becomes a completed tool_call_update, carrying args when present', () => {
   const [event] = mapChunk(
     { type: 'tool-result', payload: { toolCallId: 'call-1', toolName: 'emulsion-desktop_page_read_context', args: { pageId: 'p1' }, result: { images: 2 } } },
     { serverNames: servers },
@@ -38,7 +38,16 @@ test('tool-result becomes a completed tool_call_update', () => {
     toolKind: 'mcp',
     toolStatus: 'completed',
     toolOutput: { images: 2 },
+    toolInput: { pageId: 'p1' },
   })
+})
+
+test('tool-result without args leaves toolInput off the event', () => {
+  const [event] = mapChunk(
+    { type: 'tool-result', payload: { toolCallId: 'call-1', toolName: 'emulsion-desktop_page_read_context', result: { images: 2 } } },
+    { serverNames: servers },
+  )
+  assert.equal('toolInput' in event, false)
 })
 
 test('tool-error becomes a failed tool_call_update carrying the error text', () => {

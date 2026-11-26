@@ -44,12 +44,12 @@ export function BlogPreviewModal({ blog, updatedAt, t, onClose }: BlogPreviewMod
       <DialogContent
         showCloseButton={false}
         aria-describedby={undefined}
-        className="z-[100] flex max-h-[85vh] w-full sm:max-w-4xl flex-col gap-0 overflow-hidden p-0 ring-0"
+        className="z-[100] flex max-h-[85vh] w-full sm:max-w-4xl flex-col gap-0 overflow-hidden p-0"
       >
         {/* 头部 */}
         <div className="flex items-center justify-between border-b border-border p-6">
           <div className="min-w-0">
-            <DialogTitle className="truncate font-serif text-2xl font-normal">
+            <DialogTitle className="truncate text-2xl font-normal">
               {blog.title || t('admin.untitled')}
             </DialogTitle>
             <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">

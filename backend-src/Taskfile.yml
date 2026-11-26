@@ -15,11 +15,6 @@ vars:
   EXTRA_TAGS: '{{.EXTRA_TAGS}}'
   LDFLAGS: '{{.LDFLAGS}}'
   MACOS_MIN_VERSION: '12.0'
-  # DSH_AGENT：是否随包内置 DSH（DeepSeek Harness）sidecar。
-  # 自 0.8.13 起恢复随包，但形态变了：安装器只携带一个 dsh-runtime.tar（裁剪后约 156 MB、
-  # 原本约 1.27 万个小文件），由应用首启并发解压到 AppData。装包慢的根源是逐文件写盘，
-  # 不是体积，所以这里的关键是"别让安装器创建那 1.27 万个文件"。
-  DSH_AGENT: 'true'
 
 # DEV 由 `wails3 build DEV=true`（build/config.yml）以命令行变量传入，是全局可见的；
 # 依赖它的 GO_* 变量放在各平台构建任务的 vars 里求值（见 build:windows 的锚点）。
@@ -50,36 +45,6 @@ tasks:
     cmds:
       - pnpm build
 
-  runtime:dsh:install:
-    summary: Install the locked full DSH CLI on the native target runner
-    dir: runtime/dsh
-    cmds:
-      - pnpm install --prod --frozen-lockfile --node-linker=hoisted
-
-  runtime:dsh:stage:
-    summary: Stage the installed native DSH CLI sidecar
-    cmds:
-      - node build/fetch-dsh-runtime.mjs --platform {{.GOOS}}-{{.GOARCH}}
-      # 裁掉桌面端从不挂载的平台载荷（libreoffice-kit ~182 MB、sherpa-onnx ~22 MB）
-      # 与运行期不加载的派生文件（sourcemap/.d.ts/调试符号，约 1.2 万个），
-      # 453 MB / 25789 文件 → 146.5 MB / 12708 文件。
-      - node build/prune-dsh-runtime.mjs --root build/bin/resources/dsh --platform {{.GOOS}}-{{.GOARCH}}
-
-  runtime:dsh:pack:
-    summary: Pack the pruned native DSH tree into the single-file installer payload
-    cmds:
-      # 安装器只落一个 dsh-runtime.tar：避免 NSIS 逐个小文件写盘（实测 65.8 s），
-      # 改由应用首启并发解压到 AppData（实测 4.4 s）。
-      - node build/pack-dsh-payload.mjs --platform {{.GOOS}}-{{.GOARCH}}
-
-  runtime:dsh:check:
-    internal: true
-    cmds:
-      # DSH_AGENT=false 时跳过：发行包不再内置 DSH 载荷，也就不需要运行时清单。
-      # else 分支的 echo 必须加双引号：Task 用 POSIX sh 解析命令，裸露的括号会报
-      # "a command can only contain words and redirects; encountered `(`" 并让整个 build 失败。
-      - '{{if and (ne .DEV "true") (eq .DSH_AGENT "true")}}node build/check-dsh-runtime.mjs --platform {{if eq .GOARCH "universal"}}universal{{else}}{{.DSH_OS | default .GOOS}}-{{.GOARCH}}{{end}}{{else}}echo "Skipping release-only DSH resource check (DSH_AGENT={{.DSH_AGENT}} DEV={{.DEV}})"{{end}}'
-
   runtime:inference:install:
     summary: Install the locked inference sidecar dependencies on the native target runner
     dir: runtime/inference
@@ -97,13 +62,23 @@ tasks:
       - '{{if ne .DEV "true"}}node build/check-inference-runtime.mjs --platform {{if eq .GOARCH "universal"}}universal{{else}}{{.INFERENCE_OS | default .GOOS}}-{{.GOARCH}}{{end}}{{else}}echo Skipping release-only inference resource check for DEV=true{{end}}'
 
   runtime:mastra:install:
-    summary: Install the locked Mastra agent sidecar dependencies on the native target runner
+    summary: Install the locked Mastra agent service dependencies on the native target runner
     dir: runtime/mastra
     cmds:
-      - pnpm install --prod --frozen-lockfile --node-linker=hoisted
+      # 编译这一步离不开 devDependencies（typescript），所以 install 不能带 --prod；
+      # 发布体积由 stage 脚本裁剪 node_modules，不在这一步 prune（prune 后本地就无法
+      # 再重新编译了）。
+      - pnpm install --frozen-lockfile --node-linker=hoisted
+      - pnpm build
+
+  runtime:mastra:build:
+    summary: Rebuild the Mastra agent service entry (tsc → dist) without reinstalling
+    dir: runtime/mastra
+    cmds:
+      - pnpm build
 
   runtime:mastra:stage:
-    summary: Stage the installed Mastra sidecar (entry, lib and production node_modules) into resources
+    summary: Stage the installed Mastra agent service (dist entry and production node_modules) into resources
     cmds:
       - node build/fetch-mastra-runtime.mjs --platform {{.GOOS}}-{{.GOARCH}}
 
@@ -135,9 +110,6 @@ tasks:
       GO_FLAGS: '{{if ne .DEV "true"}}-trimpath {{end}}-buildvcs=false'
       GO_LDFLAGS: '{{if ne .DEV "true"}}-w -s {{end}}{{.LDFLAGS}}'
     cmds:
-      - task: runtime:dsh:check
-        vars:
-          DSH_OS: windows
       - task: runtime:inference:check
         vars:
           INFERENCE_OS: windows
@@ -157,9 +129,6 @@ tasks:
     summary: Build and bundle the macOS application (GOARCH=universal builds a fat binary)
     platforms: [darwin]
     cmds:
-      - task: runtime:dsh:check
-        vars:
-          DSH_OS: darwin
       - task: runtime:inference:check
         vars:
           INFERENCE_OS: darwin
@@ -210,7 +179,7 @@ tasks:
       - mkdir -p {{.APP_BUNDLE}}/Contents/MacOS {{.APP_BUNDLE}}/Contents/Resources
       - cp {{.BIN_DIR}}/{{.APP_NAME}} {{.APP_BUNDLE}}/Contents/MacOS/{{.APP_NAME}}
       - cp build/darwin/Info.plist {{.APP_BUNDLE}}/Contents/Info.plist
-      - '{{if ne .DEV "true"}}cp -R {{.BIN_DIR}}/resources/. {{.APP_BUNDLE}}/Contents/Resources{{else}}echo DSH sidecar omitted in DEV=true bundle{{end}}'
+      - '{{if ne .DEV "true"}}cp -R {{.BIN_DIR}}/resources/. {{.APP_BUNDLE}}/Contents/Resources{{else}}echo sidecars omitted in DEV=true bundle{{end}}'
       # Info.plist 的 CFBundleIconFile 指向 icons.icns；用系统自带的 sips/iconutil 生成。
       # 源图是 build/darwin/appicon-macos.png，不是母版 build/appicon.png：后者是满幅白底方图，
       # 直接当 macOS 图标就成了铺满整个 1024 网格的白方块（Dock/Finder 里比邻居大一圈，也不合
@@ -239,17 +208,8 @@ tasks:
     deps:
       - build
     cmds:
-      # 单文件载荷模式下这里是校验"staging 的目录树"是否完整（安装器不装这棵树，
-      # 但它正是 dsh-runtime.tar 的来源，坏树会打出一个坏安装包）。
-      - '{{if eq .DSH_AGENT "true"}}node build/check-dsh-runtime.mjs --platform windows-{{.GOARCH}}{{else}}echo "DSH_AGENT={{.DSH_AGENT}}: skipping the DSH runtime check"{{end}}'
-      # 打好单文件载荷再进安装器；没有这一步 package-windows-installer.mjs 会退回
-      # 目录树模式，安装又变回逐文件写盘（慢的就是那一步）。
-      - '{{if eq .DSH_AGENT "true"}}node build/pack-dsh-payload.mjs --platform windows-{{.GOARCH}}{{else}}echo "DSH_AGENT={{.DSH_AGENT}}: no DSH payload to pack"{{end}}'
       - node build/check-inference-runtime.mjs --platform windows-{{.GOARCH}}
       - wails3 generate webview2bootstrapper -dir build/windows/installer
-      # makensis 经短路径 junction 打包随包 sidecar：仓库路径较长时 NSIS 的 File 会打不开
-      # 深层 node_modules（见 build/package-windows-installer.mjs）。DSH 现在只拷一个
-      # dsh-runtime.tar；没有载荷时该脚本自动回退到目录树模式。
       - node build/package-windows-installer.mjs --arch {{.GOARCH}}
 
   package:darwin:
@@ -257,8 +217,6 @@ tasks:
     deps:
       - build
     cmds:
-      # DSH 在 .app 里只以 Contents/Resources/dsh-payload/<platform>/dsh-runtime.tar 的形式
-      # 随包（bundle:darwin 整体 cp -R resources/，无需单独处理），由应用首启解压。
       - node build/check-inference-runtime.mjs --root {{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Resources/inference --platform {{if eq .GOARCH "universal"}}universal{{else}}darwin-{{.GOARCH}}{{end}}
       - ditto -c -k --sequesterRsrc --keepParent {{.BIN_DIR}}/{{.APP_NAME}}.app {{.BIN_DIR}}/{{.APP_NAME}}-macos.zip
 

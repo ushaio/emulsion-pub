@@ -40,6 +40,9 @@ func main() {
 	// 第三条场景通道：外部 Agent 直接驱动 TipTap 编辑器（状态、选区、工具栏、按键）。
 	// 原先由 Node 包 packages/emulsion-mcp 承担，现在与另两条同构。
 	editorMCPStdio := flag.Bool("editor-mcp", false, "以 editor MCP stdio 服务模式运行（由外部 Agent 启动）")
+	// 第四条场景通道：外部 Agent 读 Skill 与用户自装 MCP server 的只读工具。
+	// 工具目录是动态的（取决于用户装了什么），所以它每次 tools/list 都问一次应用。
+	extensionsMCPStdio := flag.Bool("extensions-mcp", false, "以 extensions MCP stdio 服务模式运行（由外部 Agent 启动）")
 	flag.Parse()
 
 	if *zineMCPStdio {
@@ -52,6 +55,10 @@ func main() {
 	}
 	if *editorMCPStdio {
 		startEditorMCPStdioBridge()
+		return
+	}
+	if *extensionsMCPStdio {
+		startExtensionsMCPStdioBridge()
 		return
 	}
 

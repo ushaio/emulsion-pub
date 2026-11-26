@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
 	"mo-gallery-desktop/db"
@@ -152,7 +154,27 @@ func (s *EditorAiService) CreateLibraryItem(_ string, scopeID string, input AiLi
 		URL:             url,
 		Source:          AiLibrarySourceManual,
 	}
-	if err := s.persistenceDB().Create(&item).Error; err != nil {
+	if err := s.persistenceDB().Transaction(func(tx *gorm.DB) error {
+		if kind == AiLibraryKindText && item.Title == "" {
+			var titles []string
+			if err := tx.Model(&db.AiLibraryItem{}).Where("scopeId = ? AND kind = ?", scopeID, AiLibraryKindText).Pluck("title", &titles).Error; err != nil {
+				return err
+			}
+			next := 1
+			for _, title := range titles {
+				suffix, numbered := strings.CutPrefix(title, "文本")
+				if !numbered {
+					continue
+				}
+				number, err := strconv.Atoi(suffix)
+				if err == nil && number >= next && strconv.Itoa(number) == suffix {
+					next = number + 1
+				}
+			}
+			item.Title = "文本" + strconv.Itoa(next)
+		}
+		return tx.Create(&item).Error
+	}); err != nil {
 		return nil, fmt.Errorf("写入 AI 资源库失败: %w", err)
 	}
 	dto := s.toLibraryItemDTO(item)
@@ -173,6 +195,27 @@ func (s *EditorAiService) DeleteLibraryItem(_ string, id string) error {
 		return errors.New("素材不存在")
 	}
 	return nil
+}
+
+func (s *EditorAiService) RenameLibraryItem(_ string, id, title string) (string, error) {
+	if strings.TrimSpace(id) == "" {
+		return "", errors.New("id 必填")
+	}
+	title = strings.Join(strings.Fields(title), " ")
+	if title == "" {
+		return "", errors.New("标题不能为空")
+	}
+	if len([]rune(title)) > maxAiLibraryTitleRunes {
+		return "", fmt.Errorf("标题不能超过 %d 个字符", maxAiLibraryTitleRunes)
+	}
+	result := s.persistenceDB().Model(&db.AiLibraryItem{}).Where("id = ?", id).Update("title", title)
+	if result.Error != nil {
+		return "", fmt.Errorf("修改素材标题失败: %w", result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return "", errors.New("素材不存在")
+	}
+	return title, nil
 }
 
 // PinLibraryItem 置顶 / 取消置顶。右栏按「置顶优先、其余按收集时间倒序」排。

@@ -34,6 +34,7 @@ import { DesktopMessageBubble } from '@/components/ai/message/MessageBubble'
 import { useConversationRuntime, type ConversationRuntime } from '@/components/ai/useConversationRuntime'
 import { useComposerRecovery } from '@/components/ai/useComposerRecovery'
 import type { AiChatCapability } from './capability'
+import { registerActiveAgentConversation } from './active-surface'
 import type { AiSceneId } from '@/lib/ai-assistant/scene'
 import {
   localAgentsFromConfig,
@@ -204,6 +205,8 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
 
   const { messages, activeConversationId } = runtime
   const conversationId = activeConversationId
+  // 与主窗口同一张登记表：浮窗开着时，桥上的审批条与提问卡跟着它走。
+  useEffect(() => registerActiveAgentConversation(conversationId), [conversationId])
   /** 浮窗的状态行与主窗口共用同一套用量口径。 */
   const sessionUsage = useMemo(() => summarizeSessionUsage(messages), [messages])
   /**

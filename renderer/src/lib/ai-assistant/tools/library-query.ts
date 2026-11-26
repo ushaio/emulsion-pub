@@ -46,10 +46,11 @@ export interface LibraryDayWindow {
   toMs: number
 }
 
-/** 连续若干天（「最近 N 天」，含今天）的窗口。 */
+/** 连续若干天（「最近 N 天」，滚动 N×24 小时）的窗口。 */
 export interface LibraryDayRange {
-  /** 起始日 `YYYY-MM-DD`（N=1 时与 `end` 同一天）。 */
+  /** 起始时刻所在的那一天 `YYYY-MM-DD`。 */
   start: string
+  /** 结束时刻（此刻）所在的那一天 `YYYY-MM-DD`。 */
   end: string
   fromMs: number
   toMs: number
@@ -170,8 +171,15 @@ export function libraryDayWindow(date: string, dimension: LibrarySearchTimeDimen
 }
 
 /**
- * 「最近 N 天，含今天」→ 窗口。起点是 `today - (N-1)` 的 00:00、终点是今天的
- * 23:59:59.999（`N=1` 就是今天一整天）；`captured` 同一段日期按墙上日历取。
+ * 「最近 N 天」→ 滚动窗口：终点是此刻、起点是 N×24 小时之前。
+ *
+ * 这里刻意不用「日历天」：2026-11-25 16:23 问「最近一天上传的照片」，用户指的是过去 24
+ * 小时，而按日历天算 `N=1` 只剩「今天 00:00 到现在」，前一天下午入库的照片会被漏掉 ——
+ * 实测里模型正是用 `addedWithinDays:1` 答成了「今天没有」，靠 `addedOn:"latest"` 才碰对。
+ * 单日仍走 `addedOn`（`today` / `yesterday` / 具体日期），两种口径各管各的。
+ *
+ * `captured` 的窗口按相机墙上时钟算（EXIF 时间被当成 UTC 存的），所以「此刻」也要换成
+ * 同一套墙上表示再减，否则东八区会整体偏 8 小时。
  */
 export function libraryWithinDaysWindow(
   days: number,
@@ -180,10 +188,26 @@ export function libraryWithinDaysWindow(
 ): LibraryDayRange | undefined {
   if (!Number.isFinite(days) || days < 1) return undefined
   const span = Math.min(Math.floor(days), MAX_LIBRARY_SEARCH_WITHIN_DAYS)
-  const start = libraryDayWindow(localDateShift(now, -(span - 1)), dimension)
-  const end = libraryDayWindow(libraryToday(now), dimension)
-  if (!start || !end) return undefined
-  return { start: start.date, end: end.date, fromMs: start.fromMs, toMs: end.toMs }
+  const DAY_MS = 24 * 60 * 60 * 1000
+  const toMs = dimension === 'captured' ? wallClockMs(now) : now.getTime()
+  const fromMs = toMs - span * DAY_MS
+  if (!Number.isFinite(fromMs) || !Number.isFinite(toMs)) return undefined
+  // 两套时间各自的「今天是哪天」：本地日历 vs 相机墙上日历。
+  const start = dimension === 'captured'
+    ? formatWallClockDate(new Date(fromMs).toISOString())
+    : formatLocalDate(fromMs)
+  const end = dimension === 'captured'
+    ? formatWallClockDate(new Date(toMs).toISOString())
+    : formatLocalDate(toMs)
+  return { start, end, fromMs, toMs }
+}
+
+/** 本地此刻 → 与 EXIF 墙上时间同一套坐标：把本地年月日时分当作 UTC 读。 */
+function wallClockMs(now: Date): number {
+  return Date.UTC(
+    now.getFullYear(), now.getMonth(), now.getDate(),
+    now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds(),
+  )
 }
 
 /**
@@ -277,14 +301,20 @@ function describeWithinScope(
   days: number,
   range: LibraryDayRange,
 ): LibrarySearchDateScope {
-  const span = days === 1 ? 'today' : `the last ${days} days, today included`
+  // 窗口是滚动的，所以说明里给出「到今天几点为止」，不让模型把它读成「含今天整整一天」。
+  const until = dimension === 'captured'
+    ? formatWallClock(new Date(range.toMs).toISOString())
+    : formatLocalDateTime(range.toMs)
+  const span = days === 1
+    ? 'the last 24 hours (rolling)'
+    : `the last ${days} days (rolling 24h each)`
   return {
     dimension,
     kind: 'within',
     dates: `${range.start} → ${range.end}`,
     label: dimension === 'captured'
-      ? `only photos taken in ${span} (camera clock, ${range.start} → ${range.end})`
-      : `only assets added in ${span} (local calendar, ${range.start} → ${range.end})`,
+      ? `only photos taken in ${span}, up to ${until} (camera clock)`
+      : `only assets added in ${span}, up to ${until} (user local time)`,
   }
 }
 

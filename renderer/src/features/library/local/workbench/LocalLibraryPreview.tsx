@@ -1,18 +1,22 @@
 import { ContextMenuItem } from '@/components/ui/ContextMenu'
 import type { ReactNode } from 'react'
-import { Copy, FileText, FolderSearch2, Info } from 'lucide-react'
+import { Copy, FolderSearch2, Info } from 'lucide-react'
+import { toast } from 'sonner'
 import { PhotoPreviewFrame } from '@/components/admin/PhotoPreviewFrame'
 import { isPhotoAsset, isPlayableAsset, isEditableImageAsset } from '@/features/library/local/types'
 import type { LocalAsset, LocalAssetClip } from '@/features/library/local/types'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
 import { MediaPlayerFrame } from './MediaPlayerFrame'
-import { parentFolderPath } from './workbench-shared'
+import { FilePreviewFrame } from './FilePreviewFrame'
+import { assetDiskPath } from './workbench-shared'
 
 interface Props {
   asset: LocalAsset
   copy: LocalLibraryCopy
   onClose: () => void
   onOpenSystem: (asset: LocalAsset) => void
+  /** 资源库根目录（绝对路径）：预览顶栏次行显示完整路径，点击复制。 */
+  rootPath?: string
   onPrevious?: () => void
   onNext?: () => void
   hasPrevious?: boolean
@@ -36,14 +40,7 @@ interface Props {
   overlay?: ReactNode
 }
 
-function formatBytes(value: number) {
-  if (value < 1024) return `${value} B`
-  if (value < 1024 ** 2) return `${(value / 1024).toFixed(1)} KB`
-  if (value < 1024 ** 3) return `${(value / 1024 ** 2).toFixed(1)} MB`
-  return `${(value / 1024 ** 3).toFixed(2)} GB`
-}
-
-export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrevious, onNext, hasPrevious = false, hasNext = false, initialClip = null, onClipsChanged, onEdit, onRepaint, keysEnabled = true, onDelete, onClipboard, onProperties, onOpenInFileManager, overlay }: Props) {
+export function LocalLibraryPreview({ asset, copy, rootPath = '', onClose, onOpenSystem, onPrevious, onNext, hasPrevious = false, hasNext = false, initialClip = null, onClipsChanged, onEdit, onRepaint, keysEnabled = true, onDelete, onClipboard, onProperties, onOpenInFileManager, overlay }: Props) {
   const isPhoto = isPhotoAsset(asset)
 
   const contextMenu = onClipboard || onProperties || onOpenInFileManager ? (
@@ -55,8 +52,9 @@ export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrev
   ) : undefined
 
   if (isPlayableAsset(asset)) {
+    // 刻意不挂 key={asset.id}：播放器内部只换 src、不重建 `<video>`，切下一个
+    // 资源时保留了已经缓冲/解出的画面，也不会把整块外壳重新挂载一遍。
     return <MediaPlayerFrame
-      key={asset.id}
       target={asset}
       copy={copy}
       initialClip={initialClip}
@@ -68,6 +66,21 @@ export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrev
       hasNext={hasNext}
       onClipsChanged={(clips) => onClipsChanged?.(asset.id, clips)}
     />
+  }
+
+  if (!isPhoto) {
+    return <FilePreviewFrame key={asset.originalUrl} asset={asset} copy={copy} onClose={onClose}
+      onOpenSystem={() => onOpenSystem(asset)} onPrevious={onPrevious} onNext={onNext}
+      hasPrevious={hasPrevious} hasNext={hasNext} keysEnabled={keysEnabled}
+      contextMenu={contextMenu} onDelete={onDelete ? () => onDelete(asset) : undefined} />
+  }
+
+  // 顶栏次行显示完整磁盘路径（没有根目录时退回库内相对路径），点击即复制。
+  const diskPath = rootPath ? assetDiskPath(asset, rootPath) : asset.relativePath
+  const copyDiskPath = () => {
+    void navigator.clipboard.writeText(diskPath)
+      .then(() => toast.success(copy.copied))
+      .catch(() => toast.error(copy.copyPathFailed))
   }
 
   const previewPending = asset.previewStatus === 'pending' || asset.previewStatus === 'generating'
@@ -90,7 +103,8 @@ export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrev
   // remount 重置状态。视频播放器仍挂 key —— 那里要的是 <video> 元素彻底换掉。
   return <PhotoPreviewFrame
     title={asset.displayTitle || asset.fileName}
-    subtitle={parentFolderPath(asset.relativePath) || undefined}
+    subtitle={diskPath}
+    onSubtitleClick={copyDiskPath}
     originalSrc={isPhoto ? (isRaw ? asset.previewUrl : asset.originalUrl) : undefined}
     originalOrientation={originalOrientation}
     previewSrc={isPhoto && !isRaw && (asset.previewStatus === 'ready' || asset.mimeType === 'image/gif') ? asset.previewUrl : undefined}
@@ -109,6 +123,6 @@ export function LocalLibraryPreview({ asset, copy, onClose, onOpenSystem, onPrev
     onNext={onNext}
     hasPrevious={hasPrevious}
     hasNext={hasNext}
-    fallback={!isPhoto ? <div className="flex max-w-md flex-col items-center gap-3 text-center text-muted-foreground"><FileText size={54} strokeWidth={1.2} className="opacity-80" /><div className="text-sm font-medium uppercase tracking-widest">{asset.format}</div><div className="break-all text-xs text-muted-foreground">{asset.displayTitle || asset.fileName}</div><div className="text-xs text-muted-foreground">{formatBytes(asset.byteSize)}</div></div> : previewPending ? <div className="text-sm text-muted-foreground">{copy.generatingPreview}</div> : undefined}
+    fallback={previewPending ? <div className="text-sm text-muted-foreground">{copy.generatingPreview}</div> : undefined}
   />
 }

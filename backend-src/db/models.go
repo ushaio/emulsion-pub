@@ -307,9 +307,10 @@ type AiConversation struct {
 	Summary         *string `gorm:"column:summary;type:text" json:"summary,omitempty"`
 	LastModel       *string `gorm:"column:lastModel;type:text" json:"lastModel,omitempty"`
 	SystemPrompt    *string `gorm:"column:systemPrompt;type:text" json:"systemPrompt,omitempty"`
-	// AgentKind 是这条对话用的运行时种类（moagent / dsh / mastra / claude-code /
+	// AgentKind 是这条对话用的运行时种类（moagent / mastra / claude-code /
 	// codex / opencode），空串＝未记录。它回答的是「这条对话是谁跑的」，与具体
-	// 配置项 id 无关：同一个后端下换一位 Agent 角色，这里仍然是同一个值。
+	// 配置项 id 无关：同一个后端下换一位 Agent 角色，这里仍然是同一个值。DSH
+	// 下线前写入的 "dsh" 仍可能留在老行里，只作展示，不影响每轮的后端选择。
 	AgentKind string `gorm:"column:agentKind;type:text;default:''" json:"agentKind,omitempty"`
 	// Fork 血缘：这条对话是从哪条对话的哪条消息分叉出来的。
 	//

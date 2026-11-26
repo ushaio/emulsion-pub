@@ -9,7 +9,7 @@ import type { ZineProject } from '@/lib/zine/types'
 import { usePreferences } from '@/store/preferences'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogMedia, DialogTitle } from '@/components/ui/dialog'
 
 import type { PreparedZinePdf, ZinePdfVariant } from '@/components/zine/export/ZinePdfExporter'
 
@@ -115,15 +115,15 @@ export function ZineExportDialog({ open, project, onClose, initialVariant = 'pri
     >
       <DialogContent
         showCloseButton={false}
-        className="z-[121] max-h-[90vh] w-full sm:max-w-md gap-0 overflow-y-auto rounded-xl border border-border bg-background p-6"
+        className="z-[121] max-h-[90vh] w-full sm:max-w-md gap-0 overflow-y-auto p-5"
       >
         <DialogHeader className="mb-4 flex flex-row items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+          <DialogMedia>
             <Download size={18} className="text-primary" />
-          </div>
+          </DialogMedia>
           <div>
-            <DialogTitle className="font-serif text-lg font-medium tracking-tight">{t('admin.zine_export_pdf', language)}</DialogTitle>
-            <DialogDescription className="mt-1 text-[11px] tabular-nums">
+            <DialogTitle>{t('admin.zine_export_pdf', language)}</DialogTitle>
+            <DialogDescription className="mt-1 tabular-nums">
               {t('admin.zine_page_total', language, { count: totalPages })}
             </DialogDescription>
           </div>

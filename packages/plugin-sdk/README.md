@@ -183,3 +183,8 @@ verbatim: an empty one means "keep the saved value" rather than "clear it".
 `source.test` does not persist anything: the host runs validation and a health
 check on a throwaway source, filling blank credentials from the saved ones when
 editing.
+# Read-only file preview plugins
+
+`serveFilePreviewPlugin` registers `file-preview@1` with the single `preview` capability and empty permissions. Declare extension groups with `kind: 'text' | 'markdown'`. Implement `preview(request, context)` and read only the current transfer via `context.read(offset, length)` (up to 256 KiB per call); return `{kind, content, encoding}`. The host renders the result and does not execute plugin HTML.
+
+The host limits input to 1 MiB, decoded UTF-8 output to 512 KiB and each task to 30 seconds. It validates source version and provider state, and cancels the process on request cancellation. Errors are explicit; no provider substitution or content truncation. Reference implementation: `mo-gallery-plugin/plugins/text-preview` in the sibling marketplace repository.

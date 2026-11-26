@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, ArchiveRestore, Loader2, Trash2 } from 'lucide-react'
@@ -46,10 +47,10 @@ export function DeleteFolderDialog({ name, copy, preview, loading, error, busy, 
       <DialogContent className="z-[130] sm:max-w-lg">
         <DialogHeader>
           <div className="flex items-start gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive"><Trash2 size={17} /></span>
+            <DialogMedia className="bg-destructive/10 text-destructive"><Trash2 size={17} /></DialogMedia>
             <div className="min-w-0 flex-1">
-              <DialogTitle className="text-sm font-semibold">{copy.deleteFolderTitle}</DialogTitle>
-              <DialogDescription className="mt-2 text-xs leading-5">{copy.deleteFolderBody.replace('{name}', name)}</DialogDescription>
+              <DialogTitle>{copy.deleteFolderTitle}</DialogTitle>
+              <DialogDescription className="mt-2">{copy.deleteFolderBody.replace('{name}', name)}</DialogDescription>
             </div>
           </div>
         </DialogHeader>

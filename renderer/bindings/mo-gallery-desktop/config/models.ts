@@ -100,18 +100,12 @@ export class AIConfig {
      */
     "default_image_model"?: string;
     "default_agent_id"?: string;
-    "dsh_workspace_root"?: string;
-
-    /**
-     * 每轮生成的 DSH profile 追加挂载的插件 bundle（npm 包名，每项一个）
-     */
-    "dsh_profile_bundles"?: string[];
     "providers": { [_ in string]?: AIProviderConfig };
     "agents"?: AIAgentProfile[];
 
     /**
      * Experts 是「专家」：只描述**这个对话由谁来思考**（人设 + 方法），不绑定运行时。
-     * 与 Agents 正交：同一个专家可以跑在 MO Agent、DSH 或任意外部 CLI 上，
+     * 与 Agents 正交：同一个专家可以跑在 MO Agent 或任意外部 CLI 上，
      * 换运行时不该换掉「谁在回答」。见 AIExpertProfile。
      */
     "experts"?: AIExpertProfile[];
@@ -149,30 +143,26 @@ export class AIConfig {
      * Creates a new AIConfig instance from a string or object.
      */
     static createFrom($$source: any = {}): AIConfig {
-        const $$createField7_0 = $$createType0;
-        const $$createField8_0 = $$createType2;
-        const $$createField9_0 = $$createType4;
-        const $$createField10_0 = $$createType6;
-        const $$createField12_0 = $$createType7;
-        const $$createField13_0 = $$createType8;
+        const $$createField6_0 = $$createType2;
+        const $$createField7_0 = $$createType4;
+        const $$createField8_0 = $$createType6;
+        const $$createField10_0 = $$createType7;
+        const $$createField11_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("dsh_profile_bundles" in $$parsedSource) {
-            $$parsedSource["dsh_profile_bundles"] = $$createField7_0($$parsedSource["dsh_profile_bundles"]);
-        }
         if ("providers" in $$parsedSource) {
-            $$parsedSource["providers"] = $$createField8_0($$parsedSource["providers"]);
+            $$parsedSource["providers"] = $$createField6_0($$parsedSource["providers"]);
         }
         if ("agents" in $$parsedSource) {
-            $$parsedSource["agents"] = $$createField9_0($$parsedSource["agents"]);
+            $$parsedSource["agents"] = $$createField7_0($$parsedSource["agents"]);
         }
         if ("experts" in $$parsedSource) {
-            $$parsedSource["experts"] = $$createField10_0($$parsedSource["experts"]);
+            $$parsedSource["experts"] = $$createField8_0($$parsedSource["experts"]);
         }
         if ("prompts" in $$parsedSource) {
-            $$parsedSource["prompts"] = $$createField12_0($$parsedSource["prompts"]);
+            $$parsedSource["prompts"] = $$createField10_0($$parsedSource["prompts"]);
         }
         if ("search" in $$parsedSource) {
-            $$parsedSource["search"] = $$createField13_0($$parsedSource["search"]);
+            $$parsedSource["search"] = $$createField11_0($$parsedSource["search"]);
         }
         return new AIConfig($$parsedSource as Partial<AIConfig>);
     }
@@ -183,7 +173,7 @@ export class AIConfig {
  * 
  * 它与 AIAgentProfile 正交，两者在输入区是两个独立入口：
  *   - Experts 决定人设与方法（这段 system_prompt、建议的模型与思考强度）；
- *   - Agents 决定运行时后端（MO Agent / DSH / Claude Code / Codex / opencode）。
+ *   - Agents 决定运行时后端（MO Agent / Mastra / Claude Code / Codex / opencode）。
  * 
  * 拆开的原因：以前每条 Agent 记录同时装着「人设」与「后端」，于是换后端等于换掉
  * 回答的人，一个对话里只能锁死一位；现在换专家只是换一种工作方式，不涉及上下文
@@ -196,6 +186,7 @@ export class AIExpertProfile {
     "name": string;
     "enabled": boolean;
     "system_prompt"?: string;
+    "skill_ids": string[];
 
     /**
      * * 建议的模型（provider:model）；空表示跟随所选 Agent / 模型源。
@@ -223,6 +214,9 @@ export class AIExpertProfile {
         if (!("enabled" in $$source)) {
             this["enabled"] = false;
         }
+        if (!("skill_ids" in $$source)) {
+            this["skill_ids"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -231,7 +225,11 @@ export class AIExpertProfile {
      * Creates a new AIExpertProfile instance from a string or object.
      */
     static createFrom($$source: any = {}): AIExpertProfile {
+        const $$createField4_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("skill_ids" in $$parsedSource) {
+            $$parsedSource["skill_ids"] = $$createField4_0($$parsedSource["skill_ids"]);
+        }
         return new AIExpertProfile($$parsedSource as Partial<AIExpertProfile>);
     }
 }

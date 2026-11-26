@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  Bot, Cable, CircleAlert, CircleCheck, FileText, FolderOpen, LoaderCircle, MessageSquareText, Network, Pencil, PlugZap, Plus,
+  Bot, CircleAlert, CircleCheck, FileText, LoaderCircle, MessageSquareText, Pencil, PlugZap, Plus,
   RefreshCw, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2,
 } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { DetectExternalAgents, ListExternalModels, SelectFolder } from '@/../bindings/mo-gallery-desktop/app'
+import { DetectExternalAgents, ListExternalModels } from '@/../bindings/mo-gallery-desktop/app'
+import { agentBackendIcon } from '@/components/ai/agent-backend'
+import { MastraIcon } from '@/components/icons/AgentBackendIcons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -24,26 +25,20 @@ import type {
 } from './config'
 
 /** 左栏副标题：每种后端用它自己最有辨识度的信息 */
-function agentSubtitle(agent: AiAgentProfile, aiConfig: AiConfig): string {
-  if (agent.backend === 'dsh') return 'DSH Agent'
+function agentSubtitle(agent: AiAgentProfile, _aiConfig: AiConfig): string {
   if (agent.backend === 'external') return `${externalKindLabel(agent.external_kind)} · 本地 CLI`
-  // 内建 Agent 不再持有自己的模型：模型一律由「模型源」的默认项决定，这里显示它。
-  return aiConfig.default_model || '跟随模型源'
+  return 'Node sidecar · 桌面模型源'
 }
 
-/** 后端图标 + 徽标短语：左栏、概要区、后端卡片三处共用同一套映射 */
-function backendIcon(backend: string): LucideIcon {
-  if (backend === 'dsh') return Cable
-  if (backend === 'mastra') return Network
-  if (backend === 'external') return SquareTerminal
-  return Bot
-}
+/**
+ * 后端图标：与输入区底栏那枚 Agent chip 共用一份映射（见
+ * `components/ai/agent-backend.ts`）—— Mastra 的方标、各 CLI 的官方 logo。
+ */
+const backendIcon = agentBackendIcon
 
 function backendLabel(agent: AiAgentProfile): string {
-  if (agent.backend === 'dsh') return 'DSH Agent'
-  if (agent.backend === 'mastra') return 'Mastra'
   if (agent.backend === 'external') return externalKindLabel(agent.external_kind)
-  return 'Built-in Agent'
+  return 'Mastra'
 }
 
 /** 外部预设的非交互子命令，替掉卡片上那句长说明 */
@@ -66,8 +61,6 @@ export function AgentProfiles({
   onAdd,
   onRemove,
   onUpdate,
-  onWorkspaceChange,
-  onProfileBundlesChange,
   dirty,
   saving,
   onSave,
@@ -80,9 +73,6 @@ export function AgentProfiles({
   onAdd: () => void
   onRemove: (id: string) => void
   onUpdate: (id: string, patch: Partial<AiAgentProfile>) => void
-  onWorkspaceChange: (path: string) => void
-  /** 每轮生成的 DSH profile 追加的插件 bundle（设置页按行编辑，保存时清理） */
-  onProfileBundlesChange: (bundles: string[]) => void
   dirty: boolean
   saving: boolean
   onSave: () => void
@@ -248,7 +238,7 @@ export function AgentProfiles({
                     className="h-auto w-full justify-start gap-2.5 rounded-lg px-2 py-2 text-left hover:bg-secondary"
                     style={{ backgroundColor: selected ? 'var(--accent)' : 'transparent' }}
                   >
-                    <IconTile icon={backendIcon(item.backend)} size="sm" tone={selected ? 'primary' : 'neutral'} active={selected} />
+                    <IconTile icon={backendIcon(item.backend, item.external_kind)} size="sm" tone={selected ? 'primary' : 'neutral'} active={selected} />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
                         <span className="truncate text-xs font-medium" style={{ color: selected ? 'var(--accent-foreground)' : 'var(--foreground)' }}>{item.name}</span>
@@ -289,7 +279,7 @@ export function AgentProfiles({
               />
               {/* 56 = `AI_DETAIL_HEADER` 的 57 减掉外层这 1px 下边框：两层加起来与左栏头部同高。 */}
               <div className="relative flex h-[56px] items-center gap-3.5 px-6">
-                <IconTile icon={backendIcon(agent.backend)} size="lg" tone="primary" active />
+                <IconTile icon={backendIcon(agent.backend, agent.external_kind)} size="lg" tone="primary" active />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5">
                     {renaming ? (
@@ -358,51 +348,22 @@ export function AgentProfiles({
 
             <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
               <div className="space-y-4 px-6 py-6">
-                <Panel icon={backendIcon(agent.backend)} title="身份与后端">
+                <Panel icon={backendIcon(agent.backend, agent.external_kind)} title="身份与后端">
                   <Row
                     label="Agent 后端"
-                    hint="Built-in 走桌面自带的模型循环；Mastra 由随包的 Node sidecar 执行，模型仍取桌面模型源；DSH 用随包的 DeepSeek Harness；本地 CLI 直接调用本机已安装的 Agent 程序。"
+                    hint="Mastra 由随包的 Node sidecar 执行，模型仍取桌面模型源，也是唯一的内建执行路径；本地 CLI 直接调用本机已安装的 Agent 程序。"
                   >
                     <Choice<AiAgentBackend>
                       ariaLabel="Agent 后端"
                       value={agent.backend}
                       onChange={value => onUpdate(agent.id, { backend: normalizeAgentBackend(value) } satisfies Partial<AiAgentProfile>)}
                       options={[
-                        { value: 'builtin', label: 'Built-in Agent', description: '桌面自带的模型循环', icon: Bot },
-                        { value: 'mastra', label: 'Mastra', description: 'Node sidecar · 桌面模型源', icon: Network },
-                        { value: 'dsh', label: 'DSH Agent', description: '随包的 DeepSeek Harness', icon: Cable },
-                        { value: 'external', label: '本地 CLI Agent', description: 'Claude Code · Codex · opencode', icon: SquareTerminal },
+                        { value: 'mastra', label: 'Mastra', icon: MastraIcon },
+                        { value: 'external', label: '本地 CLI Agent', icon: SquareTerminal },
                       ]}
                     />
                   </Row>
                 </Panel>
-
-                {agent.backend === 'dsh' && (
-                  <Panel icon={Cable} title="DSH Agent" subtitle="随包的 DeepSeek Harness">
-                    <Row
-                      label="工作目录"
-                      align="inline"
-                      hint="DSH 的沙箱边界就是这一个目录，它只能读写这里。优先级：对话在左栏选的落点 > 资源库工作区（用当前库根） > 这里 > 设置 · 「本地文章存放位置」。资源库目录不在沙箱内，DSH 读写不到——要越出这个目录得有一条授权通道，当前版本还没有。这一轮实际使用的目录会显示在回答上方。"
-                    >
-                      <Input value={aiConfig.dsh_workspace_root} onChange={event => onWorkspaceChange(event.target.value)} className={`${inputClass} min-w-0 flex-1`} style={inputStyle} placeholder="默认：本地文章存放位置" aria-label="DSH 工作目录" />
-                      <Button type="button" variant="outline" size="icon-sm" title="选择工作目录" aria-label="选择工作目录" onClick={() => { void SelectFolder().then(path => { if (path) onWorkspaceChange(path) }).catch(error => toast.error(String(error))) }}><FolderOpen size={14} /></Button>
-                    </Row>
-                    <Row
-                      label="附加插件包"
-                      hint="每行一个 npm 包名，追加在随包 base + headless 两层之后；未安装的包会被 DSH 跳过、不影响该轮启动（当前版本不在界面上列出被跳过的包）。"
-                    >
-                      <Textarea
-                        value={aiConfig.dsh_profile_bundles.join('\n')}
-                        onChange={event => onProfileBundlesChange(event.target.value.split('\n'))}
-                        rows={3}
-                        className={inputClass.replace('h-8', 'min-h-16 py-2') + ' resize-y'}
-                        style={inputStyle}
-                        placeholder="dsh-free-search"
-                        aria-label="DSH 附加插件包"
-                      />
-                    </Row>
-                  </Panel>
-                )}
 
                 {agent.backend === 'external' && (
                   <>
@@ -579,11 +540,12 @@ export function AgentProfiles({
                   <Row label="系统提示词" hint="用于定义 Agent 的长期角色和输出约束。">
                     <Textarea value={agent.system_prompt} onChange={event => onUpdate(agent.id, { system_prompt: event.target.value })} rows={7} className={inputClass.replace('h-8', 'min-h-32 py-2') + ' resize-y'} style={inputStyle} placeholder="例如：你是一个严谨的摄影编辑助手……" aria-label="系统提示词" />
                   </Row>
-                  {(agent.backend === 'builtin' || agent.backend === 'mastra') && (
+                  {agent.backend !== 'external' && (
                     // 两个标量并排：铺满整行时滑杆会拉到 1400px 宽，
                     // 和同一面板里的大段文本混在一起读不出层级（模型源页「连接」也是两列）。
                     // 两者都是「在一个区间里挑一个值」，所以用滑杆而不是数字输入框：
                     // 当前值钉在右端，拖动时即时可见，不用先选中再敲键。
+                    // 外部 CLI 的步数与温度由 CLI 自己的配置决定，这里不显示。
                     <RowGrid>
                       <Row flush label="最大步骤数" hint="限制一次任务中的工具循环次数，范围 1–32。">
                         <div className="flex items-center gap-3">

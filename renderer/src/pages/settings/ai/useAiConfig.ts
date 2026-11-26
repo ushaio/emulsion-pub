@@ -23,6 +23,7 @@ import {
   createEmptyAgent,
   createEmptyAiProvider,
   emptyAiConfig,
+  findAiSearchProvider,
   isModelUnconfigured,
   normalizeAiConfig,
   readSelectedAiProvider,
@@ -361,6 +362,41 @@ export function useAiConfig() {
     setAiConfig(previous => ({ ...previous, search: { ...previous.search, ...patch } }))
   }
 
+  const [enablingSearch, setEnablingSearch] = useState(false)
+
+  /**
+   * 启用 / 停用网络搜索通道（传空串即关闭），**立即落盘**。
+   *
+   * 为什么不像凭据那样等「保存」：启用是一件「现在起就生效」的决定，用户点下按钮
+   * 期待的是当场能看到 AI 会联网；而 SearchWeb 在 Go 侧读的是已保存的配置，若把
+   * 这次改动留在草稿里，按钮就等于没起作用（这与设置页其它字段「改完点保存」的
+   * 习惯并不冲突：那些是参数，这个是开关）。
+   *
+   * 整份 AI 配置一起写：UpdateAiConfig 本来就是整份落盘，顺带把同一页里改了一半的
+   * Key / 条数一起存下，用户点「启用」之后不会又看到「未保存」。
+   */
+  const setSearchEnabled = async (provider: string) => {
+    if (provider === aiConfig.search.provider) return
+    setEnablingSearch(true)
+    try {
+      const next: AiConfig = { ...aiConfig, search: { ...aiConfig.search, provider } }
+      const payload = buildAiConfigPayload(next)
+      await UpdateAiConfig(wailsConfig.AIConfig.createFrom(payload))
+      setAiConfig(next)
+      markPersisted(next, payload)
+      const label = findAiSearchProvider(provider)?.label
+      // 没配齐也允许启用（先开通、再补 Key 是合理顺序），但不能说成「已经能搜」。
+      const problem = aiSearchProblem(next.search)
+      if (label && problem) toast.warning(`已启用「${label}」，但暂时还不能用：${problem}`)
+      else if (label) toast.success(`已启用「${label}」，AI 现在可以联网检索`)
+      else toast.success('已关闭网络搜索')
+    } catch (error: unknown) {
+      toast.error('切换通道失败: ' + getErrorMessage(error))
+    } finally {
+      setEnablingSearch(false)
+    }
+  }
+
   const [testingSearch, setTestingSearch] = useState(false)
 
   /**
@@ -486,8 +522,6 @@ export function useAiConfig() {
     dirty,
     fetchingProvider,
     updateProvider,
-    setDshWorkspaceRoot: (path: string) => setAiConfig(previous => ({ ...previous, dsh_workspace_root: path })),
-    setDshProfileBundles: (bundles: string[]) => setAiConfig(previous => ({ ...previous, dsh_profile_bundles: bundles })),
     setDefaultImageModel,
     selectedAgentId,
     selectAgent,
@@ -496,6 +530,8 @@ export function useAiConfig() {
     updateAgent,
     updatePrompt,
     setSearch,
+    setSearchEnabled,
+    enablingSearch,
     testSearch,
     testingSearch,
     addAgent,

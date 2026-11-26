@@ -1,4 +1,5 @@
 import type { EditorAiStreamEvent, EditorAiUsage } from '@mo-gallery/ai-agent'
+import { normalizeAgentToolName } from '@/lib/agent-tools/tool-name'
 
 type AgentStreamHandlers = {
   signal?: AbortSignal
@@ -11,7 +12,7 @@ type AgentStreamHandlers = {
 }
 
 /**
- * 消费桌面 Agent runtime 的 NDJSON 事件流。DSH 与外部 CLI Agent（Claude Code /
+ * 消费桌面 Agent runtime 的 NDJSON 事件流。外部 CLI Agent（Claude Code /
  * Codex / opencode）共用同一条传输：Go 侧把各家 CLI 的原生输出归一成
  * agent_runtime.Event 再逐行写回，因此这里只认 `kind`，不认后端。
  */
@@ -63,22 +64,36 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
         // 否则工具卡片会重复出现且永远停在 running。
         const id = typeof event.toolCallId === 'string' ? event.toolCallId : ''
         if (!id) break
-        const name = [event.toolTitle, event.toolKind].find(value => typeof value === 'string' && value) as string | undefined ?? 'tool'
+        // Mastra 给成 `desktop_library_search_assets`、Claude Code 给成
+        // `mcp__desktop__...`：还原成目录里的裸名，工具卡片才认得出这条结果。
+        const rawName = [event.toolTitle, event.toolKind].find(value => typeof value === 'string' && value) as string | undefined ?? 'tool'
+        const name = normalizeAgentToolName(rawName)
+        // 参数只在「真的带回来了」时才往下传：tool_call_update 大多只有结果，把它当成
+        // `input: null` 传下去会把 tool_call 阶段记好的入参覆盖成空 —— Mastra 的调用链
+        // 就是这样丢掉参数的（卡片点开只有输出、没有入参）。
+        const input = event.toolInput ?? undefined
         if (event.kind === 'tool_call') {
           handlers.onEvent({ type: 'tool-input-start', id, name })
-          handlers.onEvent({ type: 'tool-call', id, name, input: event.toolInput ?? null })
+          handlers.onEvent({
+            type: 'tool-call', id, name,
+            ...(input === undefined ? {} : { input }),
+          })
           break
         }
-        const input = event.toolInput ?? null
         if (event.toolStatus === 'failed') {
           const output = event.toolOutput
           handlers.onEvent({
-            type: 'tool-error', id, name, input,
+            type: 'tool-error', id, name,
+            ...(input === undefined ? {} : { input }),
             error: typeof output === 'string' ? output : JSON.stringify(output ?? '工具执行失败'),
           })
           break
         }
-        handlers.onEvent({ type: 'tool-result', id, name, input, output: event.toolOutput ?? null })
+        handlers.onEvent({
+          type: 'tool-result', id, name,
+          ...(input === undefined ? {} : { input }),
+          output: event.toolOutput ?? null,
+        })
         break
       }
       case 'usage': {

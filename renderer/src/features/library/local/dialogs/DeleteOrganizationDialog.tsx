@@ -21,8 +21,8 @@ export function DeleteOrganizationDialog({ title, body, copy, busy, dangerousLab
       <AlertDialogContent className="z-[130]">
         <AlertDialogHeader>
           <AlertDialogMedia className="bg-destructive/10 text-destructive"><Trash2 /></AlertDialogMedia>
-          <AlertDialogTitle className="text-sm font-semibold">{title}</AlertDialogTitle>
-          <AlertDialogDescription className="text-xs leading-5">{body}</AlertDialogDescription>
+          <AlertDialogTitle>{title}</AlertDialogTitle>
+          <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-wrap justify-end">
           <Button variant="outline" size="sm" onClick={onClose} disabled={busy}>{copy.cancelAction}</Button>

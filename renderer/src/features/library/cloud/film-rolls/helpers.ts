@@ -31,7 +31,7 @@ export function parseSort(sort: string): { field: FilmRollSortField; order: Film
   }
 }
 
-export const formInputClass = 'w-full rounded-lg border bg-input px-3 py-2 text-sm outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary/20'
+export const formInputClass = 'w-full rounded-lg border bg-input px-3 py-2 text-sm outline-none transition-colors focus:border-primary'
 
 export function readLocal(key: string, fallback: string): string {
   try {

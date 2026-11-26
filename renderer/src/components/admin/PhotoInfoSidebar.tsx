@@ -1,9 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Camera,
-  Check,
-  Cloud,
-  Copy,
   ExternalLink,
   Eye,
   EyeOff,
@@ -35,12 +32,7 @@ import {
   LibraryDetailsPanel,
   LibraryDetailsPreview,
   LibraryDetailsSection,
-  LibraryDetailsSyncCard,
-  LibraryFieldBlock,
-  LibraryKvItem,
-  LibraryKvList,
-  LibraryMetaRow,
-  LibraryMonoValue,
+  LibraryMetaList,
   LibraryQuickDots,
   LibraryQuickStars,
   LibraryQuickMark,
@@ -49,7 +41,6 @@ import {
   formatDateTime,
   formatFileSize,
   formatExifGps,
-  formatExifOrientation,
   LIBRARY_EMPTY_VALUE,
 } from "@/components/ui/library/format";
 import type { Photo } from "@/types/index";
@@ -105,16 +96,6 @@ interface MetaCard {
   label: string;
   value: string;
   mono?: boolean;
-}
-
-/* ─── 复制状态图标：已复制显示对勾，否则显示复制图标 ─── */
-
-function CopyGlyph({ copied }: { copied: boolean }) {
-  return copied ? (
-    <Check size={10} style={{ color: "var(--primary)" }} />
-  ) : (
-    <Copy size={10} style={{ color: "var(--muted-foreground)" }} />
-  );
 }
 
 /* ─── 主组件 ─── */
@@ -361,8 +342,8 @@ export function PhotoInfoSidebar({
   );
   const exifDetails = [
     { label: t("gallery.gps"), value: formatExifGps(photo.gps) },
-    { label: t("gallery.exif_orientation"), value: formatExifOrientation(photo.orientation) },
     { label: t("gallery.software"), value: photo.software?.trim() },
+    // EXIF 方向编码（1–8）对看图没有意义，画面方向已由图本身体现，不再单列一行。
   ].filter((detail): detail is { label: string; value: string } => Boolean(detail.value));
   const hasExif = Boolean(
     cameraLabel || photo.lensModel || cameraParameters.length > 0 || exifDetails.length > 0,
@@ -375,7 +356,7 @@ export function PhotoInfoSidebar({
   const fileSourceUrl = isCloudChannel
     ? resolveAssetUrl(photo.url || photo.thumbnailUrl || "")
     : "";
-  /* 基本信息：尺寸 / 大小 / 时间 / 存储提供方（短字段，两列卡片网格） */
+  /* 基本信息：尺寸 / 大小 / 时间 / 存储提供方（一行一对 key-value） */
   const basicCards = [
     {
       key: "dimensions",
@@ -416,6 +397,29 @@ export function PhotoInfoSidebar({
       value: photo.url ? resolveAssetUrl(photo.url) : realOriginalUrl || "",
     },
   ];
+  /* 文件信息：一行一对 key-value（键左值右、单行、超长省略）。值本身可点即复制，
+     不再额外摆复制图标 —— 悬停变主色、复制后短暂高亮，就是反馈。 */
+  const copyableItem = (key: string, label: string, value: string) => ({
+    key,
+    label,
+    value: value || t("admin.not_available"),
+    mono: true,
+    ...(value
+      ? {
+          onValueClick: () => handleCopy(value, key),
+          valueHint: copiedKey === key ? t("admin.ai_copied") : t("admin.copy_link"),
+          valueCopied: copiedKey === key,
+        }
+      : {}),
+  })
+  const fileInfoItems = isCloudChannel
+    ? [copyableItem("source", t("admin.file_source_url"), fileSourceUrl)]
+    : [
+        copyableItem("path", t("admin.path_prefix"), storagePath),
+        ...copyableUrls.map((item) =>
+          copyableItem(item.key, item.label, item.value),
+        ),
+      ];
 
   return (
     <LibraryDetailsPanel>
@@ -677,36 +681,14 @@ export function PhotoInfoSidebar({
         }
       />
 
-      {/* ── 云端同步状态卡片：存储方 + 等宽路径 ──
-          MO云 照片不展示：卡片上的「提供方 · 已同步到云端 + 路径」对 MO云 既重复又无意义
-          （提供方一目了然，路径是会话隔离的本地资源通道），因此只对自部署云端保留。 */}
-      {!isCloudChannel && (
-        <LibraryDetailsSyncCard
-          ok
-          icon={Cloud}
-          title={`${(photo.storageProvider || LIBRARY_EMPTY_VALUE).toUpperCase()} · ${t("admin.cloud_synced")}`}
-          subtitle={storagePath || LIBRARY_EMPTY_VALUE}
-        />
-      )}
-
-      {/* ── 基本信息：尺寸 / 大小 / 时间 / 存储提供方（两列卡片网格） ── */}
+      {/* ── 基本信息：尺寸 / 大小 / 时间 / 存储提供方 ── */}
       <LibraryDetailsSection
         label={t("admin.basic_info")}
         icon={Info}
         open={infoOpen}
         onToggle={() => setInfoOpen((v) => !v)}
       >
-        <div className="grid grid-cols-2 gap-2">
-          {basicCards.map((item) => (
-            <LibraryMetaRow
-              key={item.key}
-              label={item.label}
-              value={item.value}
-              mono={item.mono}
-              card
-            />
-          ))}
-        </div>
+        <LibraryMetaList items={basicCards} />
       </LibraryDetailsSection>
 
       {/* ── 照片信息：色彩分析（点击复制色值 + 重新分析）＋ 拍摄参数 ── */}
@@ -716,7 +698,7 @@ export function PhotoInfoSidebar({
         open={shootingOpen}
         onToggle={() => setShootingOpen((v) => !v)}
       >
-        {/* 拍摄参数（有 EXIF 才显示，两列卡片网格）。
+        {/* 拍摄参数（有 EXIF 才显示，一行一对 key-value）。
             主色卡已移到预览图下方独立成块，本区只留参数。 */}
         {hasExif && (
           <div>
@@ -737,81 +719,14 @@ export function PhotoInfoSidebar({
         )}
       </LibraryDetailsSection>
 
-      {/* ── 文件信息：存储路径 + 资源地址（整宽展示）＋ 提供方专属区块 ── */}
+      {/* ── 文件信息：存储路径 + 资源地址（一行一对 key-value）＋ 提供方专属区块 ── */}
       <LibraryDetailsSection
         label={t("admin.file_info")}
         icon={File}
         open={fileInfoOpen}
         onToggle={() => setFileInfoOpen((v) => !v)}
       >
-        {isCloudChannel ? (
-          /* MO云：网格直接以图片源地址渲染，「文件信息」一行「左 key 右 value」展示即可，不换行。 */
-          <LibraryKvList className="mt-1">
-            <LibraryKvItem
-              label={t("admin.file_source_url")}
-              value={fileSourceUrl || t("admin.not_available")}
-              mono
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={!fileSourceUrl}
-                  onClick={() => fileSourceUrl && handleCopy(fileSourceUrl, "source")}
-                  title={t("admin.copy_link")}
-                  className="rounded p-0.5 text-muted-foreground hover:bg-secondary"
-                >
-                  <CopyGlyph copied={copiedKey === "source"} />
-                </Button>
-              }
-            />
-          </LibraryKvList>
-        ) : (
-          <>
-            {/* 存储路径 */}
-            <LibraryFieldBlock
-              label={t("admin.path_prefix")}
-              action={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={!storagePath}
-                  onClick={() => handleCopy(storagePath, "path")}
-                  title={t("admin.copy_link")}
-                  className="rounded p-0.5 text-muted-foreground hover:bg-secondary"
-                >
-                  <CopyGlyph copied={copiedKey === "path"} />
-                </Button>
-              }
-            >
-              <LibraryMonoValue value={storagePath} />
-            </LibraryFieldBlock>
-
-            {/* 资源地址 */}
-            {copyableUrls.map((item) => (
-              <LibraryFieldBlock
-                key={item.key}
-                label={item.label}
-                action={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    disabled={!item.value}
-                    onClick={() => item.value && handleCopy(item.value, item.key)}
-                    title={t("admin.copy_link")}
-                    className="rounded p-0.5 text-muted-foreground hover:bg-secondary"
-                  >
-                    <CopyGlyph copied={copiedKey === item.key} />
-                  </Button>
-                }
-              >
-                <LibraryMonoValue value={item.value || t("admin.not_available")} />
-              </LibraryFieldBlock>
-            ))}
-          </>
-        )}
+        <LibraryMetaList items={fileInfoItems} className="mt-1" />
 
         {/* 提供方专属区块（MO云：外部访问开关，开启后显示公开链接） */}
         {fileInfoExtra}

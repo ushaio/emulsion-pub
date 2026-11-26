@@ -4,15 +4,14 @@ import { Label } from '@/components/ui/label'
 
 export const inputStyle = {
   backgroundColor: 'var(--background)',
-  borderColor: 'var(--border)',
   color: 'var(--foreground)',
 }
 
 // 桌面端统一的表单控件样式（与资源库、信息面板一致）
 // 末尾的 `md:text-xs` 是为了压住 Nova Input/Textarea 基类里的 `md:text-sm`：设置页是密集
 // 桌面面板，控件字号必须仍是 12px，否则整行高度与对齐会跳。
-export const inputClass = 'h-8.5 w-full rounded-md border bg-input px-3 text-xs outline-none transition-all placeholder:text-muted-foreground/60 focus:border-ring focus:ring-1 focus:ring-ring md:text-xs'
-export const textareaClass = 'w-full rounded-md border bg-input px-3 py-2 text-xs outline-none transition-all placeholder:text-muted-foreground/60 focus:border-ring focus:ring-1 focus:ring-ring resize-none md:text-xs'
+export const inputClass = 'h-8.5 w-full rounded-md border bg-input px-3 text-xs outline-none transition-all placeholder:text-muted-foreground/60 focus:border-ring md:text-xs'
+export const textareaClass = 'w-full rounded-md border bg-input px-3 py-2 text-xs outline-none transition-all placeholder:text-muted-foreground/60 focus:border-ring resize-none md:text-xs'
 export const btnPrimary = 'desktop-settings-primary inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-1.5 text-xs font-medium transition-all shadow-sm hover:opacity-90 disabled:opacity-50 disabled:pointer-events-none'
 export const btnOutline = 'desktop-settings-outline inline-flex items-center justify-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-medium transition-all hover:bg-secondary/70 disabled:opacity-50 disabled:pointer-events-none'
 

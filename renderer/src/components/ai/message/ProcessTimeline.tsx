@@ -48,14 +48,18 @@ export function ProcessTimeline({ steps, status, language }: { steps: ProcessSte
   // 展开时看得到每一步，摘要就不必再复述当前步骤；收起时才把「正在做什么」提到摘要上，
   // 并带上这一步的预览：不必展开就知道它在跑哪条命令。
   const activeLabel = active ? [active.label, active.summary].filter(Boolean).join(' · ') : ''
+  // 标题跟着内容走：AI 页把思考拆到 ThinkingBlock 之后，这一列只剩应用侧的动作（工具 / 等待
+  // 模型），叫「调用链」；zine 的成刊流程仍把思考摘在一起报，那种混合列叫「执行过程」才对。
+  const mixed = visible.some(step => step.kind === 'reasoning')
+  const chain = mixed ? (zh ? '执行过程' : 'Process') : (zh ? '调用链' : 'Tool chain')
   const label = running
     ? open
-      ? (zh ? '执行过程' : 'Process')
-      : (activeLabel || (zh ? '正在生成回复' : 'Generating response'))
-    : status === 'failed' || failed ? (zh ? '执行过程 · 有失败步骤' : 'Process · contains errors')
-      : status === 'stopped' ? (zh ? '执行过程 · 已停止' : 'Process · stopped')
-        : (zh ? '执行过程' : 'Process')
-  return <section className="process-timeline" aria-label={zh ? '执行过程' : 'Process'}>
+      ? chain
+      : (activeLabel || (zh ? (mixed ? '正在执行' : '正在调用工具') : (mixed ? 'Working' : 'Calling tools')))
+    : status === 'failed' || failed ? `${chain}${zh ? ' · 有失败步骤' : ' · contains errors'}`
+      : status === 'stopped' ? `${chain}${zh ? ' · 已停止' : ' · stopped'}`
+        : chain
+  return <section className="process-timeline" aria-label={chain}>
     <Button type="button" variant="ghost" size="sm" className="process-timeline-summary h-auto w-full justify-start px-0 py-0 text-left font-normal" aria-expanded={open} aria-controls={id} onClick={() => setExpanded(!open)}>
       <StepIcon status={running ? 'running' : status === 'failed' || failed ? 'failed' : status} />
       <span className="process-timeline-summary-label">{label}</span>

@@ -63,7 +63,7 @@ export function ReasoningPopover(props: ReasoningPopoverProps) {
         collisionPadding={8}
         role="dialog"
         aria-label={text('思考强度', 'Reasoning effort')}
-        className="model-settings-popover z-[140] w-[360px] max-w-[calc(100vw-2rem)] gap-0"
+        className="model-settings-popover z-[140] w-[280px] max-w-[calc(100vw-2rem)] gap-0"
         onEscapeKeyDown={() => closeRef.current(true)}
         onOpenAutoFocus={event => {
           // 浮层自己不当焦点落点，等输入框的外点监听先卸掉，再把焦点送进滑杆。
@@ -80,7 +80,6 @@ export function ReasoningPopover(props: ReasoningPopoverProps) {
           <div ref={effortHostRef} id={`${props.id}-effort`} className="mx-3.5 mt-2.5">
             <Slider min={0} max={efforts.length - 1} step={1} value={[effortIndex]}
               aria-label={text('思考强度', 'Reasoning effort')}
-              aria-describedby={`${props.id}-effort-note`}
               onValueChange={values => props.onChange(efforts[values[0] ?? 0])} />
           </div>
           <div className="model-settings-ticks">
@@ -91,7 +90,6 @@ export function ReasoningPopover(props: ReasoningPopoverProps) {
               <span aria-hidden="true" />{effort === 'default' ? 'omit' : effort}
             </Button>)}
           </div>
-          <p id={`${props.id}-effort-note`} className="model-settings-note">{text('omit：不额外指定思考强度，使用模型或 CLI 自己的默认值。', 'omit: use the model or CLI default without specifying an effort.')}</p>
         </div>
       </PopoverContent>
     </Popover>

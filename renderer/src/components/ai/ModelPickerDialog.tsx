@@ -1,3 +1,4 @@
+import { DialogMedia } from '@/components/ui/dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -148,15 +149,15 @@ export function ModelPickerDialog({ open, mode, models, selectedModel, onSelect,
         }}
         className="desktop-dialog-surface z-[140] flex max-h-[min(80dvh,720px)] sm:max-w-4xl flex-col gap-0 overflow-hidden p-0"
       >
-        <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+        <div className="flex items-center gap-3.5 px-5 pt-5 pb-4">
+          <DialogMedia>
             {mode === 'image' ? <ImageIcon className="size-4" /> : <MessageSquareText className="size-4" />}
-          </div>
+          </DialogMedia>
           <div className="min-w-0 flex-1">
-            <DialogTitle className="text-sm font-semibold">
+            <DialogTitle>
               {zh ? `选择${mode === 'image' ? '图片' : '对话'}模型` : `Choose ${mode === 'image' ? 'an image' : 'a chat'} model`}
             </DialogTitle>
-            <DialogDescription className="mt-0.5 text-xs text-muted-foreground">
+            <DialogDescription className="mt-0.5 text-muted-foreground">
               {zh ? '按供应商查看模型能力与配置参数' : 'Browse model capabilities by provider'}
             </DialogDescription>
           </div>

@@ -295,6 +295,10 @@ export async function publish(key: string, options: PublishOptions): Promise<Pub
     { id: written.id, kind, updatedAt: written.updatedAt, isPublished: written.isPublished },
     savedAt,
   )
+  // 官网那一份把「图从哪来」写进基线：`site` = 这次是「站点 + 官网备份」（正文引用站点图），
+  // `own` = 官网图床。以前没落这个字段，界面只能靠「官网侧有没有 photoIds」猜，
+  // 纯文字稿那种两边都空的情况就猜错；画布上的「备份」箭头直接读它。
+  if (target === 'mo') nextRef.imageSource = backup ? 'site' : 'own'
   working = {
     ...working,
     savedAt,

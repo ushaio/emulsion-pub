@@ -369,7 +369,11 @@ func electronPaneSetTitle(key, title string) {
 }
 func electronPaneDelete(key string) {
 	electronPaneMu.Lock()
-	delete(electronPanePages, key)
+	for pageKey, page := range electronPanePages {
+		if pageKey == key || page.AccountKey == key {
+			delete(electronPanePages, pageKey)
+		}
+	}
 	electronPaneMu.Unlock()
 }
 func electronPaneGet(key string) (platformweb.Page, bool) {
@@ -404,7 +408,11 @@ func electronPaneAttach(key, url string, x, y, w, h int) {
 	if i := indexByte(key, '#'); i >= 0 {
 		accountKey = key
 	}
-	electronPaneSet(key, platformweb.Page{Key: key, AccountKey: accountKey, URL: url, Ready: true})
+	electronPaneMu.Lock()
+	if _, exists := electronPanePages[key]; !exists {
+		electronPanePages[key] = platformweb.Page{Key: key, AccountKey: accountKey, URL: url, Ready: true}
+	}
+	electronPaneMu.Unlock()
 	go func() {
 		_, _ = electronPostCallback("/platform-pane-attach", map[string]any{
 			"key": key, "url": url, "x": x, "y": y, "w": w, "h": h,
@@ -630,7 +638,18 @@ func runElectronRPCServer(app *App, addr, callback, webRoot string) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"kind": kind, "message": msg}})
 			return
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"result": result})
+		// 先序列化再写：json.Encoder 遇到不可序列化的值（例如 time.Time 年份越界）
+		// 会把错误留在返回值里、一个字节都不写，响应就成了「200 + 空 body」。
+		// 前端那边 JSON.parse('') 兜成 {}，表现为「结果字段全是空」这种幽灵故障，
+		// 排查成本极高（本次 2026-11 的「向量详情弹窗全空」就是这么来的）。
+		payload, encErr := json.Marshal(map[string]any{"result": result})
+		if encErr != nil {
+			log.Printf("[electron-rpc] 方法 %d 返回值序列化失败: %v", body.ID, encErr)
+			writeJSONError(w, http.StatusInternalServerError, "RuntimeError",
+				fmt.Sprintf("%s 的返回值无法序列化: %v", em.fqn, encErr))
+			return
+		}
+		_, _ = w.Write(payload)
 	})
 
 	assets := buildAssetHandler(app, webRoot)

@@ -65,30 +65,32 @@ type App struct {
 	fileDialogMu sync.Mutex
 	// wechatRefreshMu / wechatRefreshAt 给公众号抓取加静默期：那条通道每个号要翻页打
 	// 后台接口，短时间重复刷新会把会话打进 ret=200013 的限频窗口。
-	wechatRefreshMu     sync.Mutex
-	wechatRefreshAt     time.Time
-	wechatLimitedUntil  time.Time
-	Proxy               *core.ProxyClient
-	Auth                *official.AuthService
-	OfficialAuth        *official.OfficialAuthService
-	Photo               *media.PhotoService
-	Album               *media.AlbumService
-	Story               *content.StoryService
-	Blog                *content.BlogService
-	WeChat              *official.WeChatService
-	WeChatOfficial      *official.OfficialWeChatService
-	WeChatMaterials     *official.WeChatMaterialService
-	WeChatMaterialsMO   *official.OfficialWeChatMaterialService
-	OfficialDecision    *aitools.OfficialDecisionService
-	OfficialSignal      *ops.OfficialSignalService
-	FilmRoll            *content.FilmRollService
-	Friend              *content.FriendService
-	Comment             *content.CommentService
-	Upload              *media.UploadService
-	Settings            *core.SettingsService
-	EditorAi            *editorai.EditorAiService
-	AgentRuntime        *agent.AgentRuntimeService
-	dshAgentToken       string
+	wechatRefreshMu    sync.Mutex
+	wechatRefreshAt    time.Time
+	wechatLimitedUntil time.Time
+	Proxy              *core.ProxyClient
+	Auth               *official.AuthService
+	OfficialAuth       *official.OfficialAuthService
+	Photo              *media.PhotoService
+	Album              *media.AlbumService
+	Story              *content.StoryService
+	Blog               *content.BlogService
+	WeChat             *official.WeChatService
+	WeChatOfficial     *official.OfficialWeChatService
+	WeChatMaterials    *official.WeChatMaterialService
+	WeChatMaterialsMO  *official.OfficialWeChatMaterialService
+	OfficialDecision   *aitools.OfficialDecisionService
+	OfficialSignal     *ops.OfficialSignalService
+	FilmRoll           *content.FilmRollService
+	Friend             *content.FriendService
+	Comment            *content.CommentService
+	Upload             *media.UploadService
+	Settings           *core.SettingsService
+	EditorAi           *editorai.EditorAiService
+	AgentRuntime       *agent.AgentRuntimeService
+	// agentToken 是 `/ai/agent/run` 的 capability：渲染层从 Wails 绑定取它，
+	// 再带在请求头上。只在回环监听上有效，随每次启动重新生成。
+	agentToken          string
 	ModelCatalog        *editorai.ModelCatalogService
 	Logger              *core.Logger
 	ZineOperationLogger *assetsvc.ZineOperationLogger
@@ -129,6 +131,10 @@ type App struct {
 	// editorMCP 是外部 CLI Agent 的 editor 场景 MCP 入口（stdio 桥 ↔ 回环 HTTP ↔
 	// 渲染层的 TipTap 编辑器）。见 editor_mcp.go。
 	editorMCP *editorMCPBridge
+	// extensionsMCP 是外部 Agent 的 extensions 场景入口：Skill 只读与用户 MCP server
+	// 的只读工具（stdio 桥 ↔ 回环 HTTP ↔ 这里的 agent_extensions 管理器，不经前端）。
+	// 见 extensions_mcp.go。
+	extensionsMCP *extensionsMCPBridge
 
 	// MO云（官网）会话 token 的内存副本：remember_login=false 时 token 不落盘，
 	// 只保留到本次运行结束，让 MO云 接口在当前会话内仍然可用。
@@ -190,7 +196,7 @@ func (a *App) attachApplication(wailsApp *application.App) {
 // IsDevBuild 让前端拿到与后端**同一判据**的开发模式标志。
 // v2 时代前端读 Environment().buildType === "dev"，而 v3 的 EnvironmentInfo 里没有
 // buildType；这里不做前端侧的启发式猜测（读环境变量之类的判据可以被伪造），而是直接
-// 暴露编译期常量 —— 插件的开发者模式由它把关，前后端必须一致。
+// 暴露编译期常量。
 func (a *App) IsDevBuild() bool {
 	return isDevBuild
 }
@@ -260,10 +266,6 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	// Node 运行时（插件宿主 / 人脸插件 / Agent runtime 共用）不再随包内置：
 	// 由这里解析并交给依赖它的组件，设置页可用 GetNodeRuntimeStatus/InstallNodeRuntime 处理。
 	a.applyNodeRuntimeSettings()
-	// DSH sidecar 现在以单个 dsh-runtime.tar 随包（约 1.27 万个小文件压成一个）：
-	// 安装器只落一个文件，首次启动时解到 AppData 的 runtime-bundles 下。放在后台
-	// 做，不阻塞窗口显示；真正要启动 DSH 时会等同一个解压（见 agent_runtime）。
-	go a.prepareDSHPayload()
 	// 外部 CLI Agent 的工作目录按场景解析（见 services/agent_runtime_service.go）：
 	// 资源库操作 → 资源库根目录；文章创作 → 文章工作区。两个目录都用回调注入，
 	// services 不能直接 import db（db 的素材入口已经按结构匹配接 services 的接口）。
@@ -304,6 +306,8 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.startDesktopMCPServer()
 	// 编辑器场景的 MCP 入口：外部 CLI Agent 驱动真实 TipTap 编辑器走它（见 editor_mcp.go）。
 	a.startEditorMCPServer()
+	// 扩展场景的 MCP 入口：Skill 与用户自装 MCP server 的只读工具（见 extensions_mcp.go）。
+	a.startExtensionsMCPServer()
 	if a.AgentRuntime != nil {
 		server := agent_runtime.ExternalMCPServer{}
 		if a.zineMCP != nil {
@@ -359,6 +363,24 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 			}
 		}
 		a.AgentRuntime.SetEditorMCPServer(editorServer)
+
+		// 扩展场景：目录是动态的（取决于用户此刻装了哪些 Skill、哪些 MCP server），
+		// 所以 Tools 故意留空 —— 静态白名单会把 mcp_* 代理工具一并过滤掉。
+		extensionsServer := agent_runtime.ExternalMCPServer{}
+		if a.extensionsMCP != nil {
+			command, args := a.extensionsMCP.bridgeCommand()
+			if command != "" {
+				extensionsServer = agent_runtime.ExternalMCPServer{
+					Name:    mcp.ExtensionsMCPServerName,
+					Command: command,
+					Args:    args,
+					Env:     a.extensionsMCP.bridgeEnv(),
+				}
+			} else {
+				a.Logger.Error(core.LogCategorySystem, "extensions_mcp_bridge_unavailable", "无法解析应用可执行文件，Skill 与用户 MCP 工具不可用", "")
+			}
+		}
+		a.AgentRuntime.SetExtensionsMCPServer(extensionsServer)
 	}
 
 	a.Logger.Info(core.LogCategorySystem, "app_start", "应用启动", "")
@@ -396,31 +418,15 @@ func (a *App) startAiHTTPServer() {
 	mux := http.NewServeMux()
 	token, tokenErr := randomAutomationToken(32)
 	if tokenErr != nil {
-		log.Printf("DSH capability 初始化失败: %v", tokenErr)
+		log.Printf("Agent capability 初始化失败: %v", tokenErr)
 	} else {
-		a.dshAgentToken = token
+		a.agentToken = token
 	}
-	// /ai/agent/dsh 是 DSH 专用入口，契约比 /ai/agent/run 窄：只要 task / agent /
-	// model 三个字段，workspace、workspaceTarget、reasoningEffort、images 一律忽略
-	// ——DSH 的工作目录来自配置（DSHWorkspaceRoot，缺省是本地文章存放位置）。
-	dshHandler := agent.NewDSHHTTPHandler(a.dshAgentToken, func(ctx context.Context, task, agentID, model, _, _, _ string, _ []string, emit func(agent_runtime.Event) error) error {
-		return a.AgentRuntime.StreamDSH(ctx, task, agentID, model, emit)
-	})
-	// 本地 Agent 入口：按 Agent profile 的后端分派（内建 Agent 由前端执行，
-	// 本地 runtime 跑 DSH 与外部 CLI Agent）。复用同一个 capability token。
-	agentHandler := agent.NewDSHHTTPHandler(a.dshAgentToken, a.AgentRuntime.StreamAgent)
+	// 本地 Agent 入口：按 Agent profile 的后端分派（内建 Agent 由前端执行，本地
+	// runtime 跑外部 CLI 与 Mastra）。事件以 NDJSON 直接透传，避免把各自后端的线协议
+	// 暴露给前端。
+	agentHandler := agent.NewAgentHTTPHandler(a.agentToken, a.AgentRuntime.StreamAgent)
 
-	// DSH headless backend：事件以 NDJSON 直接透传，避免把 DSH 协议暴露给前端。
-	mux.HandleFunc("/ai/agent/dsh", func(w http.ResponseWriter, r *http.Request) {
-		setAiCORSHeaders(w, r)
-		if r.Method == "OPTIONS" {
-			w.WriteHeader(http.StatusOK)
-			return
-		}
-		dshHandler.ServeHTTP(w, r)
-	})
-
-	// 外部 CLI Agent backend：与 /ai/agent/dsh 同一套请求/事件契约。
 	mux.HandleFunc("/ai/agent/run", func(w http.ResponseWriter, r *http.Request) {
 		setAiCORSHeaders(w, r)
 		if r.Method == "OPTIONS" {
@@ -623,7 +629,7 @@ func (a *App) shutdownHeavy() {
 	if a.automation != nil {
 		a.automation.close()
 	}
-	// 三条 MCP 桥各自独立于 automation 开关：只要起来了就要在退出时关掉监听并删掉
+	// 四条 MCP 桥各自独立于 automation 开关：只要起来了就要在退出时关掉监听并删掉
 	// 自己那份描述符，否则残留的描述符会把下一条手工配置的 stdio 会话引到死端口上。
 	if a.zineMCP != nil {
 		a.zineMCP.close()
@@ -633,6 +639,9 @@ func (a *App) shutdownHeavy() {
 	}
 	if a.editorMCP != nil {
 		a.editorMCP.close()
+	}
+	if a.extensionsMCP != nil {
+		a.extensionsMCP.close()
 	}
 	if a.cloudSyncCancel != nil {
 		a.cloudSyncCancel()
@@ -1777,8 +1786,10 @@ func (a *App) GetAiHttpPort() int {
 	return a.EditorAi.GetHTTPPort()
 }
 
-func (a *App) GetDshAgentToken() string {
-	return a.dshAgentToken
+// GetAgentToken 返回 `/ai/agent/run` 的 capability token。旧名字
+// GetDshAgentToken 已随 DSH 下线移除，绑定名直接换掉，渲染层同步更新。
+func (a *App) GetAgentToken() string {
+	return a.agentToken
 }
 
 // DetectExternalAgents 扫描本机已安装的外部 CLI Agent（Claude Code / Codex /
@@ -2001,6 +2012,12 @@ func (a *App) GetEditorAiConversationForkSource(conversationId string) (*editora
 func (a *App) AppendEditorAiMessage(input editorai.EditorAiMessageAppendInput) (*editorai.EditorAiMessageDTO, error) {
 	return a.EditorAi.AppendMessage(localEditorAiUserID, input)
 }
+
+// DeleteEditorAiMessagesFrom 截断对话：删掉这条消息及其之后的全部消息，再让前端把改过的
+// 那句话当成新的一轮发出去（会话里的「编辑并重发」）。返回删除条数。
+func (a *App) DeleteEditorAiMessagesFrom(conversationId string, messageId string) (int, error) {
+	return a.EditorAi.DeleteMessagesFrom(localEditorAiUserID, conversationId, messageId)
+}
 func (a *App) FinishEditorAiMessage(input editorai.EditorAiMessageFinishInput) (*editorai.EditorAiMessageDTO, error) {
 	return a.EditorAi.FinishMessage(localEditorAiUserID, input)
 }
@@ -2020,6 +2037,10 @@ func (a *App) AddEditorAiLibraryItem(scopeId string, input editorai.AiLibraryIte
 
 func (a *App) DeleteEditorAiLibraryItem(id string) error {
 	return a.EditorAi.DeleteLibraryItem(localEditorAiUserID, id)
+}
+
+func (a *App) RenameEditorAiLibraryItem(id string, title string) (string, error) {
+	return a.EditorAi.RenameLibraryItem(localEditorAiUserID, id, title)
 }
 
 func (a *App) PinEditorAiLibraryItem(id string, pinned bool) (*editorai.AiLibraryItemDTO, error) {

@@ -80,7 +80,6 @@ const (
 	ErrorPluginCrashed         = "plugin_crashed"
 	ErrorCredentialUnavailable = "credential_unavailable"
 	ErrorTransferFailed        = "transfer_failed"
-	ErrorDeveloperModeRequired = "developer_mode_required"
 
 	urlTypePublic    = "public"
 	urlTypeSigned    = "signed"

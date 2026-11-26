@@ -162,7 +162,7 @@ export function PromptProfiles({ aiConfig, onUpdatePrompt, onRestorePrompts, dir
                   rows={1}
                   spellCheck={false}
                   aria-label={definition.label}
-                  className="min-h-[14rem] w-full resize-none overflow-hidden rounded-md border bg-input px-3 py-2 text-xs leading-relaxed outline-none transition-all placeholder:text-muted-foreground/60 focus:border-ring focus:ring-1 focus:ring-ring"
+                  className="min-h-[14rem] w-full resize-none overflow-hidden rounded-md border bg-input px-3 py-2 text-xs leading-relaxed outline-none transition-all placeholder:text-muted-foreground/60 focus:border-ring"
                   style={inputStyle}
                 />
                 {/* 这句原先只藏在 Panel 的 ⓘ 里，要悬停才读得到；提示词怎么用、留空会怎样，属于必读信息。 */}
