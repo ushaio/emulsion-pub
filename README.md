@@ -72,6 +72,12 @@ Windows 上主进程打进 `app.asar`，`renderer/dist` 与 `backend/emulsion-ba
 `extraResources` 放在 `resources/` 下（Go 的静态服务要直接读盘）；macOS 上 sidecar 是
 `backend/emulsion-backend`（无扩展名）。配置见 `electron-builder.yml`。
 
+`build:backend` 同时通过 `scripts/stage-mastra-runtime.mjs` 安装锁定的 Mastra 依赖、编译入口，
+并在 `.tmp/` 内单独安装生产依赖，校验成功后输出到 `backend/mastra-runtime/`。
+Windows/macOS 共用 `extraResources` 将它放入 `resources/backend/mastra/`。
+`afterPack` 再从实际打包目录启动 Mastra，校验健康检查和请求鉴权；失败会中止出包。
+构建机需要 Node 22.13+ 与 pnpm；应用仍使用设置中管理的共享 Node 运行时。
+
 macOS 打包脚本 `scripts/package-macos.sh`：构建前端 → 用 `-tags purego` 构建 darwin sidecar →
 electron-builder 出 DMG + ZIP。CI 入口见 `.github/workflows/release-macos.yml`（手动触发，
 默认未签名；要签名/公证就配置 Apple secrets 并勾选 `require_signing`）。

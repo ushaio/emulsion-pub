@@ -138,4 +138,12 @@ if (staged.status !== 0) {
   }
   console.warn('[build-backend] ONNX 推理运行时未 stage：语义搜索与人脸会报「缺少原生 ONNX 运行时」')
 }
+const mastra = spawnSync(process.execPath, [path.join(here, 'stage-mastra-runtime.mjs')], {
+  cwd: repoRoot,
+  stdio: 'inherit',
+})
+if (mastra.status !== 0) {
+  console.error('[build-backend] Mastra 运行时构建或启动校验失败')
+  process.exit(mastra.status ?? 1)
+}
 console.log('[build-backend] 完成')

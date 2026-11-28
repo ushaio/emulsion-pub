@@ -13,6 +13,7 @@ backend/bin/
 # resources/backend/emulsion-backend.exe 旁边的 mastra/）。开发态是本地
 # junction/拷贝，真正的源码与依赖树在 backend-src/runtime/mastra。
 backend/mastra/
+backend/mastra-runtime/
 # 后端可执行文件旁边的 ONNX 推理运行时（onnxruntime-node 原生库 + 分词器库 +
 # embedding worker），由 backend-src/build/fetch-inference-runtime.mjs stage 出来：
 # 安装包在 resources/backend/inference/<平台>，开发态在 backend/inference/<平台>。

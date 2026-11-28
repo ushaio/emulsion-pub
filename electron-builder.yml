@@ -28,6 +28,10 @@ extraResources:
     to: build/tray.png
   - from: build/icon.png
     to: build/icon.png
+  - from: backend/mastra-runtime
+    to: backend/mastra
+
+afterPack: scripts/check-mastra-runtime.mjs
 
 asar: true
 
