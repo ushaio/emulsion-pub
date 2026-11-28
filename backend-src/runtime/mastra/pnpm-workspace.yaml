@@ -1,4 +1,5 @@
 packages:
   - .
-# 与 runtime/inference 一致：hoisted 布局便于打包脚本按目录整体拷进 Resources。
 nodeLinker: hoisted
+allowBuilds:
+  esbuild: true

@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { checkMastraTurns } from './mastra-smoke.mjs'
 
 export async function checkMastraRuntime(root, node = process.execPath) {
   assert.ok(statSync(path.join(root, 'dist/index.js')).isFile(), 'Mastra 缺少 dist/index.js')
@@ -64,7 +65,8 @@ export async function checkMastraRuntime(root, node = process.execPath) {
     const unauthorized = await fetch(url, { signal: AbortSignal.timeout(5000) })
     await unauthorized.arrayBuffer()
     assert.equal(unauthorized.status, 401, 'Mastra 必须拒绝未授权请求')
-    console.log(`[mastra] 启动与鉴权校验通过：${root}`)
+    await checkMastraTurns(`http://127.0.0.1:${port}`, token, node)
+    console.log(`[mastra] 启动、鉴权、模型流式响应与 MCP 工具校验通过：${root}`)
   } finally {
     child.kill('SIGKILL')
     await closed

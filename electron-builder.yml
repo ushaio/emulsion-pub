@@ -52,6 +52,7 @@ win:
       to: backend/inference
 
 nsis:
+  include: packaging/installer.nsh
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

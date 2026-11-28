@@ -72,11 +72,19 @@ Windows 上主进程打进 `app.asar`，`renderer/dist` 与 `backend/emulsion-ba
 `extraResources` 放在 `resources/` 下（Go 的静态服务要直接读盘）；macOS 上 sidecar 是
 `backend/emulsion-backend`（无扩展名）。配置见 `electron-builder.yml`。
 
-`build:backend` 同时通过 `scripts/stage-mastra-runtime.mjs` 安装锁定的 Mastra 依赖、编译入口，
-并在 `.tmp/` 内单独安装生产依赖，校验成功后输出到 `backend/mastra-runtime/`。
+`build:backend` 同时通过 `scripts/stage-mastra-runtime.mjs` 安装锁定的 Mastra 构建依赖、检查类型，
+由 `backend-src/runtime/mastra/build-bundle.mjs` 使用 esbuild 合并运行时代码，在 `.tmp/` 内生成发布副本。
+发布副本仅保留合并后的入口、动态使用的 undici、Mastra 模型注册表及能力 JSON、第三方许可证，
+不分发完整依赖树、类型声明或 source map；校验成功后输出到 `backend/mastra-runtime/`。
 Windows/macOS 共用 `extraResources` 将它放入 `resources/backend/mastra/`。
-`afterPack` 再从实际打包目录启动 Mastra，校验健康检查和请求鉴权；失败会中止出包。
+`afterPack` 再从实际打包目录启动 Mastra，校验健康检查、请求鉴权、本地模拟模型流式响应、
+图片请求与真实 MCP stdio 工具调用、必需工具缺失时拒绝执行；失败会中止出包，校验不调用真实模型或账号。
 构建机需要 Node 22.13+ 与 pnpm；应用仍使用设置中管理的共享 Node 运行时。
+
+Windows 安装器通过 `packaging/installer.nsh` 显示原生详情列表与当前阶段。
+覆盖安装显示更新程序文件的等待说明，新安装显示解压写入说明，随后显示保存安装信息与完成。
+进度页的 SHOW 回调立即初始化文字，确保提权后的安装分支也有等待说明；完成后保留详情，点击“下一步”才进入完成页。
+沿用 electron-builder 的进程检查和升级流程，不计算旧版卸载的估算百分比。
 
 macOS 打包脚本 `scripts/package-macos.sh`：构建前端 → 用 `-tags purego` 构建 darwin sidecar →
 electron-builder 出 DMG + ZIP。CI 入口见 `.github/workflows/release-macos.yml`（手动触发，

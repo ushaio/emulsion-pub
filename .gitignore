@@ -22,6 +22,7 @@ release/
 release-assets/
 # 本地手工修复发版的产物目录（安装包、解包 App 与清单），不进仓库
 release-fix/
+release-progress/
 build/icon.icns
 .tmp/
 *.log
