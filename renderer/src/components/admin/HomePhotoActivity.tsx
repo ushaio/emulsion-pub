@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Skeleton } from './Skeleton'
@@ -88,7 +89,7 @@ export function HomePhotoActivity({ year, dailyPhotos, loading, language }: Home
         </div>
       </div>
 
-      <div className="overflow-x-auto pb-1 custom-scrollbar">
+      <ScrollArea className="" contentClassName="pb-1" orientation="horizontal">
         <div className="min-w-[640px]">
           <div className="mb-2 ml-8 grid gap-[3px] text-[10px] leading-4 text-muted-foreground" style={{ gridTemplateColumns: columns }} aria-hidden="true">
             {Array.from({ length: 12 }, (_, month) => {
@@ -171,7 +172,7 @@ export function HomePhotoActivity({ year, dailyPhotos, loading, language }: Home
             </div>
           </div>
         </div>
-      </div>
+      </ScrollArea>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-[10px] text-muted-foreground">
         <span className="min-w-0">

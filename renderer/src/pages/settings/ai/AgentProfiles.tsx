@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useRef, useState } from 'react'
 import {
   Bot, CircleAlert, CircleCheck, FileText, LoaderCircle, MessageSquareText, Pencil, PlugZap, Plus,
@@ -218,7 +219,7 @@ export function AgentProfiles({
         <div className="shrink-0 border-b p-3" style={{ borderColor: 'var(--border)' }}>
           <AiViewTabs view={view} onViewChange={onViewChange} />
         </div>
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
           {aiConfig.agents.length === 0 ? (
             <div className="flex flex-col items-center gap-3 p-6 text-center">
               <IconTile icon={Bot} size="lg" active />
@@ -253,7 +254,7 @@ export function AgentProfiles({
               })}
             </div>
           )}
-        </div>
+        </ScrollArea>
         <div className="shrink-0 border-t p-3" style={{ borderColor: 'var(--border)' }}>
           <Button type="button" variant="outline" size="sm" onClick={onAdd} className="w-full justify-center px-3 text-xs">
             <Plus size={14} /> 添加 Agent
@@ -346,7 +347,7 @@ export function AgentProfiles({
               </div>
             </div>
 
-            <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+            <ScrollArea className="min-h-0 flex-1" orientation="both">
               <div className="space-y-4 px-6 py-6">
                 <Panel icon={backendIcon(agent.backend, agent.external_kind)} title="身份与后端">
                   <Row
@@ -574,7 +575,7 @@ export function AgentProfiles({
                   )}
                 </Panel>
               </div>
-            </div>
+            </ScrollArea>
           </>
         )}
       </div>

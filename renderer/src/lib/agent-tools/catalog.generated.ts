@@ -1,6 +1,6 @@
 // ⚠️ 此文件由 `pnpm gen:agent-tools` 生成，不要手改。
 //
-// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 94e0f92405e39ddae0a7b05ffb02d62640e0ecf73ddcfb2a1ecc08a68375d4e2）
+// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 941f7a7c79792a5186346512d0752607e76c7a4847f9ba1671113f9d40f9db41）
 // 生成脚本：scripts/gen-agent-tools-catalog.mjs
 //
 // 为什么要这份副本：渲染层跑在 Vite 里，不适合跨根引用 backend-src 下的文件；
@@ -267,7 +267,7 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "library_search_assets",
-    description: "Search the user's local photo libraries (资源库) — the catalog of every photo, video and file they have added to the app. By default it searches EVERY registered library, newest first globally, and each result says which library it came from; pass library to look at just one (id, name or root path). Each result carries the asset id, when it was added (user local time), when it was taken (the camera's own time), camera, lens, exposure, folder and whether it has GPS. sort \"added\" (default) orders by when the asset entered the library, \"captured\" by when the photo was taken; both newest first. Filters: search (keyword), addedOn / addedWithinDays (one local calendar day — \"latest\", \"today\", \"yesterday\" or \"2026-10-17\" — or a rolling window of the last N×24 hours ending now, so 1 = the last 24 hours), addedAfter / addedBefore, capturedOn / capturedWithinDays / capturedAfter / capturedBefore (the same shapes on the camera clock), favoritesOnly, tags and camera. A time range in the question must go INTO the query, because the thumbnail grid under your reply shows exactly what that query returned. Never look for photos with run_command: the shell runs in the article workspace and the libraries are not there.",
+    description: "Search the user's local photo libraries (资源库) — the catalog of every photo, video and file they have added to the app. By default it searches EVERY registered library, newest first globally, and each result says which library it came from; pass library to look at just one (id, name or root path). Each result carries the asset id, when it was added (user local time), when it was taken (the camera's own time), camera, lens, exposure, folder and whether it has GPS. sort \"added\" (default) orders by when the asset entered the library, \"captured\" by when the photo was taken; both newest first. Pass formats for format-level requests: omit it for a broad 查图片 / 查照片 (defaults to the full image whitelist); 查视频 → formats:[\"video\"]; a specific format or mix → concrete extensions such as [\"jpg\"], [\"jpg\",\"png\"], [\"jpg\",\"txt\"], [\"mp4\"]; multiple entries are OR-ed (union). Filters: search (keyword), addedOn / addedWithinDays (one local calendar day — \"latest\", \"today\", \"yesterday\" or \"2026-10-17\" — or a rolling window of the last N×24 hours ending now, so 1 = the last 24 hours), addedAfter / addedBefore, capturedOn / capturedWithinDays / capturedAfter / capturedBefore (the same shapes on the camera clock), favoritesOnly, tags and camera. A time range in the question must go INTO the query, because the thumbnail grid under your reply shows exactly what that query returned. Never look for photos with run_command: the shell runs in the article workspace and the libraries are not there.",
     inputSchema: {
       "type": "object",
       "properties": {
@@ -282,6 +282,13 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
         "library": {
           "type": "string",
           "description": "Optional: search only this library — its id, its name, or its root path. Omit to search every registered library."
+        },
+        "formats": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exactly which file formats to return, as extensions — e.g. [\"jpg\"], [\"jpg\",\"png\"], [\"jpg\",\"txt\"], [\"mp4\"]. Multiple values are OR-ed (the union), so \"jpg 或 png\" and \"jpg 和 png\" are both [\"jpg\",\"png\"], and \"jpg 和 txt\" is [\"jpg\",\"txt\"]. Extensions are normalized (jpg→jpeg, heic→heif, tif→tiff). Omit for a broad 查图片 / 查照片 — it defaults to the app's full image whitelist (heic / raw / 3fr included). The shorthands \"image\" / \"video\" / \"audio\" are also accepted and expand to the full supported whitelist."
         },
         "search": {
           "type": "string",
@@ -955,4 +962,4 @@ export const AGENT_TOOL_CATALOG: Record<AgentToolScene, readonly AgentToolSpec[]
   editor: EDITOR_TOOLS,
 }
 
-export const AGENT_TOOL_CATALOG_SHA256 = "94e0f92405e39ddae0a7b05ffb02d62640e0ecf73ddcfb2a1ecc08a68375d4e2"
+export const AGENT_TOOL_CATALOG_SHA256 = "941f7a7c79792a5186346512d0752607e76c7a4847f9ba1671113f9d40f9db41"

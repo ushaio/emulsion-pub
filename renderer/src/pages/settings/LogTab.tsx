@@ -1,5 +1,6 @@
 // 系统设置 · 日志
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useCallback } from 'react'
 import { toast } from 'sonner'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
@@ -261,7 +262,7 @@ export function LogTab() {
             <p className="text-xs">暂无日志</p>
           </div>
         ) : (
-          <div className="space-y-1 max-h-[400px] overflow-y-auto">
+          <ScrollArea className="max-h-[400px]" contentClassName="space-y-1">
             {logs.map((log, index) => (
               <div key={index}
                 className="flex items-start gap-2 px-3 py-2 rounded text-xs"
@@ -289,7 +290,7 @@ export function LogTab() {
                 )}
               </div>
             ))}
-          </div>
+          </ScrollArea>
         )}
       </Section>
 

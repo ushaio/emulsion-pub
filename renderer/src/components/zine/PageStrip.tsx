@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { BookMarked, ChevronDown, ChevronUp, Copy, Files, Images, Plus, Trash2 } from 'lucide-react'
@@ -122,7 +123,7 @@ export function PageStrip({ activeView, onViewChange: setActiveView }: { activeV
             </span>
           </div>
 
-          <div className="custom-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+          <ScrollArea className="min-h-0 flex-1" contentClassName="space-y-2 p-3">
         {!coverExists && (
           <Button
             type="button"
@@ -210,7 +211,7 @@ export function PageStrip({ activeView, onViewChange: setActiveView }: { activeV
           <Plus size={14} className="size-3.5" />
           {t('admin.zine_add_spread', language)}
         </Button>
-          </div>
+          </ScrollArea>
         </>
       ) : (
         <PhotoTray />

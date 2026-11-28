@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, type ReactNode } from 'react'
 import { AlignCenter, AlignLeft, AlignRight, AlignVerticalJustifyCenter, AlignVerticalJustifyEnd, AlignVerticalJustifyStart, Check, ChevronDown, Copy, Crop, Image as ImageIcon, ImageOff, Link, Link2Off, LockKeyhole, Minus, PenLine, Plus, RotateCcw, Star, Trash2, Type as TypeIcon, UnlockKeyhole, type LucideIcon } from 'lucide-react'
 
@@ -158,7 +159,7 @@ function FontMenu({ label, value, options, favoriteFonts, favoriteLabel, unfavor
           placeholder={label}
           className="mb-1 h-8 px-2 text-xs"
         />
-        <div className="max-h-72 overflow-y-auto">
+        <ScrollArea className="max-h-72">
           {filteredOptions.map((option) => {
             const active = option.value === value
             const favorite = favoriteFonts.includes(option.value)
@@ -194,7 +195,7 @@ function FontMenu({ label, value, options, favoriteFonts, favoriteLabel, unfavor
               </div>
             )
           })}
-        </div>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
   )

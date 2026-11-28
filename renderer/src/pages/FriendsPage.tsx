@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -541,7 +542,7 @@ export function FriendsPage() {
               ))}
             </div>
           </div>
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+          <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
             {loading ? (
               Array.from({ length: 6 }, (_, index) => (
                 <div
@@ -674,7 +675,7 @@ export function FriendsPage() {
                 ))}
               </div>
             )}
-          </div>
+          </ScrollArea>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -793,7 +794,7 @@ export function FriendsPage() {
                 </div>
               </header>
 
-              <div className="custom-scrollbar min-h-0 flex-1 overflow-auto p-5">
+              <ScrollArea className="min-h-0 flex-1" contentClassName="p-5" orientation="both">
                 <div className="mx-auto max-w-xl space-y-5">
                   <section
                     className="space-y-4 rounded-lg border p-5"
@@ -990,7 +991,7 @@ export function FriendsPage() {
                     </Button>
                   )}
                 </div>
-              </div>
+              </ScrollArea>
             </>
           )}
         </div>

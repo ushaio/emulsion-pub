@@ -15,11 +15,11 @@
 .file-preview-markdown :is(ul, ol) { padding-inline-start: 1.5em; }
 .file-preview-markdown ul { list-style: disc; }
 .file-preview-markdown ol { list-style: decimal; }
-.file-preview-markdown pre { padding: 1em; overflow: auto; background: var(--muted); border-radius: var(--radius); }
+.file-preview-markdown pre { padding: 1em; background: var(--muted); border-radius: var(--radius); }
 .file-preview-markdown code { font-family: var(--font-mono); font-size: .9em; }
 .file-preview-markdown :not(pre) > code { padding: .15em .3em; background: var(--muted); border-radius: var(--radius); }
 .file-preview-markdown blockquote { border-inline-start: 3px solid var(--border); padding-inline-start: 1em; color: var(--muted-foreground); }
-.file-preview-markdown table { display: block; overflow: auto; border-collapse: collapse; }
+.file-preview-markdown table { border-collapse: collapse; }
 .file-preview-markdown :is(th, td) { padding: .5em .75em; border: 1px solid var(--border); }
 .file-preview-markdown th { background: var(--muted); font-weight: 600; }
 .file-preview-markdown hr { border-color: var(--border); }

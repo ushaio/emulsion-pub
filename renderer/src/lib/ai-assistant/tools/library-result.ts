@@ -65,11 +65,21 @@ export interface LibrarySearchItem {
 
 export type LibrarySearchSort = 'added' | 'captured'
 
+/**
+ * 这一轮要检索的素材类型（按用户诉求决定，见 `library-query.ts`）：
+ * - `photo`（默认）= 只按图片扩展名白名单查（对应后端 `photosOnly`）；
+ * - `video` = 只按可播放视频扩展名查（对应后端 `videoOnly`）；
+ * - `all` = 不做类型过滤（照片、视频与非媒体文件都会返回，仅当用户明确要「文件/全部」时用）。
+ */
+export type LibrarySearchMediaType = 'photo' | 'video' | 'all'
+
 export interface LibrarySearchToolResult {
   kind: typeof LIBRARY_SEARCH_RESULT_KIND
   /** 给模型看的一句话概括；卡片不复用它（卡片自己按语言拼表头）。 */
   summary: string
   sort: LibrarySearchSort
+  /** 这一轮检索的素材类型；缺省（历史消息）按照片处理。 */
+  mediaType?: LibrarySearchMediaType
   libraries: LibrarySearchLibraryInfo[]
   /** 各库命中数之和，可能大于 items.length。 */
   total: number
@@ -268,10 +278,12 @@ export function readLibrarySearchToolResult(value: unknown): LibrarySearchToolRe
     ? record.libraries.map(readLibraryInfo).filter((library): library is LibrarySearchLibraryInfo => library !== null)
     : []
   const sort: LibrarySearchSort = record.sort === 'captured' ? 'captured' : 'added'
+  const mediaType: LibrarySearchMediaType = record.mediaType === 'video' || record.mediaType === 'all' ? record.mediaType : 'photo'
   return {
     kind: LIBRARY_SEARCH_RESULT_KIND,
     summary: readString(record.summary),
     sort,
+    mediaType,
     libraries,
     total: readNumber(record.total),
     returned: readNumber(record.returned) || items.length,

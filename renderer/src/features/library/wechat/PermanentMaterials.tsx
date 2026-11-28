@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowDown, ArrowUp, Film, Image as ImageIcon, LayoutGrid, List, Mic, RefreshCw, SearchX, ShieldAlert, ShieldCheck, Upload } from 'lucide-react'
@@ -329,10 +330,10 @@ export function PermanentMaterials({
         </Button>
       </LibraryToolbar>
 
-      <div
-        ref={scrollRef}
+      <ScrollArea
+        viewportRef={scrollRef}
         onScroll={handleScroll}
-        className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3"
+        className="min-h-0 flex-1" contentClassName="px-3 pb-3"
       >
         <LibraryCountBar
           icon={TYPE_ICONS[materialType]}
@@ -459,7 +460,7 @@ export function PermanentMaterials({
             {loadMoreButton}
           </>
         )}
-      </div>
+      </ScrollArea>
 
       {/* 能力自检摆在中栏底栏 —— 与云端照片库共用同一条 LibraryStatusBar（左侧状态/计数、
           右侧动作按钮），中栏顶部因此只剩「上传」与计数条。微信的业务错误不会抛异常，

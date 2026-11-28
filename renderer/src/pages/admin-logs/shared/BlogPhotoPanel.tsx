@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState } from 'react'
 import { Image as ImageIcon, ImagePlus, Plus, Trash2, Upload } from 'lucide-react'
 import type { PhotoDto } from '@/lib/api/types'
@@ -105,7 +106,7 @@ export function BlogPhotoPanel({
             </Button>
           ))}
         </div>
-        <div className="custom-scrollbar flex-1 overflow-y-auto p-4">
+        <ScrollArea className="flex-1" contentClassName="p-4">
           {filteredPhotos.length > 0 ? (
             <div className="grid grid-cols-3 gap-2">
               {filteredPhotos.map((photo, index) => {
@@ -149,7 +150,7 @@ export function BlogPhotoPanel({
               {filterTab === 'used' ? t('story.material_no_used') : t('story.material_no_unused')}
             </div>
           )}
-        </div>
+        </ScrollArea>
       </fieldset>
       {previewPhoto ? (
         <PhotoPreviewFrame

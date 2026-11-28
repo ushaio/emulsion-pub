@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { X } from "lucide-react";
 import { CloudIcon } from "@/components/icons/CloudIcons";
 import { Button } from "@/components/ui/button";
@@ -72,7 +73,7 @@ export function CloudInfoDialog({
             </Button>
           </DialogClose>
         </div>
-        <div className="max-h-[60vh] overflow-y-auto px-4 py-3">
+        <ScrollArea className="max-h-[60vh]" contentClassName="px-4 py-3">
           <div className="space-y-1">
             {rows.map((row) => (
               <div
@@ -95,7 +96,7 @@ export function CloudInfoDialog({
               </div>
             ))}
           </div>
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   );

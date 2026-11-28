@@ -44,7 +44,7 @@ export function AgentPopover(props: AgentPopoverProps) {
     <Popover open onOpenChange={next => { if (!next) closeRef.current(false) }}>
       {/* 触发按钮长在输入区里（跨组件），用虚拟锚点定位。 */}
       <PopoverAnchor virtualRef={props.anchorRef} />
-      <PopoverContent
+      <PopoverContent scrollable
         id={props.id}
         side="top"
         align="start"
@@ -52,7 +52,7 @@ export function AgentPopover(props: AgentPopoverProps) {
         collisionPadding={8}
         role="dialog"
         aria-label={text('Agent 角色', 'Agent identity')}
-        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[300px] max-w-[calc(100vw-2rem)] gap-0"
+        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[300px] max-w-[calc(100vw-2rem)]" scrollContentClassName="gap-0"
         onEscapeKeyDown={() => closeRef.current(true)}
         onOpenAutoFocus={event => {
           event.preventDefault()

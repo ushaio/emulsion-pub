@@ -305,7 +305,7 @@ export async function publish(key: string, options: PublishOptions): Promise<Pub
     cloudSynced: true,
     remoteRefs: { ...getRemoteRefs(working), [target]: nextRef } as Record<string, RemoteRef>,
   }
-  await saveDraftRecord(key, working as unknown as Record<string, unknown>)
+  await saveDraftRecord(key, working as unknown as Record<string, unknown>, { kind: 'publish', target })
 
   return {
     target,

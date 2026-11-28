@@ -49,7 +49,7 @@ export function CollapsibleListPane({ collapsed, onToggle, t, children, showColl
       <div
         ref={contentRef}
         inert={collapsed ? true : undefined}
-        className="flex min-h-0 w-[340px] flex-1 flex-col overflow-hidden border-r border-border pt-2 xl:w-[380px]"
+        className="journal-list-pane flex min-h-0 w-[340px] flex-1 flex-col overflow-hidden border-r border-border pt-2 xl:w-[380px]"
       >
         {children}
       </div>

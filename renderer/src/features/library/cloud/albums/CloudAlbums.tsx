@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -340,7 +341,7 @@ export function CloudAlbums({
           }
         />
 
-        <div className="flex-1 overflow-auto p-6">
+        <ScrollArea className="flex-1" contentClassName="p-6" orientation="both">
           {/* 页签：改用 Nova Tabs（line 变体 = 底部指示条，视觉密度与原手写页签一致） */}
           <Tabs value={activeTab} onValueChange={value => setActiveTab(value as DetailTab)} className="gap-0">
             <TabsList variant="line" className="mb-6 h-auto w-full justify-start gap-4 rounded-none border-b p-0" style={{ borderColor: 'var(--border)' }}>
@@ -399,7 +400,7 @@ export function CloudAlbums({
               )}
             </TabsContent>
           </Tabs>
-        </div>
+        </ScrollArea>
       </>
     )
   }
@@ -416,7 +417,7 @@ export function CloudAlbums({
         }
       />
 
-      <div className="flex-1 overflow-auto p-6">
+      <ScrollArea className="flex-1" contentClassName="p-6" orientation="both">
         {loading ? (
           <CardGridSkeleton count={8} cols={4} />
         ) : albums.length === 0 ? (
@@ -485,7 +486,7 @@ export function CloudAlbums({
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </>
   )
 }

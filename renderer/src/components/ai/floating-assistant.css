@@ -1,0 +1,64 @@
+[data-ai-surface='floating'] .ai-workspace-header {
+  height: 46px;
+  min-height: 46px;
+  padding-inline: 12px;
+  border-color: color-mix(in srgb, var(--border) 60%, transparent);
+}
+
+[data-ai-surface='floating'] .conversation-panel-body[data-welcome='true'] > [data-slot='scroll-area-viewport'] > [data-slot='scroll-area-content'] {
+  padding-block: 28px;
+}
+
+[data-ai-surface='floating'] .conversation-panel-body[data-welcome='true'] .ai-workspace-messages {
+  margin-top: auto;
+}
+
+[data-ai-surface='floating'] .ai-conversation-welcome {
+  width: calc(100% - 32px);
+  margin-bottom: 12px;
+}
+
+[data-ai-surface='floating'] .ai-conversation-welcome__eyebrow {
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+
+[data-ai-surface='floating'] .ai-conversation-welcome h2 {
+  font-family: var(--font-sans);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+}
+
+[data-ai-surface='floating'] .ai-conversation-starters {
+  width: calc(100% - 32px);
+  margin-top: 6px;
+  margin-bottom: auto;
+  gap: 4px 6px;
+}
+
+[data-ai-surface='floating'] .ai-conversation-starter {
+  min-height: 30px;
+  padding: 5px 6px;
+}
+
+[data-ai-surface='floating'] .assistant-composer-wrap {
+  padding: 8px 12px 10px;
+}
+
+[data-ai-surface='floating'] .assistant-composer-card {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 18%, var(--popover));
+}
+
+[data-ai-surface='floating'] .assistant-composer { --assistant-composer-content-padding: .75rem; }
+[data-ai-surface='floating'] .assistant-composer-content { padding-block: 12px 6px; }
+[data-ai-surface='floating'] .assistant-composer-input { min-height: 64px; max-height: min(160px, 24dvh); font-size: 14px; line-height: 1.65; }
+[data-ai-surface='floating'] .assistant-composer-toolbar { gap: 4px; padding: 2px 8px 8px; }
+[data-ai-surface='floating'] .assistant-composer-toolbar > button { width: 30px; height: 30px; border-radius: 8px; }
+[data-ai-surface='floating'] .assistant-composer-settings { gap: 4px; }
+[data-ai-surface='floating'] .assistant-composer-agent { flex: 0 0 auto; max-width: 128px; }
+[data-ai-surface='floating'] .assistant-composer-toolbar .assistant-composer-setting { height: 30px; gap: 4px; padding-inline: 4px; }
+[data-ai-surface='floating'] .assistant-composer-model-settings { flex: 1 1 0; justify-content: flex-end; }
+[data-ai-surface='floating'] .assistant-composer-model { max-width: 100%; }

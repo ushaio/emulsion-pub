@@ -1,12 +1,12 @@
 // Package articles 实现「一篇文章一个文件夹」的文章创作本地存储。
 //
 // 为什么把正文和素材从 SQLite 搬到文件：
-// - 用户要的是本地优先：文章必须是**可直接查看、可拷贝、可进同步盘**的真实文件，
-//   而不是某个 .db 里的一行；SQLite 损坏或换机时不应该把作品一起带走；
-// - 正文（HTML/JSON/Markdown）和自带素材（原图字节）在文件里天然可分，
-//   自动保存时不必每次把整张原图重新编码成 base64 塞进一行；
-// - 素材关联（本地资源库、云端照片）继续留在 drafts.db 的关联表里，
-//   也就是「文件放内容、数据库放关系」：数据库可以从文件夹整份重建。
+//   - 用户要的是本地优先：文章必须是**可直接查看、可拷贝、可进同步盘**的真实文件，
+//     而不是某个 .db 里的一行；SQLite 损坏或换机时不应该把作品一起带走；
+//   - 正文（HTML/JSON/Markdown）和自带素材（原图字节）在文件里天然可分，
+//     自动保存时不必每次把整张原图重新编码成 base64 塞进一行；
+//   - 素材关联（本地资源库、云端照片）继续留在 drafts.db 的关联表里，
+//     也就是「文件放内容、数据库放关系」：数据库可以从文件夹整份重建。
 //
 // 目录布局（<工作区>/<目录名>/）：
 //
@@ -107,6 +107,7 @@ type Meta struct {
 	CreatedAt          string                     `json:"createdAt,omitempty"`
 	SavedAt            int64                      `json:"savedAt"`
 	UpdatedAt          int64                      `json:"updatedAt"`
+	WritingHistory     []WritingEvent             `json:"writingHistory,omitempty"`
 	Extra              map[string]json.RawMessage `json:"extra,omitempty"`
 }
 
@@ -251,6 +252,7 @@ var draftFields = []string{
 	"isPublished", "cloudSynced", "savedAt",
 	"category", "tags", "createdAt", "storyId", "blogId",
 	"contentDate", "files",
+	"writingHistory", "writingAction",
 }
 
 // MergePayload 把一份草稿 JSON 合并进当前文章。
@@ -660,6 +662,9 @@ func (a *Article) DraftJSON() (string, error) {
 		return "", err
 	}
 	if err := set("savedAt", a.Meta.SavedAt); err != nil {
+		return "", err
+	}
+	if err := set("writingHistory", a.Meta.WritingHistory); err != nil {
 		return "", err
 	}
 	if a.Meta.Category != "" {

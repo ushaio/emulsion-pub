@@ -19,6 +19,7 @@
  * 与资源网格同款的批量工具栏（合并 / 确认 / 隐藏 / 删除）。合并只在一级做批量，
  * 「这张脸移到谁底下」那种带单张脸上下文的操作留在二级详情里。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CheckCircle2,
@@ -506,10 +507,10 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
             </Button>
           </PopoverTrigger>
           {/* 开合、点外部关闭、Esc 关闭与焦点回收都交给 Popover；z-30 沿用原浮动面板的层级。 */}
-          <PopoverContent
+          <PopoverContent scrollable
             align="start"
             aria-label={copy.filters}
-            className="z-30 max-h-[min(60vh,32rem)] w-[min(calc(100vw-3rem),42rem)] gap-0 overflow-auto rounded-md border-border p-4 shadow-xl"
+            className="z-30 max-h-[min(60vh,32rem)] w-[min(calc(100vw-3rem),42rem)] rounded-md border-border p-4 shadow-xl" scrollContentClassName="gap-0"
           >
             <div className="mb-4 flex items-start justify-between gap-4">
               <div>
@@ -730,10 +731,10 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
 
           {/* 滚动位置一路记下来：进二级时列表容器会被卸载，回来后要把它放回原处
               （进二级的入口不止双击卡片，还有右栏信息栏的「打开分组」）。 */}
-          <div
-            ref={scrollRef}
+          <ScrollArea
+            viewportRef={scrollRef}
             onScroll={(event) => { savedScrollRef.current = event.currentTarget.scrollTop }}
-            className="min-h-0 flex-1 overflow-y-auto p-4 custom-scrollbar"
+            className="min-h-0 flex-1" contentClassName="p-4"
           >
             {error ? (
               <LibraryEmptyState
@@ -824,7 +825,7 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
                 })}
               </div>
             )}
-          </div>
+          </ScrollArea>
         </>
       )}
 

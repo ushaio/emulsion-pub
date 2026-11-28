@@ -1,0 +1,70 @@
+@layer components {
+  .app-scroll-area {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .app-scroll-viewport {
+    width: 100%;
+    height: 100%;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    max-height: inherit;
+    border-radius: inherit;
+    scrollbar-width: none;
+    scrollbar-gutter: auto;
+  }
+
+  .app-scroll-content { display: flow-root; min-height: 100%; flex-shrink: 0; }
+
+  .app-scroll-surface-viewport,
+  .app-scroll-surface-content {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
+
+  .app-scroll-viewport:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  .app-scrollbar {
+    z-index: 1;
+    display: flex;
+    padding: 1px;
+    touch-action: none;
+    user-select: none;
+  }
+
+  .app-scrollbar[data-orientation='vertical'] { width: 6px; }
+  .app-scrollbar[data-orientation='horizontal'] { height: 6px; flex-direction: column; }
+
+  .app-scrollbar-thumb {
+    position: relative;
+    flex: 1;
+    border-radius: 999px;
+    background: var(--scrollbar-thumb);
+  }
+
+  .app-scrollbar:hover .app-scrollbar-thumb,
+  .app-scrollbar-thumb:active {
+    background: var(--scrollbar-thumb-hover);
+  }
+
+  .app-scrollbar-thumb::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    min-width: 12px;
+    min-height: 12px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
+}

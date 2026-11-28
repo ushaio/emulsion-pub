@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -24,6 +25,8 @@ export function FilePreviewContent({ result, source, wrap, english }: { result: 
   const renderMarkdown = result.kind === 'markdown' && !source
   const markdown = useMemo(() => <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml
     components={{
+      pre: ({ children }) => <ScrollArea orientation="horizontal" contentAs="pre">{children}</ScrollArea>,
+      table: ({ children }) => <ScrollArea orientation="horizontal"><table>{children}</table></ScrollArea>,
       img: ({ alt }) => <span className="text-muted-foreground">[{english ? 'Image' : '图片'}: {alt}]</span>,
       a: ({ children, href }) => <span className="underline decoration-dotted" title={href}>{children}</span>,
     }}
@@ -91,8 +94,8 @@ export function FilePreviewContent({ result, source, wrap, english }: { result: 
       <Button size="icon-sm" variant="ghost" disabled={!ranges.length} aria-label={english ? 'Previous match' : '上一个匹配'} onClick={() => step(-1)}><ChevronUp /></Button>
       <Button size="icon-sm" variant="ghost" disabled={!ranges.length} aria-label={english ? 'Next match' : '下一个匹配'} onClick={() => step(1)}><ChevronDown /></Button>
     </div>
-    <div ref={contentRef} tabIndex={0} aria-label={english ? 'File contents' : '文件内容'} className="min-h-0 flex-1 select-text overflow-auto overscroll-contain p-6 outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+    <ScrollArea viewportRef={contentRef} tabIndex={0} aria-label={english ? 'File contents' : '文件内容'} className="min-h-0 flex-1 select-text outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" contentClassName="p-6" viewportClassName="overscroll-contain" orientation="both">
       {result.content === '' ? <p className="text-sm text-muted-foreground">{english ? 'Empty file' : '空文件'}</p> : renderMarkdown ? <article className="file-preview-markdown mx-auto max-w-4xl">{markdown}</article> : <pre className={cn('font-mono text-sm leading-relaxed', wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre')}>{result.content}</pre>}
-    </div>
+    </ScrollArea>
   </div>
 }

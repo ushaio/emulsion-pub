@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -72,7 +73,6 @@ const ACCENT_SOFT = 'color-mix(in srgb, var(--primary) 12%, transparent)'
 const RECENT_PHOTO_LIMIT = 9
 const RECENT_FEED_LIMIT = 5
 
-const SCROLL_STYLE: CSSProperties = { scrollbarGutter: 'stable' }
 
 function getGreetingKey(hour: number): string {
   if (hour >= 5 && hour < 12) return 'admin.home_greeting_morning'
@@ -1133,9 +1133,9 @@ export function HomePage() {
   ], [buildPhotoHandoff, defaultAiAgentId, handoffEssay, language, navigate, t])
 
   return (
-    <div
-      className="flex h-full min-h-0 w-full flex-col overflow-y-auto custom-scrollbar"
-      style={{ ...SCROLL_STYLE, backgroundColor: PAGE_BACKGROUND }}
+    <ScrollArea
+      className="h-full min-h-0 w-full" contentClassName="flex flex-col"
+      style={{ backgroundColor: PAGE_BACKGROUND }}
     >
       <div className="mx-auto w-full max-w-6xl px-8 pb-12 pt-8">
 
@@ -1293,6 +1293,6 @@ export function HomePage() {
         </section>
 
       </div>
-    </div>
+    </ScrollArea>
   )
 }

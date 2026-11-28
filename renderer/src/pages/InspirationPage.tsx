@@ -15,7 +15,8 @@
  * 两个页签的语义是「内容源不同」：订阅流是外部输入，广场是本地角色选配。收藏与
  * 未读是**同一批条目的不同视角**，所以它们是订阅流内部的筛选，不是页签。
  */
-import { useEffect, useMemo, useState } from 'react'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Activity, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   Bookmark,
@@ -675,7 +676,7 @@ export function InspirationPage() {
                   <span className="text-ui-micro font-medium text-muted-foreground">{isZh ? '来源' : 'Sources'}</span>
                   <span className="text-ui-micro text-muted-foreground tabular-nums">{subscriptions.length}</span>
                 </div>
-                <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+                <ScrollArea className="min-h-0 flex-1" contentClassName="px-3 pb-6">
                   <button
                     type="button"
                     onClick={() => setSelectedSourceId(null)}
@@ -734,10 +735,10 @@ export function InspirationPage() {
                       })}
                     </div>
                   ))}
-                </div>
+                </ScrollArea>
               </nav>
 
-              <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto" style={{ scrollbarGutter: 'stable' }}>
+              <ScrollArea className="min-h-0 flex-1">
                 <div className="space-y-6 px-6 py-6 lg:px-8">
 
                   {/* 提炼区块在源之上：想法是这批条目的产物，摆在这里因果关系才看得见。
@@ -970,10 +971,10 @@ export function InspirationPage() {
                     </div>
                   )}
                 </div>
-              </div>
+              </ScrollArea>
             </TabsContent>
 
-            <TabsContent value="agents" className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+            <TabsContent scrollable value="agents" className="min-h-0 flex-1">
               <div className="mx-auto w-full max-w-7xl px-6 py-6 lg:px-8">
                 {/* 智能体广场：面板自带上手步骤、分类、搜索与视图切换，这里只负责承载。 */}
                 <AgentPlazaPanel />
@@ -983,8 +984,9 @@ export function InspirationPage() {
 
           {/* 公众号文章网页视图：贴边的右侧栏，展开/收起走宽度抽屉动画（见 useDrawerPane）。
               内层固定 PANE_WIDTH：动画期间内容被裁切，而不是一路被挤变形。 */}
+          <Activity mode={activeTab === 'feeds' ? 'visible' : 'hidden'}>
           <AnimatePresence initial={false}>
-            {activeTab === 'feeds' && viewingItem ? (
+            {viewingItem ? (
               <motion.aside
                 key="article-pane"
                 {...paneMotion}
@@ -1070,6 +1072,7 @@ export function InspirationPage() {
               </motion.aside>
             ) : null}
           </AnimatePresence>
+          </Activity>
 
           <Dialog open={sourceDialogOpen} onOpenChange={setSourceDialogOpen}>
             <DialogContent className="sm:max-w-2xl max-h-[85vh] grid-rows-[auto_minmax(0,1fr)]">
@@ -1090,7 +1093,7 @@ export function InspirationPage() {
                   <TabsTrigger value="xiaohongshu">{isZh ? '小红书' : 'Xiaohongshu'}</TabsTrigger>
                 </TabsList>
 
-                <TabsContent value="rss" className="min-h-0 space-y-4 overflow-y-auto pr-1">
+                <TabsContent scrollable value="rss" className="min-h-0 pr-1" scrollContentClassName="space-y-4">
                   <section className="space-y-2">
                     <p className="text-ui-micro font-medium text-muted-foreground">{isZh ? '添加 RSS / Atom 源' : 'Add RSS / Atom feed'}</p>
                     <form onSubmit={(e) => { e.preventDefault(); void handleSubscribe() }}>
@@ -1133,7 +1136,7 @@ export function InspirationPage() {
                   </section>
                 </TabsContent>
 
-                <TabsContent value="wechat" className="min-h-0 space-y-4 overflow-y-auto pr-1">
+                <TabsContent scrollable value="wechat" className="min-h-0 pr-1" scrollContentClassName="space-y-4">
                   <section className="space-y-2">
                     <p className="text-ui-micro font-medium text-muted-foreground">{isZh ? '订阅公众号' : 'Subscribe to a WeChat account'}</p>
                     <form onSubmit={(e) => { e.preventDefault(); void searchWechatAccounts() }} className="flex items-center gap-2">
@@ -1178,7 +1181,7 @@ export function InspirationPage() {
                   </section>
                 </TabsContent>
 
-                <TabsContent value="xiaohongshu" className="min-h-0 overflow-y-auto pr-1">
+                <TabsContent scrollable value="xiaohongshu" className="min-h-0 pr-1">
                   <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border py-14 text-center">
                     <PlatformMark platform="xiaohongshu" size={28} />
                     <div className="space-y-1">

@@ -1,6 +1,7 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { startTransition, useEffect, useState } from 'react'
 import { ArrowRight, BookOpen, Grid2X2, Plus, Sparkles, X, Clock3, ExternalLink, Search, RefreshCw, Loader2 } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Browser } from '@wailsio/runtime'
 import { toast } from 'sonner'
 
@@ -219,27 +220,21 @@ export function DesignStudioPage() {
     ),
   )
 
-  // 「我的作品」每个分类的第一格是新增入口：点它按当前分类直接开新建流程（全部 / Zine / 拼图
-  // 开新建弹窗，AI图片 去生图页）—— 与空状态里那枚按钮同一套分派，省得回页头找「新建」。
   const addEntry = {
     all: {
       label: copy('新建设计', 'New design'),
-      hint: copy('从模板开始一份新的编排', 'Start from a template'),
       run: () => openCreate('all'),
     },
     zine: {
       label: copy('新建 Zine', 'New zine'),
-      hint: copy('把照片编成一本影集', 'Sequence photos into a zine'),
       run: () => openCreate('zine'),
     },
     collage: {
       label: copy('新建拼图', 'New collage'),
-      hint: copy('多张照片拼成一版', 'Arrange photos into a collage'),
       run: () => openCreate('collage'),
     },
     'ai-image': {
       label: copy('AI 生图', 'Generate image'),
-      hint: copy('用提示词生成新图片', 'Create an image from a prompt'),
       run: () => navigate('/design/ai-image'),
     },
   }[projectFilter]
@@ -277,45 +272,27 @@ export function DesignStudioPage() {
         )}
       />
 
-      <main className="min-h-0 flex-1 overflow-auto">
-        <div className="studio-content">
-          {/* 创作起点 Header & Launchers */}
+      <ScrollArea className="min-h-0 flex-1" contentClassName="studio-content" contentStyle={{ minWidth: 0 }} as="main">
           <section aria-labelledby="studio-start-title">
-            <div className="studio-intro">
-              <div>
-                <p className="studio-eyebrow">CREATIVE WORKBENCH</p>
-                <h2 id="studio-start-title" className="mt-2 text-2xl font-semibold tracking-tight">
-                  {copy('让照片，有新的表达。', 'Give your photos a new perspective.')}
-                </h2>
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {copy(
-                    '从一本画册、一张拼图开始，将视觉灵感凝结成作品。',
-                    'Turn your inspiration into a photo zine or collage layout.',
-                  )}
-                </p>
-              </div>
-              <span className="studio-intro-mark" aria-hidden="true">
-                <Grid2X2 size={24} strokeWidth={1.25} />
-              </span>
-            </div>
+            <h2 id="studio-start-title" className="studio-start-title">
+              {copy('开始创作', 'Start creating')}
+            </h2>
 
             <div className="studio-launchers">
               {([
                 {
                   kind: 'zine',
                   title: copy('Zine 影集', 'Photo Zine'),
-                  description: copy('编排照片，讲述你的影像故事与排版美感', 'Sequence your photos into a curated editorial story'),
+                  description: copy('将照片编排成一本影集', 'Sequence photos into a book'),
                   icon: BookOpen,
                   preview: 'editorial',
-                  badge: 'Editorial',
                 },
                 {
                   kind: 'collage',
                   title: copy('照片拼图', 'Photo Collage'),
-                  description: copy('自由拼接定格，让多张灵感瞬间同框发声', 'Freely arrange compositions to capture key moments'),
+                  description: copy('把多个瞬间拼在一起', 'Bring your moments together'),
                   icon: Grid2X2,
                   preview: 'collage',
-                  badge: 'Canvas',
                 },
               ] as const).map((tool) => (
                 <Button
@@ -323,26 +300,19 @@ export function DesignStudioPage() {
                   type="button"
                   variant="ghost"
                   onClick={() => openCreate(tool.kind)}
-                  className="studio-launcher group h-auto w-full items-stretch justify-start whitespace-normal p-0"
+                  className="studio-launcher h-auto w-full items-stretch justify-start whitespace-normal p-0"
                 >
                   <span className="studio-launcher-copy">
-                    <div className="flex items-center justify-between mb-4">
-                      <div className="flex size-9 items-center justify-center rounded-lg bg-muted text-foreground">
-                        <tool.icon className="size-4.5" strokeWidth={1.6} />
-                      </div>
-                      <span className="rounded-full bg-secondary px-2.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {tool.badge}
-                      </span>
-                    </div>
-                    <span className="block text-base font-semibold text-foreground tracking-tight">
+                    <span className="studio-launcher-title">
+                      <tool.icon className="size-4 shrink-0" strokeWidth={1.6} />
                       {tool.title}
                     </span>
-                    <span className="mt-1.5 block text-xs leading-5 text-muted-foreground">
+                    <span className="studio-launcher-description">
                       {tool.description}
                     </span>
-                    <span className="mt-5 flex items-center gap-2 text-xs font-medium text-primary">
-                      {copy('开始创作', 'Start creating')}
-                      <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
+                    <span className="studio-launcher-action">
+                      {copy('选择模板', 'Choose a template')}
+                      <ArrowRight className="size-3.5" />
                     </span>
                   </span>
                   <span className="studio-launcher-art" aria-hidden="true">
@@ -350,6 +320,26 @@ export function DesignStudioPage() {
                   </span>
                 </Button>
               ))}
+              <Button asChild variant="ghost" className="studio-launcher h-auto w-full items-stretch justify-start whitespace-normal p-0">
+                <Link to="/design/ai-image">
+                  <span className="studio-launcher-copy">
+                    <span className="studio-launcher-title">
+                      <Sparkles className="size-4 shrink-0" strokeWidth={1.6} />
+                      {copy('AI 生图', 'AI images')}
+                    </span>
+                    <span className="studio-launcher-description">
+                      {copy('用文字或参考图创作新图片', 'Create from a prompt or photo')}
+                    </span>
+                    <span className="studio-launcher-action">
+                      {copy('开始生图', 'Generate an image')}
+                      <ArrowRight className="size-3.5" />
+                    </span>
+                  </span>
+                  <span className="studio-launcher-art studio-launcher-art-ai" aria-hidden="true">
+                    <Sparkles className="size-9" strokeWidth={1} />
+                  </span>
+                </Link>
+              </Button>
             </div>
           </section>
 
@@ -362,20 +352,10 @@ export function DesignStudioPage() {
                 </h2>
                 <span className="studio-count">{projects.length + aiImageJobs.length}</span>
               </div>
-              <SelectDropdown
-                value={projectSort}
-                options={[
-                  { value: 'updated-desc', label: copy('最近编辑优先', 'Recently edited') },
-                  { value: 'created-desc', label: copy('最近创建优先', 'Recently created') },
-                  { value: 'name-asc', label: copy('名称 A→Z', 'Name A→Z') },
-                  { value: 'name-desc', label: copy('名称 Z→A', 'Name Z→A') },
-                ]}
-                onChange={(value) => setProjectSort(value as ProjectSort)}
-                ariaLabel={copy('排序规则', 'Sort order')}
-                icon={Clock3}
-                className="w-36 shrink-0"
-                triggerClassName="h-7"
-              />
+              <Button type="button" variant="ghost" size="sm" onClick={addEntry.run} className="gap-1.5">
+                <Plus className="size-3.5" />
+                {addEntry.label}
+              </Button>
             </div>
 
             <div className="studio-toolbar">
@@ -385,7 +365,7 @@ export function DesignStudioPage() {
                     ['all', copy('全部', 'All')],
                     ['zine', 'Zine'],
                     ['collage', copy('拼图', 'Collage')],
-                    ['ai-image', copy('AI图片', 'AI images')],
+                    ['ai-image', copy('AI 图片', 'AI images')],
                   ] as const
                 ).map(([id, label]) => (
                   <Button
@@ -402,28 +382,44 @@ export function DesignStudioPage() {
                 ))}
               </div>
 
-              <label className="studio-search">
-                <Search size={14} className="shrink-0 text-muted-foreground" />
-                <Input
-                  value={query}
-                  onChange={(event) => setQuery(event.target.value)}
-                  placeholder={copy('搜索作品…', 'Search designs…')}
-                  aria-label={copy('搜索作品', 'Search designs')}
-                  className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 md:text-sm focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+              <div className="studio-toolbar-actions">
+                <div className="studio-search">
+                  <Search size={14} className="shrink-0 text-muted-foreground" />
+                  <Input
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                    placeholder={copy('搜索作品…', 'Search designs…')}
+                    aria-label={copy('搜索作品', 'Search designs')}
+                    className="h-auto min-w-0 flex-1 border-0 bg-transparent px-0 py-0 md:text-sm focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+                  />
+                  {query && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => setQuery('')}
+                      aria-label={copy('清空搜索', 'Clear search')}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      <X className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
+                <SelectDropdown
+                  value={projectSort}
+                  options={[
+                    { value: 'updated-desc', label: copy('最近编辑优先', 'Recently edited') },
+                    { value: 'created-desc', label: copy('最近创建优先', 'Recently created') },
+                    { value: 'name-asc', label: copy('名称 A→Z', 'Name A→Z') },
+                    { value: 'name-desc', label: copy('名称 Z→A', 'Name Z→A') },
+                  ]}
+                  onChange={(value) => setProjectSort(value as ProjectSort)}
+                  ariaLabel={copy('排序规则', 'Sort order')}
+                  icon={Clock3}
+                  className={cn('shrink-0', en ? 'w-44' : 'w-36')}
+                  triggerClassName="h-9"
                 />
-                {query && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => setQuery('')}
-                    aria-label={copy('清空搜索', 'Clear search')}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <X className="size-3.5" />
-                  </Button>
-                )}
-              </label>
+              </div>
             </div>
 
             {projectsLoading ? (
@@ -447,22 +443,6 @@ export function DesignStudioPage() {
               </div>
             ) : visibleProjects.length > 0 || visibleAiImageJobs.length > 0 ? (
               <div className="studio-project-grid">
-                {/* 新增入口占第一格：切到哪个分类，点它就开哪个分类的新建流程。
-                    搜索时不出现 —— 那时候第一格该是搜到的作品。 */}
-                {!query && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={addEntry.run}
-                    className="studio-card-add h-auto w-full whitespace-normal p-0"
-                  >
-                    <span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                      <Plus className="size-[18px]" strokeWidth={1.8} />
-                    </span>
-                    <span className="text-sm font-medium text-foreground">{addEntry.label}</span>
-                    <span className="text-[11px] leading-5">{addEntry.hint}</span>
-                  </Button>
-                )}
                 {/* AI 图片记录与设计稿按当前排序规则交错排列（不再固定 AI 在前）。 */}
                 {visibleEntries.map((entry) =>
                   entry.type === 'ai-image' ? (
@@ -508,8 +488,8 @@ export function DesignStudioPage() {
                       ? copy('换个关键词，或试试其他分类。', 'Try another keyword or design type.')
                       : projectFilter === 'ai-image'
                         ? copy(
-                          '在 AI 生图页提交任务后，生成记录会出现在这里，切走页面也不影响它继续生成。',
-                          'Submit a task on the AI image page and its record shows up here — leaving the page does not stop it.',
+                          '生成记录会显示在这里，离开页面后任务仍会继续。',
+                          'Generation records appear here. Tasks continue when you leave the page.',
                         )
                         : copy('选择喜欢的模板，开始编排你的照片。', 'Choose a template and make it your own.')}
                   </p>
@@ -566,11 +546,12 @@ export function DesignStudioPage() {
                   <h2 id="studio-ai-title" className="text-base font-semibold">
                     {copy('AI 创作灵感', 'Create with AI')}
                   </h2>
-                  <span className="studio-count">{copy('精选风格', 'Curated')}</span>
                 </div>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {copy('探索多样影像风格与预置工作流，激发下一次创作构思。', 'Discover visual styles and prompts for your next project.')}
-                </p>
+                {!skillsLoading && !skillsError && skills.length > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {copy('选择一种风格，带着灵感开始创作。', 'Choose a style for your next image.')}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -587,14 +568,14 @@ export function DesignStudioPage() {
                 <div className="flex-1">
                   <p className="text-sm font-medium text-foreground">
                     {skillsError
-                      ? copy('灵感暂时未能抵达', 'Inspiration is temporarily unavailable')
-                      : copy('新的灵感，即将到来', 'Fresh inspiration is on its way')}
+                      ? copy('无法加载 AI 创作灵感', 'Could not load AI inspiration')
+                      : copy('暂无推荐风格', 'No recommended styles yet')}
                   </p>
-                  <p className="mt-1 text-xs">
-                    {skillsError
-                      ? copy('官方创作目录连接失败，你仍可继续创作影集与拼图。', 'The catalog could not be reached. You can still create zines and collages.')
-                      : copy('精选创作模板将在这里展示。', 'Curated creative templates will appear here.')}
-                  </p>
+                  {skillsError && (
+                    <p className="mt-1 text-xs">
+                      {copy('官方创作目录连接失败，你仍可继续创作影集与拼图。', 'The catalog could not be reached. You can still create zines and collages.')}
+                    </p>
+                  )}
                 </div>
                 {skillsError && (
                   <Button
@@ -606,6 +587,14 @@ export function DesignStudioPage() {
                   >
                     <RefreshCw className="size-3.5" />
                     {copy('重试', 'Retry')}
+                  </Button>
+                )}
+                {!skillsError && (
+                  <Button asChild variant="ghost" size="xs" className="studio-text-action h-auto shrink-0">
+                    <Link to="/design/ai-image">
+                      {copy('直接生图', 'Generate an image')}
+                      <ArrowRight className="size-3.5" />
+                    </Link>
                   </Button>
                 )}
               </div>
@@ -635,7 +624,7 @@ export function DesignStudioPage() {
                       )}
                       <span className="studio-skill-badge">
                         <Sparkles className="size-3 text-primary" />
-                        AI Style
+                        {copy('AI 风格', 'AI style')}
                       </span>
                       {generationModeTag(skill.generationMode)}
                     </span>
@@ -653,8 +642,7 @@ export function DesignStudioPage() {
               </div>
             )}
           </section>
-        </div>
-      </main>
+      </ScrollArea>
 
       {/* 新建设计弹窗：外壳交给 Nova Dialog（遮罩点击关闭、焦点陷阱、Escape 与滚动锁定均不再手写）。
           原来遮罩与面板是同节点手写层（z-40）；Nova 的遮罩固定在 z-50，内容必须压在它之上才可见，
@@ -718,7 +706,7 @@ export function DesignStudioPage() {
                 </Button>
               ))}
             </div>
-            <div className="min-h-0 overflow-auto px-6 py-5">
+            <ScrollArea className="min-h-0" contentClassName="px-6 py-5" orientation="both">
               {(createKind === 'all' || createKind === 'zine') && (
                 <ZineTemplateBrowser query="" showEmptyState={false} onLeave={() => setShowCreate(false)} />
               )}
@@ -727,7 +715,7 @@ export function DesignStudioPage() {
                   <CanvasTemplateBrowser query="" showEmptyState={false} onLeave={() => setShowCreate(false)} />
                 </div>
               )}
-            </div>
+            </ScrollArea>
         </DialogContent>
       </Dialog>
       )}
@@ -852,7 +840,7 @@ export function DesignStudioPage() {
                     <X className="size-[17px]" />
                   </Button>
                 </div>
-                <div className="mt-4 min-h-0 flex-1 overflow-auto">
+                <ScrollArea className="mt-4 min-h-0 flex-1" orientation="both">
                   <MarkdownView
                   className="text-sm leading-6 text-muted-foreground"
                 >
@@ -861,7 +849,7 @@ export function DesignStudioPage() {
                   {selectedSkill.referencePhotos.length > 0 && (
                     <div className="mt-5">
                       <p className="mb-2 text-xs font-medium">参考照片</p>
-                      <div className="flex gap-2 overflow-x-auto pb-1">
+                      <ScrollArea className="" contentClassName="flex gap-2 pb-1" orientation="horizontal">
                         {selectedSkill.referencePhotos.map((photo) => (
                           <img
                             key={photo.id}
@@ -870,10 +858,10 @@ export function DesignStudioPage() {
                             className="size-16 shrink-0 rounded object-cover"
                           />
                         ))}
-                      </div>
+                      </ScrollArea>
                     </div>
                   )}
-                </div>
+                </ScrollArea>
                 <Button
                   type="button"
                   onClick={() => {

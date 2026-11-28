@@ -20,10 +20,10 @@
 .library-filter-header h2 { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
 .library-filter-header p { margin-top: 4px; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
 .library-filter-count { padding: 1px 6px; border-radius: 5px; background: var(--accent); font-size: 11px; font-variant-numeric: tabular-nums; }
-.library-filter-selected { display: flex; flex: none; flex-wrap: wrap; gap: 6px; max-height: 78px; overflow: auto; padding: 0 16px 12px; }
+.library-filter-selected { display: flex; flex: none; flex-wrap: wrap; gap: 6px; padding: 0 16px 12px; }
 .library-filter-selected > button { max-width: 100%; font-size: 11px; }
 .library-filter-selected > button > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.library-filter-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 0 16px 10px; scrollbar-width: thin; }
+
 .library-filter-row { display: grid; grid-template-columns: 82px minmax(0, 1fr); gap: 12px; padding: 9px 0; }
 .library-filter-row > h3 { padding-top: 6px; color: var(--foreground); font-size: 12px; font-weight: 500; line-height: 1.5; }
 .library-filter-controls { min-width: 0; }
@@ -59,7 +59,7 @@
 .library-filter-active-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--primary); }
 .library-filter-footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); padding: 10px 16px; }
 .library-filter-footer > button:last-child { min-width: 72px; }
-.library-filter-tags { max-height: 160px; overflow: auto; padding: 2px; }
+
 .library-filter-empty { padding: 6px 0; color: var(--muted-foreground); font-size: 12px; }
 @container (max-width: 420px) {
   .library-filter-row { grid-template-columns: 1fr; gap: 6px; }

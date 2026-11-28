@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowLeft, Check, Globe, Moon, Sun, TriangleAlert, Unplug } from 'lucide-react'
@@ -63,7 +64,7 @@ export function ConnectPage() {
       <AuthBrandPanel language={language} />
 
       {/* 表单面板 */}
-      <main className="relative flex min-w-0 flex-1 items-center justify-center overflow-y-auto px-6 py-12" style={{ scrollbarGutter: 'stable' }}>
+      <ScrollArea className="relative min-w-0 flex-1" contentClassName="flex items-center justify-center px-6 py-12" as="main">
         {/* 返回登录：本面板左上角 */}
         <Button
           type="button"
@@ -181,7 +182,7 @@ export function ConnectPage() {
             </>
           )}
         </div>
-      </main>
+      </ScrollArea>
     </div>
   )
 }

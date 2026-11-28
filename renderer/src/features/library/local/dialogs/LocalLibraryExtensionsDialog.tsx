@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ListChecks, Loader2, Puzzle, X } from 'lucide-react'
@@ -398,7 +399,7 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
         <div className="flex min-h-0 flex-1 flex-col sm:flex-row" inert={confirm}>
           {/* 侧栏：一个扩展一张卡，启用是行内开关（而不是一个 14px 勾选框配文字），命令是一行行可点的条目。
               窄窗口退回成一条横带；只有这一列自身滚动，不在里面再套滚动容器。 */}
-          <aside className="custom-scrollbar flex max-h-[38%] w-full shrink-0 flex-col gap-1.5 overflow-y-auto border-b bg-muted/20 p-2 sm:max-h-none sm:w-[248px] sm:border-b-0 sm:border-r">
+          <ScrollArea className="max-h-[38%] w-full shrink-0 border-b bg-muted/20 sm:max-h-none sm:w-[248px] sm:border-b-0 sm:border-r" contentClassName="flex flex-col gap-1.5 p-2" as="aside">
             {loading && <p role="status" className="text-muted-foreground">{copy.extensionLoading}</p>}
             {displayExtensions.map((plugin) => <section key={plugin.pluginId} className="rounded-lg border bg-card p-2">
               <div className="flex items-center gap-2">
@@ -429,8 +430,8 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
                 })}
               </div>
             </section>)}
-          </aside>
-          <main className="custom-scrollbar flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4 text-xs leading-5 sm:p-5">
+          </ScrollArea>
+          <ScrollArea className="min-w-0 flex-1 text-xs leading-5" contentClassName="flex flex-col gap-3 p-4 sm:p-5" as="main">
             {error && <div role="alert" className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-destructive">
               <p className="flex items-start gap-2 break-words"><AlertTriangle size={13} className="mt-0.5 shrink-0" /><span>{error}</span></p>
               {failure === 'poll' && <p className="text-[11px] leading-4">{copy.extensionAbandonHint}</p>}
@@ -477,7 +478,7 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
               </section>
               {/* 任务记录：横向一排 chip，当前那个高亮。原来是原生 <select>，把「选哪个任务」这个主要交互塞进
                   一行下拉里，状态与时间只能靠选项文字读；chip 能让状态直接变成颜色点。 */}
-              {tasks.length > 0 && <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {tasks.length > 0 && <ScrollArea className="" contentClassName="flex items-center gap-1.5 pb-0.5" orientation="horizontal">
                 <span className="shrink-0 pr-0.5 text-[10px] text-muted-foreground">{copy.extensionTasks}</span>
                 {tasks.map((item, index) => {
                   const active = item.id === taskId
@@ -491,7 +492,7 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
                     {copy.extensionTaskNumber.replace('{number}', String(tasks.length - index))}
                   </Button>
                 })}
-              </div>}
+              </ScrollArea>}
               {/* 状态面板：一行徽标 + 计数 + 进度条；创建时间、「快照不会自动更新」、「关闭窗口不会取消任务」
                   这些读一次就够的说明折进「查看说明」。原来五段文字平铺，把真正在变的进度淹没了。 */}
               {(task || discovering) && <div role="status" className="space-y-2 rounded-xl border bg-muted/30 p-3">
@@ -532,7 +533,7 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
                 onImageError={(id) => setFailedImages((old) => new Set(old).add(id))} />
               {hasMore && <Button type="button" variant="outline" size="sm" className="self-center" disabled={busy} onClick={() => void more()}>{copy.extensionMore}</Button>}
             </>}
-          </main>
+          </ScrollArea>
         </div>
         {/* 底栏常驻：原来只在「已完成且可移入回收站」时才渲染，任务一跑完底部突然长出一条、运行中又缩回去，
             整个面板的高度跟着跳。现在一直在，只是按可用性禁用。 */}

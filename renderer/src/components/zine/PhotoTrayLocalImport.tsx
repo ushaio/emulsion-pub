@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useRef, useState } from 'react'
 import { FolderOpen, ImagePlus, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -111,11 +112,11 @@ export function PhotoTrayLocalImport({ onPickAsset, onDragAsset, controlsOnly = 
           {t('admin.zine_local_empty', language)}
         </div>
       ) : (
-        <div className="custom-scrollbar grid min-h-0 min-w-0 flex-1 grid-cols-2 content-start gap-2 overflow-y-auto pb-1">
+        <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="grid grid-cols-2 content-start gap-2 pb-1">
             {assets.map((asset) => (
             <TrayThumb key={asset.id} asset={asset} sourceLabel={t('admin.zine_source_local_file', language)} onPick={() => onPickAsset(asset)} onDragAsset={() => onDragAsset(asset)} />
           ))}
-        </div>
+        </ScrollArea>
       )}
     </div>
   )

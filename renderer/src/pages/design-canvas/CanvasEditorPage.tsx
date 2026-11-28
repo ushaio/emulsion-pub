@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   ArrowDown, ArrowLeft, ArrowUp, Cloud, Copy, Download, Frame, HardDrive, ImagePlus, Loader2, Minus,
@@ -715,7 +716,7 @@ export function CanvasEditorPage() {
             {/* 保留原生：隐藏的 file 选择器只作为 fileInputRef 的宿主，无任何视觉与交互语义，Nova 也无法替代。 */}
             <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { void store.importFiles(Array.from(event.target.files ?? []), worldAtViewportCenter()); event.currentTarget.value = '' }} />
           </div>
-          <div className="min-h-0 flex-1 overflow-auto p-2">
+          <ScrollArea className="min-h-0 flex-1" contentClassName="p-2" orientation="both">
             {project.assets.length === 0 ? (
               <Button type="button" variant="ghost" onClick={() => fileInputRef.current?.click()} aria-label={t('admin.canvas_import_images', language)} className="h-32 w-full rounded-md border border-dashed border-border text-muted-foreground hover:bg-secondary">
                 <ImagePlus size={22} strokeWidth={1.4} />
@@ -729,7 +730,7 @@ export function CanvasEditorPage() {
                 ))}
               </div>
             )}
-          </div>
+          </ScrollArea>
           {/* 取图入口沿用 zine 素材栏那套文案与分工：云端需要已连接站点，本地资源库离线可用。 */}
           <div className="shrink-0 space-y-1.5 border-t border-border p-2">
             <Button
@@ -882,7 +883,7 @@ export function CanvasEditorPage() {
           </div>
         </section>
 
-        <aside className="w-60 shrink-0 overflow-auto border-l border-border bg-card">
+        <ScrollArea className="w-60 shrink-0 border-l border-border bg-card" orientation="both" as="aside">
           <section className="border-b border-border p-4">
             <h2 className="text-xs font-semibold">{t('admin.canvas_background', language)}</h2>
             <div className="mt-3 flex flex-wrap gap-2">
@@ -958,7 +959,7 @@ export function CanvasEditorPage() {
           ) : (
             <div className="flex h-40 items-center justify-center"><Minus size={18} className="text-muted-foreground" /></div>
           )}
-        </aside>
+        </ScrollArea>
       </div>
 
       {/* 取图弹窗复用 zine 素材栏的 Dual 变体：同一个弹窗外壳、同一份来源切换逻辑。 */}

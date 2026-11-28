@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
@@ -2535,7 +2536,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             maxWidth: 236,
           }}
         >
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-2 space-y-0.5" style={{ scrollbarGutter: 'stable' }}>
+          <ScrollArea className="min-h-0 flex-1" contentClassName="px-2 space-y-0.5">
             <div data-local-library-guide="nav" className="space-y-0.5">
               <AllAssetsNavContextTarget copy={copy} onManageSidebar={() => setSidebarDialogOpen(true)}>
                 <LibraryNavItem active={!nearDupOpen && !peopleOpen && availability === 'active' && !favoritesOnly && !livePhotoOnly && !videoOnly && collectionIds.length === 0} icon={Layers} label={copy.allPhotos} count={snapshot.assetCount} onClick={() => enterBrowseScope('all')} />
@@ -2722,7 +2723,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                 </Toggle>
               </div>
             </LibrarySidebarSection>
-          </div>
+          </ScrollArea>
           <div className="mx-2 mt-2.5 shrink-0 rounded-xl border border-border/50 bg-secondary/35 p-1">
             <div className="flex items-center gap-1">
               <StatButton active={!peopleOpen && availability === 'active' && !favoritesOnly && !livePhotoOnly && !videoOnly && collectionIds.length === 0} value={snapshot.assetCount} label={copy.allPhotos} onClick={() => enterBrowseScope('all')} />

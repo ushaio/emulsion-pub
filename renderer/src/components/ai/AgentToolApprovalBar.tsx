@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { ShieldAlert } from 'lucide-react'
 import { AGENT_TOOL_APPROVAL_TIMEOUT_MS, answerAgentToolApproval, useAgentToolApprovals } from '@/lib/agent/tool-approval'
 import { Button } from '@/components/ui/button'
@@ -27,7 +28,7 @@ export function AgentToolApprovalBar({ conversationId }: { conversationId: strin
   const approvals = useAgentToolApprovals(conversationId)
   if (approvals.length === 0) return null
   return (
-    <div className="agent-approval-overlay">
+    <ScrollArea className="agent-approval-overlay">
       <div className="mx-auto max-w-[44rem] space-y-2 px-3 py-3">
         {approvals.map((approval) => {
           const canRemember = approval.riskClass === 'read'
@@ -97,6 +98,6 @@ export function AgentToolApprovalBar({ conversationId }: { conversationId: strin
           )
         })}
       </div>
-    </div>
+    </ScrollArea>
   )
 }

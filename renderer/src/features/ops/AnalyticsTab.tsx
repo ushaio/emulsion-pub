@@ -7,6 +7,7 @@
  *  - 下半是**还没有数据源的**：发布后的阅读/互动/涨粉。桌面端拿不到官网内容平台的数据，
  *    所以这里只画骨架并写明缺什么，绝不用示例数字充数。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo } from 'react'
 import { ArrowUpRight, BarChart3, TrendingUp } from 'lucide-react'
 
@@ -83,7 +84,7 @@ export function AnalyticsTab({ workspace }: { workspace: OpsWorkspace }) {
   const briefCount = history.filter((row) => row.hasBrief).length
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <ScrollArea className="min-h-0 flex-1" orientation="both">
       <div className="mx-auto max-w-5xl space-y-5 p-4">
         {/* 真实数据：当前任务 */}
         <section>
@@ -332,7 +333,7 @@ export function AnalyticsTab({ workspace }: { workspace: OpsWorkspace }) {
           本页不做跨任务环比：历史任务的条目正文没有批量接口，硬算会拖慢首屏。
         </div>
       </div>
-    </div>
+    </ScrollArea>
   )
 }
 

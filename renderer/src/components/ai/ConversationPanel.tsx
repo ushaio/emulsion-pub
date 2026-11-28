@@ -1,9 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Loader2, PanelLeft, PanelLeftClose } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ConversationSidebar } from './ConversationSidebar'
+import { ConversationMessageList } from './ConversationMessageList'
 import { AssistantComposer } from './AssistantComposer'
 import type { AiChatCapability } from '@/lib/ai-assistant/chat/capability'
 import type { ConversationRuntime } from './useConversationRuntime'
@@ -39,8 +41,13 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
   const rootRef = useRef<HTMLDivElement>(null)
   const sidebarHostRef = useRef<HTMLDivElement>(null)
   const toggleRef = useRef<HTMLButtonElement>(null)
-  const [wideEnough, setWideEnough] = useState(() => window.innerWidth >= 768)
-  const [showRail, setShowRail] = useState(true)
+  const [{ wideEnough, showRail }, setSidebarState] = useState({ wideEnough: false, showRail: false })
+  const setShowRail = useCallback((next: boolean | ((previous: boolean) => boolean)) => {
+    setSidebarState(previous => ({
+      ...previous,
+      showRail: typeof next === 'function' ? next(previous.showRail) : next,
+    }))
+  }, [])
 
   const {
     messages,
@@ -71,24 +78,26 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
 
   const sending = capability.composer.sending
   const busy = capability.composer.busy || loadingConversation
+  const showWelcome = Boolean(capability.welcome) && !loading && !loadingConversation && messages.length === 0 && !sending
   // 面板空间够就常驻会话栏，不够才折叠成头部按钮拉出的覆盖层。
   const railMode = wideEnough
   const sidebarOpen = showRail
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = rootRef.current
     if (!node) return
-    const measure = () => setWideEnough(node.clientWidth >= RAIL_MIN_WIDTH)
+    const measure = () => {
+      if (node.clientWidth === 0) return
+      const wideEnough = node.clientWidth >= RAIL_MIN_WIDTH
+      setSidebarState(previous => previous.wideEnough === wideEnough
+        ? previous
+        : { wideEnough, showRail: wideEnough })
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(node)
     return () => observer.disconnect()
   }, [])
-
-  // 宽度跨界时回到默认展开状态，避免"窄栏收起后再变宽却仍是空的"。
-  useEffect(() => {
-    setShowRail(wideEnough)
-  }, [wideEnough])
 
   // 会话列表以覆盖层出现时把焦点送进去，并支持 Esc / Tab 循环。
   useEffect(() => {
@@ -113,6 +122,10 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
 
   // 跟随底部：发送中平滑滚，切换会话立即落底，用户上滑浏览时不抢滚动。
   useCachedPageEffect(() => {
+    if (messages.length === 0 && !sending) {
+      runtime.messagesScrollRef.current?.scrollTo({ top: 0 })
+      return
+    }
     if (runtime.isSwitchingRef.current) {
       runtime.scrollToBottom(true)
       runtime.isSwitchingRef.current = false
@@ -244,55 +257,49 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
 
         {capability.banner}
 
-        <div
-          ref={runtime.messagesScrollRef}
-          onScroll={runtime.handleMessagesScroll}
-          className="ai-workspace-messages min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar"
+        <ScrollArea
+          className="conversation-panel-body flex min-h-0 flex-1 flex-col"
+          rootProps={{ 'data-welcome': showWelcome }}
+          contentClassName={`flex min-h-full flex-col ${showWelcome ? '' : 'h-full'}`}
         >
-          {loading || (loadingConversation && activeConversationId) ? (
-            <div className="flex h-full items-center justify-center" style={{ color: 'var(--muted-foreground)' }}>
-              <Loader2 size={18} className="animate-spin" />
-            </div>
-          ) : messages.length === 0 && !sending ? (
-            <div className="ai-empty-host flex min-h-full flex-col justify-center">{capability.emptyState}</div>
-          ) : (
-            <div className="mx-auto w-full max-w-[55rem] px-3 sm:px-6 py-5">
-              {hasMoreMessages && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={loadingEarlierMessages}
-                  onClick={() => void loadEarlierMessages()}
-                  className="mb-4 w-full gap-1.5 text-[11px] text-muted-foreground"
-                >
-                  {loadingEarlierMessages && <Loader2 className="size-3 animate-spin" />}
-                  {t('admin.ai_load_earlier_messages')}
-                </Button>
-              )}
+          <ScrollArea
+            scrollable={!showWelcome}
+            viewportRef={runtime.messagesScrollRef}
+            onScroll={runtime.handleMessagesScroll}
+            className={`ai-workspace-messages min-h-0 ${showWelcome ? 'shrink-0' : 'flex-1'}`} viewportClassName="overscroll-contain"
+          >
+            {loading || (loadingConversation && activeConversationId) ? (
+              <div className="flex h-full items-center justify-center" style={{ color: 'var(--muted-foreground)' }}>
+                <Loader2 size={18} className="animate-spin" />
+              </div>
+            ) : showWelcome ? capability.welcome : messages.length === 0 && !sending ? (
+              <div className="ai-empty-host flex min-h-full flex-col justify-center">{capability.emptyState}</div>
+            ) : (
+              <ConversationMessageList
+                messages={messages}
+                renderMessage={capability.renderMessage}
+                hasMoreMessages={hasMoreMessages}
+                loadingEarlierMessages={loadingEarlierMessages}
+                onLoadEarlier={() => void loadEarlierMessages()}
+                loadEarlierLabel={t('admin.ai_load_earlier_messages')}
+                footer={capability.messageFooter}
+                error={capability.error}
+              />
+            )}
+          </ScrollArea>
 
-              {messages.map(message => (
-                <div key={message.id} data-message-id={message.id}>{capability.renderMessage(message)}</div>
-              ))}
+          {/* 提问卡的定位基准：只包住通知条与输入框，卡片自己向上长，不参与流动布局 */}
+          <div className="relative shrink-0">
+            {capability.composerNotice}
 
-              {capability.messageFooter}
-              {capability.error && (
-                <p role="alert" className="ai-message__error mt-3" style={{ fontSize: 'var(--text-ui-sm)' }}>{capability.error}</p>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 提问卡的定位基准：只包住通知条与输入框，卡片自己向上长，不参与流动布局 */}
-        <div className="relative">
-          {capability.composerNotice}
-
-          <AssistantComposer
-            {...capability.composer}
-            conversationKey={activeConversationId}
-            loadingConversation={loadingConversation}
-          />
-        </div>
+            <AssistantComposer
+              {...capability.composer}
+              conversationKey={activeConversationId}
+              loadingConversation={loadingConversation}
+            />
+          </div>
+          {showWelcome && capability.starters}
+        </ScrollArea>
       </div>
 
     </div>

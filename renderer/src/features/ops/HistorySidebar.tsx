@@ -5,6 +5,7 @@
  * 搜索、任务状态标记（有没有简报）、以及底部的任务总量——一份几十条的历史
  * 列表如果只能靠滚动找，等于没有列表。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState } from 'react'
 import { FileText, Plus, Search, Trash2 } from 'lucide-react'
 
@@ -59,7 +60,7 @@ export function HistorySidebar({ workspace }: { workspace: OpsWorkspace }) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto pb-2">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="pb-2" orientation="both">
         {historyError ? (
           <p className="px-3 py-2 text-[11px]" style={{ color: 'var(--destructive)' }}>
             {historyError}
@@ -120,7 +121,7 @@ export function HistorySidebar({ workspace }: { workspace: OpsWorkspace }) {
             </div>
           )
         })}
-      </div>
+      </ScrollArea>
 
       <div
         className="shrink-0 border-t px-3 py-2 text-[10px] tabular-nums"

@@ -23,7 +23,7 @@
 
 .ai-workspace-messages {
   background: var(--background);
-  scrollbar-gutter: stable;
+
 }
 
 .ai-conversation-sidebar {
@@ -110,7 +110,7 @@
 }
 
 .ai-conversation-item:hover {
-  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 
 .ai-conversation-item[data-active='true'] {
@@ -287,10 +287,12 @@
 }
 
 .ai-chat-body[data-welcome='true'] {
-  padding-block: clamp(32px, 8vh, 88px);
+
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+
+.ai-chat-body[data-welcome='true'] > [data-slot='scroll-area-viewport'] > [data-slot='scroll-area-content'] { padding-block: clamp(32px, 8vh, 88px); }
 
 .ai-chat-body[data-welcome='true'] .ai-chat-timeline {
   flex: 0 0 auto;
@@ -892,7 +894,6 @@
   height: 20px;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--card);
   color: var(--accent-foreground);

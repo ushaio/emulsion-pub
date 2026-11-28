@@ -757,13 +757,25 @@ func (m *Manager) AssetHandler() http.Handler {
 			return
 		}
 		kind, id := parts[0], AssetID(parts[1])
-		if kind != "thumbnail" && kind != "preview" && kind != "original" && kind != "livephoto" && kind != "face" && kind != "file-preview" && kind != "file-preview-formats" {
+		currentDerivative := kind == "thumbnail-current" || kind == "preview-current"
+		if currentDerivative {
+			w.Header().Set("Cache-Control", "no-store")
+		}
+		if !currentDerivative && kind != "thumbnail" && kind != "preview" && kind != "original" && kind != "livephoto" && kind != "face" && kind != "file-preview" && kind != "file-preview-formats" {
 			http.NotFound(w, r)
 			return
 		}
 		scope, scopeErr := m.libraryAssetScope(LibraryID(r.URL.Query().Get("library")))
 		if scopeErr != nil {
 			http.Error(w, "asset unavailable", http.StatusNotFound)
+			return
+		}
+		if currentDerivative {
+			variant := derivativeThumbnail
+			if kind == "preview-current" {
+				variant = derivativePreview
+			}
+			m.redirectCurrentDerivative(w, r, scope, id, variant)
 			return
 		}
 		if kind == "file-preview" || kind == "file-preview-formats" {

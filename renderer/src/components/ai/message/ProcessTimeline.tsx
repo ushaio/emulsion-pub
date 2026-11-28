@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useId, useState } from 'react'
 import { Check, ChevronRight, Circle, Loader2, OctagonX, Wrench } from 'lucide-react'
 import type { ProcessStatus, ProcessStep } from '@/lib/ai-assistant/chat/process'
@@ -26,9 +27,9 @@ function ProcessRow({ step, language }: { step: ProcessStep; language: 'zh' | 'e
   return <li className="process-timeline-item" data-state={step.status}>
     {hasDetails ? <Button type="button" variant="ghost" size="sm" className="process-timeline-row h-auto w-full justify-start px-0 py-0 text-left font-normal" aria-expanded={open} aria-controls={id} onClick={() => setExpanded(!open)}>{row}</Button> : <div className="process-timeline-row">{row}</div>}
     {hasDetails && open && <div id={id} className="process-timeline-detail">
-      {step.detail && <p className="process-timeline-text">{step.detail}</p>}
-      {step.input && <><span className="process-timeline-detail-label">{zh ? '输入' : 'Input'}</span><pre tabIndex={0}>{step.input}</pre></>}
-      {step.output && <><span className="process-timeline-detail-label">{zh ? '结果' : 'Result'}</span><pre tabIndex={0}>{step.output}</pre></>}
+      {step.detail && <ScrollArea className="process-timeline-text">{step.detail}</ScrollArea>}
+      {step.input && <><span className="process-timeline-detail-label">{zh ? '输入' : 'Input'}</span><ScrollArea tabIndex={0} className="process-timeline-data" contentAs="pre">{step.input}</ScrollArea></>}
+      {step.output && <><span className="process-timeline-detail-label">{zh ? '结果' : 'Result'}</span><ScrollArea tabIndex={0} className="process-timeline-data" contentAs="pre">{step.output}</ScrollArea></>}
     </div>}
   </li>
 }

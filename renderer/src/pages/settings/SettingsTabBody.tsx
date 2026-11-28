@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { motion } from 'motion/react'
 import { Skeleton } from '@/components/admin/Skeleton'
 import { AgentExtensionsTab } from '@/components/settings/AgentExtensionsTab'
@@ -62,7 +63,7 @@ export function SettingsTabBody({
   const riseIn = useRiseIn()
 
   return (
-    <div className={FULL_HEIGHT_TABS.has(tab) ? 'min-h-0 flex-1 overflow-hidden' : `min-h-0 flex-1 overflow-auto ${BODY_PADDING}`}>
+    <ScrollArea className="min-h-0 flex-1 overflow-hidden" contentClassName={FULL_HEIGHT_TABS.has(tab) ? undefined : BODY_PADDING} scrollable={!FULL_HEIGHT_TABS.has(tab)}>
       {/* 骨架只在「当前标签确实要等云端 config」时出现。满高标签（ai / cache 等）
           各自有贴合自身布局的骨架，这里不再用表单骨架覆盖它们。 */}
       {!configReady ? (
@@ -76,9 +77,9 @@ export function SettingsTabBody({
           <AgentExtensionsTab />
         </div>
       ) : tab === 'plugins' ? (
-        <div className={`h-full min-h-0 overflow-auto ${BODY_PADDING}`}>
+        <ScrollArea className="h-full min-h-0" contentClassName={BODY_PADDING}>
           <StorageTab mode="plugins" />
-        </div>
+        </ScrollArea>
       ) : tab === 'cache' ? (
         <div className="h-full min-h-0">
           <CacheTab />
@@ -118,7 +119,7 @@ export function SettingsTabBody({
           {tab === 'menu-bar' && <MenuBarTab />}
         </motion.div>
       )}
-    </div>
+    </ScrollArea>
   )
 }
 

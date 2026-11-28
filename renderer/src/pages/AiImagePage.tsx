@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ArrowLeft, ImagePlus, Loader2, Paintbrush, Save, Settings2, Sparkles, X } from 'lucide-react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -726,7 +727,7 @@ export function AiImagePage() {
           </Button>
         }
       />
-      <main className="min-h-0 flex-1 overflow-auto px-6 py-7">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="px-6 py-7" orientation="both" as="main">
         <div className="mx-auto grid max-w-6xl gap-6 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
           <section
             className="rounded-lg border p-5"
@@ -1086,7 +1087,7 @@ export function AiImagePage() {
             )}
           </section>
         </div>
-      </main>
+      </ScrollArea>
 
       {maskEditorOpen && target && targetSize && (
         <MaskEditorDialog

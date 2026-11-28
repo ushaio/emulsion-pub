@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Expand, ExternalLink, Film, ListVideo, Loader2, Music,
@@ -1126,7 +1127,7 @@ export function MediaPlayerFrame({
                 <X className="size-3.5" />
               </Button>
             </div>
-            <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+            <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
               {assetClips.length === 0 ? (
                 <div className="px-3 py-8 text-center text-[11px] leading-5 text-muted-foreground/70">
                   {clipsCopy.sectionEmpty}
@@ -1187,7 +1188,7 @@ export function MediaPlayerFrame({
                   </div>
                 )
               })}
-            </div>
+            </ScrollArea>
             {!exportState.ffmpegAvailable && exportState.ffmpegChecked && (
               <FfmpegInstallHint exportState={exportState} copy={clipsCopy} className="shrink-0 border-t border-border px-3 py-2.5" />
             )}

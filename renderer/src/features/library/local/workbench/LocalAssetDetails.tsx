@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   useCallback,
   useEffect,
@@ -993,8 +994,8 @@ function LocalAssetDetailsContent({
           </div>
 
         {addingTag && tagMenuOpen && (matchingTags.length > 0 || tagQuery.trim()) && (
-          <div
-            className="absolute inset-x-0 top-full z-20 mt-1 max-h-44 overflow-y-auto rounded-lg border p-1 shadow-lg"
+          <ScrollArea
+            className="absolute inset-x-0 top-full z-20 mt-1 max-h-44 rounded-lg border shadow-lg" contentClassName="p-1"
             style={{
               borderColor: "var(--border)",
               backgroundColor: "var(--popover)",
@@ -1037,7 +1038,7 @@ function LocalAssetDetailsContent({
                   {copy.createTagFromInput.replace("{name}", tagQuery.trim())}
                 </Button>
               )}
-          </div>
+          </ScrollArea>
         )}
 
         {tagSuggestOpen && (
@@ -1416,7 +1417,7 @@ function LocalAssetDetailsContent({
                 {copy.noCollections}
               </p>
             ) : (
-              <div className="custom-scrollbar max-h-36 space-y-0.5 overflow-y-auto">
+              <div className="space-y-0.5">
                 {collections.map((collection) => {
                   const checked = asset.collections.some(
                     (item) => item.id === collection.id,

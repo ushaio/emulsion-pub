@@ -31,6 +31,7 @@ var platformWebURLs = map[string]string{
 // platformWebLoginURLs 是「登录窗口」专用的登录页地址（覆盖内嵌后台首页 URL）。
 // 有些平台主页是公开的、不强制登录，直接开主页会“看不到登录框”，故单独指定登录页。
 var platformWebLoginURLs = map[string]string{
+	"xiaohongshu": "https://www.xiaohongshu.com/",
 	// 直接指到 passport 的登录 SPA（标题「登录 - 微博」，进来就是账号密码/扫码登录表单）。
 	// 不要再走 https://weibo.com/login.php：它现在 302 到 passport 的 visitor 页，再被
 	// 跳回 https://weibo.com/newlogin?…&openLoginLayer=0 —— 那是「微博首页 + 登录/注册按钮」，

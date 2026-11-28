@@ -61,6 +61,7 @@ export const LIBRARY_SEARCH_DESCRIPTION = [
   'By default it searches EVERY library the user has registered, newest first GLOBALLY (all libraries merged, never grouped per library), and each result says which library it came from; pass library to look at just one (id, name or root path).',
   'Each result carries the asset id, title, when it was added to the library (user local time), when it was taken (the camera\'s own time), camera, lens, exposure, folder and whether it has GPS — usually enough to answer without photos_context.',
   'sort "added" (default) orders by when the asset entered the library, "captured" by when the photo was taken; both newest first.',
+  'Pass formats for format-level requests: omit it for a broad 查图片 / 查照片 (defaults to the full image whitelist); 查视频 → formats:["video"]; a specific format or a mix → concrete extensions, e.g. ["jpg"], ["jpg","png"], ["jpg","txt"], ["mp4"]. Multiple entries are OR-ed (union). Never put non-image formats into a photo request — the library catalog also indexes loose files (yaml / md / zip / temp), and they would show up in the grid as broken "photos".',
   'Filter with search (keyword), addedOn / addedWithinDays (one local calendar day — "latest", "today", "yesterday" or "2026-10-17" — or a rolling window of the last N×24 hours ending now, so 1 = the last 24 hours), addedAfter / addedBefore (dates in the user\'s local calendar), capturedOn / capturedWithinDays / capturedAfter / capturedBefore (the same shapes on the camera\'s own clock), favoritesOnly, tags (names) and camera (EXIF make or model).',
   'Call it whenever the request is about photos in their library — what was just added, photos from a date or a trip, photos shot with a certain camera, a keyword — instead of asking the user for photo ids.',
   'The app renders the matches as a thumbnail grid under your reply. Reply with one or two plain sentences (which day, roughly how many, the album folder, the camera when it helps) and let the grid show the pictures: no file names, no ids, no disk paths, no resolutions, no counts of the whole library, no tool names, no error text.',
@@ -78,6 +79,11 @@ export const LIBRARY_SEARCH_INPUT_SCHEMA = {
     library: {
       type: 'string',
       description: 'Optional: search only this library — its id, its name, or its root path. Omit to search every registered library.',
+    },
+    formats: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Exactly which file formats to return, as extensions — e.g. ["jpg"], ["jpg","png"], ["jpg","txt"], ["mp4"]. Multiple values are OR-ed (the union), so "jpg 或 png" and "jpg 和 png" are both ["jpg","png"], and "jpg 和 txt" is ["jpg","txt"]. Extensions are normalized (jpg→jpeg, heic→heif, tif→tiff). Omit for a broad 查图片 / 查照片 — it defaults to the app\'s full image whitelist (heic / raw / 3fr included). The shorthands "image" / "video" / "audio" are also accepted and expand to the full supported whitelist.',
     },
     search: {
       type: 'string',
@@ -157,6 +163,7 @@ const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
 const LIBRARY_SEARCH_HINT_RULES = [
   'The user\'s photo libraries (资源库) are local catalogs of everything they have added to the app; the tools library_search_assets and library_list read them.',
   'Call library_search_assets instead of asking for photo ids whenever the request is about photos in their library ("最近添加了哪些照片", "上个月拍的照片", "用某台相机拍的", "收藏的照片").',
+  'Set formats from the request so non-media files never leak into a photo answer: 照片 / 图片 / 相片 → omit formats (defaults to the full image whitelist; ["image"] is equivalent); 视频 → formats:["video"]; a specific format or a mix → concrete extensions (["jpg"], ["jpg","png"], ["jpg","txt"]); multiple entries are OR-ed (union). Never put txt / md / zip / temp into a photo request — the library catalog also indexes loose files, and they would show up in the grid as broken "photos".',
   // 「最近一天」那次实测：模型查了一批再在回复里口头挑，卡片却画的是整批。
   'A time range in the question must go INTO the query, because the grid under your reply shows exactly what that query returned — a broad search plus a mental filter shows the user photos from other days. 最近一天 / 过去一天 → addedWithinDays:1 (a rolling 24 hours, not "today"); 最近一次 / 最新的一批 → addedOn:"latest"; 今天 → addedOn:"today"; 昨天 → addedOn:"yesterday"; 这周 / 最近一周 / 最近几天 → addedWithinDays:7 (or the real number of days); 10 月 16 号 → addedOn:"2026-10-16"; a whole month → addedAfter and addedBefore on that month. Never run one broad search and then pick days out of the result in prose.',
   'addedOn:"latest" is the most recent local calendar day that has any newly added asset, searched across every registered library: use it for "最近上传的照片" / "最近一次" instead of guessing a date. The tool tells you which day it resolved to — say that day in the reply.',
@@ -451,6 +458,7 @@ export async function executeLibrarySearchAssets(args: unknown): Promise<Library
     kind: LIBRARY_SEARCH_RESULT_KIND,
     summary: buildSearchSummary(sort, libraries, result.total, items.length, result.truncated, dateScope),
     sort,
+    mediaType: plan.mediaType,
     libraries,
     total: result.total,
     returned: items.length,

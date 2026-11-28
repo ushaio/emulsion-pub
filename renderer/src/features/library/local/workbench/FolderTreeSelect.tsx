@@ -197,10 +197,10 @@ export function FolderTreeSelect({
       </PopoverTrigger>
 
       {/* ── Dropdown panel ── */}
-      <PopoverContent
+      <PopoverContent scrollable
         align="start"
         sideOffset={4}
-        className="max-h-72 w-(--radix-popover-trigger-width) gap-0 overflow-y-auto p-0"
+        className="max-h-72 w-(--radix-popover-trigger-width) p-0" scrollContentClassName="gap-0"
       >
         <div role="tree">
           {/* Search box */}

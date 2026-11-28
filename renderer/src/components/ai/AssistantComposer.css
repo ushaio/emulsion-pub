@@ -1,4 +1,5 @@
-.assistant-composer { color: var(--popover-foreground); min-width: 0; }
+.assistant-composer { --assistant-composer-content-padding: 1rem; color: var(--popover-foreground); min-width: 0; container-type: inline-size; }
+.assistant-composer-content { padding-inline: var(--assistant-composer-content-padding); }
 .assistant-composer-card {
   border: 1px solid var(--border);
   border-radius: 18px;
@@ -8,24 +9,32 @@
 .assistant-composer-card:has(.assistant-composer-input:focus) { border-color: var(--ring); }
 .assistant-composer-toolbar {
   display: flex;
+  flex-wrap: nowrap;
   align-items: center;
-  gap: 12px;
-  padding: 4px 12px 8px;
+  gap: 6px;
+  padding: 4px 10px 8px;
 }
 .assistant-composer-tools {
   display: flex;
-  flex: 1;
+  flex: 0 0 auto;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 6px;
 }
+.assistant-composer-modes { height: 30px; }
+.assistant-composer-modes [data-slot='toggle-group-item'] { height: 26px; min-width: 26px; font-size: 12px; }
+.assistant-composer-tools > button,
+.assistant-composer-toolbar > .assistant-composer-send { width: 30px; height: 30px; }
+.assistant-composer-tools > button svg,
+.assistant-composer-modes svg,
+.assistant-composer-send svg { width: 16px; height: 16px; }
 .assistant-composer-settings {
   display: flex;
-  flex-wrap: wrap;
+  flex: 1 1 0;
+  min-width: 0;
   align-items: center;
-  gap: 4px 8px;
-  padding: 4px 12px 10px;
+  gap: 4px;
 }
 .assistant-composer-setting {
   display: inline-flex;
@@ -40,6 +49,7 @@
   color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 400;
+  line-height: 1.25;
 }
 .assistant-composer-setting > svg { flex-shrink: 0; width: 14px; height: 14px; }
 .assistant-composer-setting:hover,
@@ -48,20 +58,47 @@
 .assistant-composer-expert { max-width: min(12rem, 100%); }
 .assistant-composer-model-settings {
   display: flex;
+  flex: 1 1 0;
   min-width: 0;
   max-width: 100%;
   margin-inline-start: auto;
   align-items: center;
+  justify-content: flex-end;
   gap: 4px;
 }
 .assistant-composer-model-settings > :not(.assistant-composer-model) { flex-shrink: 0; }
 .assistant-composer-model {
   flex: 0 1 auto;
+  min-width: 52px;
   max-width: 17rem;
   color: var(--foreground);
 }
 .assistant-composer-model > span { text-align: left; }
+.assistant-composer-footer {
+  display: flex;
+  min-width: 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px calc(var(--assistant-composer-content-padding) + 1px) 0;
+}
+.assistant-composer-footer .assistant-composer-agent { height: 24px; padding-inline: 0; border: 0; }
+.assistant-composer-status { flex-wrap: nowrap; min-height: 24px; line-height: 16px; }
+.assistant-composer-status > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.assistant-composer-status > .assistant-composer-usage { flex-wrap: nowrap; }
 .assistant-composer-status:empty { display: none; }
+@container (max-width: 40rem) {
+  .assistant-composer-modes [data-slot='toggle-group-item'] { padding-inline: 6px; }
+  .assistant-composer-modes [data-slot='toggle-group-item'] > span { display: none; }
+  .assistant-composer-status:has(.assistant-composer-usage) .assistant-composer-shortcut { display: none; }
+}
+@container (max-width: 32rem) {
+  .assistant-composer-toolbar { gap: 4px; }
+  .assistant-composer-toolbar :is(.assistant-composer-expert, .assistant-composer-parameters) { flex: 0 0 30px; width: 30px; padding-inline: 0; justify-content: center; }
+  .assistant-composer-toolbar :is(.assistant-composer-expert, .assistant-composer-parameters) > span,
+  .assistant-composer-toolbar .assistant-composer-expert > svg:last-child { display: none; }
+  .assistant-composer-shortcut { display: none; }
+}
 .assistant-composer[data-dragging] .assistant-composer-card {
   border-color: var(--ring);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 12%, transparent);

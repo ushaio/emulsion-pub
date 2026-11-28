@@ -13,7 +13,8 @@ type platformLoginAdapter struct {
 	// AuthCookie 判断某个 cookie 名是否代表“登录态”。nil 用默认通用规则。
 	AuthCookie func(name string) bool
 	// ProfileExpr 是一段返回 JSON{name,avatar,id} 的 JS 表达式；空则用通用默认表达式。
-	ProfileExpr string
+	ProfileExpr      string
+	LoginProfileExpr string
 	// FetchProfile 可选：用该平台接口 + cookie 直接请求账号信息（比页面 JS 抓取可靠）。
 	// 返回 ok=false 表示取数失败，调用方回退到页面表达式。
 	FetchProfile func(ctx context.Context, cookies map[string]string) (platformProfile, bool)

@@ -11,6 +11,7 @@
  *
  * 核对完成后本文件与 personal-profile-preview.html 一起删除。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import React, { useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -149,9 +150,9 @@ function Preview() {
     <div className="flex h-screen flex-col" style={{ backgroundColor: 'var(--background)' }}>
       <PageHeader title="系统设置" description="预览：个人画像（数据为手写示例）" />
       <SettingsPane groups={TAB_GROUPS} activeTab={tab} onSelectTab={setTab}>
-        <div className="min-h-0 flex-1 overflow-auto p-6">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-6" orientation="both">
           <PersonalProfileTab store={store} generate={fakeGenerate} />
-        </div>
+        </ScrollArea>
       </SettingsPane>
     </div>
   )

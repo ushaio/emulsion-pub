@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { BookText, Clock, EyeOff, FileText, Tag, X } from 'lucide-react'
 import { getEditorContent } from '@mo-gallery/api-client/editor-content'
 import type { EditorType } from '@/lib/api/types'
@@ -93,7 +94,7 @@ export function BlogPreviewModal({ blog, updatedAt, t, onClose }: BlogPreviewMod
         </div>
 
         {/* 正文 */}
-        <div className="custom-scrollbar flex-1 overflow-y-auto p-6">
+        <ScrollArea className="flex-1" contentClassName="p-6">
           {getEditorContent(blog) ? (
             <StoryRichContent editorType={blog.editorType} tiptapContent={blog.tiptapContent} milkContent={blog.milkContent} className="story-rich-content--article" />
           ) : (
@@ -101,7 +102,7 @@ export function BlogPreviewModal({ blog, updatedAt, t, onClose }: BlogPreviewMod
               {t('admin.no_content')}
             </p>
           )}
-        </div>
+        </ScrollArea>
 
         {/* 底部提示 */}
         <div className="border-t border-border bg-muted/20 p-4">

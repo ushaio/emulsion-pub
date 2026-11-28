@@ -1,11 +1,12 @@
 {
   "name": "emulsion",
-  "version": "0.9.8",
+  "version": "0.9.9",
   "private": true,
   "author": "ushaio",
   "description": "Emulsion desktop client — Electron shell + reused React renderer + Go sidecar (keeps emulsion-desktop-v3 business logic)",
   "main": "electron/main.cjs",
   "scripts": {
+    "check:scroll-areas": "node scripts/check-scroll-areas.mjs",
     "gen:agent-tools": "node scripts/gen-agent-tools-catalog.mjs",
     "gen:agent-tools:check": "node scripts/gen-agent-tools-catalog.mjs --check",
     "build:backend": "node scripts/build-backend.mjs",
@@ -13,7 +14,7 @@
     "dev:renderer": "pnpm gen:agent-tools && pnpm --filter mo-gallery-desktop-frontend dev",
     "dev:electron": "cross-env EMULSION_DEV=1 node scripts/run-electron.mjs electron/main.cjs",
     "dev": "concurrently -k -n renderer,electron -c cyan,magenta \"pnpm dev:renderer\" \"wait-on tcp:127.0.0.1:5173 && pnpm dev:electron\"",
-    "build:renderer": "pnpm gen:agent-tools:check && pnpm --filter mo-gallery-desktop-frontend build",
+    "build:renderer": "pnpm check:scroll-areas && pnpm gen:agent-tools:check && pnpm --filter mo-gallery-desktop-frontend build",
     "start": "node scripts/run-electron.mjs electron/main.cjs",
     "dist:dir": "pnpm build:renderer && pnpm build:backend && electron-builder --dir --config electron-builder.yml",
     "dist": "pnpm build:renderer && pnpm build:backend && electron-builder --win --config electron-builder.yml",

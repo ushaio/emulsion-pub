@@ -15,12 +15,8 @@ export function visionModelId(catalog: StoryAiModelsResponse | null | undefined,
 }
 
 /**
- * 桌面 Agent 路由：模型只认「系统设置 → 模型源」里的默认项，Agent 自己不再持有模型。
- *   - 对话：默认对话模型
- *   - 生图：默认图片模型
- *   - 带图对话：视觉模型（见 visionModelId），原先「视觉模型先看图 → 主模型作答」的两段式已取消
- * 「模型配置 → Agent 管理」里原来的「模型路由」面板已删除，旧字段（primary_model / text_model /
- * vision_model / image_model / vision_output_mode）保留在 config.json 里但不再被读取。
+ * 对话输入框始终传入当前选择的 manualModel；无效选择直接返回 valid=false，不改选模型。
+ * 没有模型选择器的后台流程才可省略 manualModel，按目录配置解析。
  */
 export function resolveAssistantRoute(input: {
   agent?: AssistantAgentRoute | null
@@ -30,8 +26,7 @@ export function resolveAssistantRoute(input: {
   imageMode?: boolean
 }) {
   const { agent, catalog, imageMode = false, hasImages = false } = input
-  // 外部 CLI Agent 自带模型选择，不经过桌面模型源目录，因此没有可校验的
-  // catalog 路由；只要不是生图就直接放行。
+  // 外部 CLI 的模型标识不必来自桌面目录，显式选择仍原样传递。
   //
   // Mastra **故意不在**这里：它是经桌面 /v1 代理调模型的 Node sidecar，模型必须来自桌面
   // 模型源，所以与内建一样走下面的 catalog 路由（解析出 provider:model 交给请求体）。
@@ -40,7 +35,8 @@ export function resolveAssistantRoute(input: {
   // 的图片会以文件形式落进本轮工作目录交给 CLI（见 /ai/agent/run 的 images）。
   // 仍然挡住的只有生图——那是桌面模型循环的能力，CLI 后端没有。
   if (agent?.backend === 'external') {
-    return { outputModel: agent.backend, mode: 'primary', valid: !imageMode }
+    const outputModel = input.manualModel === undefined ? agent.backend : input.manualModel.trim()
+    return { outputModel, mode: 'primary', valid: !imageMode && Boolean(outputModel) }
   }
   const manual = input.manualModel !== undefined
   const available = (id: string, image: boolean) => Boolean(id && catalog?.models.some(model =>

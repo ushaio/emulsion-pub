@@ -150,12 +150,12 @@ export function SelectDropdown({
           </Button>
         </PopoverTrigger>
 
-        <PopoverContent
+        <PopoverContent scrollable
           role="listbox"
           align="start"
           side={placement === 'top' ? 'top' : 'bottom'}
           sideOffset={4}
-          className="desktop-menu-surface z-50 max-h-56 w-[var(--radix-popover-trigger-width)] min-w-[var(--radix-popover-trigger-width)] gap-0 overflow-y-auto p-1.5"
+          className="desktop-menu-surface z-50 max-h-56 w-[var(--radix-popover-trigger-width)] min-w-[var(--radix-popover-trigger-width)] p-1.5" scrollContentClassName="gap-0"
         >
           {!multiple && clearLabel && (
             <Button

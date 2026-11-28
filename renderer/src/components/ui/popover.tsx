@@ -1,5 +1,7 @@
 "use client"
 
+import { ScrollAreaSurface } from '@/components/ui/scroll-area'
+
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import {
@@ -101,6 +103,8 @@ function PopoverTrigger({
 }
 
 function PopoverContent({
+  scrollable = false,
+  scrollContentClassName,
   className,
   align = "center",
   sideOffset = 4,
@@ -109,7 +113,7 @@ function PopoverContent({
   children,
   onCloseAutoFocus,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content> & {
+}: React.ComponentProps<typeof PopoverPrimitive.Content> & { scrollable?: boolean; scrollContentClassName?: string } & {
   /**
    * 关闭时不播放退出动画。用于资源库这类 keep-alive（切换菜单只隐藏不卸载）场景：
    * 视图被隐藏后退出动画不会触发 animationend，Radix Presence 会卡住、把 portal 节点
@@ -136,7 +140,7 @@ function PopoverContent({
 
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Content
+      <ScrollAreaSurface enabled={scrollable} contentClassName={scrollContentClassName}><PopoverPrimitive.Content
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}
@@ -157,7 +161,7 @@ function PopoverContent({
             {children}
           </OverlayLayerZContext.Provider>
         )}
-      </PopoverPrimitive.Content>
+      </PopoverPrimitive.Content></ScrollAreaSurface>
     </PopoverPrimitive.Portal>
   )
 }

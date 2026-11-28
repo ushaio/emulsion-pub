@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo } from 'react'
 import { ArrowLeftRight, Copy, HardDrive, Loader2, Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -206,7 +207,7 @@ export function DiffModal({
         className="mt-3 rounded-md border"
         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}
       >
-        <div className="max-h-[55vh] space-y-2 overflow-auto p-3">
+        <ScrollArea className="max-h-[55vh]" contentClassName="space-y-2 p-3" orientation="both">
           {view ? (
             <>
               <div className="grid grid-cols-2 gap-2 border-b pb-2" style={{ borderColor: 'var(--border)' }}>
@@ -257,7 +258,7 @@ export function DiffModal({
               ) : null}
             </>
           ) : null}
-        </div>
+        </ScrollArea>
       </div>
     </SyncDialog>
   )

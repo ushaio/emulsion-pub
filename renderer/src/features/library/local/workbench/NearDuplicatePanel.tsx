@@ -7,6 +7,7 @@
  *
  * 缩略图地址一律用后端给的 thumbnailUrl，前端不做任何裁剪几何，避免两套算法。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useState } from 'react'
 import { CopyCheck, Loader2, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -100,7 +101,7 @@ export function NearDuplicatePanel({ onClose }: Props) {
       </div>
 
       {/* 正文 */}
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-3">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 py-3">
         {error ? (
           <div className="flex h-full items-center justify-center px-4 text-center text-xs text-destructive">
             {copy.nearDuplicatesFailed}：{error}
@@ -151,7 +152,7 @@ export function NearDuplicatePanel({ onClose }: Props) {
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

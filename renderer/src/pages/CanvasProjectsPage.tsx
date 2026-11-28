@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { Grid2X2, Plus, Trash2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -43,7 +44,7 @@ export function CanvasProjectsPage() {
           <Plus className="size-3.5" />{t('admin.design_new', language)}
         </Button>
       )} />
-      <main className="min-h-0 flex-1 overflow-auto px-6 py-6">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="px-6 py-6" orientation="both" as="main">
         {loading ? (
           <div className="flex h-64 items-center justify-center"><Spinner className="size-5 text-muted-foreground" /></div>
         ) : projects.length === 0 ? (
@@ -83,7 +84,7 @@ export function CanvasProjectsPage() {
             ))}
           </div>
         )}
-      </main>
+      </ScrollArea>
     </div>
   )
 }

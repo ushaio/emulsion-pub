@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   useState,
   useEffect,
@@ -1781,9 +1782,9 @@ function CloudPhotosContent({
 
           {/* 浏览区的四周留白收窄：左右各 6px、底部 6px（原来 12 / 16），上下左右都不再
               空出一圈底色，瓦片几乎贴着面板边。 */}
-          <div
-            ref={scrollRef}
-            className="custom-scrollbar min-h-0 flex-1 overflow-auto px-1.5 pb-1.5"
+          <ScrollArea
+            viewportRef={scrollRef}
+            className="min-h-0 flex-1" contentClassName="px-1.5 pb-1.5" orientation="both"
             onScroll={handleScroll}
           >
             {/* 不加骨架屏：首次加载留白，回填/刷新时保留已显示的照片，避免整片网格闪一下。 */}
@@ -1958,7 +1959,7 @@ function CloudPhotosContent({
               className="h-px w-full"
               aria-hidden="true"
             />
-          </div>
+          </ScrollArea>
 
             {/* 批量整理浮动面板：与本地资源库一致，悬浮在内容区右下角 */}
             {selected.size > 0 && batchOrganizeOpen && !selectionMode && (

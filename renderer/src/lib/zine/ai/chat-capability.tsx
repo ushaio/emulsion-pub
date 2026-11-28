@@ -922,10 +922,8 @@ export function useZineChatCapability(options: ZineChatCapabilityOptions = {}): 
         : activeModel?.label || tr('admin.zine_ai_model'),
       // Agent 选择器与 AI 助手同一份配置：内建 Agent 走桌面模型循环，外部 Agent 走
       // 桌面 Agent runtime（该 CLI 的模型与工具由它自己决定，zine 场景另给 MCP 工具）。
-      modelOverride: false,
       agentName: activeAgent?.name,
-      agents: agents.map(agent => ({ id: agent.id, name: agent.name })),
-      onResetRoute: () => {},
+      agents,
       agentId: selectedAgentId,
       agentLocked,
       onAgentSelect: setSelectedAgentId,

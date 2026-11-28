@@ -17,30 +17,12 @@ export type ModelSettingsModelOption = { id: string; label?: string; model?: str
 type ModelSettingsPopoverProps = {
   id: string
   anchorRef: RefObject<HTMLButtonElement | null>
-  imageMode: boolean
   models: ModelSettingsModelOption[]
   modelId: string
-  modelLabel: string
-  /** 浮层里横向空间足够，显示未裁剪的完整名称；不传则退回 `modelLabel`。 */
-  modelLabelFull?: string
-  /** 这场对话手动指定过模型 —— 只有这时才给一条「回到模型源默认」的退路。 */
-  modelOverride: boolean
-  onResetRoute?: () => void
   onModelSelect: (id: string) => void
   onClose: (restoreFocus?: boolean) => void
 }
 
-/**
- * 模型浮层：**只有一层** —— 打开就是模型清单，点哪枚就用哪枚。
- *
- * 这里原先分两级：先看「跟随 Agent / 默认」还是「手动覆盖模型」，点进后者才看到清单。
- * 但 Agent 早就不持有模型了（模型只认「设置 · 模型源」的默认项，见 chat/routing.ts），
- * 所以「跟随 Agent」这一层是空概念：用户在输入框下方选模型，选的就是这一轮用谁。
- * 保留「手动覆盖」这一档状态只是为了路由（带图要能自动换视觉模型），不必让用户看见。
- *
- * 唯一还需要露出来的是撤掉手动指定：固定下来的模型不会自己回到自动路由，
- * 所以在清单末尾给一条低调的「回到模型源默认」，且只在这个状态下出现。
- */
 export function ModelSettingsPopover(props: ModelSettingsPopoverProps) {
   const { locale } = useLanguage()
   const text = (zh: string, en: string) => locale === 'zh' ? zh : en
@@ -52,8 +34,6 @@ export function ModelSettingsPopover(props: ModelSettingsPopoverProps) {
   const positionedRef = useRef(false)
   const closeRef = useRef(props.onClose)
   closeRef.current = props.onClose
-  // 浮层里不裁剪：模型按钮上只留模型名（宽度只有 11rem），这里空间够，完整名称给「退路」那条挂 title。
-  const fullLabel = props.modelLabelFull || props.modelLabel
 
   const groups = useMemo(() => {
     const search = query.trim().toLowerCase()
@@ -94,7 +74,7 @@ export function ModelSettingsPopover(props: ModelSettingsPopoverProps) {
     <Popover open onOpenChange={next => { if (!next) closeRef.current(false) }}>
       {/* 触发按钮长在输入区里（跨组件），所以用虚拟锚点定位，不再手算 fixed 坐标。 */}
       <PopoverAnchor virtualRef={props.anchorRef} />
-      <PopoverContent
+      <PopoverContent scrollable
         ref={contentRef}
         id={props.id}
         side="top"
@@ -103,7 +83,7 @@ export function ModelSettingsPopover(props: ModelSettingsPopoverProps) {
         collisionPadding={8}
         role="dialog"
         aria-label={text('选择模型', 'Choose model')}
-        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[360px] max-w-[calc(100vw-2rem)] gap-0"
+        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[360px] max-w-[calc(100vw-2rem)]" scrollContentClassName="gap-0"
         onEscapeKeyDown={() => closeRef.current(true)}
         onOpenAutoFocus={event => {
           event.preventDefault()
@@ -148,14 +128,6 @@ export function ModelSettingsPopover(props: ModelSettingsPopoverProps) {
             </div>}
           </section>
         })}
-        {/* 手动指定过的才有这条退路：它撤回的是「固定这一枚」，回到模型源按请求自动路由
-            （对话默认模型 / 带图视觉模型 / 生图默认图片模型）。 */}
-        {props.onResetRoute && props.modelOverride && (
-          <Button type="button" variant="ghost" size="sm" className="model-settings-footer" title={fullLabel}
-            onClick={() => { props.onResetRoute?.(); props.onClose(true) }}>
-            <span>{text('回到模型源默认', 'Back to the model source default')}</span>
-          </Button>
-        )}
       </PopoverContent>
     </Popover>
   )

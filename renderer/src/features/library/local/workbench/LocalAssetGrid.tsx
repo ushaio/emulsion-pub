@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
@@ -34,10 +35,10 @@ import { captureAndUploadVideoPoster } from './poster'
 const MASONRY_OVERSCAN_PX = 400
 
 /**
- * 网格内容区左右的 `px-1.5` 内边距，两列算法（裁切视图的列数、完整比例视图的分行）共用。
- * 与云端照片页同一档（6px／侧）：浏览区四周留白收窄之后，两边看起来才是一套。
+ * 网格内容区左侧 6px、右侧 12px 的总内边距，各视图的列宽与分行计算共用。
+ * 右侧为叠加滚动条保留间隙。
  */
-const GRID_INLINE_PADDING = 12
+const GRID_INLINE_PADDING = 18
 
 /**
  * 瓦片间距（px）：列间与行底同一个值，取自共享的 `LIBRARY_TILE_GAP`。
@@ -630,24 +631,24 @@ export function LocalAssetGrid({
       className="shrink-0 border-b"
       style={{ borderColor: 'color-mix(in srgb, var(--border) 65%, transparent)', height: folderStripHeight }}
     >
-      <div className="custom-scrollbar h-full overflow-x-auto overflow-y-hidden px-1.5 pb-1.5 pt-1.5">
+      <ScrollArea className="h-full overflow-y-hidden" contentClassName="px-1.5 pb-1.5 pt-1.5" orientation="horizontal">
         <div className="flex h-full items-stretch gap-2.5">
           {folders.map((folder) => (
             <FolderStripCard key={folder.id} folder={folder} copy={copy} onOpen={onOpenFolder} cardWidth={folderCardWidth} stripHeight={folderStripHeight} />
           ))}
         </div>
-      </div>
+      </ScrollArea>
     </div>
   )
   // 网格区域的外层内边距。文件夹条以下是一条硬分割线，首行贴着线会显得被压住，
-  // 故有文件夹条时补上间距（与下方 pb-2 对称）。左右 6px 与云端照片页同一档。
+  // 故有文件夹条时补上间距（与下方 pb-2 对称）。左右内边距与 GRID_INLINE_PADDING 同步。
   // 没有文件夹条时不补：计数条自身的 mb-1 是刻意留小的，只为避免首行卡片的
   // focus 轮廓被遮住（见 LibraryCountBar 的组件注释），不该顺手改掉那个节奏。
-  const gridAreaClassName = folderStripHeight > 0 ? 'px-1.5 pb-2 pt-2' : 'px-1.5 pb-2'
+  const gridAreaClassName = folderStripHeight > 0 ? 'pl-1.5 pr-3 pb-2 pt-2' : 'pl-1.5 pr-3 pb-2'
 
   return (
     <div ref={rootRef} className="relative flex h-full min-h-0 flex-col overflow-hidden" data-local-library-guide="grid">
-      <div ref={assetScrollRef} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+      <ScrollArea viewportRef={assetScrollRef} className="min-h-0 flex-1 [&>.app-scrollbar[data-orientation=vertical]]:w-3 [&>.app-scrollbar[data-orientation=vertical]]:z-20">
         {locationHeader}
         {folderStrip}
         {/* 换目录/换侧栏时这批资源还是上一次查询的：留在原处等新数据落地，不做淡出/压暗
@@ -713,7 +714,7 @@ export function LocalAssetGrid({
           </>
         )}
         </div>
-      </div>
+      </ScrollArea>
     </div>
   )
 }

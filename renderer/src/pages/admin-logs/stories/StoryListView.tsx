@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { getEditorContent, hasEditorContent } from '@mo-gallery/api-client'
 import {
@@ -538,7 +539,7 @@ export function StoryListView({
         ) : null}
       </div>
 
-      <div className="custom-scrollbar flex-1 overflow-y-auto px-3">
+      <ScrollArea className="flex-1" contentClassName="px-3">
         {loading ? (
           <AdminLoading text={t('common.loading')} className="min-h-[320px]" />
         ) : hasNoStories || hasNoMatches ? (
@@ -740,7 +741,7 @@ export function StoryListView({
             {filteredStories.map(renderStoryListItem)}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

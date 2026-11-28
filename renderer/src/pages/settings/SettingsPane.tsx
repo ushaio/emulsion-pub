@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { Search, X } from 'lucide-react'
@@ -94,8 +95,8 @@ export function SettingsPane({
           </div>
         )}
 
-        <nav
-          className="custom-scrollbar -mr-2.5 min-h-0 flex-1 overflow-y-auto pb-3 pr-2.5 pt-3"
+        <ScrollArea
+          className="-mr-2.5 min-h-0 flex-1" contentClassName="pb-3 pr-2.5 pt-3" as="nav"
           aria-label={ariaLabel}
         >
           {visibleGroups.map(group => (
@@ -153,7 +154,7 @@ export function SettingsPane({
               没有匹配的设置
             </p>
           )}
-        </nav>
+        </ScrollArea>
       </div>
 
       {/* 右列：正文。窗口底已经是不透明的 .integrated-window-frame（bg-background），

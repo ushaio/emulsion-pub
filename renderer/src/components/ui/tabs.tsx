@@ -1,5 +1,7 @@
 "use client"
 
+import { ScrollAreaSurface } from '@/components/ui/scroll-area'
+
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "@/lib/utils"
@@ -74,15 +76,17 @@ function TabsTrigger({
 }
 
 function TabsContent({
+  scrollable = false,
+  scrollContentClassName,
   className,
   ...props
-}: React.ComponentProps<typeof TabsPrimitive.Content>) {
+}: React.ComponentProps<typeof TabsPrimitive.Content> & { scrollable?: boolean; scrollContentClassName?: string }) {
   return (
-    <TabsPrimitive.Content
+    <ScrollAreaSurface enabled={scrollable} contentClassName={scrollContentClassName}><TabsPrimitive.Content
       data-slot="tabs-content"
       className={cn("flex-1 text-sm outline-none", className)}
       {...props}
-    />
+    /></ScrollAreaSurface>
   )
 }
 

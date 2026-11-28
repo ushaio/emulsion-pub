@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from "react";
 import {
   Check,
@@ -105,7 +106,7 @@ export function CloudBatchOrganizePanel({
   };
 
   return (
-    <aside className="custom-scrollbar absolute bottom-14 right-3 z-40 flex max-h-[min(680px,calc(100%-7rem))] w-[320px] flex-col overflow-y-auto rounded-xl border border-border bg-background shadow-2xl">
+    <ScrollArea className="absolute bottom-14 right-3 z-40 max-h-[min(680px,calc(100%-7rem))] w-[320px] rounded-xl border border-border bg-background shadow-2xl" contentClassName="flex flex-col" as="aside">
       {/* ── 头部：批量整理 + 已选数量 + 关闭 ── */}
       <div className="flex items-center gap-2.5 border-b border-border px-5 py-4">
         <div className="min-w-0 flex-1">
@@ -194,7 +195,7 @@ export function CloudBatchOrganizePanel({
 
           {/* 已有标签列表：点击加入/移出输入框 */}
           {tags.length > 0 ? (
-            <div className="custom-scrollbar max-h-36 space-y-0.5 overflow-y-auto">
+            <ScrollArea className="max-h-36" contentClassName="space-y-0.5">
               {tags.map((tag) => {
                 const active = pendingTags.includes(tag);
                 return (
@@ -229,7 +230,7 @@ export function CloudBatchOrganizePanel({
                   </Button>
                 );
               })}
-            </div>
+            </ScrollArea>
           ) : (
             <p className="text-[10px] text-muted-foreground italic">
               {zh ? "暂无已有标签，可直接输入新标签" : "No tags yet, type new ones"}
@@ -341,6 +342,6 @@ export function CloudBatchOrganizePanel({
           {zh ? "正在保存..." : "Saving..."}
         </div>
       )}
-    </aside>
+    </ScrollArea>
   );
 }

@@ -10,6 +10,10 @@
 
 ## 改动清单
 
+- **`local_library/asset_reference.go`、`local_library/operations.go`**：文章本地素材按资源库与资产身份请求当前预览，通过不可缓存的重定向进入既有版本化资产通道。
+
+- **`articles/writing_history.go`、`articles/store.go`、`articles/article.go`**：文章落盘时维护写作历程；现有草稿 RPC 接受一次性 `writingAction`，读取返回 `writingHistory`，客户端回传的历史不会覆盖磁盘记录，无新增 RPC 或数据库迁移。
+
 - **`app_platform_restore.go`、`electron_rpc.go`**：Electron 收藏与网页恢复按账号批量登记页签；校验账号与 HTTP(S) 地址，已有页签不覆盖，根页关闭级联删除子页元数据。收藏与关闭会话由 Electron 主进程保存。
 
 - **`services/editorai/editor_ai_library.go`、`app.go`**：新增暂存区标题重命名入口，校验后只更新既有素材的 `title`，供 Electron 渲染器双击原位编辑；绑定由 Wails 生成。未指定标题的文本在创建事务内按同 scope 现有最大「文本N」编号递增命名。

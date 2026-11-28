@@ -50,7 +50,7 @@ interface UseStoryDraftStateResult {
    * 可选传入一份「比 currentStory 更新」的快照：调用方刚把正文引用的图库素材补进
    * 素材库时，setState 还没回流，读闭包里的 currentStory 会把那几个 photoId 存丢。
    */
-  saveDraft: (storyOverride?: StoryDto) => Promise<boolean>
+  saveDraft: (storyOverride?: StoryDto, manual?: boolean) => Promise<boolean>
   resetDraftState: () => void
   acceptSavedStory: (story: StoryDto, sessionId: string) => boolean
 }
@@ -238,7 +238,7 @@ export function useStoryDraftState({
    * 把当前故事写成本地草稿。返回值表示是否真的落盘成功 —— 关窗守卫要在退出前
    * 确认这一点（保存失败还照旧退出就是丢内容）。
    */
-  const saveDraft = useCallback(async (storyOverride?: StoryDto): Promise<boolean> => {
+  const saveDraft = useCallback(async (storyOverride?: StoryDto, manual = false): Promise<boolean> => {
     // storyOverride 优先：它带着调用方刚补齐的素材（正文引用的图库图片），比 state 新。
     const story = storyOverride ?? currentStory
     if (!story) return false
@@ -270,7 +270,7 @@ export function useStoryDraftState({
           photoIds,
           // 本地资源库项只落元数据（assetId/filePath/hash/exif），字节仍留在磁盘
           files: draftEntriesFromPendingImages(pendingImages),
-        })
+        }, { kind: manual ? 'save' : 'auto', sessionId: editorSessionId })
       })
       setLastSavedAt(Date.now())
       setDraftSaved(true)
@@ -282,7 +282,7 @@ export function useStoryDraftState({
       console.error('Failed to save draft:', error)
       return false
     }
-  }, [currentStory, enqueueDraftWrite, pendingCoverId, pendingImages, stories, takeSavedBaseline])
+  }, [currentStory, editorSessionId, enqueueDraftWrite, pendingCoverId, pendingImages, stories, takeSavedBaseline])
 
   const markDraftSynced = useCallback(async (snapshot: StoryDto, storyId: string) => {
     await enqueueDraftWrite(async () => {

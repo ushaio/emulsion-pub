@@ -8,6 +8,7 @@
  *  - 上游的账号画像与用量有了落地位置（原先完全没显示，等于白花那份 token）；
  *  - 每条素材可以展开看 signals 原始字段，判断「它凭什么给你这条」。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
@@ -535,7 +536,7 @@ export function RadarTab({ workspace }: { workspace: OpsWorkspace }) {
         </div>
 
         {/* 结果 */}
-        <div className="min-h-0 flex-1 overflow-auto">
+        <ScrollArea className="min-h-0 flex-1" orientation="both">
           {items.length === 0 ? (
             <EmptyRadar onManualAdd={() => setManualOpen(true)} />
           ) : visible.length === 0 ? (
@@ -575,7 +576,7 @@ export function RadarTab({ workspace }: { workspace: OpsWorkspace }) {
               onOpen={setDetailIndex}
             />
           )}
-        </div>
+        </ScrollArea>
       </div>
 
       {/* 详情侧栏 */}
@@ -950,7 +951,7 @@ function ItemDetail({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-3 overflow-auto px-3 py-3">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="space-y-3 px-3 py-3" orientation="both">
         <div>
           <div className="flex flex-wrap items-center gap-1.5">
             {item.platform ? (
@@ -1043,7 +1044,7 @@ function ItemDetail({
             </dl>
           </div>
         ) : null}
-      </div>
+      </ScrollArea>
 
       <div
         className="flex shrink-0 items-center gap-1.5 border-t px-3 py-2"

@@ -14,29 +14,27 @@ import { persist } from 'zustand/middleware'
  * 会把「移动文章」变成一次跨目录搬迁，还要处理与既有目录布局的冲突。分类是**视图**
  * 层面的事，就留在视图层。
  *
- * 归属关系单独存成 `assignments`（文章键 → 文件夹 id），而不是挂在文章记录里：
- * 文章由 client-db / Go 管理，加字段要动迁移；而逻辑文件夹本来就允许「文章删了、
- * 标注还在」这种悬空状态（读取时忽略即可，见 `draftsInFolder`）。
+ * 归属关系单独存成 `assignments`（文章键 → 文件夹 id），不写入文章正文记录。
  */
 export interface LocalArticleFolder {
   id: string
   name: string
+  parentId?: string
   /** 创建时间（毫秒），用于文件夹之间的稳定排序。 */
   createdAt: number
 }
 
 interface LocalArticleFoldersState {
   folders: LocalArticleFolder[]
-  /** 文章键 → 文件夹 id。未出现的键即「未分类」。 */
+  /** 文章键 → 文件夹 id。未出现的键位于文章根目录。 */
   assignments: Record<string, string>
-  /** 新建一个文件夹并返回它的 id（名称已存在时复用同名文件夹）。 */
-  createFolder: (name: string) => string
-  /** 改名；空名或与其它文件夹重名时返回 false（调用方给 toast）。 */
+  createFolder: (name: string, parentId?: string) => string | null
+  /** 改名；空名或与同级文件夹重名时返回 false。 */
   renameFolder: (id: string, name: string) => boolean
-  /** 删除文件夹本身，**不删文章**：其中的文章回到「未分类」。 */
-  deleteFolder: (id: string) => void
-  /** 把一篇文章放进文件夹；folderId 为 null 表示移回「未分类」。 */
-  assignDraft: (draftKey: string, folderId: string | null) => void
+  moveFolder: (id: string, parentId?: string) => boolean
+  deleteFolder: (id: string) => boolean
+  /** 把一篇文章放进文件夹；folderId 为 null 表示移回文章根目录。 */
+  assignDraft: (draftKey: string, folderId: string | null) => boolean
   /** 文章彻底删除后清掉它的归属标注（避免索引越长越脏）。 */
   forgetDraft: (draftKey: string) => void
 }
@@ -49,19 +47,22 @@ export const useLocalArticleFolders = create<LocalArticleFoldersState>()(
       folders: [],
       assignments: {},
 
-      createFolder: (name) => {
+      createFolder: (name, parentId) => {
         const trimmed = normalizeName(name)
-        const existing = get().folders.find((folder) => folder.name === trimmed)
-        if (existing) return existing.id
+        if (!trimmed) return null
+        if (parentId && !get().folders.some(folder => folder.id === parentId)) return null
+        if (get().folders.some(folder => folder.name === trimmed && folder.parentId === parentId)) return null
         const id = `folder_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
-        set((state) => ({ folders: [...state.folders, { id, name: trimmed, createdAt: Date.now() }] }))
+        set((state) => ({ folders: [...state.folders, { id, name: trimmed, parentId, createdAt: Date.now() }] }))
         return id
       },
 
       renameFolder: (id, name) => {
         const trimmed = normalizeName(name)
         if (!trimmed) return false
-        const clash = get().folders.some((folder) => folder.id !== id && folder.name === trimmed)
+        const current = get().folders.find(folder => folder.id === id)
+        if (!current) return false
+        const clash = get().folders.some((folder) => folder.id !== id && folder.name === trimmed && folder.parentId === current.parentId)
         if (clash) return false
         set((state) => ({
           folders: state.folders.map((folder) => (folder.id === id ? { ...folder, name: trimmed } : folder)),
@@ -69,23 +70,48 @@ export const useLocalArticleFolders = create<LocalArticleFoldersState>()(
         return true
       },
 
+      moveFolder: (id, parentId) => {
+        const folders = get().folders
+        const current = folders.find(folder => folder.id === id)
+        if (!current || (parentId && !folders.some(folder => folder.id === parentId))) return false
+        if (folders.some(folder => folder.id !== id && folder.parentId === parentId && folder.name === current.name)) return false
+        let ancestor = parentId
+        while (ancestor) {
+          if (ancestor === id) return false
+          ancestor = folders.find(folder => folder.id === ancestor)!.parentId
+        }
+        set(state => ({ folders: state.folders.map(folder => folder.id === id ? { ...folder, parentId } : folder) }))
+        return true
+      },
+
       deleteFolder: (id) => {
+        const folder = get().folders.find(folder => folder.id === id)
+        if (!folder) return false
+        const children = get().folders.filter(item => item.parentId === id)
+        if (children.some(child => get().folders.some(item => item.id !== id && item.parentId === folder.parentId && item.name === child.name))) return false
         set((state) => {
           const assignments: Record<string, string> = {}
           for (const [draftKey, folderId] of Object.entries(state.assignments)) {
             if (folderId !== id) assignments[draftKey] = folderId
+            else if (folder.parentId) assignments[draftKey] = folder.parentId
           }
-          return { folders: state.folders.filter((folder) => folder.id !== id), assignments }
+          return {
+            folders: state.folders.filter(item => item.id !== id).map(item => item.parentId === id ? { ...item, parentId: folder.parentId } : item),
+            assignments,
+          }
         })
+        return true
       },
 
       assignDraft: (draftKey, folderId) => {
+        if (folderId !== null && !get().folders.some(folder => folder.id === folderId)) return false
         set((state) => {
           const assignments = { ...state.assignments }
           if (folderId === null) delete assignments[draftKey]
           else assignments[draftKey] = folderId
           return { assignments }
         })
+        return true
       },
 
       forgetDraft: (draftKey) => {

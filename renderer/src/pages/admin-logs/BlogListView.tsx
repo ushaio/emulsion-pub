@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { getEditorContent } from '@mo-gallery/api-client/editor-content'
 
 import { useMemo, useState } from 'react'
@@ -152,7 +153,7 @@ export function BlogListView({
       </div>
 
       {/* 列表 */}
-      <div className="custom-scrollbar flex-1 overflow-y-auto px-3">
+      <ScrollArea className="flex-1" contentClassName="px-3">
         {loading ? (
           <AdminLoading text={t('common.loading')} className="min-h-[240px]" />
         ) : hasNoBlogs || hasNoMatches ? (
@@ -292,7 +293,7 @@ export function BlogListView({
             })}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

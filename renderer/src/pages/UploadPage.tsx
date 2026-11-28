@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
@@ -836,10 +837,10 @@ export function UploadPage() {
         )}
       </PageHeader>
 
-      <div ref={dropSurfaceRef} data-file-drop-target="drop" className="flex-1 min-h-0 overflow-auto">
+      <ScrollArea viewportRef={dropSurfaceRef} data-file-drop-target="drop" className="flex-1 min-h-0" orientation="both">
         <div className="grid grid-cols-1 gap-8 p-6 max-w-[1600px] lg:h-full lg:min-h-0 lg:grid-cols-12">
           {/* 左侧：上传设置。窄屏跟随文档滚动；宽屏时两列锁在可视区内，这一列自己滚 */}
-          <div className="lg:col-span-5 lg:min-h-0 lg:overflow-y-auto">
+          <ScrollArea className="lg:col-span-5 lg:min-h-0 ">
             <div className="space-y-4">
               <div className="rounded-xl border p-5 space-y-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
                 <h3 className="text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--muted-foreground)' }}>上传设置</h3>
@@ -869,7 +870,7 @@ export function UploadPage() {
                   : (!settings.storageSourceId ? '请先选择存储源' : `上传 ${pendingCount} 个文件`)}
               </Button>
             </div>
-          </div>
+          </ScrollArea>
 
           {/* 右侧：文件列表。宽屏下卡片吃满列高、不随文件数变高：表头与「继续添加」
               固定在卡片上下两端，只有中间的列表滚动（`lg:min-h-0` 抵掉窄屏的
@@ -904,7 +905,7 @@ export function UploadPage() {
                   </div>
 
                   {/* 列表是唯一的滚动区：文件再多也只在这里滚，卡片高度不变 */}
-                  <div className="min-h-0 flex-1 overflow-y-auto space-y-0.5 pr-1">
+                  <ScrollArea className="min-h-0 flex-1" contentClassName="space-y-0.5 pr-1">
                     {items.map(item => (
                       <FileItem key={item.file.filePath} item={item}
                         selected={selectedIds.has(item.file.filePath)}
@@ -916,7 +917,7 @@ export function UploadPage() {
                             : { path: item.file.filePath, name: item.file.fileName },
                         )} />
                     ))}
-                  </div>
+                  </ScrollArea>
 
                   <Button variant="outline" onClick={handleFileDialog}
                     className="mt-4 h-auto w-full shrink-0 flex-col gap-0 rounded-xl border-2 border-dashed py-6 text-center font-normal hover:border-solid">
@@ -948,7 +949,7 @@ export function UploadPage() {
             </div>
           </div>
         </div>
-      </div>
+      </ScrollArea>
 
       <input ref={fileInputRef} type="file" multiple accept="image/*" className="hidden"
         // MO云 直传走的就是这个浏览器 FileList，必须清掉 value 才能再次选同一批文件。

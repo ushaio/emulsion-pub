@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState } from 'react'
 import { FolderHeart, RotateCcw, Star, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -74,7 +75,7 @@ export function PlatformBrowserActions({ isZh, accountNames, onOpen }: {
           <span className="ml-auto text-label text-muted-foreground tabular-nums">{snapshot.bookmarks.length}</span>
         </div>
         <Input value={query} onChange={event => setQuery(event.target.value)} placeholder={isZh ? '搜索收藏…' : 'Search bookmarks…'} aria-label={isZh ? '搜索收藏' : 'Search bookmarks'} />
-        <div className="custom-scrollbar max-h-80 overflow-y-auto">
+        <ScrollArea className="max-h-80">
           {bookmarks.length === 0 ? <p className="px-2 py-5 text-center text-label text-muted-foreground">
             {search ? (isZh ? '没有匹配的收藏' : 'No matching bookmarks') : (isZh ? '点击网页旁的星标，收藏常用网页' : 'Star a page to save it here')}
           </p> : bookmarks.map(bookmark => <div key={bookmark.id} className="flex items-center gap-0.5 rounded-md hover:bg-accent/50">
@@ -91,7 +92,7 @@ export function PlatformBrowserActions({ isZh, accountNames, onOpen }: {
                 usePlatformBrowser.getState().receive(await platformBrowser().removeBookmark(bookmark.id))
               }).catch(reportError)}><Trash2 aria-hidden /></Button>
           </div>)}
-        </div>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
     <Button type="button" variant="ghost" size="icon-xs" aria-label={restoreLabel} title={restoreLabel} disabled={!loaded || !snapshot.restore || busy}

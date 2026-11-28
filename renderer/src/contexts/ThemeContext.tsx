@@ -21,7 +21,7 @@ function subscribeSystemTheme(callback: () => void) {
 }
 
 export function useTheme() {
-  const { theme } = usePreferences()
+  const theme = usePreferences(state => state.theme)
   const systemTheme = useSyncExternalStore<'light' | 'dark'>(
     subscribeSystemTheme,
     () => window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light',

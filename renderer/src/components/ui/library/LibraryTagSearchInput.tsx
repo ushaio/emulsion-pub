@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { Plus, Search, X } from 'lucide-react'
@@ -297,10 +298,10 @@ export function LibraryTagSearchInput({
         </div>
       )}
       {menuOpen && (
-        <div
+        <ScrollArea
           role="listbox"
           aria-label={tagSectionLabel}
-          className="absolute left-0 right-0 top-[calc(100%+4px)] z-40 max-h-56 overflow-auto rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-xl"
+          className="absolute left-0 right-0 top-[calc(100%+4px)] z-40 max-h-56 rounded-lg border border-border bg-popover text-popover-foreground shadow-xl" contentClassName="p-1" orientation="both"
         >
           {tagSectionLabel && <div className="px-2 py-1 text-[10px] font-medium text-muted-foreground">{tagSectionLabel}</div>}
           {entries.map((entry, index) => (
@@ -333,7 +334,7 @@ export function LibraryTagSearchInput({
           {entries.length === 0 && (
             <div className="px-2 py-1.5 text-xs text-muted-foreground">{emptyLabel}</div>
           )}
-        </div>
+        </ScrollArea>
       )}
     </div>
   )

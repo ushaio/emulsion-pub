@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import { Check, RotateCcw, X, Crop } from 'lucide-react'
@@ -256,7 +257,7 @@ export function StoryCoverCropModal({
           </div>
         </div>
 
-        <div className="min-h-0 overflow-auto p-5">
+        <ScrollArea className="min-h-0" contentClassName="p-5" orientation="both">
           <div className="space-y-4">
             <div className="space-y-2">
               <div className="flex items-center gap-2">
@@ -294,7 +295,7 @@ export function StoryCoverCropModal({
               </div>
             </div>
           </div>
-        </div>
+        </ScrollArea>
 
         <div className={`${PANEL_FOOTER_CLASSNAME} lg:border-r`}>
           <div className="flex h-full flex-wrap items-center gap-x-4 gap-y-2">

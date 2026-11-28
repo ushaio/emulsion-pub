@@ -26,6 +26,7 @@ export interface OpsAccountLoginStatus {
 export interface PublishAccountOption {
   platform: MountPlatform
   accountId: string
+  accountHandle: string
   name: string
   /** 平台内容预览使用真实平台名称，不能用客户端别名冒充。 */
   socialName: string
@@ -42,19 +43,19 @@ export async function loadPublishAccounts(): Promise<PublishAccountOption[]> {
     const account = accounts.find((entry) => entry.platform === 'wechat_mp' && entry.id === item.accountId)
     const socialName = account?.displayName || item.nickName || item.userName || '公众号账号'
     return {
-      platform: 'wechat_mp', accountId: item.accountId,
+      platform: 'wechat_mp', accountId: item.accountId, accountHandle: item.userName?.trim() ?? '',
       name: socialAccountName(account, socialName), socialName,
       avatarUrl: item.avatarUrl || account?.avatarUrl || undefined,
-      ready: Boolean(item.bound),
+      ready: Boolean(item.bound && item.userName?.trim()),
     }
   })
   for (const account of accounts) {
     if (account.platform !== 'xiaohongshu') continue
     const socialName = account.displayName || account.handle || '小红书账号'
     result.push({
-      platform: 'xiaohongshu', accountId: account.id,
+      platform: 'xiaohongshu', accountId: account.id, accountHandle: account.handle?.trim() ?? '',
       name: socialAccountName(account, socialName), socialName,
-      avatarUrl: account.avatarUrl || undefined, ready: true,
+      avatarUrl: account.avatarUrl || undefined, ready: Boolean(account.handle?.trim()),
     })
   }
   return result

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Box, Server } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -20,7 +21,7 @@ export function AgentMentionMenu({
     )
   }
   return (
-    <div role="listbox" id="agent-mention-listbox" className="absolute bottom-full left-3 z-50 mb-2 max-h-64 w-[min(24rem,calc(100%-1.5rem))] overflow-y-auto rounded-md border bg-popover p-1 shadow-xl">
+    <ScrollArea role="listbox" id="agent-mention-listbox" className="absolute bottom-full left-3 z-50 mb-2 max-h-64 w-[min(24rem,calc(100%-1.5rem))] rounded-md border bg-popover shadow-xl" contentClassName="p-1">
       {candidates.map((candidate, index) => {
         const Icon = candidate.kind === 'skill' ? Box : Server
         // Nova Button 渲染的仍是原生 <button>，所以 role="option" 与输入框 aria-activedescendant
@@ -49,6 +50,6 @@ export function AgentMentionMenu({
           </Button>
         )
       })}
-    </div>
+    </ScrollArea>
   )
 }

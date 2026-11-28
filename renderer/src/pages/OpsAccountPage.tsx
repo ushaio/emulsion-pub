@@ -19,11 +19,12 @@
  * 各自的说明），小红书 / 知乎没有可用的发布通道、只能手动登记。
  * 这一页不跳系统设置：授权状态与凭据都不在桌面端的设置里，跳过去只会让人以为那里能改。
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Activity, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import { useSearchParams } from 'react-router-dom'
-import { Columns3, LayoutGrid, Loader2, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Columns3, Ellipsis, Eye, EyeOff, LayoutGrid, Loader2, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Browser, Events } from '@wailsio/runtime'
 import { toast } from 'sonner'
 
@@ -65,7 +66,9 @@ import { PLATFORM_ACCENT, PlatformMark } from '@/components/ui/PlatformMark'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { LibraryToolbar } from '@/components/ui/library/LibraryToolbar'
+import { LibraryViewToggle } from '@/components/ui/library/LibraryViewToggle'
 import { usePortalTarget } from '@/hooks/usePortalTarget'
 import { usePreferences } from '@/store/preferences'
 import { usePlatformWebViews } from '@/store/platform-webviews'
@@ -89,9 +92,18 @@ import {
 import { OpsPlatformAccount, type OpsPlatformDescriptor } from '@/types/service-models'
 import { isSilentLoginFailure, usePlatformLogin } from '@/store/platform-login'
 import { ListWeChatWebAccounts, type wechatWebStatus } from '@/lib/wechat-web'
+import './ops-account-page.css'
 
 type Account = OpsPlatformAccount
 type PlatformDescriptor = OpsPlatformDescriptor
+
+function AccountText({ value, masked, label }: { value: string; masked: boolean; label: string }) {
+  return (
+    <span className="ops-account-text" data-masked={masked} role={masked ? 'img' : undefined} aria-label={masked ? label : undefined}>
+      <span aria-hidden={masked}>{value}</span>
+    </span>
+  )
+}
 
 /** 每个平台对应的网页版后台；右侧内容区直接嵌入它，复用应用 WebView 里的登录态。 */
 const PLATFORM_WEB_URL: Record<string, string> = {
@@ -235,6 +247,13 @@ export function OpsAccountPage() {
   const [allViewMode, setAllViewMode] = useState<'columns' | 'grid'>('columns')
   // 搜索框只挂在「全部平台」工具条上，因此这个关键字也只影响那一栏的列表。
   const [accountQuery, setAccountQuery] = useState('')
+  const [accountsMasked, setAccountsMasked] = useState(false)
+  const accountDisplayName = useCallback((account: Account | null) => accountsMasked
+    ? (isZh ? '已打码账号' : 'Masked account')
+    : socialAccountName(account, isZh ? '未命名账号' : 'Untitled'), [accountsMasked, isZh])
+  const renderAccountName = (account: Account) => (
+    <AccountText value={socialAccountName(account, isZh ? '未命名账号' : 'Untitled')} masked={accountsMasked} label={isZh ? '已打码账号' : 'Masked account'} />
+  )
   // 二级选中：平台下某个具体账号。为 null 表示「平台级」（看整个平台的网页后台），
   // 选中账号则进该账号自己的实例——各账号独立 WebView2 profile，登录态互不串。
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
@@ -369,7 +388,7 @@ export function OpsAccountPage() {
     // 顺序跟左侧账号列表一致，避免每次轮询拿到的页签顺序不同导致列表来回跳。
     .sort((a, b) => accounts.indexOf(a.account) - accounts.indexOf(b.account))
 
-  const accountNames = useMemo(() => new Map(accounts.map(account => [`${account.platform}#${account.id}`, socialAccountName(account)])), [accounts])
+  const accountNames = useMemo(() => new Map(accounts.map(account => [`${account.platform}#${account.id}`, accountDisplayName(account)])), [accounts, accountDisplayName])
   const openSavedWeb = (result: PlatformBrowserOpenResult) => {
     usePlatformWebViews.getState().setPages(result.pages)
     const separator = result.page.accountKey.indexOf('#')
@@ -883,50 +902,46 @@ export function OpsAccountPage() {
     return (
       <span
         className={`inline-block size-2 shrink-0 rounded-full ${meta.dot} ${className}`}
-        title={status?.message ? `${meta.label} · ${status.message}` : meta.label}
+        title={!accountsMasked && status?.message ? `${meta.label} · ${status.message}` : meta.label}
         aria-label={meta.label}
       />
     )
   }
 
-  /**
-   * 宫格里的账号块：「具体平台」的宫格与「全部平台 · 宫格视图」共用同一块，
-   * 免得两处各写一份、改样式时漏掉一处。
-   */
-  const renderAccountTile = (account: Account) => (
-    <div
-      key={account.id}
-      role="button"
-      tabIndex={0}
-      onClick={() => {
-        if (!openAccountWeb(account)) openEdit(account)
-      }}
-      title={socialAccountName(account)}
-      className="group/tile relative flex flex-col items-center gap-1.5 rounded-lg border border-border/60 bg-card p-3 pl-2.5 pr-2.5 transition-colors hover:border-border hover:bg-accent/40"
-    >
-      <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
-        {account.avatarUrl ? (
-          <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-12 object-cover" />
-        ) : (
-          <PlatformMark platform={account.platform ?? 'other'} size={20} />
-        )}
-      </span>
-      <span className="flex w-full items-center justify-center gap-1 text-ui-sm">
-        {renderLoginDot(account)}
-        <span className="truncate text-center">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
-      </span>
-      {/* 操作常态隐藏：一排灰图标常驻会把「头像 + 名字」这个主角压下去，
-          悬停 / 键盘聚焦时才浮到卡片右上角。 */}
-      <span className="pointer-events-none absolute right-0.5 top-0.5 flex items-center gap-0.5 rounded-md bg-background/85 opacity-0 shadow-sm backdrop-blur-sm transition-opacity group-hover/tile:pointer-events-auto group-hover/tile:opacity-100 group-focus-within/tile:pointer-events-auto group-focus-within/tile:opacity-100">
-        <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" title={isZh ? '编辑' : 'Edit'} aria-label={isZh ? '编辑' : 'Edit'} onClick={(e) => { e.stopPropagation(); openEdit(account) }}>
-          <Pencil />
+  const renderAccountCard = (account: Account, layout: 'row' | 'tile') => {
+    const tile = layout === 'tile'
+    const name = accountDisplayName(account)
+    const menuLabel = isZh ? `${name}的更多操作` : `More actions for ${name}`
+    return (
+      <div key={account.id} className="relative flex min-w-0 items-center rounded-lg border border-border/60 bg-card transition-colors hover:border-border focus-within:border-ring">
+        <Button type="button" variant="ghost" size="none" title={name}
+          className={`min-w-0 flex-1 gap-2 ${tile ? 'flex-col self-stretch px-3 py-4' : 'justify-start px-2.5 py-2 text-left'}`}
+          onClick={() => { if (!openAccountWeb(account)) openEdit(account) }}>
+          <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted ${tile ? 'size-10' : 'size-8'}`}>
+            {account.avatarUrl
+              ? <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-full object-cover" />
+              : <PlatformMark platform={account.platform ?? 'other'} size={tile ? 20 : 16} />}
+          </span>
+          <span className={`min-w-0 ${tile ? 'w-full text-center' : 'flex-1'}`}>
+            <span className={`flex items-center gap-1.5 text-ui-sm font-medium ${tile ? 'justify-center' : ''}`}>
+              {renderLoginDot(account)}<span className="truncate">{renderAccountName(account)}</span>
+            </span>
+            {account.handle && account.handle !== socialAccountName(account) && <span className="block truncate text-label font-normal text-muted-foreground"><AccountText value={account.handle} masked={accountsMasked} label={isZh ? '已打码账号 ID' : 'Masked account ID'} /></span>}
+          </span>
         </Button>
-        <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" title={isZh ? '删除' : 'Delete'} aria-label={isZh ? '删除' : 'Delete'} onClick={(e) => { e.stopPropagation(); setPendingDelete(account) }}>
-          <Trash2 />
-        </Button>
-      </span>
-    </div>
-  )
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="icon-xs" aria-label={menuLabel} title={menuLabel}
+              className={`text-muted-foreground ${tile ? 'absolute top-1 right-1' : 'mr-1'}`}><Ellipsis /></Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => openEdit(account)}><Pencil />{isZh ? '编辑' : 'Edit'}</DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => setPendingDelete(account)}><Trash2 />{isZh ? '删除' : 'Delete'}</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
+    )
+  }
 
   /** 宫格首块的「添加账号」卡；带上该平台的禁用原因（R15）。 */
   const renderAddTile = (slug: string) => (
@@ -974,6 +989,7 @@ export function OpsAccountPage() {
   )
 
   const headerActions = (
+    <>
     <Button
       type="button"
       size="sm"
@@ -985,27 +1001,32 @@ export function OpsAccountPage() {
       {checkingLogins ? <Loader2 className="animate-spin" /> : <ShieldCheck />}
       <span>{isZh ? '检测登录状态' : 'Check sign-in'}</span>
     </Button>
+    <Button
+      type="button"
+      size="sm"
+      variant={accountsMasked ? 'secondary' : 'outline'}
+      aria-pressed={accountsMasked}
+      onClick={() => setAccountsMasked(value => !value)}
+      title={accountsMasked
+        ? (isZh ? '恢复账号名称和账号 ID 显示' : 'Show account names and IDs')
+        : (isZh ? '对账号名称和账号 ID 显示马赛克' : 'Mask account names and IDs with a mosaic')}
+    >
+      {accountsMasked ? <Eye /> : <EyeOff />}
+      <span>{accountsMasked ? (isZh ? '取消打码' : 'Show accounts') : (isZh ? '账号打码' : 'Mask accounts')}</span>
+    </Button>
+    </>
   )
 
-  // 发布助手自带完整的账号栏 / 列表 / 预览三栏布局，不塞进账号管理的右栏里；
-  // 整页切换也就顺带让内嵌网页（原生窗口）在离开时被卸载，不会压在助手上。
-  if (activeTab === 'publish') {
-    return (
-      <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
-        <PageHeader title={isZh ? '社媒平台' : 'Social platforms'}>{tabSwitcher}</PageHeader>
-        <PublishAssistantPanel />
-      </div>
-    )
-  }
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
       {/* 页头不再挂「添加账号」：分栏后每个平台表头右侧自带 + 按钮，页头那颗是重复入口。 */}
-      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={headerActions}>{tabSwitcher}</PageHeader>
+      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={activeTab === 'accounts' ? headerActions : undefined}>{tabSwitcher}</PageHeader>
 
+      <Activity mode={activeTab === 'accounts' ? 'visible' : 'hidden'}>
       <div className="flex min-h-0 flex-1">
         {/* 左栏：平台，纵向排列 */}
         <aside className="flex min-h-0 w-52 shrink-0 flex-col border-r border-border/70">
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto py-2" style={{ scrollbarGutter: 'stable' }}>
+          <ScrollArea className="min-h-0 flex-1" contentClassName="py-2">
           <button
             type="button"
             onClick={() => {
@@ -1015,7 +1036,7 @@ export function OpsAccountPage() {
             }}
             className={`mx-2 mb-1 flex w-[calc(100%-1rem)] items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left transition-colors ${selectedPlatform === 'all' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
           >
-            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-[9px] font-semibold tracking-tight text-muted-foreground">ALL</span>
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><LayoutGrid size={14} aria-hidden /></span>
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{isZh ? '全部平台' : 'All platforms'}</span>
             <span className="shrink-0 text-xs">{accounts.length}</span>
           </button>
@@ -1068,7 +1089,7 @@ export function OpsAccountPage() {
                           key={account.id}
                           type="button"
                           onClick={() => { if (!openAccountWeb(account)) openEdit(account) }}
-                          title={socialAccountName(account)}
+                          title={accountDisplayName(account)}
                           className={`flex w-full items-center gap-1.5 rounded-md py-1.5 pl-2 pr-2 text-left text-xs transition-colors ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
                         >
                           {account.avatarUrl ? (
@@ -1078,7 +1099,7 @@ export function OpsAccountPage() {
                               {socialAccountName(account, '?').slice(0, 1)}
                             </span>
                           )}
-                          <span className="min-w-0 flex-1 truncate">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</span>
+                          <span className="min-w-0 flex-1 truncate">{renderAccountName(account)}</span>
                           {loginStatuses[account.id] ? renderLoginDot(account) : account.connected || sessionBound ? (
                             <ShieldCheck className="size-3 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
                           ) : null}
@@ -1090,7 +1111,7 @@ export function OpsAccountPage() {
               </div>
             )
           })}
-          </div>
+          </ScrollArea>
           <section className="flex max-h-[45%] shrink-0 flex-col border-t border-border/70 py-2" aria-label={isZh ? '已打开的网页' : 'Open pages'}>
             <div className="mb-1 flex items-center gap-1 px-3 text-muted-foreground">
               <h2 className="flex min-w-0 flex-1 items-center gap-2 text-label font-medium">
@@ -1100,12 +1121,12 @@ export function OpsAccountPage() {
               </h2>
               <PlatformBrowserActions isZh={isZh} accountNames={accountNames} onOpen={openSavedWeb} />
             </div>
-            <div className="custom-scrollbar min-h-0 overflow-y-auto px-2">
+            <ScrollArea className="min-h-0" contentClassName="px-2">
               {openedAccounts.length === 0 ? (
                 <p className="px-2 py-1.5 text-label-sm text-muted-foreground">{isZh ? '暂无打开的网页' : 'No open pages'}</p>
               ) : openedAccounts.map(({ key, account }) => {
                 const active = webInstanceKey === key
-                const name = socialAccountName(account, isZh ? '未命名账号' : 'Untitled')
+                const name = accountDisplayName(account)
                 return (
                   <div key={key}>
                   <div className={`mb-0.5 flex items-center gap-0.5 rounded-md ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50'}`}>
@@ -1116,7 +1137,7 @@ export function OpsAccountPage() {
                       title={`${platformName.get(account.platform ?? 'other') ?? account.platform} · ${name}`}
                       className="min-w-0 flex-1 justify-start gap-2 rounded-md px-2 py-2 text-ui-sm font-normal">
                       <PlatformMark platform={account.platform ?? 'other'} size={14} />
-                      <span className="min-w-0 truncate">{name}</span>
+                      <span className="min-w-0 truncate">{renderAccountName(account)}</span>
                     </Button>
                     <PlatformBookmarkButton instanceKey={key} isZh={isZh} />
                     <Button type="button" variant="ghost" size="icon-xs"
@@ -1146,15 +1167,14 @@ export function OpsAccountPage() {
                   </div>
                 )
               })}
-            </div>
+            </ScrollArea>
           </section>
         </aside>
 
         {/* 右栏：选中平台的内容。内嵌网页打开时，它的地址栏在窗口标题栏中间（见上方 portal），
             这里只剩网页本身。 */}
         <main className="flex min-w-0 flex-1 flex-col">
-          {isWebViewOpen ? (
-            <>
+          <Activity mode={isWebViewOpen ? 'visible' : 'hidden'}>
               {platformToolbarSlot && createPortal(
                 /* 工具条投进**窗口标题栏**中间那一格（`DesktopTitleBar` 的
                    `[data-title-bar-center-slot]`）：像浏览器一样长在窗框上，内容区因此不再被
@@ -1185,7 +1205,7 @@ export function OpsAccountPage() {
                         <PlatformMark platform={selectedPlatform} size={14} className="shrink-0" />
                         <span className="truncate">
                           {selectedAccount
-                            ? socialAccountName(selectedAccount, isZh ? '未命名账号' : 'Untitled')
+                            ? renderAccountName(selectedAccount)
                             : selectedPlatformName}
                         </span>
                       </span>
@@ -1241,19 +1261,19 @@ export function OpsAccountPage() {
                   />
                 ))}
               </div>
-            </>
-          ) : (
-            <>
+          </Activity>
+          <Activity mode={isWebViewOpen ? 'hidden' : 'visible'}>
             {/* 工具条是内容区自己的表头行（不参与滚动、也不吃滚动区的内边距）：
                 只有「全部平台」有搜索与视图切换，具体平台视图不加。 */}
             {selectedPlatform === 'all' ? (
-              <div className="flex shrink-0 items-center gap-2 border-b border-border/70 px-6 py-2.5">
-                  <InputGroup className="w-40 sm:w-52">
+              <LibraryToolbar>
+                  <InputGroup className="min-w-32 max-w-64 flex-1">
                     <InputGroupAddon>
                       <Search />
                     </InputGroupAddon>
                     <InputGroupInput
                       type="text"
+                      aria-label={isZh ? '搜索账号或平台' : 'Search accounts or platforms'}
                       value={accountQuery}
                       onChange={(e) => setAccountQuery(e.target.value)}
                       placeholder={isZh ? '搜索账号、平台…' : 'Search accounts…'}
@@ -1272,33 +1292,23 @@ export function OpsAccountPage() {
                   </InputGroup>
                   <div className="min-w-0 flex-1" />
                   <span className="shrink-0 truncate text-label-sm text-muted-foreground">
-                    {accountQuery
+                    {accountQuery.trim()
                       ? (isZh ? `匹配 ${filteredAccounts.length} 个` : `${filteredAccounts.length} matched`)
                       : (isZh
                           ? `${accounts.length} 个账号 · ${accountGroups.length} 个平台`
                           : `${accounts.length} accounts · ${accountGroups.length} platforms`)}
                   </span>
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    size="sm"
-                    spacing={0}
+                  <LibraryViewToggle
                     value={allViewMode}
-                    onValueChange={(value) => {
-                      if (value) setAllViewMode(value as 'columns' | 'grid')
-                    }}
-                    aria-label={isZh ? '视图切换' : 'View mode'}
-                  >
-                    <ToggleGroupItem value="columns" title={isZh ? '分栏视图' : 'Column view'} aria-label={isZh ? '分栏视图' : 'Column view'}>
-                      <Columns3 />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="grid" title={isZh ? '宫格视图' : 'Grid view'} aria-label={isZh ? '宫格视图' : 'Grid view'}>
-                      <LayoutGrid />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-              </div>
+                    onChange={(value) => { if (value === 'columns' || value === 'grid') setAllViewMode(value) }}
+                    options={[
+                      { value: 'columns', icon: Columns3, title: isZh ? '分栏视图' : 'Column view' },
+                      { value: 'grid', icon: LayoutGrid, title: isZh ? '宫格视图' : 'Grid view' },
+                    ]}
+                  />
+              </LibraryToolbar>
             ) : null}
-            <div className="custom-scrollbar flex-1 overflow-y-auto px-6 pb-8 pt-4" style={{ scrollbarGutter: 'stable' }}>
+            <ScrollArea className="flex-1" contentClassName="px-6 pb-8 pt-4">
               {loading ? (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-4">
                   {[0, 1, 2, 3, 4].map((i) => (
@@ -1312,8 +1322,16 @@ export function OpsAccountPage() {
                    按平台分栏只在「全部平台」下有意义，单平台视图不需要再分一次栏。 */
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-4">
                   {renderAddTile(selectedPlatform)}
-                  {visibleAccounts.map((account) => renderAccountTile(account))}
+                  {visibleAccounts.map((account) => renderAccountCard(account, 'tile'))}
                 </div>
+              ) : accountGroups.length === 0 && accountQuery.trim() ? (
+                <Empty className="py-12">
+                  <EmptyHeader>
+                    <EmptyMedia variant="icon"><Search /></EmptyMedia>
+                    <EmptyTitle>{isZh ? '没有匹配的账号' : 'No matching accounts'}</EmptyTitle>
+                  </EmptyHeader>
+                  <EmptyContent><Button variant="outline" size="sm" onClick={() => setAccountQuery('')}>{isZh ? '清除搜索' : 'Clear search'}</Button></EmptyContent>
+                </Empty>
               ) : accountGroups.length === 0 ? (
                 <Empty className="py-12">
                   <EmptyHeader>
@@ -1339,7 +1357,7 @@ export function OpsAccountPage() {
               ) : allViewMode === 'grid' ? (
                 /* 宫格视图：按平台分组，一组占满一行——上面是平台名，下面跟具体平台视图
                    同一套宫格（首块「添加账号」+ 账号块），平台多时向下堆叠。 */
-                <div className="space-y-10">
+                <div className="space-y-6">
                   {accountGroups.map((group) => (
                     <section key={group.slug} className="min-w-0">
                       <header className="mb-3 flex items-center gap-2 border-b border-border/60 pb-2">
@@ -1352,7 +1370,7 @@ export function OpsAccountPage() {
                         <span className="shrink-0 text-label-sm tabular-nums text-muted-foreground">{group.accounts.length}</span>
                       </header>
                       <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-3">
-                        {group.accounts.map((account) => renderAccountTile(account))}
+                        {group.accounts.map((account) => renderAccountCard(account, 'tile'))}
                         {renderAddTile(group.slug)}
                       </div>
                     </section>
@@ -1387,76 +1405,14 @@ export function OpsAccountPage() {
                         </Button>
                       </header>
                       <div className="flex flex-col gap-2">
-                        {group.accounts.map((account) => (
-                          /* 卡片主体只负责「进入」：网页版后台有入口的平台开内嵌网页，其余平台直接开编辑弹层。 */
-                          <div
-                            key={account.id}
-                            className="group/row flex items-center gap-2 rounded-lg border border-border/60 p-1.5 transition-colors hover:border-border hover:bg-accent/40"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (!openAccountWeb(account)) openEdit(account)
-                              }}
-                              title={socialAccountName(account)}
-                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                            >
-                              <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
-                                {account.avatarUrl ? (
-                                  <img
-                                    src={account.avatarUrl}
-                                    alt=""
-                                    referrerPolicy="no-referrer"
-                                    className="size-9 object-cover"
-                                  />
-                                ) : (
-                                  <PlatformMark platform={account.platform ?? 'other'} size={16} />
-                                )}
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-ui-sm font-medium">
-                                  {socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}
-                                </span>
-                                {account.handle ? (
-                                  <span className="block truncate text-label text-muted-foreground">{account.handle}</span>
-                                ) : null}
-                              </span>
-                              {renderLoginDot(account)}
-                            </button>
-                            <span className="flex shrink-0 items-center opacity-60 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="text-muted-foreground"
-                                title={isZh ? '编辑' : 'Edit'}
-                                aria-label={isZh ? '编辑' : 'Edit'}
-                                onClick={() => openEdit(account)}
-                              >
-                                <Pencil />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-xs"
-                                className="text-muted-foreground"
-                                title={isZh ? '删除' : 'Delete'}
-                                aria-label={isZh ? '删除' : 'Delete'}
-                                onClick={() => setPendingDelete(account)}
-                              >
-                                <Trash2 />
-                              </Button>
-                            </span>
-                          </div>
-                        ))}
+                        {group.accounts.map((account) => renderAccountCard(account, 'row'))}
                       </div>
                     </section>
                   ))}
                 </div>
               )}
-            </div>
-            </>
-          )}
+            </ScrollArea>
+          </Activity>
         </main>
       </div>
 
@@ -1491,7 +1447,7 @@ export function OpsAccountPage() {
           <DialogHeader>
             <DialogTitle>{isZh ? '登录状态检测结果' : 'Sign-in status'}</DialogTitle>
           </DialogHeader>
-          <div className="max-h-[60vh] space-y-2 overflow-y-auto pr-1">
+          <ScrollArea className="max-h-[60vh]" contentClassName="space-y-2 pr-1">
             {accounts.length === 0 ? (
               <p className="text-sm text-muted-foreground">{isZh ? '还没有账号。' : 'No accounts yet.'}</p>
             ) : (
@@ -1504,12 +1460,12 @@ export function OpsAccountPage() {
                       <PlatformMark platform={account.platform ?? 'other'} size={14} />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-ui-sm">{socialAccountName(account, isZh ? '未命名账号' : 'Untitled')}</div>
+                      <div className="truncate text-ui-sm">{renderAccountName(account)}</div>
                       <div className="truncate text-label text-muted-foreground">{platformName.get(account.platform ?? 'other') ?? account.platform}</div>
                     </div>
                     <span
                       className={`flex shrink-0 items-center gap-1.5 text-label ${status?.status === 'logged_in' ? 'text-emerald-600 dark:text-emerald-400' : status?.status === 'logged_out' ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'}`}
-                      title={status?.message || undefined}
+                      title={accountsMasked ? undefined : status?.message || undefined}
                     >
                       <span className={`size-2 rounded-full ${meta?.dot ?? 'bg-muted-foreground/40'}`} />
                       {meta?.label ?? (isZh ? '未检测' : 'Not checked')}
@@ -1518,7 +1474,7 @@ export function OpsAccountPage() {
                 )
               })
             )}
-          </div>
+          </ScrollArea>
           <DialogFooter>
             <Button type="button" variant="outline" size="sm" onClick={() => setLoginDialogOpen(false)}>
               {isZh ? '关闭' : 'Close'}
@@ -1815,8 +1771,8 @@ export function OpsAccountPage() {
         title={isZh ? '删除账号' : 'Delete account'}
         message={
           isZh
-            ? `将从清单中移除「${socialAccountName(pendingDelete)}」，不影响该平台上已发布的内容。`
-            : `Removes "${socialAccountName(pendingDelete)}" from the list. Published content stays untouched.`
+            ? `将从清单中移除「${accountDisplayName(pendingDelete)}」，不影响该平台上已发布的内容。`
+            : `Removes "${accountDisplayName(pendingDelete)}" from the list. Published content stays untouched.`
         }
         confirmLabel={isZh ? '删除' : 'Delete'}
         cancelLabel={isZh ? '取消' : 'Cancel'}
@@ -1830,8 +1786,8 @@ export function OpsAccountPage() {
         title={isZh ? '退出账号' : 'Sign out'}
         message={
           isZh
-            ? `将退出「${socialAccountName(pendingLogout)}」，清空本机登录态并把该账号从列表中移除。之后要用请重新添加账号并登录。`
-            : `Sign out of "${socialAccountName(pendingLogout)}", clear its local session and remove it from the list. Add it again to sign in later.`
+            ? `将退出「${accountDisplayName(pendingLogout)}」，清空本机登录态并把该账号从列表中移除。之后要用请重新添加账号并登录。`
+            : `Sign out of "${accountDisplayName(pendingLogout)}", clear its local session and remove it from the list. Add it again to sign in later.`
         }
         confirmLabel={isZh ? '退出' : 'Sign out'}
         cancelLabel={isZh ? '取消' : 'Cancel'}
@@ -1843,6 +1799,10 @@ export function OpsAccountPage() {
         onCancel={() => setPendingLogout(null)}
         t={(key) => translate(key, language)}
       />
+      </Activity>
+      <Activity mode={activeTab === 'publish' ? 'visible' : 'hidden'}>
+        <PublishAssistantPanel />
+      </Activity>
     </div>
   )
 }

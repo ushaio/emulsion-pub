@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { GitBranch, Maximize2, Minus, Plus, Sparkles, User, X } from 'lucide-react'
 import {
@@ -732,7 +733,7 @@ export function ConversationForkMap({
                 </button>
               </div>
             </div>
-            <div className="overflow-y-auto px-3 py-2" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <ScrollArea className="" contentClassName="px-3 py-2" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div>
                 <div className="mb-0.5 text-[10px] font-medium" style={{ color: 'var(--muted-foreground)' }}>{zh ? '你' : 'You'}</div>
                 <MarkdownView className="text-[12px] leading-relaxed break-words" style={{ color: 'var(--foreground)' }}>
@@ -745,7 +746,7 @@ export function ConversationForkMap({
                   {openTurn.answer?.content || (zh ? '这一轮还没有回复。' : 'No reply yet for this turn.')}
                 </MarkdownView>
               </div>
-            </div>
+            </ScrollArea>
           </div>
         </div>
       )}

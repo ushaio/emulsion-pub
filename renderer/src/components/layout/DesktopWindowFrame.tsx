@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -425,14 +426,14 @@ function ConnectSiteDialog() {
             <X className="size-3.5" />
           </Button>
         </div>
-        <div className="max-h-[70vh] overflow-y-auto p-5">
+        <ScrollArea className="max-h-[70vh]" contentClassName="p-5">
           <WebConnectPanel
             onConnected={() => {
               close()
               toast.success(t('admin.connect_success', language))
             }}
           />
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )

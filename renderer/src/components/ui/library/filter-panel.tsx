@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -24,13 +25,13 @@ export function LibraryFilterPanel({ title, hint, count, chips, clearLabel, clos
       </div>
       <Button type="button" variant="ghost" size="icon-sm" aria-label={closeLabel} onClick={onClose}><X /></Button>
     </header>
-    {chips.length > 0 && <div className="library-filter-selected" aria-live="polite">
+    {chips.length > 0 && <ScrollArea className="max-h-[78px] shrink-0" contentClassName="library-filter-selected" aria-live="polite">
       {chips.map(chip => <Button key={chip.key} type="button" variant="secondary" size="xs" title={chip.label}
         aria-label={`${clearLabel}: ${chip.label}`} onClick={chip.remove}>
         <span>{chip.label}</span><X aria-hidden="true" />
       </Button>)}
-    </div>}
-    <div className="library-filter-body">{children}</div>
+    </ScrollArea>}
+    <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 pb-2.5" viewportClassName="overscroll-contain">{children}</ScrollArea>
     <footer className="library-filter-footer">
       <Button type="button" variant="ghost" size="sm" disabled={count === 0} onClick={onClear}>{clearLabel}</Button>
       <Button type="button" size="sm" onClick={onClose}>{doneLabel}</Button>

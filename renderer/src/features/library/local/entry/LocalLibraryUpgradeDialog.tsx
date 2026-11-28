@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { DialogMedia } from '@/components/ui/dialog'
 import { CheckCircle2, Database, Loader2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -58,7 +59,7 @@ export function LocalLibraryUpgradeDialog({ copy, info, phase, error, progress, 
         </div>
 
         {/* The only scrolling region, so the header and the buttons stay put. */}
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="space-y-3 p-5">
           <div className="rounded-lg border bg-card px-3 py-2 text-xs" style={{ borderColor: 'var(--border)' }}>
             <div className="font-medium">{replaceVersion(copy.upgradeVersion, info)}</div>
             <div className="mt-1 truncate text-[10px] text-muted-foreground">{info.rootPath}</div>
@@ -82,7 +83,7 @@ export function LocalLibraryUpgradeDialog({ copy, info, phase, error, progress, 
               </ul>
             </div>
           )}
-        </div>
+        </ScrollArea>
 
         <div className="flex shrink-0 justify-end gap-2 border-t p-4" style={{ borderColor: 'var(--border)' }}>
           {!completed && <Button variant="outline" size="sm" disabled={busy} onClick={onCancel}>{copy.upgradeCancel}</Button>}

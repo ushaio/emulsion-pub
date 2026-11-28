@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { Filter, Search } from "lucide-react";
@@ -197,10 +198,10 @@ export function CloudPhotoFilters({
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <Input type="search" value={tagQuery} onChange={event => setTagQuery(event.target.value)} aria-label={language === 'zh' ? '搜索标签' : 'Search tags'} placeholder={language === 'zh' ? '搜索标签' : 'Search tags'} className="h-8 pl-8 text-xs md:text-xs" />
             </div>
-            <div className="library-filter-tags flex flex-wrap gap-1">
+            <ScrollArea className="max-h-40" contentClassName="flex flex-wrap gap-1 p-0.5">
               {visibleTags.map(item => <FilterToggle key={item} active={tag.includes(item)} onClick={() => toggleTag(item)}>{item}</FilterToggle>)}
               {visibleTags.length === 0 && <p className="library-filter-empty">{language === 'zh' ? (tags.length ? '没有匹配的标签' : '暂无标签') : (tags.length ? 'No matching tags' : 'No tags yet')}</p>}
-            </div>
+            </ScrollArea>
           </FilterSection>
         </LibraryFilterPanel>
       </PopoverContent>

@@ -418,9 +418,9 @@ export interface AssetQuery extends AssetStructuredFilters {
   sortDirection?: AssetSortDirection
 }
 
-const PHOTO_FORMATS = new Set(['jpeg', 'png', 'bmp', 'gif', 'webp', 'tiff', 'heif', 'avif', 'cr2', 'cr3', 'nef', 'arw', 'dng', 'raf', 'rw2', '3fr'])
-const VIDEO_FORMATS = new Set(['mp4', 'mov'])
-const AUDIO_FORMATS = new Set(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg'])
+export const PHOTO_FORMATS = new Set(['jpeg', 'png', 'bmp', 'gif', 'webp', 'tiff', 'heif', 'avif', 'cr2', 'cr3', 'nef', 'arw', 'dng', 'raf', 'rw2', '3fr'])
+export const VIDEO_FORMATS = new Set(['mp4', 'mov'])
+export const AUDIO_FORMATS = new Set(['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg'])
 
 /** True when the asset is a photo that supports an image preview (vs. a generic file). */
 export function isPhotoAsset(asset: Pick<LocalAsset, 'category' | 'format'>): boolean {

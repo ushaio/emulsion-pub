@@ -345,7 +345,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   const handleEditorLeaveSave = useCallback(async () => {
     setEditorLeaveSaving(true)
     try {
-      const saved = await saveDraft()
+      const saved = await saveDraft(undefined, true)
       if (!saved) {
         // 保存没成功就不走：留在这里内容还在，走了才真没了。
         notify(t('story.save_failed'), 'error')
@@ -440,7 +440,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
         // 用补齐后的素材库落盘：saveDraft 读的是闭包里的 currentStory，拿不到刚才的 setState
         storyToSave = { ...currentStory, milkContent, photos: [...(currentStory.photos || []), ...adopted] }
       }
-      const saved = await saveDraft(storyToSave)
+      const saved = await saveDraft(storyToSave, true)
       notify(saved ? t('admin.notify_log_saved') : t('story.save_failed'), saved ? 'success' : 'error')
       // 落盘成功才通知左栏重载：列表卡片拿的是快照，不重载就还是保存前的标题 / 时间 / 封面
       if (saved) onDraftSaved?.()

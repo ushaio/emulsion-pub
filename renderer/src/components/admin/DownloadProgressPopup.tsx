@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState } from 'react'
 import {
   X, ChevronDown, ChevronUp, Check, AlertCircle, SkipForward,
@@ -161,11 +162,11 @@ export function DownloadProgressPopup() {
       </div>
 
       {!minimized && (
-        <div className="max-h-60 overflow-y-auto">
+        <ScrollArea className="max-h-60">
           {tasks.map(task => (
             <TaskRow key={task.id} task={task} onRemove={removeTask} />
           ))}
-        </div>
+        </ScrollArea>
       )}
     </div>
   )

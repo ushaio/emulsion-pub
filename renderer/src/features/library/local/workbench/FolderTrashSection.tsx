@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { ArchiveRestore, FolderArchive, Loader2, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import type { FolderTrashEntry } from '@/features/library/local/types'
@@ -30,7 +31,7 @@ export function FolderTrashSection({ entries, copy, loading, busyId, onRestore, 
         {loading ? <Loader2 size={12} className="animate-spin text-muted-foreground" /> : <span className="text-[10px] text-muted-foreground">{entries.length}</span>}
       </div>
       {entries.length > 0 ? (
-        <div className="custom-scrollbar flex max-h-48 gap-3 overflow-x-auto pb-1">
+        <ScrollArea className="max-h-48" contentClassName="flex gap-3 pb-1" orientation="horizontal">
           {entries.map((entry) => {
             const busy = busyId === entry.id
             return (
@@ -55,7 +56,7 @@ export function FolderTrashSection({ entries, copy, loading, busyId, onRestore, 
               </article>
             )
           })}
-        </div>
+        </ScrollArea>
       ) : (
         <p className="py-2 text-[10px] text-muted-foreground">{copy.folderTrashEmpty}</p>
       )}

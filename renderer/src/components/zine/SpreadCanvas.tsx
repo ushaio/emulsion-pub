@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
@@ -269,14 +270,14 @@ export function SpreadCanvas({ project, activeSpread, selectedSlotId, zoom, onZo
 
   return (
     <div ref={containerRef} data-zine-canvas className="zine-desk zine-canvas relative isolate min-h-0 min-w-0 flex-1 overflow-hidden">
-      <div
-        ref={viewportRef}
+      <ScrollArea
+        viewportRef={viewportRef}
         data-zine-viewport
         data-zine-navigating={panning || spacePressed || tool === 'hand' || undefined}
         tabIndex={0}
         aria-label={language === 'zh' ? 'Zine 编辑画布' : 'Zine editing canvas'}
-        className={`h-full w-full overflow-auto outline-none ${panning ? 'cursor-grabbing' : spacePressed || tool === 'hand' ? 'cursor-grab' : ''}`}
-        style={{ scrollbarGutter: 'stable', overscrollBehavior: 'contain' }}
+        className={`h-full w-full outline-none ${panning ? 'cursor-grabbing' : spacePressed || tool === 'hand' ? 'cursor-grab' : ''}`}
+        viewportStyle={{ overscrollBehavior: 'contain' }}
         onClick={() => {
           if (suppressClickRef.current) {
             suppressClickRef.current = false
@@ -322,7 +323,7 @@ export function SpreadCanvas({ project, activeSpread, selectedSlotId, zoom, onZo
         onPointerCancel={endPan}
         onLostPointerCapture={() => { if (panRef.current) endPan() }}
         onAuxClick={(event) => { if (event.button === 1) event.preventDefault() }}
-      >
+       orientation="both">
         {/* A viewport of work area on each side keeps pan/zoom available even
             when the paper fits entirely inside the viewport. */}
         <div className="flex items-center justify-center" style={{
@@ -442,7 +443,7 @@ export function SpreadCanvas({ project, activeSpread, selectedSlotId, zoom, onZo
           </p>
           </div>
         </div>
-      </div>
+      </ScrollArea>
 
       {/* 浮动缩放控件 */}
       <div className="absolute bottom-3 right-3 z-10 flex items-center gap-0.5 rounded-full border border-border bg-popover p-1 text-popover-foreground shadow-lg">

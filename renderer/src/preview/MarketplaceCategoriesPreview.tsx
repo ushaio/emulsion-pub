@@ -9,6 +9,7 @@
  *   &lang=en  英文标签（分类名取自下面的 CATEGORIES，即仓库 categories.json 的镜像）
  *   &only=1   只渲染第 1 个场景（截图时省去滚动）
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import React, { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Archive, CircleCheck, Download, ExternalLink, Loader2, PackageOpen, RefreshCw, Search, TriangleAlert } from 'lucide-react'
@@ -506,9 +507,9 @@ function Scenario({ index, title, note, plugins, query, initialCategory, categor
       <div className="flex overflow-hidden rounded-lg border" style={{ width: SIM_WIDTH, borderColor: 'var(--border)', height: 620 }}>
         <div className="desktop-settings-sidebar w-48 shrink-0 border-r p-3" style={{ borderColor: 'var(--border)' }} />
         <div className="desktop-settings-body flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="h-full min-h-0 overflow-auto p-6">
+          <ScrollArea className="h-full min-h-0" contentClassName="p-6" orientation="both">
             <MarketplaceList plugins={plugins} language={ENGLISH ? 'en' : 'zh'} query={query} initialCategory={initialCategory} categories={categories} state={state} />
-          </div>
+          </ScrollArea>
         </div>
       </div>
     </section>

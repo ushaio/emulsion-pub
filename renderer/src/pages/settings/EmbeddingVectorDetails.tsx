@@ -18,6 +18,7 @@
  *
  * 格子本身带着 assetId 与文件名：悬停报名字、点开查详情，都不需要前端再猜下标。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -506,13 +507,13 @@ export function EmbeddingVectorDetails() {
             )}
 
             {cells.length > 0 ? (
-              <div
-                className="flex max-h-72 flex-wrap gap-[3px] overflow-y-auto rounded-md border p-2"
+              <ScrollArea
+                className="max-h-72 rounded-md border" contentClassName="flex flex-wrap gap-[3px] p-2"
                 style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}
                 aria-label={`向量覆盖宫格，共 ${cells.length} 格`}
               >
                 {cellNodes}
-              </div>
+              </ScrollArea>
             ) : (
               <p className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                 {filter ? '这个状态下没有格子。' : '这个空间还没有记账行，宫格是空的。'}
@@ -574,7 +575,7 @@ export function EmbeddingVectorDetails() {
                 </Button>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 py-3">
                 {detailBusy && (
                   <p className="flex items-center gap-1.5 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
                     <Loader2 size={12} className="animate-spin" />
@@ -636,7 +637,7 @@ export function EmbeddingVectorDetails() {
                     )}
                   </div>
                 )}
-              </div>
+              </ScrollArea>
 
               <div
                 className="flex shrink-0 items-center justify-end gap-2 border-t px-4 py-3"

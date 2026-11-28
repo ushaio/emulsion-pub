@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { MarkdownView } from '@/components/ui/MarkdownView'
@@ -161,7 +162,7 @@ export function AgentExtensionsTab() {
           />
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2 custom-scrollbar">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
           {loading ? (
             <div className="space-y-2 p-1">{[0, 1, 2].map(item => <div key={item} className="h-14 animate-pulse rounded-md" style={{ backgroundColor: 'var(--muted)' }} />)}</div>
           ) : section === 'skills' ? (
@@ -193,7 +194,7 @@ export function AgentExtensionsTab() {
           ) : (
             <SecurityOverview snapshot={snapshot} onRevoke={id => run(`revoke-${id}`, () => agentExtensions.revokeAuthorization(id), '授权已撤销')} busy={busy} />
           )}
-        </div>
+        </ScrollArea>
 
         <div className="border-t p-3" style={{ borderColor: 'var(--border)' }}>
           {section === 'skills' ? (
@@ -224,7 +225,7 @@ export function AgentExtensionsTab() {
         </div>
       </aside>
 
-      <main className="min-w-0 flex-1 overflow-y-auto custom-scrollbar">
+      <ScrollArea className="min-w-0 flex-1" as="main">
         {section === 'security' ? (
           <AuditPanel audits={snapshot.audits} />
         ) : selectedSkill ? (
@@ -250,7 +251,7 @@ export function AgentExtensionsTab() {
         ) : (
           <EmptyDetail section={section} />
         )}
-      </main>
+      </ScrollArea>
 
       {mcpEditorOpen && <McpEditor server={editingServer} onClose={() => setMcpEditorOpen(false)} onSaved={async () => { setMcpEditorOpen(false); await refresh() }} />}
       {jsonImporterOpen && <McpJsonImporter onClose={() => setJsonImporterOpen(false)} onImported={async () => { setJsonImporterOpen(false); await refresh() }} />}
@@ -675,7 +676,7 @@ function Modal({ title, description, children, footer, onClose, icon: Icon = Ser
             <Button type="button" variant="ghost" size="icon-sm" aria-label="关闭"><X className="size-3.5" /></Button>
           </DialogClose>
         </DialogHeader>
-        <div className="max-h-[70vh] overflow-y-auto p-5 custom-scrollbar">{children}</div>
+        <ScrollArea className="max-h-[70vh]" contentClassName="p-5">{children}</ScrollArea>
         {footer && <DialogFooter className="mx-0 mb-0 flex shrink-0 justify-end gap-2 px-5 py-4">{footer}</DialogFooter>}
       </DialogContent>
     </Dialog>

@@ -13,6 +13,7 @@
  * 刻意不把「写作进度」（选题库的待做/在写/已完成）搬进来：写没写和哪天发是两件事，
  * 合成一个状态迟早会出现「显示已完成、但今天还要发」的矛盾。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { DragEvent } from 'react'
 import {
@@ -494,7 +495,7 @@ export function CalendarTab({
           </span>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto">
+        <ScrollArea className="min-h-0 flex-1" orientation="both">
           {loading ? (
             <div className="flex items-center justify-center py-6">
               <Spinner className="size-4" />
@@ -629,7 +630,7 @@ export function CalendarTab({
               )
             })
           )}
-        </div>
+        </ScrollArea>
       </aside>
 
       <Dialog

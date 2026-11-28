@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useMemo, useState } from "react";
 import {
   ChevronRight,
@@ -207,13 +208,13 @@ export function StorageMoveDialog({ photos, sources, onClose, onMoved }: Storage
           </Button>
         </DialogHeader>
 
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-4">
           {/* 待移动照片 */}
           <div className="mb-4">
             <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               {t("admin.storage_move_photos", language)} ({photos.length})
             </p>
-            <div className="max-h-40 overflow-y-auto rounded-md border border-border p-2">
+            <ScrollArea className="max-h-40 rounded-md border border-border" contentClassName="p-2">
               {/* 待移动照片以缩略图宫格呈现：多选移动时行列表占高且读不出画面，
                   宫格一眼可辨；文件名与原路径收进 title 悬停提示。 */}
               <div className="grid grid-cols-6 gap-1.5">
@@ -238,7 +239,7 @@ export function StorageMoveDialog({ photos, sources, onClose, onMoved }: Storage
                   </div>
                 ))}
               </div>
-            </div>
+            </ScrollArea>
           </div>
 
           {/* 目标目录 */}
@@ -330,7 +331,7 @@ export function StorageMoveDialog({ photos, sources, onClose, onMoved }: Storage
                 ))}
               </div>
 
-              <div className="max-h-44 space-y-0.5 overflow-y-auto rounded-md border border-border p-1.5">
+              <ScrollArea className="max-h-44 rounded-md border border-border" contentClassName="space-y-0.5 p-1.5">
                 {loadingFolders && folders.length === 0 ? (
                   <div className="flex items-center justify-center gap-2 py-6 text-[11px] text-muted-foreground">
                     <Loader2 size={13} className="animate-spin" />
@@ -391,10 +392,10 @@ export function StorageMoveDialog({ photos, sources, onClose, onMoved }: Storage
                     {t("admin.storage_move_load_more", language)}
                   </Button>
                 )}
-              </div>
+              </ScrollArea>
             </div>
           )}
-        </div>
+        </ScrollArea>
 
         {/* 外壳是 p-0 的 DialogContent：抵消 DialogFooter 基础类里的 -mx-4 -mb-4，
             否则页脚被负外边距推出弹窗、被 overflow-hidden 裁掉一圈。 */}

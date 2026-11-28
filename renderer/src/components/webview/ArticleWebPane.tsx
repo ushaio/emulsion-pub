@@ -27,6 +27,7 @@ export function ArticleWebPane({
   onReady?: (webContentsId: number) => void
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null)
+  const createdRef = useRef<{ element: WebviewElement; url: string; instanceKey: string } | null>(null)
   // 回调走 ref：父组件每次渲染都传新函数，进 effect 依赖会让 webview 反复重建。
   const onReadyRef = useRef(onReady)
   useEffect(() => {
@@ -36,25 +37,30 @@ export function ArticleWebPane({
   useEffect(() => {
     const container = containerRef.current
     if (!container || !url) return
-    const el = document.createElement('webview') as WebviewElement
-    el.setAttribute('partition', webviewPartition(instanceKey))
-    // 浏览器 UA：默认 Electron UA 会被微信文章页判成异常环境（见 embedded-user-agent.ts）。
-    el.setAttribute('useragent', embeddedUserAgent())
-    el.setAttribute('src', url)
-    el.setAttribute('style', 'display:flex;width:100%;height:100%;border:0;background:#fff')
-    container.appendChild(el)
-    el.addEventListener(
-      'dom-ready',
-      () => {
+    if (createdRef.current && (createdRef.current.url !== url || createdRef.current.instanceKey !== instanceKey)) {
+      createdRef.current.element.remove()
+      createdRef.current = null
+    }
+    if (!createdRef.current) {
+      const element = document.createElement('webview') as WebviewElement
+      element.setAttribute('partition', webviewPartition(instanceKey))
+      element.setAttribute('useragent', embeddedUserAgent())
+      element.setAttribute('src', url)
+      element.setAttribute('style', 'display:flex;width:100%;height:100%;border:0;background:#fff')
+      container.appendChild(element)
+      createdRef.current = { element, url, instanceKey }
+    }
+    const el = createdRef.current.element
+    const onDomReady = () => {
+      try {
         const id = el.getWebContentsId ? el.getWebContentsId() : undefined
         if (id != null) onReadyRef.current?.(id)
-      },
-      { once: true },
-    )
-    return () => {
-      try {
-        el.remove()
       } catch {}
+    }
+    el.addEventListener('dom-ready', onDomReady)
+    onDomReady()
+    return () => {
+      el.removeEventListener('dom-ready', onDomReady)
     }
   }, [url, instanceKey])
 

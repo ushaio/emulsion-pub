@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -25,16 +26,21 @@ func isLoginURL(u string) bool {
 	return strings.Contains(l, "login") || strings.Contains(l, "passport") || strings.Contains(l, "signin") || strings.Contains(l, "sso")
 }
 
-// hostFromURL 提取 URL 的 host（用于在 Electron CDP 的多个 target 里挑中平台页面）。
-func hostFromURL(raw string) string {
-	s := strings.TrimSpace(raw)
-	if i := strings.Index(s, "://"); i >= 0 {
-		s = s[i+3:]
+func matchesLoginPage(target wechatCDPTarget, platform, key string, electron bool) bool {
+	if target.Type != "page" || (electron && target.ID != key) {
+		return false
 	}
-	if i := strings.IndexByte(s, '/'); i >= 0 {
-		s = s[:i]
+	page, err := url.Parse(target.URL)
+	if err != nil || page.Hostname() == "" {
+		return false
 	}
-	return s
+	for _, address := range []string{platformWebLoginURLs[platform], platformWebURLs[platform]} {
+		entry, err := url.Parse(address)
+		if err == nil && strings.EqualFold(page.Hostname(), entry.Hostname()) {
+			return true
+		}
+	}
+	return false
 }
 
 // logLW 追加写到 %AppData%\Emulsion\loginwatch.log，便于排查各平台登录检测。
@@ -159,14 +165,13 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			logLW("targets err port=%d: %v", port, err)
 			continue
 		}
-		wantHost := hostFromURL(platformWebURLs[s.platform])
 		var dt *wechatCDPTarget
 		for j := range targets {
 			if targets[j].Type != "page" {
 				continue
 			}
 			// Electron 的 CDP 端口会同时暴露主窗口等 target；优先挑 URL 命中该平台域名的页面。
-			if wantHost != "" && strings.Contains(targets[j].URL, wantHost) {
+			if matchesLoginPage(targets[j], s.platform, s.key, platformweb.ElectronDebugPort != nil) {
 				dt = &targets[j]
 				break
 			}
@@ -221,11 +226,18 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 		}
 		// 通用平台：第一次拿到 cookie 作为基线；之后「认证类 cookie 值变化」即认为登录成功。
 		curURL := dt.URL
-		// 以「能否读到账号资料」为准的平台（微博）：不看 cookie 变化，读不到昵称就继续等。
-		// 这样登录页加载时下发的 CSRF / login_sid 等 cookie 不会被误判成「已登录」，
-		// 也不会在读不到昵称时退化成一条「微博账号」占位记录。
-		if adapter.RequireProfile {
-			if info := readPlatformProfile(ctx, adapter, conn, cookies); info.Name != "" {
+		if adapter.RequireProfile || adapter.LoginProfileExpr != "" {
+			var info platformProfile
+			if adapter.LoginProfileExpr != "" {
+				info = conn.evalExpr(ctx, adapter.LoginProfileExpr)
+			} else {
+				info = readPlatformProfile(ctx, adapter, conn, cookies)
+			}
+			if ctx.Err() != nil {
+				conn.Close()
+				return
+			}
+			if info.Name != "" {
 				logLW("profile login platform=%s url=%s name=%q id=%q", s.platform, curURL, info.Name, info.ID)
 				conn.Close()
 				s.setProfile(info.Name, info.ID, info.Avatar)

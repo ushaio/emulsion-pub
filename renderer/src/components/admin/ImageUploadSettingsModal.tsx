@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { DialogMedia } from '@/components/ui/dialog'
 
 import { useState } from 'react'
@@ -175,7 +176,7 @@ function ImageUploadSettingsModalContent({
       </DialogHeader>
 
       {/* Content：与图片上传页同一份表单 */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-5">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="p-5">
         <UploadParamsPanel
           mode="digital"
           fileCount={pendingCount}
@@ -184,7 +185,7 @@ function ImageUploadSettingsModalContent({
           hideStorySelector={!!currentStoryId}
           initialStoryId={currentStoryId}
         />
-      </div>
+      </ScrollArea>
 
       {/* Footer */}
       <DialogFooter className="mx-0 mb-0 flex-row justify-end gap-2 px-5 py-4 sm:justify-end">

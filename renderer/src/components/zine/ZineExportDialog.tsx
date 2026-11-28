@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, Download, Loader2, Printer, TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
@@ -113,9 +114,9 @@ export function ZineExportDialog({ open, project, onClose, initialVariant = 'pri
         if (!next && !exporting) close()
       }}
     >
-      <DialogContent
+      <DialogContent scrollable
         showCloseButton={false}
-        className="z-[121] max-h-[90vh] w-full sm:max-w-md gap-0 overflow-y-auto p-5"
+        className="z-[121] max-h-[90vh] w-full sm:max-w-md p-5" scrollContentClassName="gap-0"
       >
         <DialogHeader className="mb-4 flex flex-row items-center gap-3">
           <DialogMedia>
@@ -195,7 +196,7 @@ export function ZineExportDialog({ open, project, onClose, initialVariant = 'pri
               <p className="mt-1 text-muted-foreground">
                 {t(ready.blob ? 'admin.zine_export_preflight_hint' : 'admin.zine_export_preflight_errors', language)}
               </p>
-              <ul className="mt-2 max-h-52 space-y-2 overflow-y-auto">
+              <ScrollArea className="mt-2 max-h-52" contentClassName="space-y-2" contentAs="ul">
                 {ready.issues.map((issue) => (
                   <li key={`${issue.spreadIndex}-${issue.slotId}-${issue.code}`}>
                     <span className={issue.critical || issue.severity === 'error' ? 'font-medium text-destructive' : 'font-medium'}>
@@ -212,7 +213,7 @@ export function ZineExportDialog({ open, project, onClose, initialVariant = 'pri
                     }}>{language === 'zh' ? '返回编辑此处' : 'Edit this item'}</Button>}
                   </li>
                 ))}
-              </ul>
+              </ScrollArea>
             </div>
           )}
 

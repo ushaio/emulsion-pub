@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
@@ -881,7 +882,7 @@ function StorageCleanupPage() {
               />
             </div>
           </PopoverAnchor>
-          <PopoverContent
+          <PopoverContent scrollable
             align="start"
             sideOffset={4}
             /* 点 tab 本身不触发「外点关闭」：否则 pointerdown 先关、click 再开，
@@ -892,7 +893,7 @@ function StorageCleanupPage() {
             /* 打开时不要把焦点从 tab 抢进面板 */
             onOpenAutoFocus={event => event.preventDefault()}
             aria-label={t('admin.storage_provider', language)}
-            className="z-20 max-h-56 w-52 gap-0 overflow-y-auto rounded-lg border bg-background p-1 shadow-lg"
+            className="z-20 max-h-56 w-52 rounded-lg border bg-background p-1 shadow-lg" scrollContentClassName="gap-0"
             style={{ borderColor: 'var(--border)' }}
           >
             {providerOptions.map(option => {
@@ -999,7 +1000,7 @@ function StorageCleanupPage() {
               onToggle={() => toggleSection('folders')}
             />
             {sections.folders && (
-              <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+              <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
                 <Button
                   type="button"
                   variant="ghost"
@@ -1023,7 +1024,7 @@ function StorageCleanupPage() {
                     {t('admin.storage_no_files', language)}
                   </div>
                 )}
-              </div>
+              </ScrollArea>
             )}
           </div>
         </aside>
@@ -1236,7 +1237,7 @@ function StorageCleanupPage() {
           )}
 
           {/* 文件行（滚动容器同时是虚拟化器的测量基准） */}
-          <div ref={scrollRef} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+          <ScrollArea viewportRef={scrollRef} className="min-h-0 flex-1">
             {/* 不存在「没有任何存储源」的状态：服务器存储源是固定枚举，永远在列表中，
                 因此这里直接从加载态/空态开始。 */}
             {loading ? (
@@ -1370,7 +1371,7 @@ function StorageCleanupPage() {
                 })}
               </div>
             )}
-          </div>
+          </ScrollArea>
         </main>
       </div>
 

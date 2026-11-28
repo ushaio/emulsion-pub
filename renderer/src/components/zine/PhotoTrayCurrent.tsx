@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { Check, ImageOff } from 'lucide-react'
 
@@ -59,7 +60,7 @@ export function PhotoTrayCurrent({ assets, spreads, onPickAsset, onDragAsset, on
         <Check size={12} className="text-emerald-600" aria-hidden="true" />
         {t('admin.zine_asset_used', language)}
       </div>
-      <div className="custom-scrollbar flex min-h-0 min-w-0 flex-1 content-start items-start gap-2 overflow-y-auto pb-1 flex-wrap">
+      <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="flex content-start items-start gap-2 pb-1 flex-wrap">
         {assets.map((asset) => (
           <div
             key={asset.id}
@@ -102,7 +103,7 @@ export function PhotoTrayCurrent({ assets, spreads, onPickAsset, onDragAsset, on
             />
           </div>
         ))}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

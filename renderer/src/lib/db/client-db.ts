@@ -2,6 +2,9 @@ import * as App from '@/../bindings/mo-gallery-desktop/app'
 import { isWailsRuntimeAvailable } from '@/lib/desktop/wails-runtime'
 import type { ArticleContentDto, EditorType, TiptapJsonContent } from '@/lib/api/types';
 import type { RemoteRefs, RemotePhotoIds } from '@/lib/article-sync/types';
+import type { WritingAction, WritingEvent } from '@/lib/article-sync/writing-history'
+import { broadcastDataRevision } from '@/lib/cache/data-revision'
+import { currentLocalAssetPreviewUrl } from '@/lib/editor/local-asset-preview'
 
 // ============ Story Draft Types ============
 export interface StoryDraftData extends ArticleContentDto {
@@ -20,6 +23,7 @@ export interface StoryDraftData extends ArticleContentDto {
 
 // ============ Story Editor Draft Types (for StoriesTab) ============
 export interface StoryEditorDraftData extends ArticleContentDto {
+  writingHistory?: WritingEvent[] | null;
   id: string; // 'story_editor_<storyId>' for existing stories, or 'story_editor_<draftId>' for new stories
   storyId?: string;
   title: string;
@@ -48,6 +52,8 @@ export interface StoryEditorDraftData extends ArticleContentDto {
 
 // ============ Blog Draft Types ============
 export interface BlogDraftData extends ArticleContentDto {
+  writingHistory?: WritingEvent[] | null;
+  createdAt?: string;
   id: string; // 'blog_draft_new' for new drafts, or 'blog_draft_<blogId>' for existing blogs
   blogId?: string; // Original blog ID if editing an existing blog
   title: string;
@@ -380,9 +386,9 @@ function normalizeStoredDraft<T>(data: T): T {
  * `assets/` 与指针化），因此扩展字段经 Go 侧 `articles.Meta.Extra` 原样往返，
  * 不会被类型化的 save*ToDB 丢弃。
  */
-export async function saveDraftRecord(key: string, record: Record<string, unknown>): Promise<void> {
+export async function saveDraftRecord(key: string, record: Record<string, unknown>, writingAction?: WritingAction): Promise<void> {
   const data = { ...record, id: key }
-  if (await saveNativeDraft(data)) return
+  if (await saveNativeDraft(data, writingAction)) return
   // 浏览器 / IndexedDB 回退：字节由调用方决定是否内联，这里原样写记录。
   try {
     const db = await openDB()
@@ -453,7 +459,7 @@ function decodeDraft<T>(key: string, value: T): T {
           ...(entry.fileSize ? { fileSize: entry.fileSize } : {}),
           ...(entry.hash ? { hash: entry.hash } : {}),
           ...(entry.exif ? { exif: entry.exif } : {}),
-          ...(entry.previewUrl ? { previewUrl: entry.previewUrl } : {}),
+          ...(entry.previewUrl ? { previewUrl: entry.assetId ? currentLocalAssetPreviewUrl(entry.assetId, entry.previewUrl) : entry.previewUrl } : {}),
           ...(entry.storedName
             ? { storedName: entry.storedName, previewUrl: articleAssetUrl(key, entry.storedName) }
             : {}),
@@ -489,11 +495,12 @@ async function ensureNativeDraftMigration(): Promise<void> {
   await nativeMigrationPromise;
 }
 
-async function saveNativeDraft(data: Record<string, unknown>): Promise<boolean> {
+async function saveNativeDraft(data: Record<string, unknown>, writingAction?: WritingAction): Promise<boolean> {
   const bridge = nativeDraftBridge();
   if (!bridge?.SaveLocalDraft) return false;
   await ensureNativeDraftMigration();
-  await bridge.SaveLocalDraft(String(data.id), JSON.stringify(await encodeDraft(String(data.id), data)));
+  await bridge.SaveLocalDraft(String(data.id), JSON.stringify({ ...await encodeDraft(String(data.id), data), writingAction }));
+  broadcastDataRevision('writing-history')
   return true;
 }
 
@@ -709,7 +716,7 @@ export async function saveBlogDraftToDB(data: {
   cloudSynced?: boolean;
   /** 文章素材：字节已在文章文件夹里，这里只带指针（storedName）。 */
   files?: DraftFileEntry[];
-}): Promise<void> {
+}, writingAction?: WritingAction): Promise<void> {
   const draftData: BlogDraftData = {
     id: getBlogDraftKey(data.blogId), blogId: data.blogId, title: data.title, tiptapContent: data.tiptapContent,
     editorType: data.editorType, contentEditorTypes: data.contentEditorTypes,
@@ -717,7 +724,7 @@ export async function saveBlogDraftToDB(data: {
     tiptapContentJson: data.tiptapContentJson, category: data.category, tags: data.tags, isPublished: data.isPublished, photoIds: data.photoIds, photos: data.photos, savedAt: Date.now(), cloudSynced: data.cloudSynced ?? false,
     ...(data.files ? { files: data.files } : {}),
   };
-  if (await saveNativeDraft(draftData as unknown as Record<string, unknown>)) return;
+  if (await saveNativeDraft(draftData as unknown as Record<string, unknown>, writingAction)) return;
   try {
     const db = await openDB();
     return new Promise((resolve, reject) => {
@@ -876,7 +883,7 @@ export async function saveStoryEditorDraftToDB(data: {
   files: DraftFileEntry[];
   /** 写入时直接记录的同步状态（默认 false；保存到云端后补齐本地记录时传 true） */
   cloudSynced?: boolean;
-}): Promise<void> {
+}, writingAction?: WritingAction): Promise<void> {
   const draftData: StoryEditorDraftData = {
     id: getStoryEditorDraftKey(data.storyId || data.draftId), storyId: data.storyId, title: data.title, tiptapContent: data.tiptapContent,
     editorType: data.editorType, contentEditorTypes: data.contentEditorTypes,
@@ -884,7 +891,7 @@ export async function saveStoryEditorDraftToDB(data: {
     tiptapContentJson: data.tiptapContentJson, isPublished: data.isPublished, createdAt: data.createdAt, storyDate: data.storyDate, coverPhotoId: data.coverPhotoId,
     coverCrop: data.coverCrop, pendingCoverId: data.pendingCoverId, photoIds: data.photoIds, savedAt: Date.now(), cloudSynced: data.cloudSynced ?? false, files: data.files,
   };
-  if (await saveNativeDraft(draftData as unknown as Record<string, unknown>)) return;
+  if (await saveNativeDraft(draftData as unknown as Record<string, unknown>, writingAction)) return;
   try {
     const db = await openDB();
     return new Promise((resolve, reject) => {

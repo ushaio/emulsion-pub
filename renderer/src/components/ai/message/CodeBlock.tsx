@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Children, isValidElement, useMemo, useState, type ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { codeLanguageLabel, highlightCode } from '@/lib/ai-assistant/chat/highlight'
@@ -50,11 +51,11 @@ export function MarkdownCodeBlock({ children, language }: { children?: ReactNode
           {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
         </button>
       </div>
-      <pre className="ai-code__body" data-language={language || undefined}>
+      <ScrollArea className="ai-code__body" data-language={language || undefined} orientation="horizontal" contentAs="pre">
         {highlighted
           ? <code className="hljs" dangerouslySetInnerHTML={{ __html: highlighted }} />
           : <code>{code}</code>}
-      </pre>
+      </ScrollArea>
     </figure>
   )
 }

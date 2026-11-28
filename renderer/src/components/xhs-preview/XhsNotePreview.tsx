@@ -29,6 +29,7 @@
  * 主题：根节点挂 `data-xhs-theme`，变量在 `[data-xhs-theme]` 上（与公众号预览的
  * `data-wechat-theme` 同一套机制）。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, type CSSProperties } from 'react'
 import {
   ChevronDown,
@@ -236,7 +237,7 @@ export function XhsNotePreview({
           <ChevronDown className="xhs-cover__channel-more" />
         </div>
 
-        <div className="xhs-cover__content custom-scrollbar">
+        <ScrollArea className="xhs-cover__content" contentClassName="xhs-cover__scroll-content">
           <div className="xhs-cover__col">
             {/* 本文（参考里左列首格就是正在编辑的这篇） */}
             <SingleNote
@@ -255,7 +256,7 @@ export function XhsNotePreview({
               <SingleNote key={`${sample.title}-${sampleIndex}`} title={sample.title} name="用户名" ratio={sample.ratio} sample />
             ))}
           </div>
-        </div>
+        </ScrollArea>
 
         {/* 底部 tab：首页 / 市集 / 发布(+) / 消息 / 我 */}
         <div className="xhs-cover__bottom" aria-hidden="true">

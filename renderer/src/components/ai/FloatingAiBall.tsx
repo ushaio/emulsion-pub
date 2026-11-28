@@ -20,8 +20,10 @@ import { useLanguage } from '@/contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { ConversationPanel } from './ConversationPanel'
 import { EASE_OUT_EXPO } from '@/lib/ui/motion-presets'
+import { OverlayLayerZContext } from '@/lib/ui/overlay-layers'
 import { useFloatingChatCapability } from '@/lib/ai-assistant/chat/floating-chat'
 import { resolveAiScene, type AiSceneId } from '@/lib/ai-assistant/scene'
+import './floating-assistant.css'
 
 /** 球的直径，也是浮窗收起后占的那块地方。 */
 const BALL_SIZE = 48
@@ -39,6 +41,7 @@ const DRAG_THRESHOLD = 4
 /** 默认位置在右下角再抬高一些，避开上传/下载进度弹窗与「最小化到托盘」提示条。 */
 const DEFAULT_BOTTOM_OFFSET = 96
 const STORAGE_KEY = 'emulsion.ai-floating-ball.position'
+const PANEL_LAYER_Z = 121
 /**
  * 悬浮球出现在哪些路由 —— 由 `lib/ai-assistant/scene.ts` 的 `AI_SCENES` 决定，不再在
  * 这里手工维护路径表（旧表只有文章页与运营页，于是资源库与影集这两处「球明明能帮上忙
@@ -337,6 +340,7 @@ export function FloatingAiBall() {
       {mounted && (
         <motion.div
           ref={panelRef}
+          data-ai-surface="floating"
           tabIndex={-1}
           initial={reduceMotion ? false : { opacity: 0, scale: 0.9, left: panelGeometry.left, top: panelGeometry.top, width: panelGeometry.width, height: panelGeometry.height }}
           // 尺寸（left/top/width/height）也交给 motion 过渡：点「放大/还原」时面板是平滑长开/收拢，
@@ -361,8 +365,9 @@ export function FloatingAiBall() {
           onAnimationComplete={() => {
             if (!panelVisible) setPanelRendered(false)
           }}
-          className="fixed z-[121] flex flex-col overflow-hidden rounded-xl border shadow-2xl outline-none"
+          className="fixed flex flex-col overflow-hidden rounded-xl border shadow-2xl outline-none"
           style={{
+            zIndex: PANEL_LAYER_Z,
             // 缩放的原点就是浮窗的位置锚点：从小长到大，也是从球那里长出来。
             transformOrigin: '100% 100%',
             display: panelRendered ? 'flex' : 'none',
@@ -373,15 +378,17 @@ export function FloatingAiBall() {
           }}
         >
           {/* ConversationPanel 的根节点是 flex-1 min-h-0 flex，父容器必须是定高的 flex 列。 */}
-          <FloatingChatPanel
-            open={open}
-            expanded={expanded}
-            onMinimize={minimizePanel}
-            onToggleExpanded={toggleExpanded}
-            onHeaderPointerDown={onPanelHeaderPointerDown}
-            headerDragging={panelDragging}
-            scene={scene?.id ?? null}
-          />
+          <OverlayLayerZContext.Provider value={PANEL_LAYER_Z}>
+            <FloatingChatPanel
+              open={open}
+              expanded={expanded}
+              onMinimize={minimizePanel}
+              onToggleExpanded={toggleExpanded}
+              onHeaderPointerDown={onPanelHeaderPointerDown}
+              headerDragging={panelDragging}
+              scene={scene?.id ?? null}
+            />
+          </OverlayLayerZContext.Provider>
         </motion.div>
       )}
     </>,

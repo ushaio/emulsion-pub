@@ -30,7 +30,9 @@ export type AiChatCapability = {
   /** 消息区下方的宿主内容（成刊进程 / 直改运行状态）。 */
   messageFooter?: ReactNode
   /** 空会话时显示的引导内容。 */
-  emptyState: ReactNode
+  emptyState?: ReactNode
+  welcome?: ReactNode
+  starters?: ReactNode
   /** 单条消息的渲染。 */
   renderMessage: (message: EditorAiMessageDto) => ReactNode
   /** 输入区；`conversationKey` 与 `loadingConversation` 由面板注入。 */

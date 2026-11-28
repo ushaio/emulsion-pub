@@ -1,9 +1,12 @@
 "use client"
 
+import { ScrollAreaSurface } from '@/components/ui/scroll-area'
+
 import * as React from "react"
 import { CheckCircle, ChevronRightIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
+import { OverlayLayerZContext, resolveOverlayZ, useEnclosingOverlayZ } from '@/lib/ui/overlay-layers'
 
 
 function DropdownMenu({
@@ -35,11 +38,16 @@ function DropdownMenuContent({
   className,
   align = "start",
   sideOffset = 4,
+  layerZ,
+  style,
+  children,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & { layerZ?: number | null }) {
+  const enclosingZ = useEnclosingOverlayZ()
+  const contentZ = resolveOverlayZ(layerZ, enclosingZ)
   return (
     <DropdownMenuPrimitive.Portal>
-      <DropdownMenuPrimitive.Content
+      <ScrollAreaSurface><DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         align={align}
@@ -47,8 +55,13 @@ function DropdownMenuContent({
           "cn-menu-target cn-menu-translucent z-50 max-h-(--radix-dropdown-menu-content-available-height) w-(--radix-dropdown-menu-trigger-width) min-w-32 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover p-1 text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-[state=closed]:overflow-hidden data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
+        style={contentZ === null ? style : { ...style, zIndex: contentZ }}
         {...props}
-      />
+      >
+        <OverlayLayerZContext.Provider value={contentZ ?? enclosingZ}>
+          {children}
+        </OverlayLayerZContext.Provider>
+      </DropdownMenuPrimitive.Content></ScrollAreaSurface>
     </DropdownMenuPrimitive.Portal>
   )
 }
@@ -242,17 +255,27 @@ function DropdownMenuSubTrigger({
 
 function DropdownMenuSubContent({
   className,
+  layerZ,
+  style,
+  children,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
+}: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent> & { layerZ?: number | null }) {
+  const enclosingZ = useEnclosingOverlayZ()
+  const contentZ = resolveOverlayZ(layerZ, enclosingZ)
   return (
-    <DropdownMenuPrimitive.SubContent
+    <ScrollAreaSurface><DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
       className={cn(
         "cn-menu-target cn-menu-translucent z-50 min-w-[96px] origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-foreground/10 duration-100 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
         className
       )}
+      style={contentZ === null ? style : { ...style, zIndex: contentZ }}
       {...props}
-    />
+    >
+      <OverlayLayerZContext.Provider value={contentZ ?? enclosingZ}>
+        {children}
+      </OverlayLayerZContext.Provider>
+    </DropdownMenuPrimitive.SubContent></ScrollAreaSurface>
   )
 }
 

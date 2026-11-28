@@ -1,3 +1,4 @@
+import './index.css'
 // 副作用导入：给 sonner 的 toast 做全局去重（重复提示只刷新计时，不再叠加）。
 import '@/lib/toast'
 import React from 'react'
@@ -5,7 +6,6 @@ import ReactDOM from 'react-dom/client'
 import { HashRouter, MemoryRouter } from 'react-router-dom'
 import App from './App'
 import SourceFormWindowApp from './SourceFormWindowApp'
-import './index.css'
 import { AuthProvider } from '@/contexts/AuthContext'
 import { OfficialAuthProvider } from '@/contexts/OfficialAuthContext'
 import { SettingsProvider } from '@/contexts/SettingsContext'

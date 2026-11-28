@@ -1,5 +1,7 @@
 "use client"
 
+import { ScrollAreaSurface } from '@/components/ui/scroll-area'
+
 import * as React from "react"
 import { XIcon, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
@@ -76,6 +78,8 @@ function interactionTarget(event: Event): EventTarget | null {
 }
 
 function DialogContent({
+  scrollable = false,
+  scrollContentClassName,
   className,
   children,
   showCloseButton = true,
@@ -84,7 +88,7 @@ function DialogContent({
   portal = true,
   overlayClassName,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Content> & {
+}: React.ComponentProps<typeof DialogPrimitive.Content> & { scrollable?: boolean; scrollContentClassName?: string } & {
   showCloseButton?: boolean
   /**
    * 本弹窗的数值层级。给了之后，弹窗内部再打开的浮层（确认框、下拉、气泡提示）会比它
@@ -112,7 +116,7 @@ function DialogContent({
   const content = (
     <>
       <DialogOverlay className={overlayClassName} style={scrimZ === null ? undefined : { zIndex: scrimZ }} />
-      <DialogPrimitive.Content
+      <ScrollAreaSurface enabled={scrollable} contentClassName={scrollContentClassName}><DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(
           dialogContentLayout,
@@ -152,7 +156,7 @@ function DialogContent({
             </Button>
           </DialogPrimitive.Close>
         )}
-      </DialogPrimitive.Content>
+      </DialogPrimitive.Content></ScrollAreaSurface>
     </>
   )
 

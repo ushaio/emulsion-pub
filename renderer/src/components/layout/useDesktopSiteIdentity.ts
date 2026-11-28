@@ -13,11 +13,13 @@ const APP_TITLE = 'Emulsion'
 export function useDesktopSiteIdentity(refreshKey?: unknown) {
   const [siteTitle] = useState(APP_TITLE)
   const [siteUrl, setSiteUrl] = useState('')
+  const [siteBaseUrl, setSiteBaseUrl] = useState('')
 
   useEffect(() => {
     let cancelled = false
     GetApiConfig().then((apiRes) => {
       if (cancelled) return
+      setSiteBaseUrl(typeof apiRes?.base_url === 'string' ? apiRes.base_url.replace(/\/+$/, '') : '')
       const loginUrl = apiRes?.login_url
       if (typeof loginUrl === 'string' && loginUrl) {
         setSiteUrl(loginUrl.replace(/\/+$/, ''))
@@ -30,7 +32,7 @@ export function useDesktopSiteIdentity(refreshKey?: unknown) {
     }
   }, [refreshKey])
 
-  return { siteTitle, siteUrl }
+  return { siteTitle, siteUrl, siteBaseUrl }
 }
 
 /**

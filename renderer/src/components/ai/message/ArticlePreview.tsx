@@ -6,6 +6,7 @@
  * —— 与文章预览、发布、以及「云端 vs 本地」冲突弹窗同一套（`MilkdownContent`）——
  * 标题、段落、图片卡、图注都还原成读者将看到的样子；右上角还能切回源码核对。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useState } from 'react'
 import { Code2, Eye, Newspaper } from 'lucide-react'
 import { MilkdownContent } from '@mo-gallery/milkdown/content'
@@ -72,11 +73,11 @@ export function ArticlePreview({ source, language, streaming = false }: {
         </Button>
       </header>
       {showSource ? (
-        <pre className="ai-article-preview__source">{source}</pre>
+        <ScrollArea className="ai-article-preview__source" contentAs="pre">{source}</ScrollArea>
       ) : (
-        <div className="ai-article-preview__body">
+        <ScrollArea className="ai-article-preview__body">
           <MilkdownContent content={renderedSource} resolveMediaUrl={resolveMediaUrl} showUploadStatus={false} language={language} />
-        </div>
+        </ScrollArea>
       )}
     </section>
   )

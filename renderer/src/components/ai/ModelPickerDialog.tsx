@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { DialogMedia } from '@/components/ui/dialog'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -180,7 +181,7 @@ export function ModelPickerDialog({ open, mode, models, selectedModel, onSelect,
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto custom-scrollbar">
+        <ScrollArea className="min-h-0 flex-1">
           {groups.length === 0 ? (
             <div role="status" className="flex min-h-32 items-center justify-center px-6 text-sm text-muted-foreground">
               {zh ? '没有匹配的模型，试试其他关键词' : 'No matching models. Try another search.'}
@@ -193,7 +194,7 @@ export function ModelPickerDialog({ open, mode, models, selectedModel, onSelect,
               ))}
             </section>
           ))}
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )

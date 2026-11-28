@@ -15,6 +15,10 @@
 
 ## [Unreleased]
 
+2. **fix: 文章本地素材使用当前预览引用**：本地资产增加 `thumbnail-current` / `preview-current` 只读入口，以 `no-store` 重定向到当前版本地址；既有版本地址继续拒绝过期缓存键，不增加迁移或启动清理。
+
+1. **feat: 本地文章写作历程**：文章工作区记录创建、写作、手动保存、发布和拉取事件；自动保存按会话与 30 分钟间隔合并，历史由存储层维护，过期草稿快照不能覆盖；记录随文章目录移动与重命名保留。
+
 1. Electron 网页恢复校验账号、页签标识及 HTTP(S) 地址后批量登记，保留已有页签；根页关闭级联移除子页，重新挂载不覆盖恢复的地址与标题。
 
 ### feat
@@ -78,6 +82,12 @@
 117. **资源库照片网格加了「用这张继续」：看中的那张直接进附件，接着说要拿它做什么**（`renderer/src/components/ai/message/{LibrarySearchResults,MessageBubble}.tsx`、`LibrarySearchResults.css`、`renderer/src/pages/AiAssistantPage.tsx`）：上一版查完照片只把网格摆出来，点开是查看器（只能看、不能接着用），用户想「把这张做成黑白」「拿这张当文章头图」时还得自己回资源库找一遍再拖进来。现在每张缩略图悬停时右下角浮出一枚「用这张继续」：点击把这张的 `preview` 地址按 `image-data.ts` 的既定规矩（本地素材只挂在渲染层资源链上，AI 端口读不到）读成 data URL，挂进 `attachedImages`，随后在输入区出现在附件条里 —— 用户既能看到它、也能删掉，接着说下一步就行。走附件而不是直接发一轮：直接发等于替用户决定「这张要干什么」。守卫沿用附件区那套（流式中 / 正在读图 / 上限 `MAX_ATTACHED_IMAGES` 张 / 已有同一张），失败按原有文案报错；触屏没有悬停，就用 `@media (hover: none)` 常显。验证：`tsc --noEmit`、`npx vite build` 通过。
 
 ### fix
+
+135. **小红书官网新增账号使用独立的登录判据**：读取官网用户状态中的 `loggedIn`、`guest` 和完整身份；不再以游客 `web_session` 变化完成登录，不进入空资料占位建号分支。创作中心信息更新仍调用原资料接口。
+
+134. **小红书登录入口与创作后台分开**：新增账号从 `www.xiaohongshu.com` 登录。Electron 登录检测匹配账号实例和平台域名，避免读到其他账号已打开的网页。
+
+133. **AI 照片检索按用户诉求筛类型：问「照片」不再把 yaml / md / zip 等非图片文件当素材返回**（`renderer/src/lib/ai-assistant/tools/{library,library-query,library-result}.ts`、`renderer/src/components/ai/message/LibrarySearchResults.tsx`、`backend-src/services/mcp/catalog.json`、`renderer/src/lib/agent-tools/catalog.generated.ts`）：`library_search_assets` 原先不传任何媒体类型过滤，资源库里散放的工程 / 临时文件（pnpm-lock.yaml、preview.mjs、*.md、*.zip、*.MP4.tmp-* 等）会被「最近一天上传的照片」原样带回来，卡片还按「3 张照片」渲染成三块破图。现在工具新增 `formats` 入参（具体扩展名，或 `image` / `video` / `audio` 简称；多个为并集，省略默认图片格式），`planLibrarySearch` 把口语扩展名归一化（jpg→jpeg、heic→heif、tif→tiff）并展开简称后落到后端既有的 `AssetQuery.formats`（`LOWER(a.format) IN (...)`）：问照片/图片只查图片格式、问视频只查视频、`["jpg","txt"]` 这类混合请求也按并集取，工程 / 临时文件不会再混进照片结果；结果里的展示大类（照片 / 视频 / 素材）由实际格式推导后带到卡片，标题按真实类型写「张照片 / 个视频 / 个素材」。工具描述与 hint 同步写明「图片/照片 → formats:["image"]（默认）、视频 → ["video"]、具体或混合格式 → 直接给扩展名」，不再用「全部类型」把非图片带进网格。验证：`tsc --noEmit`、`npx vite build`、`node scripts/gen-agent-tools-catalog.mjs --check` 通过。
 
 132. **瓦片还差两处才算跟资源库一样：caption 该显示大小而不是「时间 · 相机」，收藏心标也没画**（`renderer/src/lib/ai-assistant/tools/{library,library-result}.ts`、`renderer/src/components/ai/message/LibrarySearchResults.tsx`、`LibrarySearchResults.css`）：上一版把外壳与 caption 组件换过来了，但填进去的内容还是旧的 —— 资源库瓦片的副信息是文件大小（`formatLibraryCardSize`），对话里塞的是「时间 · 相机」；资源库左下角有收藏心标，这里因为工具输出不带这项而整块缺失。现在 `LibrarySearchItem` 增补 `byteSize` / `favorite`：`toSearchItem` 从 `asset.byteSize`、`asset.isFavorite` 带出，`readItem` 反向读回，瓦片的 caption 改用 `formatLibraryCardSize`，收藏时画 `LibraryCardFavorite`（与本地卡一样挂在图片区内，文件名落图下时不会被窄条压住）；时间与相机只留在瓦片的 `title` tooltip 里。顺带把比例从图片区挪到**外壳**上（`aspect-square w-full` 或按图片比例），文件名落图下时外壳尺寸不变、图片区让出那 22px —— 与资源库 `shellClass` / `LibraryCardMediaStack` 的几何完全同构，同一行的瓦片不再因 caption 落点而高低不齐。验证：`tsc --noEmit`、`npx vite build` 通过。
 

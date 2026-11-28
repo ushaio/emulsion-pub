@@ -13,6 +13,7 @@
  *
  * 核对完成后本文件与 lightbox-scope-preview.html 一起删除。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -68,9 +69,9 @@ function LibraryMock() {
           <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 px-3 text-xs text-muted-foreground">
             筛选条（浏览区的一部分）
           </div>
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+          <ScrollArea className="min-h-0 flex-1" orientation="both">
             <MockGrid />
-          </div>
+          </ScrollArea>
           <div className="flex h-8 shrink-0 items-center border-t border-border/60 px-3 text-[11px] text-muted-foreground">
             状态栏 · 16 张
           </div>
@@ -101,9 +102,9 @@ function LibraryMock() {
 
 function SettingsMock() {
   return (
-    <div className="h-screen overflow-auto p-8" style={{ backgroundColor: 'var(--background)' }}>
+    <ScrollArea className="h-screen" contentClassName="p-8" orientation="both" style={{ backgroundColor: 'var(--background)' }}>
       <LibraryPersonalizationTab />
-    </div>
+    </ScrollArea>
   )
 }
 

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState } from 'react'
 import { Clock, Eye, Image as ImageIcon, ImageOff, Loader2, Pencil, RefreshCw, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -400,7 +401,7 @@ export function AiImageJobCard({ job, language, onDelete, onRetry, onEdit }: AiI
       {/* 放大态与正常详情共用同一次「打开」：放大时把正常版式整块换成一张图，而不是压在它上面——
           两者只差一个遮罩透明度，叠在一起会透出下面的弹窗。 */}
       <Dialog open={open} onOpenChange={(next) => { if (!next) closeDetail() }}>
-        <DialogContent
+        <DialogContent scrollable={!zoomedImage}
           showCloseButton={false}
           // 层级沿用原来的 z-[130]（放在 cn() 末尾）：右键菜单与「保存至本地资源库」都以 z-[140] 压过它。
           // 放大态与正常详情共用这一个弹窗 —— 放大时整块内容换成一张图，而不是压在它上面。
@@ -561,12 +562,12 @@ export function AiImageJobCard({ job, language, onDelete, onRetry, onEdit }: AiI
             </div>
 
             <p className="mt-4 text-[11px] font-medium">{en ? 'Prompt' : '提示词'}</p>
-            <pre
-              className="mt-1.5 max-h-56 overflow-auto whitespace-pre-wrap break-words rounded-md border p-3 text-[11px] leading-5"
+            <ScrollArea
+              className="mt-1.5 max-h-56 whitespace-pre-wrap break-words rounded-md border text-[11px] leading-5" contentClassName="p-3" orientation="both" contentAs="pre"
               style={{ borderColor: 'var(--border)' }}
             >
               {job.prompt}
-            </pre>
+            </ScrollArea>
 
             <div className="mt-4 flex items-center gap-2">
               {canEdit && onEdit && (

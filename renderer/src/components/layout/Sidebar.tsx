@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -262,7 +263,7 @@ export function Sidebar() {
 
       <TooltipProvider delayDuration={200}>
       {/* 导航 */}
-      <nav className="flex-1 overflow-x-hidden overflow-y-auto px-2 py-2">
+      <ScrollArea className="flex-1 overflow-x-hidden" contentClassName="px-2 py-2" as="nav">
         {visibleNavGroups.map((group, groupIndex) => (
           <div
             key={group.titleKey}
@@ -361,7 +362,7 @@ export function Sidebar() {
             })}
           </div>
         ))}
-      </nav>
+      </ScrollArea>
 
       {/* 官方账号与云服务/外观/语言浮窗（站点连接由标题栏 logo 管理）：内容与独立窗口
           标题栏上的头像按钮共用同一份实现，见 UserPreferencesMenu.tsx。 */}

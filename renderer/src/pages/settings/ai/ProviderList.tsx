@@ -1,5 +1,6 @@
 // 系统设置 · 模型配置左栏：模型源列表 + 默认模型选择
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Bot, FileText, Plus, Server, Sparkles } from 'lucide-react'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { AiViewTabs } from './AiViewTabs'
@@ -36,7 +37,7 @@ export function ProviderList({ aiConfig, providerIds, selectedId, onSelect, onAd
         <AiViewTabs view={view} onViewChange={onViewChange} />
       </div>
 
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
         {providerIds.length === 0 ? (
           <div className="flex flex-col items-center gap-3 p-6 text-center">
             <span className="flex size-10 items-center justify-center rounded-lg" style={{ backgroundColor: 'var(--muted)' }}>
@@ -58,7 +59,7 @@ export function ProviderList({ aiConfig, providerIds, selectedId, onSelect, onAd
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
 
       <div className="shrink-0 space-y-3 border-t p-3" style={{ borderColor: 'var(--border)' }}>
         <div className="space-y-2">

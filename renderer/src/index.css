@@ -157,6 +157,8 @@
 }
 
 :root {
+  --scrollbar-thumb: color-mix(in srgb, var(--muted-foreground) 80%, var(--background));
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--muted-foreground) 88%, var(--background));
   /* 字体大小系统（app 自有 utility，见下方 @layer utilities） */
   --text-body: 1rem;
   --text-body-sm: 0.9375rem;
@@ -214,6 +216,8 @@
 }
 
 .dark {
+  --scrollbar-thumb: var(--muted-foreground);
+  --scrollbar-thumb-hover: var(--muted-foreground);
   /* Nova · neutral · dark */
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
@@ -374,11 +378,8 @@
   .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
   .scrollbar-hide::-webkit-scrollbar { display: none; }
 
-  .custom-scrollbar { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
-  .custom-scrollbar::-webkit-scrollbar { width: 6px; height: 6px; }
-  .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-  .custom-scrollbar::-webkit-scrollbar-thumb { background-color: var(--border); border-radius: 3px; }
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover { background-color: var(--muted-foreground); }
+  .custom-scrollbar { scrollbar-width: thin; scrollbar-color: var(--scrollbar-thumb) transparent; }
+  :is(.custom-scrollbar, .overflow-auto, .overflow-y-auto, .overflow-y-scroll) { scrollbar-gutter: stable; }
 
   .window-drag-region {
     app-region: drag;
@@ -405,6 +406,9 @@
      这个类由 dialog.tsx / alert-dialog.tsx 的 Overlay 统一挂上，调用方无需感知。 */
   .desktop-modal-scrim {
     top: 2.25rem !important;
+  }
+  body:is(.mo-immersive, .mo-fullscreen-preview) .editor-ai-diff-scrim {
+    top: 0 !important;
   }
   /* 标题栏不能只是「露出来」，还得点得动。Radix 的模态层会把 body 设成
      pointer-events: none（配合遮罩吃掉背景点击），该属性向下继承 —— 标题栏在 #root 里、
@@ -544,11 +548,19 @@
   /* Crepe 的选区色：见 @milkdown/crepe 主题里的 --crepe-color-selected。 */
   --crepe-color-selected: var(--primary);
 }
-/* 全局滚动条 */
-::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--muted-foreground); border-radius: 3px; opacity: 0.5; }
-::-webkit-scrollbar-thumb:hover { opacity: 0.8; }
+textarea,
+[contenteditable='true'],
+.milkdown-editor-scroll,
+.milkdown-editor .top-bar-heading-dropdown,
+.milkdown-media-dialog-controls,
+.milkdown-media-dialog-preview,
+.milkdown-media-dialog-main,
+.milkdown-polish-text,
+.milkdown-polish-body {
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
 
 /* ── Zine 编辑器「印刷工作台」 ─────────────────────────────── */
 
@@ -618,7 +630,6 @@
   background: var(--muted);
   padding: 0.75em 1em;
   border-radius: 6px;
-  overflow-x: auto;
   margin: 0.5em 0;
 }
 .ai-markdown pre code {
@@ -1530,6 +1541,7 @@ body.mo-fullscreen-preview .desktop-title-bar {
   overflow-y: auto;
   padding: 10px 10px 12px;
 }
+.xhs-cover__scroll-content { display: flex; gap: 8px; }
 .xhs-cover__col {
   display: flex;
   min-width: 0;

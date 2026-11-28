@@ -267,7 +267,7 @@ export function ZineToolbar() {
             trailing={<ChevronDown size={13} className={`transition-transform ${templatesOpen ? 'rotate-180' : ''}`} />}
           />
         </PopoverTrigger>
-        <PopoverContent align="end" sideOffset={8} className="block w-auto gap-0 overflow-y-auto p-0">
+        <PopoverContent scrollable align="end" sideOffset={8} className="block w-auto p-0" scrollContentClassName="gap-0">
           <TemplateGallery
             onAddTemplate={(templateId) => {
               addSpread(templateId)

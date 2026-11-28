@@ -1,5 +1,6 @@
 // 系统设置 · 模型配置（AI 模型源）：左栏模型源列表 + 右栏连接 / 模型清单 / 服务发现
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { Plus, Sparkles } from 'lucide-react'
 import { usePreferences } from '@/store/preferences'
@@ -129,7 +130,7 @@ export function AiTab() {
               onToggleEnabled={enabled => ai.updateProvider(selectedId, { disabled: !enabled })}
             />
 
-            <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+            <ScrollArea className="min-h-0 flex-1" orientation="both">
               {/* 内容铺满右栏、只留 padding：早先 `mx-auto max-w-3xl` 把整块居中，
                   于是头部标题贴着左边缘（px-6）、表单却从中间开始，同一页里出现两条互不相关的竖向基线；
                   铺满后标题、字段、表格左边缘落在同一条线上，模型名那一列也有了伸开的余量。 */}
@@ -174,7 +175,7 @@ export function AiTab() {
                   />
                 </div>
               </div>
-            </div>
+            </ScrollArea>
           </>
         )}
       </div>

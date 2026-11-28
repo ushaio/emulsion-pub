@@ -291,10 +291,10 @@ function EmbeddingIndexDialog({ assetCount, blockedReason, stored, onClose, onSt
   // 弹窗壳交给 Nova Dialog（portal、Escape、点遮罩关闭都在 Radix 里），层级沿用原来的 z-[80]。
   return (
     <Dialog open onOpenChange={(next) => { if (!next) onClose() }}>
-      <DialogContent
+      <DialogContent scrollable
         showCloseButton={false}
         aria-labelledby="embedding-index-title"
-        className="z-[80] flex max-h-[calc(100vh_-_2.5rem)] w-full sm:max-w-lg flex-col gap-0 overflow-y-auto p-5"
+        className="z-[80] flex max-h-[calc(100vh_-_2.5rem)] w-full sm:max-w-lg flex-col p-5" scrollContentClassName="gap-0"
 
       >
         <div className="flex items-start justify-between gap-3">

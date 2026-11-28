@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Copy, Crosshair, Download, Ellipsis, ImageOff, Loader2, PanelRightClose, Pin, PinOff, Plus, Trash2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -357,7 +358,7 @@ export function AiLibraryRail({
         ))}
       </div>
 
-      <div className="custom-scrollbar ai-library-body">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-3.5 px-3 pt-1.5 pb-4">
         {loading ? (
           <div className="ai-library-empty">
             <Loader2 className="animate-spin" size={18} aria-hidden="true" />
@@ -453,7 +454,7 @@ export function AiLibraryRail({
             )}
           </>
         )}
-      </div>
+      </ScrollArea>
     </aside>
   )
 }

@@ -127,7 +127,7 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 	}
 	// 时间与排序是这条工具的主要入参：两者都给错了，卡片画出来的就是另一段时间。
 	librarySchema := string(tools[10].InputSchema)
-	for _, field := range []string{`"addedOn"`, `"addedWithinDays"`, `"sort"`, `"enum":["added","captured"]`, `"camera"`} {
+	for _, field := range []string{`"addedOn"`, `"addedWithinDays"`, `"sort"`, `"enum":["added","captured"]`, `"camera"`, `"formats"`} {
 		if !strings.Contains(librarySchema, field) {
 			t.Fatalf("library-search schema is missing %s: %s", field, librarySchema)
 		}

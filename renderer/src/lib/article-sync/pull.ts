@@ -179,7 +179,7 @@ async function writeRemoteArticle(
   base.savedAt = Date.now()
   base.remoteRefs[target] = { ...ref, syncedLocalSavedAt: base.savedAt }
 
-  await saveDraftRecord(key, base as unknown as Record<string, unknown>)
+  await saveDraftRecord(key, base as unknown as Record<string, unknown>, { kind: 'pull', target })
   result.pulled += 1
 }
 

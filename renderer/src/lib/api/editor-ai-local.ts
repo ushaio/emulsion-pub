@@ -386,6 +386,7 @@ export type LocalAgentSummary = {
   name: string
   enabled: boolean
   backend: string
+  external_kind?: string
   primary_model?: string
   text_model?: string
   vision_model?: string
@@ -411,6 +412,7 @@ export function localAgentsFromConfig(
       name: agent.name || agent.id,
       enabled: agent.enabled !== false,
       backend: agent.backend ?? 'mastra',
+      external_kind: agent.external_kind,
       primary_model: agent.primary_model,
       text_model: agent.text_model,
       vision_model: agent.vision_model,

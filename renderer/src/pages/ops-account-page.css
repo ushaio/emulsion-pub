@@ -1,0 +1,32 @@
+.ops-account-text {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.ops-account-text[data-masked='true'] {
+  user-select: none;
+}
+
+.ops-account-text[data-masked='true'] > span {
+  visibility: hidden;
+}
+
+.ops-account-text[data-masked='true']::after {
+  content: '';
+  position: absolute;
+  inset: 50% 0 auto;
+  height: .85em;
+  transform: translateY(-50%);
+  border-radius: 1px;
+  background-color: var(--muted);
+  background-image:
+    repeating-conic-gradient(from 90deg, transparent 0% 25%, color-mix(in srgb, var(--muted-foreground) 12%, transparent) 0% 50%),
+    repeating-conic-gradient(color-mix(in srgb, var(--muted-foreground) 32%, var(--muted)) 0% 25%, color-mix(in srgb, var(--muted-foreground) 14%, var(--muted)) 0% 50%);
+  background-position: 1.5px 0, 0 0;
+  background-size: 9px 6px, 6px 6px;
+}

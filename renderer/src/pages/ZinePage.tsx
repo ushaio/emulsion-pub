@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { BookImage, Plus, Trash2 } from 'lucide-react'
@@ -89,7 +90,7 @@ export function ZinePage() {
         )}
       />
 
-      <main className="flex-1 overflow-auto p-6">
+      <ScrollArea className="flex-1" contentClassName="p-6" orientation="both" as="main">
         {loading ? (
           <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
             {Array.from({ length: 3 }, (_, index) => (
@@ -175,7 +176,7 @@ export function ZinePage() {
             )}
           </>
         )}
-      </main>
+      </ScrollArea>
     </div>
   )
 }

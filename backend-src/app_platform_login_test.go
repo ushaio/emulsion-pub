@@ -41,6 +41,28 @@ func TestPlatformLoginTarget_PrefersLoginURL(t *testing.T) {
 	}
 }
 
+func TestXhsLoginUsesHomepageAndOwnWindow(t *testing.T) {
+	entry, _, err := platformLoginTarget("xiaohongshu")
+	if err != nil || entry != "https://www.xiaohongshu.com/" || platformWebURLs["xiaohongshu"] != "https://creator.xiaohongshu.com/" {
+		t.Fatalf("unexpected login and workspace URLs: %q, %q, %v", entry, platformWebURLs["xiaohongshu"], err)
+	}
+	const key = "xiaohongshu#new"
+	for _, tc := range []struct {
+		key, address string
+		want         bool
+	}{
+		{key, entry + "explore", true},
+		{key, entry + "login?redirectPath=%2Fexplore", true},
+		{"xiaohongshu#other", entry, false},
+		{"xiaohongshu#other", platformWebURLs["xiaohongshu"], false},
+		{key, "https://example.invalid/?next=" + entry, false},
+	} {
+		if got := matchesLoginPage(wechatCDPTarget{Type: "page", ID: tc.key, URL: tc.address}, "xiaohongshu", key, true); got != tc.want {
+			t.Errorf("match(%q, %q) = %t, want %t", tc.key, tc.address, got, tc.want)
+		}
+	}
+}
+
 // 终态只写一次：成功之后任何过程态或第二次收尾都不能覆盖它。
 // 这是「成功后仍在报错」「取消后又被标成功」这类竞态的闸门。
 func TestPlatformLoginSession_TerminalStateIsFinal(t *testing.T) {

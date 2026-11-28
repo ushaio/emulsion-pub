@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useState } from 'react'
 import {
   DndContext,
@@ -243,7 +244,7 @@ export function ZineQuickRail() {
           </div>
         </div>
       ) : (
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-3">
           <section aria-label={t('admin.zine_quick_style', language)}>
             <p className="mb-2 text-label-sm font-semibold uppercase tracking-widest text-muted-foreground">{t('admin.zine_quick_style', language)}</p>
             <ToggleGroup
@@ -331,7 +332,7 @@ export function ZineQuickRail() {
               </DndContext>
             </div>
           </section>
-        </div>
+        </ScrollArea>
       )}
 
       <SimpleDeleteDialog

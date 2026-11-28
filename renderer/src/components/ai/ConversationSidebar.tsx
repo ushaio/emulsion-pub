@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { Loader2, MessageSquare, Plus, Search, X } from 'lucide-react'
 import type { EditorAiConversationDto } from '@/lib/api/types'
@@ -99,7 +100,7 @@ export function ConversationSidebar({
         {query && <Button type="button" variant="ghost" size="icon-xs" aria-label={locale === 'zh' ? '清除搜索' : 'Clear search'} onClick={() => setQuery('')}><X /></Button>}
       </div>
 
-      <div className="custom-scrollbar flex-1 overflow-y-auto">
+      <ScrollArea className="flex-1">
         {conversations.length === 0 ? (
           <div className="ai-conversation-empty">
             <MessageSquare size={18} strokeWidth={1.5} aria-hidden="true" />
@@ -161,7 +162,7 @@ export function ConversationSidebar({
             )}
           </div>
         )}
-      </div>
+      </ScrollArea>
 
     </aside>
   )

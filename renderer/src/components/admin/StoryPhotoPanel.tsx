@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import React, { useCallback, useMemo, useState } from 'react'
 import {
   Plus,
@@ -361,7 +362,7 @@ function StoryPhotoPanelImpl({
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+      <ScrollArea className="flex-1" contentClassName="p-4">
         {filteredItems.length > 0 ? (
           /* 一行 3 张：面板 340px（宽屏 390px）时瓦片约 97–114px。
              间距取 gap-2 而非资源库全宽网格的 gap-1 —— 相邻瓦片的右下序号与左下状态角标
@@ -687,7 +688,7 @@ function StoryPhotoPanelImpl({
             )}
           </div>
         )}
-        </div>
+        </ScrollArea>
       </div>
       </StoryPhotoPanelBoundary>
       {/* 浮层必须渲染在 StoryPhotoPanelBoundary（contents fieldset）之外：

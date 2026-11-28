@@ -55,7 +55,7 @@ export function ReasoningPopover(props: ReasoningPopoverProps) {
     <Popover open onOpenChange={next => { if (!next) closeRef.current(false) }}>
       {/* 触发按钮长在输入区里（跨组件），所以用虚拟锚点定位，不再手算 fixed 坐标。 */}
       <PopoverAnchor virtualRef={props.anchorRef} />
-      <PopoverContent
+      <PopoverContent scrollable
         id={props.id}
         side="top"
         align="start"
@@ -63,7 +63,7 @@ export function ReasoningPopover(props: ReasoningPopoverProps) {
         collisionPadding={8}
         role="dialog"
         aria-label={text('思考强度', 'Reasoning effort')}
-        className="model-settings-popover z-[140] w-[280px] max-w-[calc(100vw-2rem)] gap-0"
+        className="model-settings-popover z-[140] w-[280px] max-w-[calc(100vw-2rem)]" scrollContentClassName="gap-0"
         onEscapeKeyDown={() => closeRef.current(true)}
         onOpenAutoFocus={event => {
           // 浮层自己不当焦点落点，等输入框的外点监听先卸掉，再把焦点送进滑杆。

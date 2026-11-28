@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useRef, useState } from 'react'
 import {
   AlignCenter, AlignHorizontalJustifyCenter, AlignHorizontalJustifyEnd, AlignHorizontalJustifyStart,
@@ -413,7 +414,7 @@ export function SlotInspector() {
   ]
 
   return (
-    <div data-zine-editor-control className="custom-scrollbar h-full min-h-0 space-y-4 overflow-y-auto p-3 text-foreground" onClick={(event) => event.stopPropagation()}>
+    <ScrollArea data-zine-editor-control className="h-full min-h-0 text-foreground" contentClassName="space-y-4 p-3" onClick={(event) => event.stopPropagation()}>
       <div>
         <div className="flex items-center gap-2">
           {slot.kind === 'image' ? <ImageIcon size={14} /> : <Type size={14} />}
@@ -641,6 +642,6 @@ export function SlotInspector() {
         <Copy size={13} />
         {copy.duplicate}
       </Button>
-    </div>
+    </ScrollArea>
   )
 }

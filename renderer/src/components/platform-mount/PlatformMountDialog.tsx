@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Check, Layers, Loader2, Plus } from 'lucide-react'
 import { toast } from 'sonner'
@@ -19,6 +20,7 @@ import {
   MOUNT_PLATFORMS,
   MOUNT_PLATFORM_LABEL,
   hasMount,
+  mountKey,
   platformMountsOf,
   updateDraftMounts,
   upsertMount,
@@ -95,8 +97,8 @@ export function PlatformMountDialog({
   }, [accounts])
 
   async function toggleMount(draft: { key: string; title: string }, account: AccountOption) {
-    const mounted = hasMount(mountsByKey[draft.key] ?? [], account.platform, account.accountId)
-    setBusyKey(`${draft.key}|${account.platform}#${account.accountId}`)
+    const mounted = hasMount(mountsByKey[draft.key] ?? [], account.platform, account.accountHandle)
+    setBusyKey(`${draft.key}|${mountKey(account)}`)
     try {
       const now = Date.now()
       const next = await updateDraftMounts(
@@ -105,10 +107,10 @@ export function PlatformMountDialog({
         saveDraftRecord,
         (mounts) =>
           mounted
-            ? withoutMount(mounts, account.platform, account.accountId)
+            ? withoutMount(mounts, account.platform, account.accountHandle)
             : upsertMount(mounts, {
                 platform: account.platform,
-                accountId: account.accountId,
+                accountHandle: account.accountHandle,
                 accountName: account.name,
                 status: 'mounted',
                 mountedAt: now,
@@ -197,7 +199,7 @@ export function PlatformMountDialog({
         </div>
 
         {/* 挂载矩阵：一行一篇文章，列是各账号 */}
-        <div className="max-h-[52vh] overflow-auto rounded-lg border border-border">
+        <ScrollArea className="max-h-[52vh] rounded-lg border border-border" orientation="both">
           {drafts.length === 0 ? (
             <p className="px-3 py-10 text-center text-xs text-muted-foreground">
               本地还没有可发布的文章（叙事编辑稿 / 博客草稿）。
@@ -233,16 +235,17 @@ export function PlatformMountDialog({
                         {draft.title || '未命名'}
                       </td>
                       {accounts.map((account) => {
-                        const key = `${draft.key}|${account.platform}#${account.accountId}`
-                        const mounted = hasMount(mounts, account.platform, account.accountId)
+                        const key = `${draft.key}|${mountKey(account)}`
+                        const mounted = hasMount(mounts, account.platform, account.accountHandle)
                         return (
-                          <td key={key} className="px-3 py-2 text-center">
+                          <td key={`${account.platform}#${account.accountId}`} className="px-3 py-2 text-center">
                             <Button
                               type="button"
                               size="xs"
                               variant={mounted ? 'secondary' : 'ghost'}
                               className={cn('gap-1', !mounted && 'text-muted-foreground')}
-                              disabled={busyKey === key}
+                              disabled={busyKey === key || !account.accountHandle}
+                              title={!account.accountHandle ? '未获取到平台账号，请完成登录后再挂载' : undefined}
                               onClick={() => void toggleMount(draft, account)}
                             >
                               {busyKey === key ? (
@@ -271,7 +274,7 @@ export function PlatformMountDialog({
               <Loader2 className="size-3 animate-spin" /> 正在读取挂载状态…
             </p>
           ) : null}
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )

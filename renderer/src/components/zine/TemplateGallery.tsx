@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 
@@ -113,7 +114,7 @@ export function TemplateGallery({ onAddTemplate, onAddSpread }: TemplateGalleryP
 
   return (
     // 面板外壳（绝对定位 / 边框 / 阴影）已交给 PopoverContent，这里只留内容与尺寸
-    <div className="max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto p-3 text-popover-foreground">
+    <ScrollArea className="max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] text-popover-foreground" contentClassName="p-3">
       <SegmentedTabs
         size="sm"
         className="mb-2"
@@ -197,6 +198,6 @@ export function TemplateGallery({ onAddTemplate, onAddSpread }: TemplateGalleryP
           </section>
         </>
       )}
-    </div>
+    </ScrollArea>
   )
 }

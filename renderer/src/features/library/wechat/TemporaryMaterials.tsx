@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowDown, ArrowUp, Clock, LayoutGrid, List, RefreshCw, SearchX, Upload } from 'lucide-react'
@@ -273,7 +274,7 @@ export function TemporaryMaterials({
       </p>
 
       {/* 计数条与云端 / 本地一致，放回滚动区内部（sticky top-0 只有贴在滚动容器上才生效）。 */}
-      <div ref={scrollRef} className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+      <ScrollArea viewportRef={scrollRef} className="min-h-0 flex-1" contentClassName="px-3 pb-3">
         <LibraryCountBar
           icon={Clock}
           title={t('admin.wechat_materials_nav_temporary', language)}
@@ -401,7 +402,7 @@ export function TemporaryMaterials({
             {loadMoreButton}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

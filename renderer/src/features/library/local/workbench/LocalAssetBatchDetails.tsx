@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { Check, Folder, FolderInput, Heart, Minus, Plus, Star, Tag as TagIcon, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -83,13 +84,13 @@ export function LocalAssetBatchDetails({ selectedCount, tags, collections, copy,
   const [hoverRating, setHoverRating] = useState(0)
 
   return (
-    <aside
+    <ScrollArea
       className={floating
-        ? 'custom-scrollbar absolute bottom-14 right-3 z-40 flex max-h-[min(680px,calc(100%-7rem))] w-[320px] flex-col overflow-y-auto rounded-xl border bg-background shadow-xl'
-        : 'custom-scrollbar hidden h-full w-[320px] shrink-0 flex-col overflow-y-auto border-l bg-background xl:flex'}
-      style={{ borderColor: 'var(--border)', scrollbarGutter: 'stable' }}
+        ? 'absolute bottom-14 right-3 z-40 max-h-[min(680px,calc(100%-7rem))] w-[320px]  rounded-xl border bg-background shadow-xl'
+        : 'hidden h-full w-[320px] shrink-0  border-l bg-background xl:flex'}
+      style={{ borderColor: 'var(--border)', }}
       data-local-library-guide="batch-details"
-    >
+     as="aside" contentClassName="flex flex-col">
       {/* ── 头部：批量整理 + 已选数量 + 清除 ── */}
       <div className="flex items-center gap-2.5 px-4 py-4">
         <div className="min-w-0 flex-1">
@@ -232,7 +233,7 @@ export function LocalAssetBatchDetails({ selectedCount, tags, collections, copy,
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--muted-foreground)' }}>
                 {copy.tags}
               </p>
-              <div className="custom-scrollbar max-h-44 space-y-0.5 overflow-y-auto">
+              <ScrollArea className="max-h-44" contentClassName="space-y-0.5">
                 {tags.map((tag) => (
                   <BatchRow
                     key={tag.id}
@@ -246,7 +247,7 @@ export function LocalAssetBatchDetails({ selectedCount, tags, collections, copy,
                     onRemove={() => onUpdate({ removeTagIds: [tag.id] })}
                   />
                 ))}
-              </div>
+              </ScrollArea>
             </div>
           )}
           {collections.length > 0 && (
@@ -254,7 +255,7 @@ export function LocalAssetBatchDetails({ selectedCount, tags, collections, copy,
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: 'var(--muted-foreground)' }}>
                 {copy.collections}
               </p>
-              <div className="custom-scrollbar max-h-44 space-y-0.5 overflow-y-auto">
+              <ScrollArea className="max-h-44" contentClassName="space-y-0.5">
                 {collections.map((collection) => (
                   <BatchRow
                     key={collection.id}
@@ -267,7 +268,7 @@ export function LocalAssetBatchDetails({ selectedCount, tags, collections, copy,
                     onRemove={() => onUpdate({ removeCollectionIds: [collection.id] })}
                   />
                 ))}
-              </div>
+              </ScrollArea>
             </div>
           )}
         </div>
@@ -290,6 +291,6 @@ export function LocalAssetBatchDetails({ selectedCount, tags, collections, copy,
           </p>
         )}
       </div>
-    </aside>
+    </ScrollArea>
   )
 }

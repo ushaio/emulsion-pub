@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import type { ComponentType, HTMLAttributes, ReactNode } from 'react'
 import React, { Children, isValidElement, useEffect, useRef, useState } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
@@ -60,12 +61,12 @@ export function LibraryDetailsPanel({
       className={`${PANEL_BASE_CLASS} ${className ?? ''}`}
       style={{ ...style }}
     >
-      <div
-        className="custom-scrollbar min-h-0 flex-1 space-y-0.5 overflow-y-auto pt-0.5 pb-1"
-        style={{ scrollbarGutter: 'stable' }}
+      <ScrollArea
+        className="min-h-0 flex-1" contentClassName="space-y-0.5 pt-0.5 pb-1"
+
       >
         {bodyChildren}
-      </div>
+      </ScrollArea>
       {footerChild}
     </aside>
   )
@@ -1001,9 +1002,9 @@ export function LibraryDetailsFooter({
         className="absolute inset-x-0 -top-[3px] h-[6px] rounded-none"
       />
       {/* 拖到最矮时（失联 / 回收站这类两行按钮的形态）内容可能超出，兜底内部滚动而不是被裁掉。 */}
-      <div className="custom-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-2.5">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col px-3.5 py-2.5">
         {children}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

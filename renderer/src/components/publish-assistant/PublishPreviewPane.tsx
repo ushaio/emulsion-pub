@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 
 import { Check, Image as ImageIcon, Info, RotateCw, Send, Undo2 } from 'lucide-react'
@@ -220,7 +221,7 @@ export function PublishPreviewPane({
 
       {/* 预览本体：两个平台垫同一层浅底，让它像一张独立卡片 —— 公众号是文章页，
           小红书是笔记详情页。 */}
-      <div className={cn('min-h-0 flex-1 bg-muted/40 p-4', fillsHeight ? 'flex flex-col' : 'overflow-auto')}>
+      <ScrollArea className="min-h-0 flex-1 bg-muted/40" contentClassName="p-4 flex flex-col" scrollable={!fillsHeight}>
         {isWechat ? (
           <WechatArticlePreview
             variant="bare"
@@ -246,7 +247,7 @@ export function PublishPreviewPane({
             metaLabel={snapshot.savedAt ? formatSavedAt(snapshot.savedAt) : undefined}
           />
         )}
-      </div>
+      </ScrollArea>
 
       {/* 公众号封面已收进表头的「封面」入口（Popover）；小红书没有开放接口，留下的
           是上限提示 + 一句怎么发。 */}

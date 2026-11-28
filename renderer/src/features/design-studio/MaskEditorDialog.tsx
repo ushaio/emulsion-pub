@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Eraser, Paintbrush, Trash2, Undo2, X } from 'lucide-react'
 
@@ -315,7 +316,7 @@ export function MaskEditorDialog({
           </Button>
         </div>
 
-        <div className="mt-3 flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-lg border p-2" style={{ borderColor: 'var(--border)' }}>
+        <ScrollArea className="mt-3 min-h-0 flex-1 rounded-lg border" contentClassName="flex items-center justify-center p-2" orientation="both" style={{ borderColor: 'var(--border)' }}>
           <canvas
             ref={canvasRef}
             onPointerDown={handlePointerDown}
@@ -329,7 +330,7 @@ export function MaskEditorDialog({
               aspectRatio: `${display.width} / ${display.height}`,
             }}
           />
-        </div>
+        </ScrollArea>
 
         {/* 一笔都没画时不提示：画布空白、确定按钮本就是禁用态，这句话只是重复一眼可见的事实；
             只有「涂过又全擦掉」（看不出所以然）以及参考图加载失败才需要这行说明。 */}

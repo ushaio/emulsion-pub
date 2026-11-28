@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FileText, Loader2 } from 'lucide-react'
@@ -117,7 +118,7 @@ export function PhotoArticlesDialog({
             {photo.title || t('admin.cloud_photo_untitled', language)}
           </DialogDescription>
         </DialogHeader>
-        <div className="mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto">
+        <ScrollArea className="mt-4 min-h-0 flex-1" contentClassName="space-y-4">
           {loading ? (
             <div className="flex items-center gap-2 py-6 text-sm opacity-70">
               <Loader2 className="size-3.5 animate-spin" />
@@ -180,7 +181,7 @@ export function PhotoArticlesDialog({
               </section>
             </>
           )}
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )

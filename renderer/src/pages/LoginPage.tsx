@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo } from 'react'
 import { Globe, Moon, Sun } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -26,7 +27,7 @@ export function LoginPage() {
       <AuthBrandPanel language={language} />
 
       {/* 表单面板 */}
-      <main className="relative flex min-w-0 flex-1 items-center justify-center overflow-y-auto px-6 py-12" style={{ scrollbarGutter: 'stable' }}>
+      <ScrollArea className="relative min-w-0 flex-1" contentClassName="flex items-center justify-center px-6 py-12" as="main">
         {/* 顶部快捷操作 */}
         <div className="absolute right-5 top-5 flex items-center gap-1">
           <Button
@@ -74,7 +75,7 @@ export function LoginPage() {
               收起的入口，不能拿它当登录落点；站点已连好时连接页会给出「进入应用」。 */}
           <OfficialAuthForm onSuccess={() => navigate('/connect', { replace: true })} />
         </SlideUp>
-      </main>
+      </ScrollArea>
     </div>
   )
 }

@@ -101,11 +101,10 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   onEdit?: (msg: EditorAiMessageDto, content: string) => void | Promise<void>
   /**
    * 这一轮是谁答的：身份行左侧那枚小图标画它的后端标志（Mastra / Claude / Codex /
-   * opencode），title 里带 Agent 名字。宿主不传（浮窗、zine 没有 Agent 概念）就退回
-   * 旧的通用标记。
+   * opencode），title 里带 Agent 名字。主对话页与浮窗共用会话身份解析。
    */
   agent?: { backend: AiAgentBackend; external_kind?: string | null; name?: string | null }
-  /** 用户身份行的名字：Emulsion 账号名。宿主不传（浮窗等）就写「你」。 */
+  /** 用户身份行的名字：Emulsion 账号名；没有账号名时显示「你」。 */
   userName?: string
   /**
    * 资源库检索网格里「用这张继续」：把这张照片的地址交回宿主，由宿主读成附件、让用户接着
@@ -190,7 +189,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   }
 
   return (
-    <motion.article {...rise} data-ai-message-id={messageAnchorId} className={`ai-message ${isUser ? 'ai-message--user' : 'ai-message--assistant'}`}>
+    <motion.article {...rise} data-ai-message-id={messageAnchorId} data-message-id={message.id} className={`ai-message ${isUser ? 'ai-message--user' : 'ai-message--assistant'}`}>
       <div className="ai-message__body">
         {/* 身份行：谁在说 + 用哪个模型 + 什么时候说的，一眼可扫，不再各占一行。 */}
         <div className="ai-message__identity">
@@ -347,6 +346,9 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
 
               {message.status === 'stopped' && (
                 <div className="mt-2 text-xs text-muted-foreground" role="status">{t('admin.ai_generation_stopped')}</div>
+              )}
+              {message.status === 'failed' && message.error && (
+                <p className="ai-message__error break-words" role="alert">{message.error}</p>
               )}
               {viewerIndex !== null && (
                 <ImageViewer images={viewerUrls} index={viewerIndex} onIndexChange={setViewerIndex} onClose={() => setViewerIndex(null)} t={t} />

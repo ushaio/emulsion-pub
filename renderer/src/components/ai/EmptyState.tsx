@@ -1,4 +1,4 @@
-import { ArrowUpRight, BookMarked, Compass, Image as ImageIcon, Images, LayoutTemplate, Sparkles, TrendingUp } from 'lucide-react'
+import { ArrowUpRight, Compass, Image as ImageIcon, Sparkles } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { ImageInspiration } from './ImageInspiration'
 import { Button } from '@/components/ui/button'
@@ -6,12 +6,8 @@ import { motion } from 'motion/react'
 import { useRiseIn } from '@/lib/ui/motion-presets'
 import type { OfficialAiSkill } from '@/lib/official/ai'
 import type { ComposerInputHandle } from '@/lib/ai-assistant/chat/composer-editable'
+import { SCENE_EMPTY_STATE_COPY, SCENE_MARK_ICON, type EmptyStateCopy, type EmptyStateScene } from './conversation-scene-copy'
 import './ai-workspace.css'
-
-interface PromptItem {
-  tag: string
-  text: string
-}
 
 /**
  * 空态挂在哪个宿主上。两处宿主的语境完全不同，文案不能共用：
@@ -20,28 +16,6 @@ interface PromptItem {
  * - `floating`：悬浮球浮窗 —— 用户是在任意页面上随手叫出来问一句，讲的要短。
  */
 export type EmptyStateContext = 'page' | 'floating'
-
-/**
- * 浮窗按场景换说法：球长在页面上，用户点开时问的几乎总是眼前那一屏
- * （「这个 / 这批 / 这里」）。场景判定与提示注入共用 `lib/ai-assistant/scene.ts`，
- * 这里只是把它翻译成开场文案，不再自己写一套路由匹配。
- */
-export type EmptyStateScene = 'article' | 'ops' | 'zine' | 'library'
-
-interface EmptyStateCopy {
-  eyebrow: string
-  title: string
-  promptsLabel: string
-  prompts: PromptItem[]
-}
-
-/** 浮窗空态的标记图标：跟着场景换，用户一眼就知道助手此刻在看哪一屏。 */
-const SCENE_MARK_ICON: Record<EmptyStateScene, typeof Sparkles> = {
-  article: BookMarked,
-  library: Images,
-  zine: LayoutTemplate,
-  ops: TrendingUp,
-}
 
 const EMPTY_STATE_COPY: Record<EmptyStateContext, Record<'zh' | 'en', EmptyStateCopy>> = {
   page: {
@@ -85,105 +59,6 @@ const EMPTY_STATE_COPY: Record<EmptyStateContext, Record<'zh' | 'en', EmptyState
         { tag: 'Look', text: 'Is the photo I just attached strong enough for a cover?' },
         { tag: 'Tighten', text: 'Tighten this paragraph without changing its voice' },
         { tag: 'Title', text: 'Give me three restrained titles for this series' },
-      ],
-    },
-  },
-}
-
-/**
- * 浮窗在各场景下的开场：说的是「眼前这一屏能问什么」。
- *
- * 为什么不用「随手一问」那套通用文案：用户点开球是因为看见了具体的东西 ——
- * 一张照片、一个跨页、一篇写了一半的稿子。开场直接把那一屏的可能性摆出来，
- * 比「想聊点什么？」有用得多。四组提示都与该场景真正可用的工具对得上
- * （见 `lib/ai-assistant/scene.ts` 的 `primaryTools`），不承诺做不到的事。
- */
-const SCENE_EMPTY_STATE_COPY: Record<EmptyStateScene, Record<'zh' | 'en', EmptyStateCopy>> = {
-  article: {
-    zh: {
-      eyebrow: '文章编辑',
-      title: '这篇稿子，想怎么改？',
-      promptsLabel: '就着当前正文',
-      prompts: [
-        { tag: '通读', text: '读一遍当前这篇正文，指出三处最该改的地方' },
-        { tag: '重写', text: '把开头一段改得更具体，别加形容词' },
-        { tag: '配图', text: '看看正文里的配图位置，建议哪几处该补图' },
-      ],
-    },
-    en: {
-      eyebrow: 'Article editor',
-      title: 'What needs work here?',
-      promptsLabel: 'Against the open draft',
-      prompts: [
-        { tag: 'Read', text: 'Read the open draft and point out the three weakest passages' },
-        { tag: 'Rewrite', text: 'Rewrite the opening paragraph to be more concrete, no adjectives' },
-        { tag: 'Images', text: 'Look at where images sit in the draft and suggest gaps' },
-      ],
-    },
-  },
-  library: {
-    zh: {
-      eyebrow: '本地资源库',
-      title: '就着这一屏，做点什么？',
-      promptsLabel: '当前文件夹与筛选',
-      prompts: [
-        { tag: '筛选', text: '这一屏里哪些照片适合当封面？说说理由' },
-        { tag: '整理', text: '按拍摄地点把这一屏的照片分个组' },
-        { tag: '成组', text: '从这一屏里挑九张，凑一组有节奏的九宫格' },
-      ],
-    },
-    en: {
-      eyebrow: 'Resource library',
-      title: 'Work with what is on screen?',
-      promptsLabel: 'Current folder and filters',
-      prompts: [
-        { tag: 'Pick', text: 'Which photos in this view would carry a cover? Say why' },
-        { tag: 'Group', text: 'Group the photos in this view by where they were shot' },
-        { tag: 'Grid', text: 'Choose nine from this view for a paced nine-grid set' },
-      ],
-    },
-  },
-  zine: {
-    zh: {
-      eyebrow: '影集编辑',
-      title: '这一跨页，怎么排更好？',
-      promptsLabel: '当前跨页',
-      prompts: [
-        { tag: '诊断', text: '看看当前这一跨页的排版，指出最明显的问题' },
-        { tag: '文案', text: '给这一跨页写一段图注，克制一点' },
-        { tag: '节奏', text: '前后几页的节奏读起来怎么样？给个调整建议' },
-      ],
-    },
-    en: {
-      eyebrow: 'Zine editor',
-      title: 'How should this spread read?',
-      promptsLabel: 'The open spread',
-      prompts: [
-        { tag: 'Critique', text: 'Look at the open spread and name the most obvious layout problem' },
-        { tag: 'Caption', text: 'Write a restrained caption for this spread' },
-        { tag: 'Pacing', text: 'How does the pacing read across the surrounding spreads?' },
-      ],
-    },
-  },
-  ops: {
-    zh: {
-      eyebrow: '运营雷达',
-      title: '这批素材，怎么用？',
-      promptsLabel: '当前批次',
-      prompts: [
-        { tag: '提炼', text: '把这批素材里最有价值的三个点提炼出来' },
-        { tag: '选题', text: '就这批素材，给五个能落地的选题' },
-        { tag: '补充', text: '这批素材还缺什么角度？我可以补链接' },
-      ],
-    },
-    en: {
-      eyebrow: 'Ops radar',
-      title: 'What is in this batch?',
-      promptsLabel: 'Current batch',
-      prompts: [
-        { tag: 'Extract', text: 'Pull the three most valuable points out of this batch' },
-        { tag: 'Angles', text: 'Give me five workable story angles from this batch' },
-        { tag: 'Gaps', text: 'What angle is missing here? I can add links' },
       ],
     },
   },

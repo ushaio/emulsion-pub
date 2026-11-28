@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
@@ -403,7 +404,7 @@ export function CloudFilmRolls() {
         <aside className="flex w-80 shrink-0 flex-col overflow-hidden border-r bg-card" style={{ borderColor: 'var(--border)' }}>
           {/* 列表标题条（「胶卷列表」+ 数量徽标）已移除：标题与左侧导航重复，
               数量在底部状态栏与筛选结果里都有。 */}
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto pl-2 pr-1.5 py-2">
+          <ScrollArea className="min-h-0 flex-1" contentClassName="pl-2 pr-1.5 py-2">
             {loading ? (
               Array.from({ length: 6 }, (_, index) => (
                 <div key={index} className="mb-2 flex items-center gap-2.5 rounded-lg px-2 py-2">
@@ -457,7 +458,7 @@ export function CloudFilmRolls() {
                 ))}
               </div>
             )}
-          </div>
+          </ScrollArea>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -511,11 +512,11 @@ export function CloudFilmRolls() {
                   </TabsTrigger>
                 </TabsList>
 
-                <TabsContent value="overview" className="custom-scrollbar min-h-0 flex-1 overflow-auto p-5">
+                <TabsContent scrollable value="overview" className="min-h-0 flex-1 p-5">
                   <OverviewTab roll={currentRoll} onChange={setCurrentRoll} language={language} />
                 </TabsContent>
 
-                <TabsContent value="photos" className="custom-scrollbar min-h-0 flex-1 overflow-auto p-5">
+                <TabsContent scrollable value="photos" className="min-h-0 flex-1 p-5">
                   {loadingCurrentRoll ? (
                     <div className="flex h-full min-h-48 flex-col items-center justify-center gap-3" style={{ color: 'var(--muted-foreground)' }}>
                       <Loader2 size={22} className="animate-spin" />

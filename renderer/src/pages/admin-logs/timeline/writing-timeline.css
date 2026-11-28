@@ -1,0 +1,17 @@
+.writing-timeline { min-width: 0; }
+.writing-timeline-toolbar { display: flex; flex: none; flex-direction: column; gap: 6px; padding: 8px 10px 10px; }
+.writing-timeline-filters { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.writing-timeline-content { padding: 2px 8px 16px; }
+.writing-timeline-day + .writing-timeline-day { margin-top: 20px; }
+.writing-timeline-day-header { padding: 5px 6px 10px; color: var(--muted-foreground); }
+.writing-timeline-entry { display: flex; min-width: 0; }
+.writing-timeline-time { display: flex; flex-direction: column; align-items: flex-end; width: 48px; flex: none; padding-top: 10px; }
+.writing-timeline-axis { position: relative; width: 18px; flex: none; }
+.writing-timeline-axis::before { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--border); }
+.writing-timeline-entry:first-child .writing-timeline-axis::before { top: 17px; }
+.writing-timeline-entry:last-child .writing-timeline-axis::before { bottom: calc(100% - 17px); }
+.writing-timeline-axis > span { position: absolute; top: 15px; left: calc(50% - 2px); width: 5px; height: 5px; border-radius: 50%; background: var(--muted-foreground); }
+.writing-timeline .writing-timeline-article { display: flex; flex: 1; min-width: 0; height: auto; justify-content: flex-start; padding: 7px 8px; margin-bottom: 4px; text-align: left; white-space: normal; border-radius: 5px; }
+.writing-timeline .writing-timeline-article[data-active='true'] { background: var(--draft-selected); }
+.writing-timeline .writing-timeline-article[data-active='true'] .text-muted-foreground { color: var(--foreground); }
+.writing-timeline-note { margin: 20px 6px 0; }

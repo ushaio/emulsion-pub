@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useState } from 'react'
 import { Bell, ChevronRight, ExternalLink, Gift, Loader2, Megaphone, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -178,7 +179,7 @@ export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotific
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground"><Bell size={14} /> {label}</div>
             <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={() => onOpenChange(false)} aria-label="Close"><X /></Button>
           </div>
-          <div className="mt-2 flex max-h-[300px] flex-col gap-1 overflow-y-auto">
+          <ScrollArea className="mt-2 max-h-[300px]" contentClassName="flex flex-col gap-1">
             {!visible ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '连接 MO 云后可查看云活动通知' : 'Connect MO Cloud to see cloud notifications'}</p> : loading ? <div className="flex items-center gap-2 px-1 py-4 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" /> {language === 'zh' ? '正在加载通知' : 'Loading notifications'}</div> : failed ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂时无法获取通知' : 'Notifications are unavailable'}</p> : activities.length === 0 ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂无通知' : 'No notifications'}</p> : activities.map((activity) => {
               const ActivityIcon = activityIcon(activity.kind)
               return (
@@ -196,7 +197,7 @@ export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotific
                 </Button>
               )
             })}
-          </div>
+          </ScrollArea>
         </PopoverContent>
       </Popover>
 
@@ -261,7 +262,7 @@ function NotificationDetailDialog({
           </Button>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="px-5 py-4">
           {activity.description.trim() ? (
             <MarkdownView className="text-[13px] leading-relaxed text-foreground [&_p]:whitespace-pre-wrap">
               {activity.description}
@@ -269,7 +270,7 @@ function NotificationDetailDialog({
           ) : (
             <p className="text-xs text-muted-foreground">{language === 'zh' ? '暂无详细内容' : 'No further details'}</p>
           )}
-        </div>
+        </ScrollArea>
 
         {(action && action.type !== 'none') || activity.dismissible ? (
           <DialogFooter className="mx-0 mb-0 flex flex-row items-center justify-end gap-2 px-5 py-3 sm:justify-end">

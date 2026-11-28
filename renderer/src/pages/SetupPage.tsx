@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import {
   ArrowLeft,
@@ -127,7 +128,7 @@ export function SetupPage({ initialState, onComplete }: Props) {
       <AuthBrandPanel language={language} />
 
       {/* 向导面板 */}
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-y-auto" style={{ scrollbarGutter: 'stable' }}>
+      <ScrollArea className="relative min-w-0 flex-1" contentClassName="flex flex-col" as="main">
         {/* 顶部快捷操作 */}
         <div className="absolute right-5 top-5 z-10 flex items-center gap-2">
           <Button
@@ -307,7 +308,7 @@ export function SetupPage({ initialState, onComplete }: Props) {
             </div>
           </form>
         </div>
-      </main>
+      </ScrollArea>
     </div>
   )
 }

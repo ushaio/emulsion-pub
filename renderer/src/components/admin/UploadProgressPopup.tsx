@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState, useEffect } from 'react'
 import {
   X, ChevronDown, ChevronUp, Check, AlertCircle,
@@ -208,11 +209,11 @@ export function UploadProgressPopup() {
 
       {/* Task list */}
       {!minimized && (
-        <div className="max-h-60 overflow-y-auto">
+        <ScrollArea className="max-h-60">
           {tasks.map(task => (
             <TaskRow key={task.id} task={task} onRetry={retryTask} />
           ))}
-        </div>
+        </ScrollArea>
       )}
 
       {/* Footer */}

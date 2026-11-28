@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import * as App from '@/lib/api/desktop-library'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -115,10 +116,10 @@ export function PhotoTrayLibrary({ onPickAsset, onDragAsset = () => undefined, c
   }
 
   return (
-    <div className={`custom-scrollbar grid h-full ${columns} content-start gap-2 overflow-y-auto pb-1`}>
+    <ScrollArea className="h-full" contentClassName={`grid ${columns} content-start gap-2 pb-1`}>
       {assets.map((asset) => (
         <TrayThumb key={asset.id} asset={asset} sourceLabel={t('admin.zine_source_cloud', language)} onPick={() => onPickAsset(asset)} onDragAsset={() => onDragAsset(asset)} />
       ))}
-    </div>
+    </ScrollArea>
   )
 }

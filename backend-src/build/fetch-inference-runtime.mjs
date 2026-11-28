@@ -82,6 +82,15 @@ function stageOne(targetPlatform, source, out) {
   cpSync(path.join(source, 'main.js'), path.join(out, 'main.js'))
   cpSync(path.join(source, 'lib'), path.join(out, 'lib'), { recursive: true })
   const nodeModulesOut = path.join(out, 'node_modules')
+  const binRoot = path.join(nodeModulesOut, 'onnxruntime-node', 'bin', 'napi-v6')
+  const platformDir = path.join(binRoot, nodeOs)
+  const archDir = path.join(platformDir, nodeArch)
+  function includeRuntimeFile(src, dest) {
+    const parent = path.dirname(dest)
+    if (parent === binRoot && dest !== platformDir) return !statSync(src).isDirectory()
+    if (parent === platformDir && dest !== archDir) return !statSync(src).isDirectory()
+    return true
+  }
   mkdirSync(nodeModulesOut, { recursive: true })
   for (const entry of readdirSync(path.join(source, 'node_modules'), { withFileTypes: true })) {
     // .pnpm 是 pnpm 的内容寻址仓库，.bin 只有开发机的快捷方式；两者都不该进包。
@@ -89,28 +98,15 @@ function stageOne(targetPlatform, source, out) {
     cpSync(path.join(source, 'node_modules', entry.name), path.join(nodeModulesOut, entry.name), {
       recursive: true,
       dereference: true,
+      filter: entry.name === 'onnxruntime-node' ? includeRuntimeFile : undefined,
     })
   }
 
-  // 只留目标平台的库：bin/napi-v6 下其余平台、以及本平台其它架构都删掉。
-  const binRoot = path.join(nodeModulesOut, 'onnxruntime-node', 'bin', 'napi-v6')
   if (!existsSync(binRoot)) {
     fail(`onnxruntime-node 缺 bin/napi-v6：${binRoot}（安装脚本可能被 pnpm 拦了）`)
   }
-  for (const os of readdirSync(binRoot, { withFileTypes: true })) {
-    if (!os.isDirectory()) continue
-    if (os.name !== nodeOs) {
-      rmSync(path.join(binRoot, os.name), { recursive: true, force: true })
-      continue
-    }
-    for (const archEntry of readdirSync(path.join(binRoot, os.name), { withFileTypes: true })) {
-      if (archEntry.isDirectory() && archEntry.name !== nodeArch) {
-        rmSync(path.join(binRoot, os.name, archEntry.name), { recursive: true, force: true })
-      }
-    }
-  }
-  if (!existsSync(path.join(binRoot, nodeOs, nodeArch))) {
-    fail(`缺目标平台的库：${path.join(binRoot, nodeOs, nodeArch)}`)
+  if (!existsSync(archDir)) {
+    fail(`缺目标平台的库：${archDir}`)
   }
 
   const megabytes = sizeOf(out) / (1024 * 1024)

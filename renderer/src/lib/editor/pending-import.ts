@@ -15,12 +15,12 @@
  *   `filePath` 只是队列内 hashes/exifs 两张表的键，**不能**当作来源判据：
  *   草稿恢复出来的项若因缺 filePath 被判成「本地文件」，会走 HTTP 直传把空文件传上去。
  *
- * **预览图策略：资源库 URL 可以直接落盘。**
- * 资源库的缩略图/预览 URL 是**库维度**的长期引用
- * （`/__local-library/thumbnail/<assetId>?library=<libraryId>&v=<缓存键>`）：
+ * **预览图策略：按资源库与资产身份读取当前版本。**
+ * 文章保存不带缓存键的引用
+ * （`/__local-library/thumbnail-current/<assetId>?library=<libraryId>`）：
  * 只要该库在 registry 里登记过就能读，**不要求库当前处于打开状态**，也没有会话 ID 参与。
  * 于是：
- * - 导入时直接采用资产自带的 thumbnailUrl / previewUrl，不再下载字节；
+ * - 导入时从 thumbnailUrl / previewUrl 提取资源库与资产身份，不下载字节；
  * - 预览 URL 随草稿落盘（**仅资源库来源**），恢复时直接使用
  *   ⇒ 「能不能显示」不再取决于当前打开的是哪个库、有没有打开库；
  * - 本地文件来源的 previewUrl 是 `blob:`，只在本会话有效，**不落盘**
@@ -34,6 +34,7 @@ import type { UploadSettings as QueueUploadSettings, UploadTask } from '@/contex
 import type { LocalAsset } from '@/features/library/local/types'
 import type { DraftFileEntry } from '@/lib/db/client-db'
 import type { UploadSettings } from '@/components/admin/ImageUploadSettingsModal'
+import { currentLocalAssetPreviewUrl } from './local-asset-preview'
 
 /** Wails 生成的 ExifData 带 convertValues，跨层传递需剔除。 */
 export type PreparedExif = Omit<image.ExifData, 'convertValues'>
@@ -134,7 +135,7 @@ export interface ResolveLocalAssetsResult {
  *
  * 走 Go 的 PrepareLocalAssetUpload：内部 WithOriginalPaths 取磁盘绝对路径，
  * 再复用 UploadService.PrepareUpload 计算 hash 与 EXIF。
- * 预览图直接沿用资产自带的库维度 URL（thumbnailUrl / previewUrl），不取字节。
+ * 预览图由库维度引用读取当前版本，不取字节。
  */
 export async function resolveLocalAssetsForUpload(assets: LocalAsset[]): Promise<ResolveLocalAssetsResult> {
   if (assets.length === 0) return { resolved: [], failed: [] }
@@ -160,7 +161,9 @@ export async function resolveLocalAssetsForUpload(assets: LocalAsset[]): Promise
       fileSize: Number(file.fileSize) || asset?.byteSize || 0,
       hash: file.hash,
       exif: file.exif as PreparedExif | undefined,
-      previewUrl: asset?.thumbnailUrl || asset?.previewUrl || '',
+      previewUrl: asset?.thumbnailUrl || asset?.previewUrl
+        ? currentLocalAssetPreviewUrl(assetId, asset.thumbnailUrl || asset.previewUrl)
+        : '',
       takenAt: asset?.capturedAt,
     })
   }

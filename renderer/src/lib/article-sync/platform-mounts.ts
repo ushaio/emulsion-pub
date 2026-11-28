@@ -47,8 +47,7 @@ export type MountStatus =
  */
 export interface PlatformMount {
   platform: MountPlatform
-  /** 平台账号 ID（与 platformweb profile、运营账号记录同一个 ID）。 */
-  accountId: string
+  accountHandle: string
   /** 冗余存一份账号名：账号被删后仍能显示「这篇原本挂到哪」。 */
   accountName?: string
   status: MountStatus
@@ -107,8 +106,8 @@ export function undoMountManuallyPublished(mount: PlatformMount, now: number): P
 }
 
 /** 挂载的唯一键：一个账号对一个平台只挂一次。 */
-export function mountKey(mount: Pick<PlatformMount, 'platform' | 'accountId'>): string {
-  return `${mount.platform}#${mount.accountId}`
+export function mountKey(mount: Pick<PlatformMount, 'platform' | 'accountHandle'>): string {
+  return `${mount.platform}#${mount.accountHandle.trim()}`
 }
 
 function isMount(value: unknown): value is PlatformMount {
@@ -116,18 +115,21 @@ function isMount(value: unknown): value is PlatformMount {
   const candidate = value as Partial<PlatformMount>
   return (
     (candidate.platform === 'wechat_mp' || candidate.platform === 'xiaohongshu') &&
-    typeof candidate.accountId === 'string' &&
-    candidate.accountId !== ''
+    typeof candidate.accountHandle === 'string' &&
+    candidate.accountHandle.trim() !== ''
   )
 }
 
-/** 从草稿记录里读挂载清单（非法条目静默丢弃，不让脏数据弄崩界面）。 */
 export function platformMountsOf(draft: unknown): PlatformMount[] {
   if (!draft || typeof draft !== 'object') return []
   const raw = (draft as { platformMounts?: unknown }).platformMounts
   if (!Array.isArray(raw)) return []
-  return raw.filter(isMount).map((mount) => ({
+  if (!raw.every(isMount)) {
+    throw new Error('文章挂载缺少平台账号信息，请先确认原挂载的账号归属')
+  }
+  return raw.map((mount) => ({
     ...mount,
+    accountHandle: mount.accountHandle.trim(),
     status: mount.status ?? 'mounted',
     mountedAt: mount.mountedAt ?? mount.updatedAt ?? 0,
     updatedAt: mount.updatedAt ?? mount.mountedAt ?? 0,
@@ -147,6 +149,7 @@ export function upsertMount(
   mounts: readonly PlatformMount[],
   next: PlatformMount,
 ): PlatformMount[] {
+  if (!next.accountHandle.trim()) throw new Error('未获取到平台账号，请完成登录后再挂载')
   const key = mountKey(next)
   const index = mounts.findIndex((mount) => mountKey(mount) === key)
   if (index < 0) return [...mounts, next]
@@ -159,9 +162,9 @@ export function upsertMount(
 export function withoutMount(
   mounts: readonly PlatformMount[],
   platform: MountPlatform,
-  accountId: string,
+  accountHandle: string,
 ): PlatformMount[] {
-  const key = mountKey({ platform, accountId })
+  const key = mountKey({ platform, accountHandle })
   return mounts.filter((mount) => mountKey(mount) !== key)
 }
 
@@ -169,9 +172,9 @@ export function withoutMount(
 export function hasMount(
   mounts: readonly PlatformMount[],
   platform: MountPlatform,
-  accountId: string,
+  accountHandle: string,
 ): boolean {
-  const key = mountKey({ platform, accountId })
+  const key = mountKey({ platform, accountHandle })
   return mounts.some((mount) => mountKey(mount) === key)
 }
 

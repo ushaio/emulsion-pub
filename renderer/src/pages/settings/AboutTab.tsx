@@ -325,7 +325,7 @@ export function AboutTab() {
         {updateAvailable && (
           <div className="mt-9 w-full">
             <div className="px-4 text-left text-[11.5px] text-muted-foreground">发行说明</div>
-            <MarkdownView
+            <MarkdownView scrollable
               className="mt-2 max-h-44 overflow-y-auto rounded-xl border px-4 py-3 text-left text-[12px] leading-relaxed text-muted-foreground custom-scrollbar [&_p]:whitespace-pre-wrap"
               style={{
                 borderColor: HAIRLINE,

@@ -24,8 +24,8 @@ import { StoriesTab } from '@/pages/admin-logs/StoriesTab'
 import { BlogTab } from '@/pages/admin-logs/BlogTab'
 import { CollapsibleListPane, LIST_PANE_COLLAPSED_KEY } from '@/pages/admin-logs/shared/CollapsibleListPane'
 import { DraftListView, type LocalStoryDraft } from '@/pages/admin-logs/drafts/DraftListView'
-import { EditorEmptyState } from '@/pages/admin-logs/shared/EditorEmptyState'
 import { PageHeader } from '@/components/layout/PageHeader'
+import { useDesktopSiteIdentity } from '@/components/layout/useDesktopSiteIdentity'
 import { Button } from '@/components/ui/button'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
@@ -54,23 +54,15 @@ import {
 import {
   BookOpen,
   FileArchive,
-  Kanban,
   Plus,
   Send,
 } from 'lucide-react'
 import { BoardTab, type BoardDraftOption } from '@/pages/admin-logs/board/BoardTab'
+import { ArticleSidebar } from '@/pages/admin-logs/shared/ArticleSidebar'
+import type { WritingTimelineDocument } from '@/pages/admin-logs/timeline/writing-timeline'
 
 type JournalSubTab = 'blog' | 'stories' | 'drafts' | 'board'
 
-/**
- * 子页签导航（叙事 / 博客 / 本地 / 看板）。
- *
- * 前三个是「已有的稿子」，看板是「打算写什么」—— 但它同样是本机数据，所以
- * **未连接站点时也保留**（那时只剩「本地 / 看板」两项，仍有切换意义）。
- *
- * 位置在页面标题右侧（PageHeader 的 children 槽），与资源库「标题 + 云端/本地」
- * 同一套排布：页签是「这个页面在看什么」，属于页头，不该占左栏的面板头。
- */
 function JournalSubTabNav({
   activeSubTab,
   onTabClick,
@@ -81,7 +73,6 @@ function JournalSubTabNav({
   activeSubTab: JournalSubTab
   onTabClick: (tab: JournalSubTab) => void
   totalDrafts: number
-  /** 未连接站点时叙事列表（云端内容）不可用，仅保留本地与看板 */
   connected: boolean
   t: (key: string) => string
 }) {
@@ -99,7 +90,7 @@ function JournalSubTabNav({
       // 页头里按内容宽排：fill 会把页签拉到整行宽，把标题和新建按钮挤开。
       className="min-w-0 shrink-0"
       fill={false}
-      value={activeSubTab}
+      value={activeSubTab === 'board' ? 'drafts' : activeSubTab}
       onChange={onTabClick}
       options={[
         ...remoteOptions,
@@ -120,7 +111,6 @@ function JournalSubTabNav({
             </span>
           ) : null,
         },
-        { value: 'board' as const, icon: Kanban, label: t('admin.board'), title: t('admin.board_hint') },
       ]}
     />
   )
@@ -137,7 +127,14 @@ export function PhotoJournalPage() {
 function PhotoJournalContent() {
   const { t } = useLanguage()
   const { token, isAuthenticated } = useAuth()
-  const { user: officialUser } = useOfficialAuth()
+  const { user: officialUser, baseUrl: officialBaseUrl } = useOfficialAuth()
+  const { siteBaseUrl } = useDesktopSiteIdentity(isAuthenticated)
+  const publicSites = useMemo(() => ({
+    site: siteBaseUrl,
+    mo: officialBaseUrl && officialUser?.username
+      ? `${officialBaseUrl.replace(/\/+$/, '')}/user/${encodeURIComponent(officialUser.username)}`
+      : '',
+  }), [siteBaseUrl, officialBaseUrl, officialUser?.username])
   const cloudService = useCloudService((state) => state.service)
   // R13：MO云 模式下叙事/博客写官网站点文章服务（CloudArticle），官方账号
   // 在线即视为已连接；自部署模式仍以站点会话为准。
@@ -211,6 +208,8 @@ function PhotoJournalContent() {
   // 本地优先（R4）：「本地」页签是唯一编辑入口，默认落在它上面；
   // 叙事/博客页签已降级为远端只读浏览，不再作为首屏编辑入口。
   const [activeSubTab, setActiveSubTab] = useState<JournalSubTab>('drafts')
+  const [sidebarView, setSidebarView] = useState<'articles' | 'timeline'>('articles')
+  const writingRevision = useDataRevision(...(sidebarView === 'timeline' ? ['writing-history'] as const : []))
 
   // 草稿编辑态：从草稿列表进入叙事/博客编辑器时保持草稿页签与左栏列表不变，
   // 右侧由对应的编辑器容器显示（StoriesTab/BlogTab 以 hideListPane 隐藏其自带列表栏）
@@ -468,6 +467,10 @@ function PhotoJournalContent() {
     }
   }, [activeSubTab, loadDrafts, articleSyncRevision])
 
+  useCachedPageEffect(() => {
+    if (sidebarView === 'timeline') void loadDrafts({ silent: true })
+  }, [loadDrafts, sidebarView, writingRevision])
+
   // 远端拉取**只在用户点左栏底部同步状态栏的拉取按钮时发生**（见 handlePull），进入「本地」页签
   // 不自动拉取：拉取会覆盖本地正文 / 落盘图片字节，属于用户可感知的副作用，必须手动触发。
 
@@ -585,6 +588,7 @@ function PhotoJournalContent() {
       openConflictPanel(draft.id)
       return
     }
+    setActiveSubTab('drafts')
     setSelectedDraftId(draft.id)
     setDraftEditKind('story')
     const fresh = await getStoryEditorDraftFromDB(draft.id)
@@ -597,6 +601,7 @@ function PhotoJournalContent() {
       openConflictPanel(draft.id)
       return
     }
+    setActiveSubTab('drafts')
     setSelectedDraftId(draft.id)
     setDraftEditKind('blog')
     // 博客草稿的读写键是 blogId（见 client-db 的 getBlogDraftKey），不是 draft.id。
@@ -738,6 +743,21 @@ function PhotoJournalContent() {
 
   const cdnDomain = settings?.cdn_domain
 
+  const timelineDocuments = useMemo<WritingTimelineDocument[]>(() => [
+    ...storyEditorDrafts.map(draft => ({
+      key: draft.id,
+      title: draft.title.trim() || t('story.untitled'),
+      kind: 'story' as const,
+      createdAt: draft.createdAt,
+    })),
+    ...blogDrafts.map(draft => ({
+      key: draft.id,
+      title: draft.title.trim() || t('story.untitled'),
+      kind: 'blog' as const,
+      createdAt: draft.createdAt,
+    })),
+  ], [storyEditorDrafts, blogDrafts, t])
+
   /**
    * 看板卡片「关联本地文章」的候选项。
    *
@@ -758,10 +778,10 @@ function PhotoJournalContent() {
   }, [blogDrafts, storyEditorDrafts, t])
 
   /**
-   * 从看板卡片打开关联的本地文章：与左栏点击同一条路径（含冲突门禁），
+   * 从看板或时间线打开本地文章：与左栏点击同一条路径（含冲突门禁），
    * 只是键来自卡片而不是列表行，所以要按前缀重读一次磁盘。
    */
-  function handleOpenBoardDraft(key: string) {
+  function handleOpenLocalDraft(key: string) {
     if (hasConflictFor(key)) {
       openConflictPanel(key)
       return
@@ -824,7 +844,6 @@ function PhotoJournalContent() {
   const chromeVisible = !isImmersiveMode
   const contentPadding = 'pt-0'
 
-  // 页头标题右侧的子页签导航（叙事/博客/本地/看板）
   const subTabNav = (
     <JournalSubTabNav
       activeSubTab={activeSubTab}
@@ -884,47 +903,30 @@ function PhotoJournalContent() {
         </PageHeader>
       </div>
 
-      {/* 看板是整页视图（不需要左栏列表）：左栏那两个「选文章」的动作在这里没有对应物，
-          给它套一层列表壳只会让看板少掉 268px 宽度，所以直接铺满。 */}
-      {activeSubTab === 'board' ? (
-        <div className="flex flex-1 flex-col overflow-hidden px-6 pb-4 pt-3">
-          <BoardTab t={t} drafts={boardDrafts} onOpenDraft={handleOpenBoardDraft} />
-        </div>
-      ) : null}
-
       {/* 子页签内容（导航在页头，与标题同一行）。
           本地页签与叙事/博客同构：左栏文档列表 + 右侧内容区；编辑时左栏保持列表，
           右侧由对应编辑器容器显示（hideListPane 隐藏其自带列表栏）。 */}
       <div
-        className={`flex flex-1 overflow-hidden ${contentPadding} ${draftEditKind ? '' : 'gap-4'} ${activeSubTab === 'board' ? 'hidden' : ''}`}
+        className={`flex min-h-0 flex-1 overflow-hidden ${contentPadding}`}
       >
-        {activeSubTab === 'drafts' ? (
+        {activeSubTab === 'drafts' || activeSubTab === 'board' ? (
           <CollapsibleListPane
             collapsed={draftsPaneCollapsed}
             onToggle={toggleListPane}
             t={t}
             showCollapsedRail={!draftEditKind}
           >
-            <DraftListView
-              storyDraft={storyDraft}
-              storyEditorDrafts={storyEditorDrafts}
-              blogDrafts={blogDrafts}
-              storyEditorCovers={storyEditorCovers}
-              photos={photos}
-              cdnDomain={cdnDomain}
+            <ArticleSidebar
+              view={sidebarView}
+              onViewChange={setSidebarView}
+              documents={timelineDocuments}
               loading={loadingDrafts}
               selectedDraftId={selectedDraftId}
-              onOpenStoryEditor={handleEditStoryFromDraft}
-              onOpenBlog={handleEditBlogFromDraft}
-              onDeleteStoryDraft={() => setDeleteDialog({ isOpen: true, type: 'story' })}
-              onDeleteStoryEditorDraft={(id) => setDeleteDialog({ isOpen: true, type: 'storyEditor', id })}
-              onDeleteBlogDraft={(blogId) => setDeleteDialog({ isOpen: true, type: 'blog', id: blogId })}
-              onRevealInFolder={(key) => void revealInFolder(key)}
+              onOpenArticle={handleOpenLocalDraft}
+              onRefresh={() => void loadDrafts()}
+              boardActive={activeSubTab === 'board'}
+              onOpenBoard={() => handleTabClick('board')}
               onOpenStorageSettings={openStorageSettings}
-              onCreateStory={() => handleCreateArticle('stories')}
-              onCreateBlog={() => handleCreateArticle('blog')}
-              onPublish={handleOpenPublish}
-              conflictKeys={conflictKeys}
               footer={
                 <SyncStatusBar
                   availableTargets={availableTargets}
@@ -935,20 +937,41 @@ function PhotoJournalContent() {
                 />
               }
               t={t}
-            />
+            >
+              <DraftListView
+                storyDraft={storyDraft}
+                storyEditorDrafts={storyEditorDrafts}
+                blogDrafts={blogDrafts}
+                storyEditorCovers={storyEditorCovers}
+                photos={photos}
+                cdnDomain={cdnDomain}
+                loading={loadingDrafts}
+                selectedDraftId={selectedDraftId}
+                boardActive={activeSubTab === 'board'}
+                timelineActive={sidebarView === 'timeline'}
+                onOpenStoryEditor={handleEditStoryFromDraft}
+                onOpenBlog={handleEditBlogFromDraft}
+                onDeleteStoryDraft={() => setDeleteDialog({ isOpen: true, type: 'story' })}
+                onDeleteStoryEditorDraft={(id) => setDeleteDialog({ isOpen: true, type: 'storyEditor', id })}
+                onDeleteBlogDraft={(blogId) => setDeleteDialog({ isOpen: true, type: 'blog', id: blogId })}
+                onRevealInFolder={(key) => void revealInFolder(key)}
+                onCreateStory={() => handleCreateArticle('stories')}
+                onCreateBlog={() => handleCreateArticle('blog')}
+                onPublish={handleOpenPublish}
+                publicSites={publicSites}
+                conflictKeys={conflictKeys}
+                t={t}
+              />
+              </ArticleSidebar>
           </CollapsibleListPane>
         ) : null}
-        {/* 未打开任何本地文档时的右侧空状态（保持与叙事页签一致的左右布局） */}
-        {activeSubTab === 'drafts' && !draftEditKind ? (
-          <main className="min-w-0 flex-1 overflow-hidden">
-            <EditorEmptyState
-              icon={FileArchive}
-              title={t('admin.local_drafts')}
-              hint={t('admin.select_local_hint')}
-              actionLabel={t('ui.create_story')}
-              onAction={() => handleCreateArticle('stories')}
-            />
+        {activeSubTab === 'board' ? (
+          <main className="flex min-w-0 flex-1 flex-col overflow-hidden px-6 pb-4 pt-3">
+            <BoardTab t={t} drafts={boardDrafts} onOpenDraft={handleOpenLocalDraft} />
           </main>
+        ) : null}
+        {activeSubTab === 'drafts' && !draftEditKind ? (
+          <main className="min-w-0 flex-1 bg-background" aria-label={t('admin.select_local_hint')} />
         ) : null}
         {/* 博客编辑器容器：博客页签，或从草稿进入博客编辑 */}
         <div className={activeSubTab === 'blog' || draftEditKind === 'blog' ? 'h-full min-w-0 flex-1' : 'hidden'}>

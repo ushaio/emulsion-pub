@@ -108,6 +108,10 @@ function getNaturalTitle({
   const zh = language === 'zh'
   const isCaptured = result.sort === 'captured'
   const total = result.total
+  // 标题按这一轮实际检索的媒体类型给词：照片 / 视频 / 素材（all）。历史消息缺省按照片。
+  const mediaType = result.mediaType ?? 'photo'
+  const nounZh = mediaType === 'video' ? '个视频' : mediaType === 'all' ? '个素材' : '张照片'
+  const nounEn = mediaType === 'video' ? 'video' : mediaType === 'all' ? 'item' : 'photo'
 
   if (allDates.length === 1 && allDates[0]) {
     const parts = parseLocalDateParts(allDates[0])
@@ -130,19 +134,19 @@ function getNaturalTitle({
           dayPrefix = `${parts.year} 年 ${parts.month} 月 ${parts.day} 日`
         }
         return isCaptured
-          ? `${dayPrefix}拍摄的 ${total} 张照片`
-          : `${dayPrefix}添加的 ${total} 张照片`
+          ? `${dayPrefix}拍摄的 ${total} ${nounZh}`
+          : `${dayPrefix}添加的 ${total} ${nounZh}`
       }
 
       if (isToday) {
         return isCaptured
-          ? `${total} photo${total === 1 ? '' : 's'} taken today`
-          : `${total} photo${total === 1 ? '' : 's'} added today`
+          ? `${total} ${nounEn}${total === 1 ? '' : 's'} taken today`
+          : `${total} ${nounEn}${total === 1 ? '' : 's'} added today`
       }
       if (isYesterday) {
         return isCaptured
-          ? `${total} photo${total === 1 ? '' : 's'} taken yesterday`
-          : `${total} photo${total === 1 ? '' : 's'} added yesterday`
+          ? `${total} ${nounEn}${total === 1 ? '' : 's'} taken yesterday`
+          : `${total} ${nounEn}${total === 1 ? '' : 's'} added yesterday`
       }
       const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
       const month = months[parts.month - 1]
@@ -150,19 +154,19 @@ function getNaturalTitle({
         ? `${month} ${parts.day}`
         : `${month} ${parts.day}, ${parts.year}`
       return isCaptured
-        ? `${total} photo${total === 1 ? '' : 's'} taken on ${formattedDate}`
-        : `${total} photo${total === 1 ? '' : 's'} added on ${formattedDate}`
+        ? `${total} ${nounEn}${total === 1 ? '' : 's'} taken on ${formattedDate}`
+        : `${total} ${nounEn}${total === 1 ? '' : 's'} added on ${formattedDate}`
     }
   }
 
   if (zh) {
     return isCaptured
-      ? `最近拍摄 · ${total} 张`
-      : `最近添加 · ${total} 张`
+      ? `最近拍摄 · ${total} ${nounZh}`
+      : `最近添加 · ${total} ${nounZh}`
   }
   return isCaptured
-    ? `Recently taken · ${total} photo${total === 1 ? '' : 's'}`
-    : `Recently added · ${total} photo${total === 1 ? '' : 's'}`
+    ? `Recently taken · ${total} ${nounEn}${total === 1 ? '' : 's'}`
+    : `Recently added · ${total} ${nounEn}${total === 1 ? '' : 's'}`
 }
 
 /**

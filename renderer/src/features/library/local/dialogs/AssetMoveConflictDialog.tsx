@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { DialogMedia } from '@/components/ui/dialog'
 import { useState } from 'react'
 import { AlertTriangle, FileWarning, Loader2 } from 'lucide-react'
@@ -38,7 +39,7 @@ export function AssetMoveConflictDialog({ plan, copy, busy, onClose, onConfirm }
         </DialogHeader>
 
         {conflicts.length > 0 && (
-          <div className="custom-scrollbar max-h-40 space-y-0.5 overflow-y-auto rounded-md border p-2">
+          <ScrollArea className="max-h-40 rounded-md border" contentClassName="space-y-0.5 p-2">
             {conflicts.map((item) => {
               const name = item.source.split('/').pop() || item.source
               const dir = item.source.includes('/') ? item.source.slice(0, item.source.lastIndexOf('/')) : ''
@@ -50,7 +51,7 @@ export function AssetMoveConflictDialog({ plan, copy, busy, onClose, onConfirm }
                 </div>
               )
             })}
-          </div>
+          </ScrollArea>
         )}
 
         {/* 冲突处理方式用 Nova 的 RadioGroup：禁用态由 root 的 disabled 统一接管（等价于原来的 fieldset disabled）。 */}

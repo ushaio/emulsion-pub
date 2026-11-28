@@ -165,11 +165,11 @@ export function StoryPreviewModal({
         if (!next) onClose()
       }}
     >
-      <DialogContent
+      <DialogContent scrollable
         showCloseButton={false}
         aria-describedby={undefined}
         aria-label={story.title || t('story.untitled')}
-        className="z-[100] block h-screen w-screen sm:max-w-none overflow-y-auto rounded-none bg-background p-0 ring-0 border-0 shadow-none"
+        className="z-[100] block h-screen w-screen sm:max-w-none rounded-none bg-background p-0 ring-0 border-0 shadow-none"
       >
       {/* Close Button */}
       <Button

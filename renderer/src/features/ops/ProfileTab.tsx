@@ -8,6 +8,7 @@
  * 分开显示的价值在于能看出理解偏差：你写「做城市人文」，它却归纳成「美食探店」，
  * 那这批素材再准也不是你要的。原先这两样在界面上一个都没有。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Check, Fingerprint, Save, Trash2, UserRound } from 'lucide-react'
@@ -59,7 +60,7 @@ export function ProfileTab({ workspace }: { workspace: OpsWorkspace }) {
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <ScrollArea className="min-h-0 flex-1" orientation="both">
       <div className="mx-auto grid max-w-5xl gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)]">
         <div className="space-y-4">
           <section
@@ -274,7 +275,7 @@ export function ProfileTab({ workspace }: { workspace: OpsWorkspace }) {
           </PlannedNote>
         </div>
       </div>
-    </div>
+    </ScrollArea>
   )
 }
 

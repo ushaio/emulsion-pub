@@ -11,6 +11,7 @@
  * 为什么必须独立窗口：内嵌平台网页是 WebContentsView（原生合成层），DOM 的 z-index/portal
  * 永远压不过它。独立原生窗口作为 mainWindow 的 owned window，由 OS 合成器保证浮在网页之上。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 
 import { ThemeAppearance } from '@/contexts/ThemeContext'
@@ -183,11 +184,11 @@ function NativeMenu({ spec, onSelect }: { spec: NativeMenuPopupSpec; onSelect: (
   }, [active, enabledIndexes, move, onSelect, spec.items])
 
   return (
-    <div
+    <ScrollArea
       role="menu"
       aria-orientation="vertical"
       style={{ minWidth: spec.minWidth ? `${spec.minWidth}px` : undefined, maxHeight: spec.maxHeight ? `${spec.maxHeight}px` : undefined }}
-      className="cn-menu-translucent overflow-y-auto overflow-x-hidden rounded-lg border border-border/70 bg-popover p-1 text-popover-foreground shadow-xl shadow-black/20 ring-1 ring-foreground/10"
+      className="cn-menu-translucent overflow-x-hidden rounded-lg border border-border/70 bg-popover text-popover-foreground shadow-xl shadow-black/20 ring-1 ring-foreground/10" contentClassName="p-1"
     >
       {spec.items.map((item, index) => (
         <Fragment key={item.id}>
@@ -213,7 +214,7 @@ function NativeMenu({ spec, onSelect }: { spec: NativeMenuPopupSpec; onSelect: (
           </button>
         </Fragment>
       ))}
-    </div>
+    </ScrollArea>
   )
 }
 

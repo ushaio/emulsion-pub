@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useRef, useState } from 'react'
 import { Eye, Hand, LayoutTemplate, MousePointer2, PanelRight, Sparkles, X } from 'lucide-react'
 
@@ -319,7 +320,7 @@ export function ZineEditor() {
             <span className="text-xs font-medium">{language === 'zh' ? '属性' : 'Properties'}</span>
             <Button type="button" variant="ghost" size="icon-xs" onClick={() => setInspectorOpen(false)} aria-label={language === 'zh' ? '收起属性面板' : 'Close properties panel'}><X size={13} /></Button>
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto"><SlotInspector /></div>
+          <ScrollArea className="min-h-0 flex-1"><SlotInspector /></ScrollArea>
           {/* 图层贴在属性面板底部：选中元素的属性与同一页的图层是同一件事，放一起不用来回看。 */}
           <div className="flex h-64 max-h-[45%] min-h-0 shrink-0 flex-col border-t border-border">
             <SlotLayers />

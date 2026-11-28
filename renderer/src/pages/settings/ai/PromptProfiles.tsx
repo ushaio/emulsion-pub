@@ -9,6 +9,7 @@
 // 但下限抬高到 14rem 并把「恢复默认」「上限说明」做成常驻：切换条目时右栏的小节结构、
 // 按钮与说明行都保持同一副骨架，变的只有正文本身。
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Braces, FileText, LoaderCircle, RotateCcw, Save } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -75,7 +76,7 @@ export function PromptProfiles({ aiConfig, onUpdatePrompt, onRestorePrompts, dir
         <div className="shrink-0 border-b p-3" style={{ borderColor: 'var(--border)' }}>
           <AiViewTabs view={view} onViewChange={onViewChange} />
         </div>
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
           <div className="space-y-0.5">
             {AI_PROMPTS.map(prompt => {
               const active = prompt.id === definition.id
@@ -103,7 +104,7 @@ export function PromptProfiles({ aiConfig, onUpdatePrompt, onRestorePrompts, dir
               )
             })}
           </div>
-        </div>
+        </ScrollArea>
       </aside>
 
       <div className="flex min-h-0 flex-1 flex-col">
@@ -126,7 +127,7 @@ export function PromptProfiles({ aiConfig, onUpdatePrompt, onRestorePrompts, dir
           </Button>
         </div>
 
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+        <ScrollArea className="min-h-0 flex-1" orientation="both">
           <div className="space-y-4 px-6 py-6">
             {/* 说明从标题栏挪到这里：顶部只回答「我在哪」，用途与影响跟着正文一起读 */}
             <p className="text-[11px] leading-5" style={{ color: 'var(--muted-foreground)' }}>{definition.description}</p>
@@ -204,7 +205,7 @@ export function PromptProfiles({ aiConfig, onUpdatePrompt, onRestorePrompts, dir
               )}
             </Panel>
           </div>
-        </div>
+        </ScrollArea>
       </div>
     </div>
   )

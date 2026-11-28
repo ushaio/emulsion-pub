@@ -7,6 +7,7 @@
  *  2. 选题来自「分析 + 精选」，不是模型自由发挥。没有分析就没有卡片，
  *     此时给的是操作引导而不是空白网格。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState } from 'react'
 import { ArrowLeft, Copy, Download, FileText, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
@@ -111,7 +112,7 @@ export function TopicsTab({ workspace }: { workspace: OpsWorkspace }) {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto p-3">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-3" orientation="both">
           {shortlist.length === 0 ? (
             <div className="flex h-full min-h-52 flex-col items-center justify-center gap-2 p-8 text-center">
               <Sparkles size={18} style={{ color: 'var(--muted-foreground)' }} />
@@ -221,7 +222,7 @@ export function TopicsTab({ workspace }: { workspace: OpsWorkspace }) {
               })}
             </div>
           )}
-        </div>
+        </ScrollArea>
 
         <div
           className="shrink-0 border-t px-4 py-1.5 text-[10px]"
@@ -281,7 +282,7 @@ export function TopicsTab({ workspace }: { workspace: OpsWorkspace }) {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-auto px-4 py-3">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="px-4 py-3" orientation="both">
           {brief ? (
             <MarkdownView className="text-xs">{brief}</MarkdownView>
           ) : (
@@ -302,7 +303,7 @@ export function TopicsTab({ workspace }: { workspace: OpsWorkspace }) {
               </Button>
             </div>
           )}
-        </div>
+        </ScrollArea>
 
         {brief ? (
           <div

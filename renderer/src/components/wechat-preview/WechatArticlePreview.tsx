@@ -50,6 +50,7 @@
  * 主题：卡片根挂 data-wechat-theme，镜像微信自身的 data-weui-theme 机制；配色取值全部在
  * index.css 的 `[data-wechat-theme='dark']` 区块，组件不重复持有色值。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useMemo, useState } from 'react'
 import { Check, Copy, MessageCircle, Share2, Star, ThumbsUp } from 'lucide-react'
 
@@ -292,9 +293,9 @@ export function WechatArticlePreview({
     >
       {navigationBar}
       {shell ? (
-        <div className="custom-scrollbar flex-1 overflow-y-auto">
+        <ScrollArea className="flex-1">
           {articlePage}
-        </div>
+        </ScrollArea>
       ) : (
         articlePage
       )}

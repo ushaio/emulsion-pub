@@ -8,6 +8,7 @@
  *  - 另存为副本：新建一篇本地草稿（旧版行为）；
  *  - 找不到原稿时：只显示新版本，按钮变成「存为草稿」。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useState } from 'react'
 import { Copy, ExternalLink, FilePlus2, Loader2, Save, X } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -159,7 +160,7 @@ function ArticleDraftCard({ draft, language }: { draft: PendingArticleDraft; lan
             <span style={{ color: 'var(--destructive)' }}>− {zh ? '原稿' : 'Original'}</span>
             <span style={{ color: '#4f9d69' }}>+ {zh ? '改动后' : 'Rewritten'}</span>
           </div>
-          <div className="ai-article-draft__rows">
+          <ScrollArea className="ai-article-draft__rows" contentClassName="flex flex-col gap-2">
             {diff.rows.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs" style={{ color: MUTED }}>
                 {zh ? '两版内容一致' : 'No differences'}
@@ -170,13 +171,13 @@ function ArticleDraftCard({ draft, language }: { draft: PendingArticleDraft; lan
                 {renderCell('right', row.right, row.type, zh)}
               </div>
             ))}
-          </div>
+          </ScrollArea>
         </div>
       ) : (
-        <div className="ai-article-draft__single">
+        <ScrollArea className="ai-article-draft__single">
           <div className="mb-2 truncate text-sm font-semibold" title={draft.title}>{draft.title}</div>
           <MilkdownContent content={draft.markdown} resolveMediaUrl={resolveMediaUrl} showUploadStatus={false} language={language} />
-        </div>
+        </ScrollArea>
       )}
 
       <div className="ai-article-draft__footer">

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
@@ -603,7 +604,7 @@ export function CloudLibrary({
           maxWidth: 236,
         }}
       >
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-2 space-y-0.5" style={{ scrollbarGutter: 'stable' }}>
+        <ScrollArea className="min-h-0 flex-1" contentClassName="px-2 space-y-0.5">
           {/* 「全部资源」的右键菜单：管理侧栏扩展选项（胶卷）。
               左键照旧切换视图，所以这里只挂菜单，不改它的点击行为。 */}
           <ContextMenu>
@@ -931,7 +932,7 @@ export function CloudLibrary({
             })}
           </LibrarySidebarSection>
           </div>
-        </div>
+        </ScrollArea>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">
@@ -1073,7 +1074,7 @@ function CloudAlbumsBrowser({
     <>
       <PageHeader title={t("gallery.albums", language)} />
 
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-auto bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))] p-6">
+      <ScrollArea className="min-h-0 flex-1 bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]" contentClassName="p-6" orientation="both">
         {loading ? (
           <div className="grid grid-cols-2 gap-5 lg:grid-cols-3 2xl:grid-cols-5">
             {Array.from({ length: 8 }, (_, index) => (
@@ -1172,7 +1173,7 @@ function CloudAlbumsBrowser({
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </>
   );
 }

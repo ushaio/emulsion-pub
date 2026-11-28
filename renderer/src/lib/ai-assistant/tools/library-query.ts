@@ -24,7 +24,8 @@
  *   `addedOn: "latest"` 需要先知道「最近有添加的那一天」是哪天：这里不查库，只给出
  *   `probe`（执行体探一条最新的、把日期交回来重新 plan），真正的两步都在纯函数里可测。
  */
-import type { AssetQuery } from '@/features/library/local/types'
+import { PHOTO_FORMATS, VIDEO_FORMATS, AUDIO_FORMATS, type AssetQuery } from '@/features/library/local/types'
+import type { LibrarySearchMediaType } from './library-result'
 import { formatLocalDate, formatLocalDateTime, formatWallClock, formatWallClockDate, parseDateBoundary } from './library-time'
 
 export const DEFAULT_LIBRARY_SEARCH_LIMIT = 20
@@ -72,6 +73,8 @@ export interface LibrarySearchPlan {
   candidates: AssetQuery[]
   /** 一句话概括这一轮实际生效的筛选，作为工具输出的表头。 */
   summary: string
+  /** 卡片展示用的大类（由 formats 推导）：全图片 photo、全视频 video、其它 all。 */
+  mediaType: LibrarySearchMediaType
   /** 限定只查哪一个资源库（库 id / 名称 / 根路径）；不指定 = 所有已登记的资源库。 */
   library?: string
   /** 语义日期参数真正落成的范围；没有任何时间限制时不存在。 */
@@ -318,6 +321,39 @@ function describeWithinScope(
   }
 }
 
+/** image / video / audio 简称直接复用资源库的类型白名单（`types.ts` 的 PHOTO/VIDEO/AUDIO_FORMATS）。 */
+const FORMAT_SHORTHANDS: Record<string, readonly string[]> = {
+  image: [...PHOTO_FORMATS],
+  photo: [...PHOTO_FORMATS],
+  video: [...VIDEO_FORMATS],
+  audio: [...AUDIO_FORMATS],
+}
+/** 用户口语扩展名 → 后端存储的 format 值（见 backend-src/local_library/media.go 的 formatForExtension）。 */
+const FORMAT_ALIASES: Record<string, string> = { jpg: 'jpeg', jpe: 'jpeg', tif: 'tiff', heic: 'heif' }
+
+function normalizeFormatToken(raw: string): string[] {
+  const token = raw.trim().toLowerCase().replace(/^\./, '')
+  if (!token) return []
+  const shorthand = FORMAT_SHORTHANDS[token]
+  if (shorthand) return [...shorthand]
+  return [FORMAT_ALIASES[token] ?? token]
+}
+
+/**
+ * 解析 `formats` 入参：接受具体扩展名（`jpg` / `png` / `txt` …）与 `image` / `video` / `audio` 简称，
+ * 归一化（jpg→jpeg、heic→heif、tif→tiff）后取并集。前端不把「图片」写死成几十个扩展名，
+ * 而是让简称在宿主白名单里展开，避免模型漏掉 heic / raw / 3fr 这类格式。
+ */
+export function parseFormats(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  const out = new Set<string>()
+  for (const item of value) {
+    if (typeof item !== 'string') continue
+    for (const format of normalizeFormatToken(item)) out.add(format)
+  }
+  return [...out]
+}
+
 /**
  * 把模型给的入参落成查询计划。入参本身不合法（时间写错）时返回 `{ error }`，
  * 由执行体原样回给模型自己改，而不是抛错整轮失败。
@@ -334,6 +370,18 @@ export function planLibrarySearch(
   const camera = readString(value.camera)
   const library = readString(value.library)
   const favoritesOnly = value.favoritesOnly === true
+  // 按用户诉求给定文件格式白名单（formats）：具体扩展名（jpg / png / txt …）或 image / video / audio 简称。
+  // 泛名称直接用资源库类型白名单展开成具体格式塞进 formats：省略 = 图片，audio/video 同理。
+  // 这样单一 formats 通道就能覆盖「图片 / 视频 / jpg / jpg+txt」，工程文件和临时文件也不会混进照片。
+  const requestedFormats = parseFormats(value.formats)
+  const defaultImage = requestedFormats.length === 0
+  const formats = defaultImage ? [...PHOTO_FORMATS] : requestedFormats
+  // 结果卡片用的大类：默认/全图片 → photo、全视频 → video、其它（含混入 txt 等）→ all。
+  const mediaType: LibrarySearchMediaType = defaultImage || formats.every(format => PHOTO_FORMATS.has(format))
+    ? 'photo'
+    : formats.every(format => VIDEO_FORMATS.has(format))
+      ? 'video'
+      : 'all'
   const tags = Array.isArray(value.tags)
     ? [...new Set(value.tags.map(readString).filter(Boolean))]
     : []
@@ -381,6 +429,8 @@ export function planLibrarySearch(
     sort: sort === 'captured' ? 'captured' : 'discovered',
     sortDirection: 'desc',
   }
+  // 统一走 formats：泛名称（图片/视频…）已在上面用类型白名单展开成具体格式，这里直接按格式过滤。
+  base.formats = formats
   if (search) base.search = search
   if (favoritesOnly) base.favoritesOnly = true
   if (tags.length > 0) base.tagNames = tags
@@ -418,6 +468,7 @@ export function planLibrarySearch(
   // 这段文字会原样进模型上下文，UTC 的 `...Z` 正是「加入时间 14:55」那次误读的来源。
   const summaryParts = [
     `sort=${sort === 'captured' ? 'captured time, newest first' : 'added to library, newest first'}`,
+    `formats=${defaultImage ? 'image (default)' : formats.join('|')}`,
     library ? `library="${library}"` : 'library=all registered libraries',
     search ? `search="${search}"` : '',
     camera ? `camera~"${camera}"` : '',
@@ -435,6 +486,7 @@ export function planLibrarySearch(
   return {
     candidates,
     summary: summaryParts.join(', '),
+    mediaType,
     ...(library ? { library } : {}),
     ...(dateScope ? { dateScope } : {}),
     ...(probe ? { probe } : {}),

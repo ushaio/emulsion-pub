@@ -5,6 +5,7 @@
 // 只做一件事——列出 .mo-gallery 下的数据库快照，可手动备份 / 恢复 / 删除；恢复的确认
 // 交给设置页统一的 SimpleDeleteDialog（它 portal 到 body，不受卡片 backdrop-blur 影响）。
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { DatabaseBackup, Loader2, RotateCcw, Trash2 } from 'lucide-react'
@@ -155,7 +156,7 @@ export function LocalLibraryBackupSection({ copy }: { copy: LocalLibraryCopy }) 
         // 高度封顶、列表自己在框内滚动：备份是每天自动留一份的（每日备份会一直攒），
         // 直接平铺会把设置页越撑越长，后面几节的入口被推到很远。行高约 56~64px，
         // 300px 正好露出四行多一点，滚动条的「还有更多」本身也是提示。
-        <div className="custom-scrollbar max-h-[300px] overflow-y-auto pr-1">
+        <ScrollArea className="max-h-[300px]" contentClassName="pr-1">
           <div className="divide-y divide-border/40">
             {backups.map((backup) => {
               const metaLine = backupMetaLine(backup, copy)
@@ -197,7 +198,7 @@ export function LocalLibraryBackupSection({ copy }: { copy: LocalLibraryCopy }) 
               )
             })}
           </div>
-        </div>
+        </ScrollArea>
       )}
 
       <SimpleDeleteDialog

@@ -9,7 +9,6 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
-  AlertDialogMedia,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { useDownloadQueue, type DownloadTaskStatus } from '@/contexts/DownloadQueueContext'
@@ -50,8 +49,7 @@ const DOWNLOAD_ACTIVE_STATUSES: DownloadTaskStatus[] = ['pending', 'downloading'
  * 拿不回来了。
  *
  * 为什么关窗每次都弹：关窗既可能只是想把窗口收进托盘接着用，也可能是真的要收工走人，
- * 这一点只有用户知道 —— 所以交给用户当场决定，而不是替他猜。提示语只说「确定要
- * 退出吗」，只在真的有东西会丢时才加细节（没保存的正文、在跑的上传/下载）。
+ * 这一点只有用户知道 —— 所以交给用户当场决定，而不是替他猜。
  */
 export function AppCloseGuard() {
   const { language } = usePreferences()
@@ -152,67 +150,53 @@ export function AppCloseGuard() {
           className={`${topLayerZClass} sm:max-w-sm`}
           overlayClassName={topLayerZClass}
         >
-            <div className="flex items-start gap-3">
-              <AlertDialogMedia
-                className={risky ? 'bg-destructive/10 text-destructive' : undefined}
-              >
-                {failed ? <TriangleAlert size={17} /> : <Power size={17} />}
-              </AlertDialogMedia>
-              <div className="min-w-0 flex-1">
-                <AlertDialogHeader>
-                  <AlertDialogTitle>
-                    {t(failed ? 'admin.app_close_failed_title' : 'admin.app_close_title', language)}
-                  </AlertDialogTitle>
-                  <AlertDialogDescription className="mt-2 text-muted-foreground">{t('admin.app_close_body_idle', language)}</AlertDialogDescription>
-                </AlertDialogHeader>
-
-                {failed ? (
-                  <p className="mt-1.5 text-xs leading-5 text-destructive">{t('admin.app_close_failed_body', language)}</p>
-                ) : null}
-
-                {activeUploads > 0 || activeDownloads > 0 ? (
-                  <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-xs leading-5 text-muted-foreground">
-                    {activeUploads > 0 ? (
-                      <li>{t('admin.app_close_upload_active', language).replace('{n}', String(activeUploads))}</li>
-                    ) : null}
-                    {activeDownloads > 0 ? (
-                      <li>{t('admin.app_close_download_active', language).replace('{n}', String(activeDownloads))}</li>
-                    ) : null}
-                  </ul>
-                ) : null}
-
+          <AlertDialogHeader icon={risky ? TriangleAlert : Power} tone={risky ? 'destructive' : 'default'}>
+            <AlertDialogTitle>
+              {t(failed ? 'admin.app_close_failed_title' : 'admin.app_close_title', language)}
+            </AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2">
+                <p className={failed ? 'text-destructive' : undefined}>
+                  {t(failed ? 'admin.app_close_failed_body' : activeTotal > 0 ? 'admin.app_close_active_hint' : 'admin.app_close_body_idle', language)}
+                </p>
                 {activeTotal > 0 ? (
-                  <p className="mt-1.5 text-xs leading-5 text-destructive">{t('admin.app_close_active_hint', language)}</p>
+                  <>
+                    <ul className="list-disc space-y-0.5 pl-4">
+                      {activeUploads > 0 ? (
+                        <li>{t('admin.app_close_upload_active', language).replace('{n}', String(activeUploads))}</li>
+                      ) : null}
+                      {activeDownloads > 0 ? (
+                        <li>{t('admin.app_close_download_active', language).replace('{n}', String(activeDownloads))}</li>
+                      ) : null}
+                    </ul>
+                    {failed ? <p>{t('admin.app_close_active_hint', language)}</p> : null}
+                  </>
                 ) : null}
-
                 {pending === 'saved' ? (
-                  <p className="mt-1.5 text-xs leading-5 text-muted-foreground">{t('admin.app_close_saved_body', language)}</p>
+                  <p>{t('admin.app_close_saved_body', language)}</p>
                 ) : null}
               </div>
-            </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel size="sm" className="text-xs">
-                {t('common.cancel', language)}
-              </AlertDialogCancel>
-              <Button
-                type="button"
-                size="sm"
-                variant={risky ? 'default' : 'outline'}
-                onClick={minimiseToTray}
-                className="text-xs"
-              >
-                {t('admin.app_close_to_tray', language)}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant={risky ? 'outline' : 'default'}
-                onClick={confirmAppClose}
-                className="text-xs"
-              >
-                {t('admin.app_close_quit', language)}
-              </Button>
-            </AlertDialogFooter>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="mr-auto">
+              {t('common.cancel', language)}
+            </AlertDialogCancel>
+            <Button
+              type="button"
+              variant={risky ? 'default' : 'outline'}
+              onClick={minimiseToTray}
+            >
+              {t('admin.app_close_to_tray', language)}
+            </Button>
+            <Button
+              type="button"
+              variant={risky ? 'outline' : 'default'}
+              onClick={confirmAppClose}
+            >
+              {t('admin.app_close_quit', language)}
+            </Button>
+          </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </>

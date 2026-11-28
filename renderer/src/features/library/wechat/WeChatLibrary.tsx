@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Clock, Images, RefreshCw } from 'lucide-react'
@@ -297,9 +298,9 @@ function WeChatMaterialsBody({ active }: { active: boolean }) {
           maxWidth: 236,
         }}
       >
-        <div
-          className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-2 space-y-0.5"
-          style={{ scrollbarGutter: 'stable' }}
+        <ScrollArea
+          className="min-h-0 flex-1" contentClassName="px-2 space-y-0.5"
+
         >
           {/* 顶层两项直接铺在侧栏顶部，不套分组标题 —— 与其他资源库一致（来源已由资源库
               顶部的来源切换器表达），分组标题只留给「类型」这种子分组。 */}
@@ -336,7 +337,7 @@ function WeChatMaterialsBody({ active }: { active: boolean }) {
               ))}
             </div>
           </LibrarySidebarSection>
-        </div>
+        </ScrollArea>
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">

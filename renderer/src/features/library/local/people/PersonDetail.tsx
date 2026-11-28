@@ -4,6 +4,7 @@
  * 所有写操作都返回刷新后的分组 DTO，这里直接用它更新标题栏，再让外层重拉列表：
  * 一次点击不必等两趟往返才看到结果。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
@@ -433,7 +434,7 @@ export function PersonDetail({ personId, copy, onBack, onChanged, onShowInGaller
         </div>
       )}
 
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="p-4">
         {error ? (
           <p className="py-10 text-center text-xs text-destructive">{error}</p>
         ) : loading && faces.length === 0 ? (
@@ -503,7 +504,7 @@ export function PersonDetail({ personId, copy, onBack, onChanged, onShowInGaller
             )}
           </>
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { Check, ChevronLeft, ChevronRight, MessageCircleQuestion, X } from 'lucide-react'
 import { motion } from 'motion/react'
@@ -36,11 +37,11 @@ export function UserQuestionBar({ conversationId }: { conversationId: string | n
   const questions = usePendingUserQuestions(conversationId)
   if (questions.length === 0) return null
   return (
-    <div className="user-question-overlay">
+    <ScrollArea className="user-question-overlay">
       <div className="mx-auto max-w-[44rem] space-y-2 px-3 py-3">
         {questions.map((questionSet) => <UserQuestionCard key={questionSet.id} questionSet={questionSet} />)}
       </div>
-    </div>
+    </ScrollArea>
   )
 }
 

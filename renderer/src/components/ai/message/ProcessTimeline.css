@@ -26,8 +26,8 @@
 .process-timeline-item[data-state="running"] > .process-timeline-row { color: var(--foreground); }
 .process-timeline-item[data-state="failed"] > .process-timeline-row { color: var(--destructive); }
 .process-timeline-detail { margin: 2px 0 8px 22px; min-width: 0; }
-.process-timeline-text { margin: 0; max-height: 180px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; }
+.process-timeline-text { margin: 0; max-height: 180px; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; }
 .process-timeline-detail-label { display: block; margin-top: 8px; font-size: 11px; }
-.process-timeline-detail pre { margin: 3px 0 0; padding: 6px 8px; max-height: 160px; overflow: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--muted) 55%, transparent); border-radius: 4px; font-size: 11px; }
+.process-timeline-data { margin: 3px 0 0; padding: 6px 8px; max-height: 160px; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; background: color-mix(in srgb, var(--muted) 55%, transparent); border-radius: 4px; font-size: 11px; }
 /* 运行中图标的旋转交给 Tailwind 的 animate-spin（motion-reduce:animate-none 降级）。 */
 @media (prefers-reduced-motion: reduce) { .process-timeline-chevron { transition: none; } }

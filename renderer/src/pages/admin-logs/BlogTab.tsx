@@ -131,10 +131,12 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
   const [draftDocumentId, setDraftDocumentId] = useState(createBlogDraftDocumentId)
   const [editorSessionId, setEditorSessionId] = useState<string>(createBlogDraftDocumentId)
   const editorSessionRef = useRef<string>(editorSessionId)
+  const [writingSessionId, setWritingSessionId] = useState(() => crypto.randomUUID())
   const draftWritesRef = useRef<Promise<void>>(Promise.resolve())
   const draftCloudIdsRef = useRef(new Map<string, string>())
   const handledCreateRequestRef = useRef(0)
   const startEditorSession = useCallback((id: string) => {
+    setWritingSessionId(crypto.randomUUID())
     editorSessionRef.current = id
     setEditorSessionId(id)
   }, [])
@@ -315,7 +317,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
   }, [])
 
   // 保存草稿到本地存储（返回是否成功：关闭应用前的兜底落盘要据此回报失败）
-  const saveDraft = useCallback(async (): Promise<boolean> => {
+  const saveDraft = useCallback(async (manual = false): Promise<boolean> => {
     if (!currentBlog) return false
 
     try {
@@ -333,7 +335,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
           isPublished: currentBlog.isPublished,
           photoIds: getBlogPhotoIds(currentBlog),
           photos: currentBlog.photos,
-        })
+        }, { kind: manual ? 'save' : 'auto', sessionId: writingSessionId })
       })
       setLastSavedAt(Date.now())
       setDraftSaved(true)
@@ -360,7 +362,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
       console.error('Failed to save blog draft', e)
       return false
     }
-  }, [currentBlog, editorSessionId, enqueueDraftWrite])
+  }, [currentBlog, editorSessionId, enqueueDraftWrite, writingSessionId])
 
   // 检查内容是否变更（脏检查）。lastSavedAt 也是依赖：本地自动保存成功后
   // 基线（initialBlogRef）会刷新，但 currentBlog 没变，必须靠这次变化重算一遍，
@@ -686,7 +688,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
     savingRef.current = true
     setSaving(true)
     try {
-      const saved = await saveDraft()
+      const saved = await saveDraft(true)
       notify(saved ? t('admin.notify_log_saved') : t('common.error'), saved ? 'success' : 'error')
       // 落盘成功才通知左栏重载：列表卡片拿的是快照，不重载就还是保存前的标题 / 时间
       if (saved) onDraftSaved?.()
@@ -725,7 +727,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
   const handleBlogLeaveSave = useCallback(async () => {
     setBlogLeaveSaving(true)
     try {
-      const saved = await saveDraft()
+      const saved = await saveDraft(true)
       if (!saved) {
         // 保存没成功就不走：留在这里内容还在，走了才真没了。
         notify(t('admin.app_close_failed_title'), 'error')

@@ -47,7 +47,7 @@ export function ParametersPopover(props: ParametersPopoverProps) {
       }}
     >
       <PopoverAnchor virtualRef={anchorRef} />
-      <PopoverContent
+      <PopoverContent scrollable
         ref={panelRef}
         id={props.id}
         role="dialog"

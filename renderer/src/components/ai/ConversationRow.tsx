@@ -134,7 +134,7 @@ export function ConversationRow({
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button type="button" variant="ghost" size="icon-sm" disabled={busy || replying || deleting}
-              onKeyDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}
+              onClick={event => event.stopPropagation()}
               className="ai-conversation-icon-button" aria-label={locale === 'zh' ? '会话操作' : 'Conversation actions'}>
               {deleting || generatingTitle ? <Loader2 className="animate-spin" /> : <Ellipsis />}
             </Button>

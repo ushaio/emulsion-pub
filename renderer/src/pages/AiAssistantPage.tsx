@@ -1,9 +1,8 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useLanguage } from '@/contexts/LanguageContext'
-import { useAuth } from '@/contexts/AuthContext'
-import { useOfficialAuth } from '@/contexts/OfficialAuthContext'
 import { useLocation, useSearchParams } from 'react-router-dom'
 import { fetchOfficialAiCatalog, type OfficialAiSkill } from '@/lib/official/ai'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
@@ -44,6 +43,8 @@ import { AgentToolApprovalBar } from '@/components/ai/AgentToolApprovalBar'
 import { UserQuestionBar } from '@/components/ai/UserQuestionBar'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { ConversationSidebar } from '@/components/ai/ConversationSidebar'
+import { ConversationMessageList } from '@/components/ai/ConversationMessageList'
+import { useConversationIdentity } from '@/components/ai/useConversationIdentity'
 import { DesktopEmptyState } from '@/components/ai/EmptyState'
 import { ConversationWelcome, ConversationStarters } from '@/components/ai/ConversationWelcome'
 import { DesktopMessageBubble } from '@/components/ai/message/MessageBubble'
@@ -57,7 +58,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from '@/components/ui/popover'
 import {ClearEditorAiConversation, CreateEditorAiConversation, DeleteEditorAiConversation, GetEditorAiConversationForkSource, GetEditorAiConversationForks, GetEditorAiConversationMessagesPage, GetEditorAiConversationPage, ListExternalModels, UpdateEditorAiConversation} from '@/lib/api/editor-ai-bridge'
 import type { EditorAiConversationForksDTO, EditorAiConversationForkSourceDTO, AiLibraryItemDTO } from '@/types/service-models'
-import { AI_EXTERNAL_MODEL_SOURCE_LABELS, normalizeAgentBackend, normalizeAiConfig, normalizeExternalKind, type AiAgentBackend, type AiExpertProfile, type AiExternalModel } from '@/pages/settings/ai/config'
+import { AI_EXTERNAL_MODEL_SOURCE_LABELS, normalizeAiConfig, normalizeExternalKind, type AiExpertProfile, type AiExternalModel } from '@/pages/settings/ai/config'
 import { CornerUpLeft, Eraser, GitBranch, LayoutGrid, Loader2, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Settings2, Waypoints, X, ArrowDown, Brain } from 'lucide-react'
 import {
   buildAgentMentionCandidates,
@@ -202,11 +203,6 @@ export function AiAssistantPage() {
   const pendingLocateRef = useRef<{ messageId: string; excerpt: string } | null>(null)
   /** 会话 → Agent 绑定：一个对话只用一位 Agent，随偏好设置一起存档。 */
   const conversationAgents = usePreferences(state => state.conversationAgents)
-  // 用户身份行的名字：优先 MO云（侧栏「我的账号」显示的就是它），没登官方号时退回
-  // 连接站点用的账号名；两个都没有才写「你」。
-  const { user: officialUser } = useOfficialAuth()
-  const { user: siteUser } = useAuth()
-  const accountName = (officialUser?.username || siteUser?.username || '').trim()
   const pinConversationAgent = usePreferences(state => state.pinConversationAgent)
   const forgetConversationAgent = usePreferences(state => state.forgetConversationAgent)
   /**
@@ -257,8 +253,6 @@ export function AiAssistantPage() {
   /** 专家（人设与方法）：与 selectedAgentId（运行时后端）正交，随时可切。 */
   const [experts, setExperts] = useState<AiExpertProfile[]>([])
   const [selectedExpertId, setSelectedExpertId] = useState('')
-  const [modelOverride, setModelOverride] = useState(false)
-  const [imageModelOverride, setImageModelOverride] = useState(false)
   const [selectedModel, setSelectedModel] = useState<string>('')
   const [reasoningEffort, setReasoningEffort] = useState<EditorAiReasoningEffort | 'default'>('default')
   const [imageMode, setImageMode] = useState(() => searchParams.get('mode') === 'image')
@@ -399,19 +393,10 @@ export function AiAssistantPage() {
     return Boolean(mime && !IMAGE_EDIT_MIME_TYPES.has(mime))
   }
   const selectedAgent = agents.find(agent => agent.id === selectedAgentId)
-  // 助手气泡的身份图标 = 这条对话绑定的 Agent：绑定 id 只存在本地偏好里，换台设备打开
-  // 老对话查不到，这时按落库的 agentKind 反推后端（一个对话只用一位 Agent，看会话级就够）。
-  const bubbleAgent: { backend: AiAgentBackend; external_kind?: string | null; name?: string | null } | undefined = (() => {
-    const pinned = pinnedAgentId ? agents.find(item => item.id === pinnedAgentId) : undefined
-    if (pinned) return { backend: normalizeAgentBackend(pinned.backend ?? ''), external_kind: pinned.external_kind ?? null, name: pinned.name }
-    const kind = (activeConversation ? conversations.find(item => item.id === activeConversation)?.agentKind : '') || ''
-    if (!kind) return undefined
-    // 老对话只知道「哪种 Agent 跑的」，没有具体配置项：名字用后端的默认叫法。
-    if (kind === 'claude-code') return { backend: 'external' as AiAgentBackend, external_kind: kind, name: 'Claude Code' }
-    if (kind === 'codex') return { backend: 'external' as AiAgentBackend, external_kind: kind, name: 'Codex' }
-    if (kind === 'opencode') return { backend: 'external' as AiAgentBackend, external_kind: kind, name: 'opencode' }
-    return { backend: 'mastra' as AiAgentBackend, external_kind: null, name: 'Mastra' }
-  })()
+  const { agent: bubbleAgent, userName: accountName } = useConversationIdentity(
+    pinnedAgentId ? agents.find(agent => agent.id === pinnedAgentId) : undefined,
+    activeConversation ? conversations.find(conversation => conversation.id === activeConversation)?.agentKind : undefined,
+  )
   // 选中即记忆：手动切换、恢复草稿都会走到这里，写回统一状态，下一条新对话据此起手。
   useEffect(() => {
     if (selectedModel) rememberUsedModel(selectedModel)
@@ -435,28 +420,18 @@ export function AiAssistantPage() {
       ? t('admin.ai_image_reference_format') : undefined
   const getChatRoute = (hasImages: boolean) => resolveAssistantRoute({
     agent: selectedAgent, catalog: models, hasImages,
-    manualModel: modelOverride ? selectedModel : undefined,
+    manualModel: selectedModel,
   })
   const chatRoute = getChatRoute(readyImages.length > 0)
   const imageRoute = resolveAssistantRoute({
     agent: selectedAgent, catalog: models, imageMode: true,
-    manualModel: imageModelOverride ? selectedImageModel : undefined,
+    manualModel: selectedImageModel,
   })
-  const effectiveChatModel = chatRoute.valid ? chatRoute.outputModel : ''
   const effectiveImageModel = imageRoute.valid ? imageRoute.outputModel : ''
   const effectiveRoute = imageMode ? imageRoute : chatRoute
   const effectiveModelId = effectiveRoute.valid ? effectiveRoute.outputModel : ''
-  // 模型清单只有一个来源：系统设置里配置的模型源（桌面模型目录），内部 Agent 与外部 CLI
-  // Agent 共用它 —— 所以查表也走同一套。CLI 的 id 是路由占位符（external），查不到
-  // 时回落到它当前实际在用的模型：手动覆盖 → Agent 配置里的默认值 → CLI 自己的默认值。
-  const modelLabel = (id: string) => {
-    if (id === 'external') {
-      const configured = (modelOverride ? selectedModel : '').trim() || (selectedAgent?.external_model ?? '').trim()
-      if (!configured) return locale === 'zh' ? 'CLI 默认' : 'CLI default'
-      return models?.models.find(model => model.id === configured)?.label || configured
-    }
-    return models?.models.find(model => model.id === id)?.label || id || (locale === 'zh' ? '未配置' : 'Not configured')
-  }
+  const modelLabel = (id: string) => models?.models.find(model => model.id === id)?.label
+    || externalModels.find(model => model.id === id)?.label || id || (locale === 'zh' ? '未选择模型' : 'No model selected')
   // 模型按钮宽度上限只有 17rem，完整名称必然被截成读不出模型名的样子，所以按钮只留模型名；
   // 完整名称交给模型浮层（那里横向空间足够，且约定不裁剪）。
   const effectiveModelLabel = shortModelName(modelLabel(effectiveRoute.outputModel))
@@ -637,14 +612,11 @@ export function AiAssistantPage() {
           const chatModels = modelsData.models.filter(supportsChat)
           const imageModels = modelsData.models.filter(supportsImageGeneration)
           setModels(modelsData)
-          // 上一次手选的那枚模型若还在清单里，就当成本次的起手模型 —— 新开一轮不该悄悄
-          // 退回 Agent 自己的默认模型；找不到（被删 / 模型源停用）才按默认回落。
           const rememberedModel = usePreferences.getState().lastUsedModelId
           const rememberedUsable = Boolean(rememberedModel)
             && chatModels.some(model => model.id === rememberedModel)
-          setSelectedModel(selectAvailableModel(chatModels, rememberedUsable ? rememberedModel : modelsData.defaultModel))
-          if (rememberedUsable) setModelOverride(true)
-          setSelectedImageModel(selectAvailableModel(imageModels, modelsData.defaultImageModel))
+          setSelectedModel(current => current || selectAvailableModel(chatModels, rememberedUsable ? rememberedModel : modelsData.defaultModel))
+          setSelectedImageModel(current => current || selectAvailableModel(imageModels, modelsData.defaultImageModel))
         }
         setOfficialSkills(officialCatalog.skills)
         const configuredAgents = Array.isArray(aiConfig?.agents)
@@ -741,17 +713,13 @@ export function AiAssistantPage() {
   const captureComposerDraft = () => ({
     input, images: attachedImages, quote: quotedMessage, imageMode, agentId: selectedAgentId,
     expertId: selectedExpertId,
-    modelOverride, imageModelOverride,
-    // 只有「手动指定」时才把模型写进草稿：默认态（模型源自动路由）不该把自己的模型也存下来，
-    // 否则下次恢复草稿又变成「手动覆盖」，切换会话时会悄悄钉死一个用户没选过的模型。
-    model: modelOverride ? selectedModel : '',
+    model: selectedModel,
     imageModel: selectedImageModel,
     systemPrompt: systemPromptDraft, showSystemPrompt,
   })
 
   const applyComposerDraft = (draft: PendingComposerDraft | undefined) => {
     // 新会话（没有草稿）从「上一次手选的模型」起手 —— 这是用户调完模型再开一轮时唯一合理的预期。
-    // 只认清单里仍然存在的模型：模型被删、模型源被停用就退回「模型源默认」。
     const rememberedModel = usePreferences.getState().lastUsedModelId
     const rememberedUsable = Boolean(rememberedModel)
       && (models?.models ?? []).some(model => model.id === rememberedModel && supportsChat(model))
@@ -762,10 +730,8 @@ export function AiAssistantPage() {
     setSelectedAgentId(draft?.agentId ?? defaultAgentIdRef.current)
     // 专家不锁定，草稿里的选择恢复回来即可；没有草稿时回到「不使用专家」。
     setSelectedExpertId(draft?.expertId ?? '')
-    setModelOverride(draft?.modelOverride ?? rememberedUsable)
-    setImageModelOverride(draft?.imageModelOverride ?? false)
-    setSelectedModel(draft?.model ?? (rememberedUsable ? rememberedModel : ''))
-    setSelectedImageModel(draft?.imageModel ?? '')
+    setSelectedModel(draft?.model ?? (rememberedUsable ? rememberedModel : selectedModel))
+    setSelectedImageModel(draft?.imageModel ?? selectedImageModel)
     setSystemPromptDraft(draft?.systemPrompt ?? '')
     setShowSystemPrompt(draft?.showSystemPrompt ?? false)
   }
@@ -1227,11 +1193,15 @@ export function AiAssistantPage() {
 
   const handleGenerateConversationTitle = async (id: string) => {
     if (generatingTitleId) return
+    if (!chatRoute.valid) {
+      toast.error(locale === 'zh' ? '请选择可用的对话模型' : 'Select an available chat model')
+      return
+    }
     clearDeleteArm()
     setRenameTarget(null)
     setGeneratingTitleId(id)
     try {
-      const updated = await generateEditorAiConversationTitle(id, modelOverride ? selectedModel || undefined : undefined)
+      const updated = await generateEditorAiConversationTitle(id, selectedModel)
       setConversations(previous => previous.map(item => item.id === id ? updated : item))
       toast.success(t('admin.ai_generate_title_success'))
     } catch (error) {
@@ -1497,7 +1467,7 @@ export function AiAssistantPage() {
       return
     }
     if (!imageMode && !sendChatRoute.valid) {
-      toast.error(locale === 'zh' ? '请配置路由所需的聊天 / 视觉模型' : 'Configure the chat / vision models required by this route')
+      toast.error(locale === 'zh' ? '请选择可用的对话模型' : 'Select an available chat model')
       return
     }
     if (imageMode && sendableImages.some(image => hasUnsupportedImageReference(image.url))) {
@@ -1952,7 +1922,7 @@ export function AiAssistantPage() {
           conversationId,
           action: 'custom',
           prompt,
-          model: modelOverride ? selectedModel : undefined,
+          model: selectedModel,
           agentId: sendAgentId,
           expertId: sendExpertId,
           reasoningEffort: reasoningEffort === 'default' ? undefined : reasoningEffort,
@@ -2634,7 +2604,7 @@ export function AiAssistantPage() {
         )}
 
         {/* Messages area: clean, flat, minimal scrollbar */}
-        <div className="ai-chat-body" data-welcome={showWelcome}>
+        <ScrollArea className="ai-chat-body" rootProps={{ 'data-welcome': showWelcome }} scrollable={showWelcome} contentClassName="flex min-h-full flex-col">
         {showForkMap && activeConversation ? (
           <div className="relative min-h-0 flex-1">
             <div className="pointer-events-none absolute right-3 top-3 z-20 flex items-center gap-2">
@@ -2663,7 +2633,7 @@ export function AiAssistantPage() {
                     <span>{locale === 'zh' ? '思考过程' : 'Reasoning'}</span>
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent align="end" className="max-h-[60vh] w-80 overflow-y-auto">
+                <PopoverContent scrollable align="end" className="max-h-[60vh] w-80">
                   <PopoverHeader>
                     <PopoverTitle>{locale === 'zh' ? '思考过程' : 'Reasoning'}</PopoverTitle>
                   </PopoverHeader>
@@ -2709,7 +2679,7 @@ export function AiAssistantPage() {
         ) : (
         <>
         <div className="ai-chat-timeline relative min-h-0 flex-1">
-        <div ref={messagesScrollRef} onScroll={handleMessagesScroll} className="ai-workspace-messages h-full overflow-y-auto overscroll-contain custom-scrollbar">
+        <ScrollArea scrollable={!showWelcome} viewportRef={messagesScrollRef} onScroll={handleMessagesScroll} className="ai-workspace-messages h-full" viewportClassName="overscroll-contain">
           {loadingConversation && activeConversation ? (
             <div className="flex h-full items-center justify-center" style={{ color: 'var(--muted-foreground)' }}>
               <Loader2 size={18} className="animate-spin" />
@@ -2729,23 +2699,14 @@ export function AiAssistantPage() {
               }}
             /></div>
           ) : (
-            <div className="mx-auto w-full max-w-[55rem] px-3 sm:px-6 py-5">
-              {hasMoreMessages && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={loadingEarlierMessages}
-                  onClick={() => void loadEarlierMessages()}
-                  className="mb-4 h-7 w-full gap-1.5 text-[11px] hover:bg-accent disabled:opacity-50"
-                  style={{ color: 'var(--muted-foreground)' }}
-                >
-                  {loadingEarlierMessages && <Loader2 size={12} className="size-3 animate-spin" />}
-                  {t('admin.ai_load_earlier_messages')}
-                </Button>
-              )}
-
-              {/* Messages rendered as a flat timeline, no bubbles */}
-              {messages.map((msg) => {
+            <ConversationMessageList
+              messages={messages}
+              hasMoreMessages={hasMoreMessages}
+              loadingEarlierMessages={loadingEarlierMessages}
+              onLoadEarlier={() => void loadEarlierMessages()}
+              loadEarlierLabel={t('admin.ai_load_earlier_messages')}
+              footer={<ArticleDraftInline conversationId={activeConversation} language={language} />}
+              renderMessage={(msg) => {
                 const forks = forkGroups.find(group => group.messageId === msg.id)?.forks ?? []
                 return (
                   <DesktopMessageBubble
@@ -2790,14 +2751,10 @@ export function AiAssistantPage() {
                     t={t}
                   />
                 )
-              })}
-
-              {/* 成文落稿卡：作为对话的一部分出现在消息流末尾（原稿 vs 改动后的左右对照）。 */}
-              <ArticleDraftInline conversationId={activeConversation} language={language} />
-
-            </div>
+              }}
+            />
           )}
-        </div>
+        </ScrollArea>
 
         {/* 读历史时贴在消息区右下角的「回到最新」：流式输出只在贴底时才自动跟随，这颗按钮负责回去。 */}
         {jumpToLatestVisible && (
@@ -2842,21 +2799,14 @@ export function AiAssistantPage() {
           images={attachedImages} onRemoveImage={removeAttachedImage}
           attachmentError={attachmentError}
           imageMode={imageMode} onModeChange={setImageMode} models={composerModels}
-          modelId={effectiveModelId} modelLabel={effectiveModelLabel} modelLabelFull={effectiveModelLabelFull} modelOverride={imageMode ? imageModelOverride : modelOverride} agentName={selectedAgent?.name}
+          modelId={effectiveRoute.outputModel} modelLabel={effectiveModelLabel} modelLabelFull={effectiveModelLabelFull} agentName={selectedAgent?.name}
           agents={agents} agentId={selectedAgentId}
           onAgentSelect={id => { setSelectedAgentId(id); setAgentMentionContext(null) }}
           experts={experts} expertId={selectedExpertId}
           onExpertSelect={id => { setSelectedExpertId(id); setAgentMentionContext(null) }}
           onModelSelect={modelId => {
-            if (imageMode) { setSelectedImageModel(modelId); setImageModelOverride(true) }
-            else { setSelectedModel(modelId); setModelOverride(true) }
-          }}
-          onResetRoute={() => {
-            if (imageMode) { setImageModelOverride(false); return }
-            // 回到「模型源默认」时把「上一次手选的模型」一并清掉：否则下一条新会话
-            // 又按那份记录把手动指定装回来，用户在「恢复默认」之后还会被拉回旧选择。
-            setModelOverride(false)
-            rememberUsedModel('')
+            if (imageMode) setSelectedImageModel(modelId)
+            else setSelectedModel(modelId)
           }}
           onModelPanelOpen={() => void loadExternalModels()}
           reasoning={reasoningEffort} onReasoningChange={setReasoningEffort}
@@ -2870,7 +2820,7 @@ export function AiAssistantPage() {
           />
         </div>
         {showWelcome && <ConversationStarters inputRef={composerRef} setInput={setInput} />}
-        </div>
+        </ScrollArea>
       </div>
 
       {/* ── AI 资源库（右栏）：与左栏对称，窄窗口下改成浮层 ──

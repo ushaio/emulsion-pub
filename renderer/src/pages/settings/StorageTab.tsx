@@ -1,5 +1,6 @@
 // 系统设置 · 存储源 / 插件（StorageSource CRUD）
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useEffect, useCallback } from 'react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -866,7 +867,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
         {/* 新增来源：表单在独立窗口中填写（openSourceFormWindow），设置里只保留列表 */}
         <div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold">按插件查看</p><p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>{storagePlugins.length ? '选择插件后管理它创建的来源，新增与编辑在独立窗口的表单中完成。' : '尚未安装可用的存储插件。'}</p></div>{activePlugin && <Button variant="outline" size="sm" type="button" onClick={() => openSourceFormWindow(activePlugin.id)} className={`${btnPrimary} shrink-0`} style={{ backgroundColor: 'var(--primary)', color: 'var(--primary-foreground)' }}><Plus size={14} />新增来源</Button>}</div>
         {storagePlugins.length > 0 && (
-          <div className="flex max-w-full items-center gap-1 overflow-x-auto border-b" style={{ borderColor: 'var(--border)' }} role="tablist" aria-label="存储插件">
+          <ScrollArea className="max-w-full border-b" contentClassName="flex items-center gap-1" orientation="horizontal" style={{ borderColor: 'var(--border)' }} role="tablist" aria-label="存储插件">
             {storagePlugins.map(plugin => (
               <Button variant="ghost" size="sm"
                 key={plugin.id}
@@ -889,7 +890,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                 <span className="font-mono text-[10px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>{sources.filter(source => (source.pluginId || source.type) === plugin.id).length}</span>
               </Button>
             ))}
-          </div>
+          </ScrollArea>
         )}
         {loading ? (
           <div className="space-y-3">

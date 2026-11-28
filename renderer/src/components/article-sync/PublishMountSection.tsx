@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Check, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
+import { Events } from '@wailsio/runtime'
 
 import { PlatformMark } from '@/components/ui/PlatformMark'
 import { getDraftRecord, saveDraftRecord } from '@/lib/db/client-db'
@@ -11,6 +12,7 @@ import {
   MOUNT_PLATFORMS,
   MOUNT_PLATFORM_LABEL,
   hasMount,
+  mountKey,
   platformMountsOf,
   updateDraftMounts,
   upsertMount,
@@ -65,12 +67,14 @@ export function PublishMountSection({
       return
     }
     void reload()
+    const off = Events.On('ops:accounts-changed', () => void reload())
+    return () => off()
   }, [draftKey, reload])
 
   async function toggle(account: PublishAccountOption) {
     if (!draftKey || disabled) return
-    const key = `${account.platform}#${account.accountId}`
-    const mounted = hasMount(mounts, account.platform, account.accountId)
+    const key = mountKey(account)
+    const mounted = hasMount(mounts, account.platform, account.accountHandle)
     setBusyKey(key)
     try {
       const now = Date.now()
@@ -79,10 +83,10 @@ export function PublishMountSection({
         getDraftRecord,
         saveDraftRecord,
         (current) => (mounted
-          ? withoutMount(current, account.platform, account.accountId)
+          ? withoutMount(current, account.platform, account.accountHandle)
           : upsertMount(current, {
             platform: account.platform,
-            accountId: account.accountId,
+            accountHandle: account.accountHandle,
             accountName: account.name,
             status: 'mounted',
             mountedAt: now,
@@ -103,9 +107,9 @@ export function PublishMountSection({
   }
 
   const visible = accounts.filter((account) => account.ready
-    || hasMount(mounts, account.platform, account.accountId))
+    || hasMount(mounts, account.platform, account.accountHandle))
 
-  const mountedCount = visible.filter((account) => hasMount(mounts, account.platform, account.accountId)).length
+  const mountedCount = new Set(visible.filter((account) => hasMount(mounts, account.platform, account.accountHandle)).map(mountKey)).size
 
   return (
     <div className="flex flex-col gap-2">
@@ -138,12 +142,12 @@ export function PublishMountSection({
                 <span className="text-label-sm text-muted-foreground">{MOUNT_PLATFORM_LABEL[platform]}</span>
                 <div className="flex flex-wrap gap-1.5">
                   {group.map((account) => {
-                    const key = `${account.platform}#${account.accountId}`
-                    const mounted = hasMount(mounts, account.platform, account.accountId)
+                    const key = mountKey(account)
+                    const mounted = hasMount(mounts, account.platform, account.accountHandle)
                     const busy = busyKey === key
                     return (
                       <button
-                        key={key}
+                        key={`${account.platform}#${account.accountId}`}
                         type="button"
                         disabled={disabled || busy}
                         aria-pressed={mounted}

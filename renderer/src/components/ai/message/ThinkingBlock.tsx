@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ChevronRight, Sparkles } from 'lucide-react'
 import { formatTokenCount } from '@/lib/ai-assistant/chat/utils'
@@ -82,9 +83,9 @@ export function ThinkingBlock({ text, streaming, tokens, durationMs, startedAt, 
         </span>
       </button>
       {open && (
-        <div
+        <ScrollArea
           id={id}
-          ref={bodyRef}
+          viewportRef={bodyRef}
           className="thinking-block__body"
           onScroll={event => {
             const el = event.currentTarget
@@ -93,7 +94,7 @@ export function ThinkingBlock({ text, streaming, tokens, durationMs, startedAt, 
         >
           {text}
           {streaming && <span className="thinking-block__caret" aria-hidden="true" />}
-        </div>
+        </ScrollArea>
       )}
     </section>
   )

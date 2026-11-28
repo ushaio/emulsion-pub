@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ChevronDown, Download, Loader2, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, X } from 'lucide-react'
@@ -50,6 +51,7 @@ import {
   MOUNT_PLATFORMS,
   canUndoManualPublished,
   markMountManuallyPublished,
+  mountKey,
   platformMountsOf,
   updateDraftMounts,
   upsertMount,
@@ -170,6 +172,7 @@ export function PublishAssistantPanel() {
   const [loadingPublished, setLoadingPublished] = useState(false)
   /** 右侧正在用网页视图查看的已发表文章。 */
   const [viewingArticle, setViewingArticle] = useState<WechatPublishedArticle | null>(null)
+  const publishedAccountKeyRef = useRef('')
 
   const loadAccounts = useCallback(loadPublishAccounts, [])
 
@@ -246,7 +249,11 @@ export function PublishAssistantPanel() {
   )
 
   useEffect(() => {
-    setViewingArticle(null)
+    const currentKey = current ? accountKey(current) : ''
+    if (publishedAccountKeyRef.current !== currentKey) {
+      setViewingArticle(null)
+      publishedAccountKeyRef.current = currentKey
+    }
     const account = current
     if (!account || account.platform !== 'wechat_mp') {
       setPublishedArticles([])
@@ -270,7 +277,7 @@ export function PublishAssistantPanel() {
     (draft: LoadedDraft): PlatformMount | undefined => {
       if (!current) return undefined
       return draft.mounts.find(
-        (mount) => mount.platform === current.platform && mount.accountId === current.accountId,
+        (mount) => mountKey(mount) === mountKey(current),
       )
     },
     [current],
@@ -292,7 +299,7 @@ export function PublishAssistantPanel() {
     const map: Record<string, number> = {}
     for (const draft of drafts) {
       for (const mount of draft.mounts) {
-        const key = `${mount.platform}#${mount.accountId}`
+        const key = mountKey(mount)
         map[key] = (map[key] ?? 0) + 1
       }
     }
@@ -347,7 +354,7 @@ export function PublishAssistantPanel() {
       const mount = mountOf(draft)
       if (!mount) return
       const mounts = await updateDraftMounts(draft.key, getDraftRecord, saveDraftRecord, (list) => {
-        const latest = list.find((item) => item.platform === mount.platform && item.accountId === mount.accountId)
+        const latest = list.find((item) => mountKey(item) === mountKey(mount))
         if (!latest) throw new Error('这篇文章已取消挂载，请刷新列表')
         const next: PlatformMount = { ...latest, ...patch, updatedAt: Date.now() }
         if (patch.status) {
@@ -412,7 +419,7 @@ export function PublishAssistantPanel() {
         return null
       }
       // 连点「发布」不该建出两份草稿：按钮的 disabled 依赖下一帧的 state，这里用 ref 挡住。
-      const accountPrefix = `${accountKey(account)}:`
+      const accountPrefix = `${mountKey(account)}:`
       const operationKey = `${accountPrefix}${draft.key}`
       if ([...inFlightRef.current].some((key) => key.startsWith(accountPrefix))) {
         toast.info('这个账号还有一篇文章正在处理，请等待完成后再试')
@@ -575,7 +582,7 @@ export function PublishAssistantPanel() {
     async (draft: LoadedDraft, undo: boolean) => {
       const account = current
       if (!account) return
-      const accountPrefix = `${accountKey(account)}:`
+      const accountPrefix = `${mountKey(account)}:`
       if ([...inFlightRef.current].some((key) => key.startsWith(accountPrefix))) {
         toast.info('这个账号还有操作正在处理，请等待完成后再修改状态')
         return
@@ -585,7 +592,7 @@ export function PublishAssistantPanel() {
       setBusyKeys((prev) => new Set(prev).add(operationKey))
       try {
         const mounts = await updateDraftMounts(draft.key, getDraftRecord, saveDraftRecord, (list) => {
-          const latest = list.find((mount) => mount.platform === account.platform && mount.accountId === account.accountId)
+          const latest = list.find((mount) => mountKey(mount) === mountKey(account))
           if (!latest) throw new Error('这篇文章已取消挂载，请刷新列表')
           if (undo && !canUndoManualPublished(latest)) throw new Error('当前状态已变化，请刷新列表后确认')
           const next = undo
@@ -633,7 +640,7 @@ export function PublishAssistantPanel() {
           draft.key,
           getDraftRecord,
           saveDraftRecord,
-          (list) => withoutMount(list, account.platform, account.accountId),
+          (list) => withoutMount(list, account.platform, account.accountHandle),
         )
         setDrafts((prev) =>
           prev.map((item) => (item.key === draft.key ? { ...item, mounts } : item)),
@@ -727,9 +734,9 @@ export function PublishAssistantPanel() {
           `PLATFORM_ACCENT`，同一个平台不会在两页里是两种颜色。
           各平台独立折叠、默认展开，选中账号不会收起其它平台。
         */}
-        <aside
-          className="custom-scrollbar w-52 shrink-0 overflow-y-auto border-r border-border/70 py-2"
-          style={{ scrollbarGutter: 'stable' }}
+        <ScrollArea
+          className="w-52 shrink-0 border-r border-border/70" contentClassName="py-2" as="aside"
+
         >
           {grouped.map(({ platform, accounts: platformAccounts }) => {
             const platformSelected = current?.platform === platform
@@ -796,7 +803,7 @@ export function PublishAssistantPanel() {
                     {platformAccounts.map((account) => {
                       const key = accountKey(account)
                       const active = selected === key
-                      const pending = counts[key] ?? 0
+                      const pending = counts[mountKey(account)] ?? 0
                       return (
                         <button
                           key={key}
@@ -842,7 +849,7 @@ export function PublishAssistantPanel() {
               </Collapsible>
             )
           })}
-        </aside>
+        </ScrollArea>
 
         {/* 该账号下的挂载文章 */}
         <section className="@container/publish-list flex min-w-0 flex-1 flex-col">
@@ -970,7 +977,7 @@ export function PublishAssistantPanel() {
                 </div>
               </div>
 
-              <div className="min-h-0 flex-1 overflow-auto p-4">
+              <ScrollArea className="min-h-0 flex-1" contentClassName="p-4" orientation="both">
                   {visibleRows.length === 0 && !(filter === 'published' && current.platform === 'wechat_mp' && publishedArticles.length > 0) ? (
                     <Empty className="m-auto">
                       <EmptyHeader>
@@ -1031,13 +1038,13 @@ export function PublishAssistantPanel() {
                         : null}
                       {visibleRows.map((row) => (
                         <PublishDraftCard
-                          key={`${row.draft.key}#${row.mount.accountId}`}
+                          key={`${row.draft.key}#${mountKey(row.mount)}`}
                           title={row.draft.title}
                           snapshot={row.draft.snapshot}
                           mount={{ ...row.mount, accountName: current.name }}
                           platform={current.platform}
                           accountReady={current.ready}
-                          busy={busyKeys.has(`${accountKey(current)}:${row.draft.key}`)}
+                          busy={busyKeys.has(`${mountKey(current)}:${row.draft.key}`)}
                           selected={previewDraft?.draft.key === row.draft.key}
                           onSelect={() => { setViewingArticle(null); setSelectedDraftKey(row.draft.key) }}
                           onPublish={() => void publishOne(row, { draftOnly: true })}
@@ -1053,7 +1060,7 @@ export function PublishAssistantPanel() {
                       ))}
                     </ul>
                   )}
-                </div>
+                </ScrollArea>
             </>
           )}
         </section>
@@ -1090,7 +1097,7 @@ export function PublishAssistantPanel() {
             accountName={current.socialName}
             accountAvatarUrl={current.avatarUrl}
             accountReady={current.ready}
-            busy={previewDraft ? busyKeys.has(`${accountKey(current)}:${previewDraft.draft.key}`) : false}
+            busy={previewDraft ? busyKeys.has(`${mountKey(current)}:${previewDraft.draft.key}`) : false}
             coverSaving={previewDraft?.draft.key === coverBusyKey}
             onPublish={() => {
               if (previewDraft) void publishOne(previewDraft)

@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { Maximize2, Minimize2, Minus } from 'lucide-react'
 import { toast } from 'sonner'
-import { reduceEditorAiTrace, type EditorAiTraceBlock } from '@mo-gallery/ai-agent'
+import { reduceEditorAiTrace, type EditorAiTraceBlock, type EditorAiReasoningEffort } from '@mo-gallery/ai-agent'
 import { t as translate } from '@/lib/i18n'
 import { usePreferences } from '@/store/preferences'
 import { useAiConfigStore } from '@/store/ai-config'
@@ -29,8 +29,9 @@ import { AgentToolApprovalBar } from '@/components/ai/AgentToolApprovalBar'
 import { UserQuestionBar } from '@/components/ai/UserQuestionBar'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { Button } from '@/components/ui/button'
-import { DesktopEmptyState } from '@/components/ai/EmptyState'
+import { ConversationWelcome, ConversationStarters } from '@/components/ai/ConversationWelcome'
 import { DesktopMessageBubble } from '@/components/ai/message/MessageBubble'
+import { useConversationIdentity } from '@/components/ai/useConversationIdentity'
 import { useConversationRuntime, type ConversationRuntime } from '@/components/ai/useConversationRuntime'
 import { useComposerRecovery } from '@/components/ai/useComposerRecovery'
 import type { AiChatCapability } from './capability'
@@ -91,7 +92,7 @@ export type FloatingChatCapabilityOptions = {
 }
 
 export function useFloatingChatCapability(options: FloatingChatCapabilityOptions): FloatingChatCapability {
-  const { language } = usePreferences()
+  const language = usePreferences(state => state.language)
   const tr = useCallback((key: string) => translate(key, language), [language])
   // 模型清单与默认模型都来自「系统设置 · AI」：设置页保存后会广播一次 settings 失效，
   // 这里据此重读，否则浮窗要等整个宿主重新挂载才看得到新配置。
@@ -102,7 +103,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
 
   const [models, setModels] = useState<StoryAiModelOption[]>([])
   const [selectedModel, setSelectedModel] = useState('')
-  const [modelOverride, setModelOverride] = useState(false)
+  const [reasoningEffort, setReasoningEffort] = useState<EditorAiReasoningEffort | 'default'>('default')
   const [agents, setAgents] = useState<LocalAgentSummary[]>([])
   const [selectedAgentId, setSelectedAgentId] = useState('')
   const [instruction, setInstruction] = useState('')
@@ -132,7 +133,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
         .toSorted((left, right) => Number(supportsDirectEdit(right)) - Number(supportsDirectEdit(left)))
       setModels(available)
       setSelectedModel(current => {
-        if (available.some(model => model.id === current)) return current
+        if (current) return current
         // 与对话页同一份「上次选过的模型」：设置页的默认对话模型已下线，浮窗接着上次来。
         const lastUsed = usePreferences.getState().lastUsedModelId
         if (lastUsed && available.some(model => model.id === lastUsed)) return lastUsed
@@ -182,7 +183,6 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     onActivated: event => {
       if (event.lastModel && models.some(model => model.id === event.lastModel)) {
         setSelectedModel(event.lastModel)
-        setModelOverride(true)
       }
     },
     onError: message => toast.error(message),
@@ -216,6 +216,8 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   const conversationAgents = usePreferences(state => state.conversationAgents)
   const pinConversationAgent = usePreferences(state => state.pinConversationAgent)
   const pinnedAgentId = conversationId ? conversationAgents[conversationId] : undefined
+  const pinnedAgent = useAiConfigStore(state => state.config?.agents.find(agent => agent.id === pinnedAgentId))
+  const { agent: bubbleAgent, userName } = useConversationIdentity(pinnedAgent, runtime.activeConversation?.agentKind)
   const agentLocked = Boolean(pinnedAgentId) || messages.length > 0
   useEffect(() => {
     if (pinnedAgentId && pinnedAgentId !== selectedAgentId) setSelectedAgentId(pinnedAgentId)
@@ -231,7 +233,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   const activeModel = models.find(model => model.id === selectedModel)
   const activeAgent = agents.find(agent => agent.id === selectedAgentId) ?? null
   const busy = sending || runtime.loading || runtime.loadingConversation
-  const canSend = Boolean(conversationId && instruction.trim() && !busy && !attaching)
+  const canSend = Boolean(conversationId && activeModel && instruction.trim() && !busy && !attaching)
 
   // 发送失败后的文本草稿恢复：快照按会话隔离（附件在成功前本就不清，无需快照）。
   const { fail: failDraft, recovery: draftRecovery } = useComposerRecovery<{ input: string }>({
@@ -301,6 +303,10 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
    * 回来 —— 面板显示的必须是库里的内容，而不是本地拼出来的副本。
    */
   const sendPrompt = useCallback(async (prompt: string) => {
+    if (!models.some(model => model.id === selectedModel)) {
+      toast.error(language === 'zh' ? '请选择可用的对话模型' : 'Select an available chat model')
+      return
+    }
     // 展开时先开的是未落库的临时会话：发送这一刻才落库，避免每次点开都留一条空会话。
     const targetId = await runtime.ensureConversationForSend(prompt.trim().slice(0, 40) || tr('admin.ai_new_chat'))
     if (!targetId) return
@@ -332,9 +338,9 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
         conversationId: targetId,
         prompt,
         action: 'custom',
-        // 只有用户在浮窗里显式挑过模型才把它带下去，否则交给默认路由。
-        model: modelOverride ? selectedModel || undefined : undefined,
+        model: selectedModel,
         agentId: sendAgentId,
+        ...(reasoningEffort !== 'default' ? { reasoningEffort } : {}),
         // 场景在发送这一刻取：用户换了一页，下一句就换成那一页的主角（工具不增删）。
         scene: options.scene ?? undefined,
         // 附件在这里一次交付：Go 侧会把 data URL 转存成稳定引用（外部 CLI 则落成本轮可读的图片文件）。
@@ -383,7 +389,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       abortRef.current = null
       setSending(false)
     }
-  }, [clearAttachments, conversationAgents, failDraft, modelOverride, options.scene, pinConversationAgent, runtime, selectedAgentId, selectedModel, setMessages, tr])
+  }, [clearAttachments, conversationAgents, failDraft, language, models, options.scene, pinConversationAgent, reasoningEffort, runtime, selectedAgentId, selectedModel, setMessages, tr])
 
   const handleSend = useCallback(() => {
     const prompt = instruction.trim()
@@ -402,9 +408,11 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       trace={message.id === liveTraceMessageId ? liveTrace : undefined}
       copiedId={copiedId}
       onCopy={copyMessage}
+      agent={bubbleAgent}
+      userName={userName}
       t={tr}
     />
-  ), [copiedId, copyMessage, liveTrace, liveTraceMessageId, tr])
+  ), [bubbleAgent, copiedId, copyMessage, liveTrace, liveTraceMessageId, tr, userName])
 
   const capability = useMemo<AiChatCapability>(() => ({
     id: 'floating-ai',
@@ -443,9 +451,8 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
         )}
       </>
     ) : undefined,
-    // 浮窗的空态跟着场景走：用户点开球时问的就是眼前这一屏，
-    // 开场文案与提示卡按当前场景换（见 EmptyState.tsx 的 SCENE_EMPTY_STATE_COPY）。
-    emptyState: <DesktopEmptyState context="floating" scene={options.scene ?? null} t={tr} inputRef={composerRef} setInput={setInstruction} />,
+    welcome: <ConversationWelcome scene={options.scene} />,
+    starters: <ConversationStarters scene={options.scene} inputRef={composerRef} setInput={setInstruction} />,
     renderMessage,
     // 成文落稿卡是对话内容的一部分：跟着消息流走，而不是浮在输入框上方。
     messageFooter: <ArticleDraftInline conversationId={conversationId} language={language} />,
@@ -485,23 +492,16 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       onRemoveImage: removeAttachment,
       models,
       modelId: selectedModel,
-      modelLabel: activeModel?.label || tr('admin.ai_ball_title'),
-      modelOverride,
+      modelLabel: activeModel?.model?.split('/').at(-1) || activeModel?.label || selectedModel || tr('admin.ai_ball_title'),
+      modelLabelFull: activeModel?.label,
       agentName: activeAgent?.name,
-      agents: agents.map(agent => ({ id: agent.id, name: agent.name })),
+      agents,
       agentId: selectedAgentId,
       agentLocked,
-      onAgentSelect: id => {
-        setSelectedAgentId(id)
-        // 换 Agent 就等于换执行者：之前挑的桌面模型不再适用。
-        setModelOverride(false)
-      },
-      onModelSelect: id => {
-        setSelectedModel(id)
-        setModelOverride(true)
-      },
-      onResetRoute: () => setModelOverride(false),
-      // 浮窗没有接思考强度（请求不带该参数）：不传 onReasoningChange，控件就不出现。
+      onAgentSelect: setSelectedAgentId,
+      onModelSelect: setSelectedModel,
+      reasoning: reasoningEffort,
+      onReasoningChange: setReasoningEffort,
       mentionOpen: false,
       mentionCandidates: [],
       mentionIndex: 0,
@@ -511,9 +511,9 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   }), [
     activeAgent, activeModel, addFiles, agents, attaching, attachmentError,
     attachments, busy, canSend, clearAttachments, conversationId, copiedId,
-    copyMessage, draftRecovery, handleSend, handleStop, instruction, language, messages, modelOverride, models,
+    copyMessage, draftRecovery, handleSend, handleStop, instruction, language, messages, models,
     options.expanded, options.onClose, options.onToggleExpanded, options.scene, removeAttachment, renderMessage, runtime.activeConversation, selectedAgentId,
-    selectedModel, sending, tr,
+    selectedModel, reasoningEffort, sending, tr,
   ])
 
   return { capability, runtime }

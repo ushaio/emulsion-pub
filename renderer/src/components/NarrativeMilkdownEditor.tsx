@@ -14,6 +14,7 @@ import { createMilkdownAdapter, registerEditorTarget } from '@/lib/editor/target
 import { createMilkdownAiProvider } from '@/lib/editor/milkdown-ai'
 import { createDesktopImageEdit } from '@/lib/editor/image-edit'
 import { usePreferences } from '@/store/preferences'
+import { EditorAiDiffFrame } from '@/components/ai/EditorAiDiffFrame'
 
 export type NarrativeMilkdownEditorHandle = MilkdownEditorHandle
 
@@ -146,7 +147,7 @@ const NarrativeMilkdownEditor = forwardRef<MilkdownEditorHandle, NarrativeMilkdo
     }
   }, [target?.documentId, target?.documentKind, registerHostTarget])
 
-  return <MilkdownEditor {...props} ref={mergedRef} renderMediaDialogSelect={renderMediaDialogSelect} language={language} resolveMediaUrl={resolveMediaUrl} resolveUploadPreview={resolveUploadPreview} resolveLinkPreview={resolveLinkPreview} onUpload={onUpload} aiProvider={props.aiProvider ?? localAiProvider} aiPolish={props.aiPolish ?? DEFAULT_AI_POLISH} imageEdit={props.imageEdit ?? imageEdit} showInlineError={props.showInlineError ?? false} />
+  return <MilkdownEditor {...props} ref={mergedRef} polishDialogFrame={EditorAiDiffFrame} renderMediaDialogSelect={renderMediaDialogSelect} language={language} resolveMediaUrl={resolveMediaUrl} resolveUploadPreview={resolveUploadPreview} resolveLinkPreview={resolveLinkPreview} onUpload={onUpload} aiProvider={props.aiProvider ?? localAiProvider} aiPolish={props.aiPolish ?? DEFAULT_AI_POLISH} imageEdit={props.imageEdit ?? imageEdit} showInlineError={props.showInlineError ?? false} />
 })
 
 export default NarrativeMilkdownEditor

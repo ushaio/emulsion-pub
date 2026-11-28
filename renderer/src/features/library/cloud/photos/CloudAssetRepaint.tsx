@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Image as ImageIcon, Loader2, Wand2, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -360,7 +361,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
           </main>
 
           <aside className="flex w-[360px] shrink-0 flex-col border-l border-border">
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
+            <ScrollArea className="min-h-0 flex-1" contentClassName="flex flex-col gap-4 p-4">
               <div className="flex flex-col gap-1.5">
                 <span className="text-[11px] font-medium text-muted-foreground">{copy.repaintInstruction}</span>
                 <Textarea
@@ -495,7 +496,7 @@ export function CloudAssetRepaint({ photo, onClose, onDerived, onUnauthorized }:
                   </ul>
                 )}
               </div>
-            </div>
+            </ScrollArea>
           </aside>
         </div>
       </DialogContent>

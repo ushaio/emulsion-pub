@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom'
 import { Window } from '@wailsio/runtime'
@@ -106,7 +107,7 @@ function SourceFormWindowBody() {
           <span className="text-[11px]" style={{ color: 'var(--muted-foreground)' }}>未保存的更改</span>
         ) : undefined}
       />
-      <div className={`min-h-0 flex-1 p-6${usesPluginUi ? '' : ' overflow-auto'}`}>
+      <ScrollArea className="min-h-0 flex-1" contentClassName="p-6" scrollable={!usesPluginUi}>
         <div className={usesPluginUi ? 'mx-auto flex h-full w-full max-w-3xl flex-col' : 'mx-auto w-full max-w-2xl'}>
           {!plugin || !sourcesReady ? (
             <div className="space-y-3">
@@ -131,7 +132,7 @@ function SourceFormWindowBody() {
             />
           )}
         </div>
-      </div>
+      </ScrollArea>
     </div>
   )
 }

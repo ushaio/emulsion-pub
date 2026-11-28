@@ -37,6 +37,7 @@ export type DataRevisionKey =
   // 文章「本地优先」同步：拉取远端文章入库 / 处理冲突后本地文章集合变了，
   // 本地文档列表据此重新加载（见 lib/article-sync 与 store/article-sync）。
   | 'article-sync'
+  | 'writing-history'
   // Agent 扩展（Skill / MCP / 授权）快照变化。智能体广场添加内置 Agent 时会顺带装上
   // 它关联的内置 Skill，设置页的「Agent 扩展」若已挂载需要据此重读快照。
   | 'agent-extensions'
@@ -69,7 +70,7 @@ const REVISION_BROADCAST_KEY = 'mo-gallery-data-revision-bump'
 const VALID_KEYS: readonly DataRevisionKey[] = [
   'overview', 'equipment', 'photos', 'albums', 'tags', 'film-rolls', 'stories',
   'friends', 'storage-sources', 'settings', 'ai-config', 'zine-projects', 'canvas-projects',
-  'cloud-scope', 'local-library', 'article-sync', 'agent-extensions',
+  'cloud-scope', 'local-library', 'article-sync', 'writing-history', 'agent-extensions',
 ]
 
 if (typeof window !== 'undefined') {

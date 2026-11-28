@@ -49,8 +49,6 @@ export type PendingComposerDraft = {
   agentId: string
   /** 选中的专家 id；空串表示不使用专家。与 agentId（运行时）正交。 */
   expertId?: string
-  modelOverride: boolean
-  imageModelOverride: boolean
   model: string
   imageModel: string
   systemPrompt: string

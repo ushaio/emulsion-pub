@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import type { ComposeMessage } from '@/lib/zine/ai/compose-message'
 import type { QuickLayoutPlan } from '@/lib/zine/ai/quick-create'
 import type { ZineAsset, ZineProject } from '@/lib/zine/types'
@@ -62,12 +63,12 @@ export function ZineComposeMessageCard(p: Props) {
       <p>{t('已选', 'Selected')}: {selected.length} / 40</p>
       {!selected.length && <p role="status" className="text-muted-foreground">{(p.assets ?? p.project?.assets ?? []).length ? t('请选择至少一张照片再开始审阅。', 'Select at least one photo to begin the review.') : t('请先从编辑器素材栏导入照片，再输入 /快速成刊。', 'Import photos from the editor materials panel, then enter /quick-compose.')}</p>}
       {selected.length > 40 && <p role="status">{t('不会自动截断，请自行减少到 40 张以内。', 'Nothing was truncated. Reduce the selection to 40 photos or fewer.')}</p>}
-      <div className="grid max-h-56 grid-cols-4 gap-2 overflow-y-auto">
+      <ScrollArea className="max-h-56" contentClassName="grid grid-cols-4 gap-2">
         {(p.assets ?? p.project?.assets.filter(asset => p.data.assetIds.includes(asset.id)) ?? []).map(asset => <label key={asset.id} className="min-w-0 space-y-1">
           <img src={asset.previewUrl || asset.fullUrl} alt={asset.fileName} loading="lazy" className="zine-compose-thumb aspect-square w-full object-cover" />
           <span className="flex min-w-0 items-center gap-1"><Checkbox disabled={blocked} checked={selected.includes(asset.id)} onCheckedChange={() => p.onToggle(asset.id)} aria-label={asset.fileName} /><span className="truncate">{asset.fileName}</span></span>
         </label>)}
-      </div>
+      </ScrollArea>
       <Button type="button" variant="outline" size="xs" className="w-full" disabled={blocked || !selected.length || selected.length > 40} onClick={p.onReview}>{t('审阅所选照片', 'Review selected photos')}</Button>
     </>}
     {result && <>
@@ -113,9 +114,9 @@ export function ZineComposeMessageCard(p: Props) {
       </div>}
     </>}
     {p.data.stage === 'preview' && <>
-      {p.plan && p.project && <div className="max-h-72 space-y-2 overflow-y-auto" role="region" aria-label={t('排版预览', 'Layout preview')} tabIndex={0}>
+      {p.plan && p.project && <ScrollArea className="max-h-72" contentClassName="space-y-2" role="region" aria-label={t('排版预览', 'Layout preview')} tabIndex={0}>
         {p.plan.spreads.filter(spread => p.plan!.changedSpreadIds.includes(spread.id)).map(spread => <PageThumb key={spread.id} project={p.project!} spread={spread} fluid />)}
-      </div>}
+      </ScrollArea>}
       <label className="flex items-start gap-2"><Checkbox checked={p.checked} disabled={blocked || p.draft} onCheckedChange={(value) => p.onCheck(value === true)} /><span>{t('已核对照片顺序和排除项，仅追加内页，保留原稿。', 'I checked photo order and exclusions. Append inner pages only; preserve existing work.')}</span></label>
       {p.draft && !p.readOnly && <p role="status">{t('输入框有未发送反馈，请先发送或清空后再确认。', 'Send or clear the feedback draft before confirming.')}</p>}
       <Button type="button" size="xs" className="w-full" disabled={blocked || !p.checked || p.draft || !p.plan} onClick={p.onApply}>{t('确认追加内页', 'Confirm and append pages')}</Button>

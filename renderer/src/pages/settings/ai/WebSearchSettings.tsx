@@ -18,6 +18,7 @@
 // 凭据与实例地址是全局一份（Go 侧 AISearchConfig 只有一个 api_key / base_url），
 // 所以换一家通道时会沿用上一家的 Key —— 这一点在「连接」面板的提示里明说了。
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 import { Globe, KeyRound, LoaderCircle, PlugZap, Power, Save } from 'lucide-react'
 import { AI_SEARCH_ENGINE_ICONS } from '@/components/icons/SearchEngineIcons'
@@ -78,7 +79,7 @@ export function WebSearchSettings({
         <div className="shrink-0 border-b p-3" style={{ borderColor: 'var(--border)' }}>
           <AiViewTabs view={view} onViewChange={onViewChange} />
         </div>
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-2">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="p-2">
           <div className="space-y-0.5">
             {AI_SEARCH_PROVIDERS.map(option => {
               const selected = shown.value === option.value
@@ -117,7 +118,7 @@ export function WebSearchSettings({
               )
             })}
           </div>
-        </div>
+        </ScrollArea>
       </aside>
 
       <div className="flex min-h-0 flex-1 flex-col">
@@ -218,7 +219,7 @@ export function WebSearchSettings({
           </div>
         </div>
 
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-auto">
+        <ScrollArea className="min-h-0 flex-1" orientation="both">
           <div className="space-y-4 px-6 py-6">
             {!active ? (
               <Callout
@@ -313,7 +314,7 @@ export function WebSearchSettings({
               </ul>
             </Panel>
           </div>
-        </div>
+        </ScrollArea>
       </div>
     </div>
   )

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ChevronDown, FolderOpen, Loader2, Search, X } from 'lucide-react'
@@ -37,7 +38,7 @@ function LocalLibraryFolderTree({ folders, value, onChange, disabled, rootLabel,
       <Search className="pointer-events-none absolute left-2.5 top-1/2 size-[13px] -translate-y-1/2 text-muted-foreground" />
       <Input value={query} onChange={(event) => setQuery(event.target.value)} disabled={disabled} placeholder={t('admin.ai_search_folder_path')} className="h-8 bg-input pl-8 pr-2 text-xs" />
     </div>
-    <div className="mt-2 min-h-40 max-h-80 overflow-y-auto rounded-md border border-border p-1">
+    <ScrollArea className="mt-2 min-h-40 max-h-80 rounded-md border border-border" contentClassName="p-1">
       <Button type="button" variant={value === '' ? 'secondary' : 'ghost'} size="sm" disabled={disabled} onClick={() => onChange('')} className="w-full justify-start gap-2 px-2 py-1.5 text-xs">
         <FolderOpen className="shrink-0" />
         <span className="truncate">{rootLabel}</span>
@@ -55,7 +56,7 @@ function LocalLibraryFolderTree({ folders, value, onChange, disabled, rootLabel,
         </div>
       })}
       {normalizedQuery && sorted.every((folder) => !matchesQuery(folder)) && <div className="px-2 py-2 text-xs text-muted-foreground">{t('admin.ai_no_matching_folders')}</div>}
-    </div>
+    </ScrollArea>
   </>
 }
 

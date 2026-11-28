@@ -1,5 +1,6 @@
 // 系统设置 · 缓存管理
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useCallback, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { toast } from 'sonner'
@@ -199,7 +200,7 @@ export function CacheTab() {
         </Button>
       </header>
 
-      <div className="custom-scrollbar min-h-0 flex-1 overflow-auto p-5">
+      <ScrollArea className="min-h-0 flex-1" contentClassName="p-5" orientation="both">
         <div className="mx-auto max-w-4xl space-y-5">
           <section className="overflow-hidden rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--card)' }}>
             <div className="flex items-start justify-between gap-4 border-b px-5 py-4" style={{ borderColor: 'var(--border)' }}>
@@ -300,7 +301,7 @@ export function CacheTab() {
             <span>缓存清理不会删除账户、设置、照片原文件或资源库数据库。系统 WebView 管理的 HTTP 图片缓存无法准确统计，因此不计入可释放空间。</span>
           </div>
         </div>
-      </div>
+      </ScrollArea>
 
       <SimpleDeleteDialog
         isOpen={confirmAction === 'application'}

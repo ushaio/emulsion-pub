@@ -1,26 +1,27 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
+import { toast } from 'sonner'
+import { Browser } from '@wailsio/runtime'
 import { getEditorContent } from '@mo-gallery/api-client/editor-content'
 import {
   ArrowDownUp,
   BookOpen,
   BookText,
-  Calendar,
+  ChevronRight,
   Cloud,
   CloudAlert,
   CloudOff,
   CloudUpload,
   Edit3,
-  FileArchive,
+  ExternalLink,
+  Eye,
+  FileText,
   Folder,
   FolderOpen,
   FolderPlus,
-  HardDrive,
-  Image as ImageIcon,
-  Inbox,
-  Layers,
   Lock,
+  MoreHorizontal,
   Pencil,
   Plus,
   Search,
@@ -32,14 +33,18 @@ import {
 import { AdminLoading } from '@/components/admin/AdminLoading'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -55,9 +60,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import type { PhotoDto } from '@/lib/api'
-import { resolveAssetUrl } from '@/lib/api/core'
 import { useLocalArticleFolders, type LocalArticleFolder } from '@/store/local-article-folders'
-import { getStoryCoverImageStyle } from '@/lib/content/story-cover'
 import { cn } from '@/lib/utils'
 import {
   hasLocalChangesOn,
@@ -67,6 +70,10 @@ import {
   type RemoteTarget,
 } from '@/lib/article-sync/index'
 import type { BlogDraftData, StoryDraftData, StoryEditorDraftData } from '@/lib/db/client-db'
+import { publishedArticleLinks, type ArticlePublicLink, type ArticlePublicSites } from '@/lib/article-sync/public-links'
+import { DraftArticleHoverPreview, type DraftArticleHoverPreviewHandle } from './DraftArticleHoverPreview'
+import { getDraftStoryCover } from './draft-cover'
+import './draft-sidebar.css'
 
 /**
  * 叙事上传草稿（含待上传图片的本地预览 URL）。
@@ -85,6 +92,8 @@ interface LocalDraftSortPref {
 }
 
 const SORT_PREF_KEY = 'mo-gallery:journal:local-sort'
+const ARTICLE_DRAG_TYPE = 'application/x-emulsion-article'
+const ROOT_DROP_TARGET = 'article-root'
 
 function readSortPref(): LocalDraftSortPref {
   try {
@@ -126,14 +135,6 @@ function localStoryDate(storyDate: string | undefined | null, createdAt: number)
 }
 
 type LocalDraftStatusTone = 'local' | 'synced' | 'published' | 'invisible' | 'conflict' | 'modified' | 'readonly'
-
-/**
- * 列表的「文件夹范围」哨兵值。
- * `ALL_FOLDERS` 不过滤；`UNFILED` 只显示还没归类的文章；其余值就是文件夹 id。
- * 用不可能与 id 撞的字符串，避免把用户数据当控制值用。
- */
-const ALL_FOLDERS = '\u0000all'
-const UNFILED = '\u0000unfiled'
 
 /**
  * 行状态图标：标题右侧一个小云图标 + 语义色，完整文字放 Tooltip / aria-label。
@@ -208,13 +209,14 @@ interface LocalDraftRow {
   onDelete: () => void
   /** 发布入口（右键菜单；本地优先：把本地文章显式发到站点 / MO 云）。 */
   onPublish?: () => void
+  publicLinks: ArticlePublicLink[]
   time: number
   /** 创建日期（毫秒）。叙事编辑草稿取 createdAt，其余本地稿回落 savedAt。 */
   createdAt: number
   /** 叙事日期（毫秒）。取草稿里单独保存的 storyDate，老草稿回落创建日期。 */
   storyDate: number
   photoCount: number
-  coverUrl: string | null
+  coverUrl?: string
   coverStyle?: CSSProperties
 }
 
@@ -235,42 +237,18 @@ interface DraftListViewProps {
   onDeleteBlogDraft: (blogId?: string) => void
   /** 在系统文件管理器里定位这篇文章的文件夹（本地文件化存储后，一篇文章就是一个目录） */
   onRevealInFolder?: (key: string) => void
-  /** 跳到「设置 → 本地 → 文章」改存放目录（不必先去设置里翻） */
-  onOpenStorageSettings?: () => void
   onCreateStory: () => void
   onCreateBlog: () => void
   /** 发布入口（右键菜单「发布」，打开发布确认弹窗）。 */
   onPublish?: (key: string) => void
+  publicSites?: ArticlePublicSites
   /** 存在待裁决冲突的本地文章键（article-sync store）。 */
   conflictKeys?: string[]
-  /** 固定在列表滚动区下方的底栏（同步状态栏）。 */
-  footer?: ReactNode
+  boardActive: boolean
+  timelineActive: boolean
   t: (key: string) => string
 }
 
-/** 叙事编辑草稿封面：优先待上传本地图片，其次云端图库照片（应用草稿的封面裁剪） */
-function storyEditorDraftCover(
-  draft: StoryEditorDraftData,
-  objectCovers: Record<string, string>,
-  photos: PhotoDto[],
-  cdnDomain?: string,
-): { url: string | null; style?: CSSProperties } {
-  const style = getStoryCoverImageStyle({ coverCrop: draft.coverCrop ?? null })
-  const localObjectUrl = objectCovers[draft.id]
-  if (localObjectUrl) return { url: localObjectUrl, style }
-  const photoId = draft.coverPhotoId || draft.photoIds?.[0]
-  if (!photoId) return { url: null, style }
-  const photo = photos.find((item) => item.id === photoId)
-  if (!photo) return { url: null, style }
-  return { url: resolveAssetUrl(photo.thumbnailUrl || photo.url, cdnDomain), style }
-}
-
-
-/**
- * 本地文档列表（左栏）：结构与交互对齐叙事列表 StoryListView（compact），
- * 行内为封面帧 + 衬线标题 + mono 元信息，右键菜单提供编辑/删除；
- * 按时间排序时按「今天 / 本周 / 更早」分段，同样对齐叙事列表的列表视图。
- */
 export function DraftListView({
   storyDraft,
   storyEditorDrafts,
@@ -286,12 +264,13 @@ export function DraftListView({
   onDeleteStoryEditorDraft,
   onDeleteBlogDraft,
   onRevealInFolder,
-  onOpenStorageSettings,
   onCreateStory,
   onCreateBlog,
   onPublish,
+  publicSites,
   conflictKeys,
-  footer,
+  boardActive,
+  timelineActive,
   t,
 }: DraftListViewProps) {
   const conflictSet = useMemo(() => new Set(conflictKeys ?? []), [conflictKeys])
@@ -300,45 +279,50 @@ export function DraftListView({
   const [sort, setSort] = useState<LocalDraftSortPref>(readSortPref)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
+  const sectionId = useId()
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set())
+  const [draggingKey, setDraggingKey] = useState<string | null>(null)
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const previewRef = useRef<DraftArticleHoverPreviewHandle | null>(null)
+  const draggedArticle = useRef<string | null>(null)
+  const expandTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hoveredFolder = useRef<string | null>(null)
+  const suppressOpen = useRef(false)
+
+  useEffect(() => () => {
+    if (expandTimer.current) clearTimeout(expandTimer.current)
+  }, [])
 
   // ── 逻辑文件夹（只存在于 localStorage，不映射磁盘目录）────────────────────
   const folders = useLocalArticleFolders((state) => state.folders)
   const assignments = useLocalArticleFolders((state) => state.assignments)
   const createFolder = useLocalArticleFolders((state) => state.createFolder)
   const renameFolder = useLocalArticleFolders((state) => state.renameFolder)
+  const moveFolder = useLocalArticleFolders((state) => state.moveFolder)
   const deleteFolder = useLocalArticleFolders((state) => state.deleteFolder)
   const assignDraft = useLocalArticleFolders((state) => state.assignDraft)
 
-  /**
-   * 当前选中的文件夹：'' = 全部（不过滤），UNFILED = 未分类，其余是文件夹 id。
-   * 用字符串而不是 null 联合，是为了和既有的 `typeFilter` 一套写法保持一致。
-   */
-  const [folderFilter, setFolderFilter] = useState<string>(ALL_FOLDERS)
-  /** 正在重命名的文件夹与其草稿名（null 表示没有在编辑）。 */
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
-  const [creatingFolder, setCreatingFolder] = useState(false)
+  const [creating, setCreating] = useState<{ parentId?: string } | null>(null)
   const [newFolderName, setNewFolderName] = useState('')
   const folderNameInputRef = useRef<HTMLInputElement | null>(null)
 
-  // 新建 / 重命名文件夹时自动聚焦（同一枚输入框在两处复用）
   useEffect(() => {
-    if (!creatingFolder && !renaming) return
+    if (!creating && !renaming) return
     folderNameInputRef.current?.focus()
     folderNameInputRef.current?.select()
-  }, [creatingFolder, renaming])
+  }, [creating, renaming?.id])
 
-  /**
-   * 选中的文件夹不存在了就退回「全部」。
-   *
-   * 两个来源都会踩到这里：文件夹被删掉（`folderFilter` 还指着旧 id），以及面板
-   * 重新挂载时 `folderFilter` 从初始值恢复成 ALL —— 后者靠下面的判断兜住的是
-   * 反方向：只要 id 不在现有文件夹里就必须离开，否则列表会一直对着一个空集合。
-   */
   useEffect(() => {
-    if (folderFilter === ALL_FOLDERS || folderFilter === UNFILED) return
-    if (folders.some((folder) => folder.id === folderFilter)) return
-    setFolderFilter(ALL_FOLDERS)
-  }, [folderFilter, folders])
+    if (!selectedDraftId) return
+    const parents = new Set<string>()
+    let parentId: string | undefined = assignments[selectedDraftId]
+    while (parentId) {
+      parents.add(parentId)
+      parentId = folders.find(folder => folder.id === parentId)?.parentId
+    }
+    setCollapsedFolders(current => new Set([...current].filter(id => !parents.has(id))))
+  }, [selectedDraftId, assignments, folders])
 
   const changeSort = (pref: LocalDraftSortPref) => {
     setSort(pref)
@@ -354,7 +338,7 @@ export function DraftListView({
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'f') return
       const root = rootRef.current
-      if (!root || root.offsetParent === null) return
+      if (!root || root.offsetParent === null || root.closest('[inert]')) return
       const target = event.target as HTMLElement | null
       const isEditableTarget = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
       if (isEditableTarget && !(target && root.contains(target))) return
@@ -388,22 +372,12 @@ export function DraftListView({
       title.toLowerCase().includes(normalizedSearch) ||
       (content || '').toLowerCase().includes(normalizedSearch)
 
-    // 文件夹范围先于搜索生效：它决定「看哪一摞」，搜索只在那一摞里找。
-    // 归属标注可能指向已被删掉的文件夹（`assignments` 是独立索引），这种情况
-    // 一律按「未分类」处理，不会让文章凭空消失。
-    const liveFolderIds = new Set(folders.map((folder) => folder.id))
-    const inScope = (draftKey: string) => {
-      if (folderFilter === ALL_FOLDERS) return true
-      const assignedTo = assignments[draftKey]
-      const folderId = assignedTo && liveFolderIds.has(assignedTo) ? assignedTo : null
-      return folderFilter === UNFILED ? folderId === null : folderId === folderFilter
-    }
-
-    if (typeFilter !== 'blog' && storyDraft && inScope(storyDraft.id)) {
+    if (typeFilter !== 'blog' && storyDraft) {
       const content = getEditorContent(storyDraft)
       if (matches(storyDraft.title || '', content)) {
         items.push({
           key: storyDraft.id,
+          publicLinks: publishedArticleLinks(remoteRefsOf(storyDraft), publicSites ?? {}),
           title: storyDraft.title || t('story.untitled'),
           icon: BookOpen,
           // 快速叙事稿（上传向导里攒的稿）不进编辑器：明确说明只读原因，而不是看起来点不动。
@@ -416,21 +390,20 @@ export function DraftListView({
           createdAt: localCreatedAt(undefined, storyDraft.savedAt),
           storyDate: localStoryDate(undefined, storyDraft.savedAt),
           photoCount: storyDraft.files?.length || 0,
-          coverUrl: storyDraft.files?.find((file) => file.preview)?.preview || null,
+          coverUrl: storyDraft.files[0]?.preview || undefined,
         })
       }
     }
 
     if (typeFilter !== 'blog') {
       for (const draft of storyEditorDrafts) {
-        if (!inScope(draft.id)) continue
         const content = getEditorContent(draft)
         if (!matches(draft.title || '', content)) continue
-        const cover = storyEditorDraftCover(draft, storyEditorCovers, photos, cdnDomain)
         items.push({
           key: draft.id,
+          publicLinks: publishedArticleLinks(remoteRefsOf(draft), publicSites ?? {}),
           title: draft.title || t('story.untitled'),
-          icon: Edit3,
+          icon: FileText,
           status: deriveStatus(draft, remoteRefsOf(draft), conflictSet.has(draft.id), t),
           openable: true,
           onOpen: () => onOpenStoryEditor(draft),
@@ -440,19 +413,18 @@ export function DraftListView({
           createdAt: localCreatedAt(draft.createdAt, draft.savedAt),
           storyDate: localStoryDate(draft.storyDate, localCreatedAt(draft.createdAt, draft.savedAt)),
           photoCount: (draft.photoIds?.length || 0) + (draft.files?.length || 0),
-          coverUrl: cover.url,
-          coverStyle: cover.style,
+          ...getDraftStoryCover(draft, storyEditorCovers, photos, cdnDomain),
         })
       }
     }
 
     if (typeFilter !== 'story') {
       for (const draft of blogDrafts) {
-        if (!inScope(draft.id)) continue
         const content = getEditorContent(draft)
         if (!matches(draft.title || '', content)) continue
         items.push({
           key: draft.id,
+          publicLinks: publishedArticleLinks(remoteRefsOf(draft), publicSites ?? {}),
           title: draft.title || t('admin.untitled'),
           icon: BookText,
           status: deriveStatus(draft, remoteRefsOf(draft), conflictSet.has(draft.id), t),
@@ -463,107 +435,143 @@ export function DraftListView({
           time: draft.savedAt,
           createdAt: localCreatedAt(undefined, draft.savedAt),
           storyDate: localStoryDate(undefined, draft.savedAt),
-          photoCount: 0,
-          coverUrl: null,
+          photoCount: (draft.photoIds?.length ?? 0) + (draft.files?.length ?? 0),
         })
       }
     }
 
-    const dir = sort.dir === 'asc' ? 1 : -1
-    return items.sort((left, right) =>
-      sort.key === 'title'
-        ? dir * left.title.localeCompare(right.title)
-        : sort.key === 'createdAt'
-          ? dir * (left.createdAt - right.createdAt)
-          : sort.key === 'storyDate'
-            ? dir * (left.storyDate - right.storyDate)
-            : dir * (left.time - right.time),
-    )
+    return items
   }, [
-    assignments,
     blogDrafts,
+    storyEditorCovers,
+    photos,
     cdnDomain,
     conflictSet,
-    folderFilter,
-    folders,
     onDeleteBlogDraft,
     onDeleteStoryDraft,
     onDeleteStoryEditorDraft,
     onOpenBlog,
     onOpenStoryEditor,
     onPublish,
-    photos,
+    publicSites,
     searchQuery,
-    sort,
     storyDraft,
-    storyEditorCovers,
     storyEditorDrafts,
     t,
     typeFilter,
   ])
 
-  // 时间分组：仅按时间排序时按「今天 / 本周 / 更早」分段（对齐叙事列表的列表视图）
-  const timeGroups = useMemo(() => {
-    const now = new Date()
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const startOfWeek = new Date(today)
-    startOfWeek.setDate(today.getDate() - today.getDay())
-    const groups: { today: LocalDraftRow[]; week: LocalDraftRow[]; earlier: LocalDraftRow[] } = { today: [], week: [], earlier: [] }
-    for (const row of rows) {
-      const date = new Date(row.time)
-      const day = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-      if (day >= today) groups.today.push(row)
-      else if (day >= startOfWeek) groups.week.push(row)
-      else groups.earlier.push(row)
+  const folderPaths = useMemo(() => {
+    const result = new Map<string, { label: string; ancestors: string[] }>()
+    const visit = (parentId: string | undefined, names: string[], ancestors: string[]) => {
+      for (const folder of folders.filter(folder => folder.parentId === parentId)) {
+        const path = [...names, folder.name]
+        result.set(folder.id, { label: path.join(' / '), ancestors })
+        visit(folder.id, path, [...ancestors, folder.id])
+      }
     }
-    return groups
-  }, [rows])
+    visit(undefined, [], [])
+    return result
+  }, [folders])
 
-  const timeSectionLabels = [
-    { key: 'today' as const, label: t('story.today') },
-    { key: 'week' as const, label: t('story.this_week') },
-    { key: 'earlier' as const, label: t('story.earlier') },
-  ]
+  useEffect(() => {
+    previewRef.current?.close()
+  }, [rows, collapsedFolders, boardActive, timelineActive])
 
-  /**
-   * 文件夹栏的计数：**只统计真实存在的文章**（不受搜索 / 类型筛选影响，否则
-   * 数字会随着打字跳动，看起来像文件夹在丢东西）。悬空的归属标注在这里被忽略，
-   * 与 `inScope` 的判定同源。
-   */
-  const folderCounts = useMemo(() => {
-    const liveFolderIds = new Set(folders.map((folder) => folder.id))
-    const keyToFolder = new Map<string, string | null>()
-    const allKeys: string[] = []
-    if (storyDraft) allKeys.push(storyDraft.id)
-    for (const draft of storyEditorDrafts) allKeys.push(draft.id)
-    for (const draft of blogDrafts) allKeys.push(draft.id)
-    for (const key of allKeys) {
-      const assignedTo = assignments[key]
-      keyToFolder.set(key, assignedTo && liveFolderIds.has(assignedTo) ? assignedTo : null)
+  type TreeEntry = { kind: 'folder'; folder: LocalArticleFolder; children: TreeEntry[] } | { kind: 'article'; row: LocalDraftRow }
+  const tree = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase()
+    const build = (parentId?: string): TreeEntry[] => {
+      const entries: TreeEntry[] = rows.filter(row => assignments[row.key] === parentId).map(row => ({ kind: 'article', row }))
+      for (const folder of folders.filter(folder => folder.parentId === parentId)) {
+        const children = build(folder.id)
+        if (!query || children.length > 0 || folder.name.toLowerCase().includes(query)) {
+          entries.push({ kind: 'folder', folder, children })
+        }
+      }
+      const title = (entry: TreeEntry) => entry.kind === 'folder' ? entry.folder.name : entry.row.title
+      const time = (entry: TreeEntry) => entry.kind === 'folder' ? entry.folder.createdAt : sort.key === 'createdAt' ? entry.row.createdAt : sort.key === 'storyDate' ? entry.row.storyDate : entry.row.time
+      return entries.sort((a, b) => (sort.dir === 'asc' ? 1 : -1) * (sort.key === 'title' ? title(a).localeCompare(title(b)) : time(a) - time(b)))
     }
-    const byFolder = new Map<string, number>()
-    let unfiled = 0
-    for (const folderId of keyToFolder.values()) {
-      if (folderId === null) unfiled += 1
-      else byFolder.set(folderId, (byFolder.get(folderId) ?? 0) + 1)
-    }
-    return { all: allKeys.length, unfiled, byFolder }
-  }, [assignments, blogDrafts, folders, storyDraft, storyEditorDrafts])
+    return build()
+  }, [rows, folders, assignments, searchQuery, sort])
 
-  const countAll = folderCounts.all
-  const countUnfiled = folderCounts.unfiled
-  const countByFolder = folderCounts.byFolder
-
-  const hasAnyDrafts = countAll > 0
-  const inFolderScope = folderFilter !== ALL_FOLDERS
-  const hasActiveFilters = typeFilter !== '' || searchQuery.trim() !== '' || inFolderScope
-  const hasNoMatches = hasAnyDrafts && rows.length === 0
-  // 「一篇文章都没有」和「这摞里没有」是两件事：前者给新建入口，后者给清筛选。
-  // 库里一篇文章都没有时，无论当前选的是哪个文件夹都给新建入口 —— 空库里的
-  // 文件夹必然是空的，让用户先面对一片空白没有意义。
-  const showEmptyLibrary = !hasAnyDrafts
-  const sortLabel = sortOptions.find((option) => option.value === sort.key)?.label ?? ''
+  const sortLabel = sortOptions.find(option => option.value === sort.key)?.label
   const sortDirLabel = sort.dir === 'desc' ? t('admin.articleSync.sort_desc') : t('admin.articleSync.sort_asc')
+  const searching = searchQuery.trim() !== ''
+  const filtered = searching || typeFilter !== ''
+  const hasDocuments = !!storyDraft || storyEditorDrafts.length > 0 || blogDrafts.length > 0
+
+  const expandAncestors = (id?: string) => {
+    const expanded = id ? [...folderPaths.get(id)!.ancestors, id] : []
+    setCollapsedFolders(current => new Set([...current].filter(key => !expanded.includes(key))))
+  }
+
+  const startFolderCreation = (parentId?: string) => {
+    expandAncestors(parentId)
+    setRenaming(null)
+    setNewFolderName('')
+    setCreating({ parentId })
+  }
+
+  const moveArticle = (key: string, folderId: string | null) => {
+    if (assignDraft(key, folderId)) expandAncestors(folderId ?? undefined)
+  }
+
+  const clearDropTarget = () => {
+    if (expandTimer.current) clearTimeout(expandTimer.current)
+    expandTimer.current = null
+    hoveredFolder.current = null
+    setDropTarget(null)
+  }
+
+  const finishDrag = () => {
+    clearDropTarget()
+    draggedArticle.current = null
+    setDraggingKey(null)
+  }
+
+  const dragOverFolder = (event: DragEvent<HTMLElement>, folderId: string | null) => {
+    if (!draggedArticle.current || !event.dataTransfer.types.includes(ARTICLE_DRAG_TYPE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    const target = folderId ?? ROOT_DROP_TARGET
+    setDropTarget(target)
+    if (hoveredFolder.current === target) return
+    if (expandTimer.current) clearTimeout(expandTimer.current)
+    hoveredFolder.current = target
+    if (folderId && collapsedFolders.has(folderId)) {
+      expandTimer.current = setTimeout(() => {
+        setCollapsedFolders(current => {
+          const next = new Set(current)
+          next.delete(folderId)
+          return next
+        })
+        expandTimer.current = null
+      }, 600)
+    }
+  }
+
+  const leaveDropTarget = (event: DragEvent<HTMLElement>) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+    clearDropTarget()
+  }
+
+  const dropArticle = (event: DragEvent<HTMLElement>, folderId: string | null) => {
+    const key = draggedArticle.current
+    if (!key || event.dataTransfer.getData(ARTICLE_DRAG_TYPE) !== key) return
+    event.preventDefault()
+    event.stopPropagation()
+    finishDrag()
+    if (!rows.some(row => row.key === key) || assignments[key] === (folderId ?? undefined)) return
+    if (!assignDraft(key, folderId)) {
+      toast.error(t('admin.local_article_move_failed'))
+      return
+    }
+    expandAncestors(folderId ?? undefined)
+    toast.success(t('admin.local_article_moved').replace('{folder}', folderId ? folderPaths.get(folderId)!.label : t('admin.local_root')))
+  }
 
   const renderStatusIcon = (status: LocalDraftRow['status']) => {
     if (!status) return null
@@ -580,491 +588,336 @@ export function DraftListView({
     )
   }
 
-  const renderRow = (row: LocalDraftRow) => {
-    const Icon = row.icon
-    const isSelected = !!selectedDraftId && selectedDraftId === row.key
-    return (
-      <ContextMenu key={row.key}>
-        <ContextMenuTrigger asChild>
-          <div
-            // 行内含标题等块级内容，<button> 里不能放 <h4>，故保留带键盘处理的 role=button 容器
-            role={row.openable ? 'button' : undefined}
-            tabIndex={row.openable ? 0 : undefined}
-            aria-label={row.openable ? row.title : undefined}
-            onClick={row.openable ? row.onOpen : undefined}
-            onKeyDown={(event) => {
-              if (!row.openable || !row.onOpen) return
-              if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault()
-                row.onOpen()
-              }
+  const renderRowActions = (row: LocalDraftRow, dropdown: boolean) => {
+    const Item = dropdown ? DropdownMenuItem : ContextMenuItem
+    const Label = dropdown ? DropdownMenuLabel : ContextMenuLabel
+    const Separator = dropdown ? DropdownMenuSeparator : ContextMenuSeparator
+    const Sub = dropdown ? DropdownMenuSub : ContextMenuSub
+    const SubTrigger = dropdown ? DropdownMenuSubTrigger : ContextMenuSubTrigger
+    const SubContent = dropdown ? DropdownMenuSubContent : ContextMenuSubContent
+    return <>
+      <Label className="max-w-56 truncate">{row.title}</Label>
+      <Separator />
+      {row.openable && row.onOpen && <Item onSelect={row.onOpen}><Edit3 />{t('common.edit')}</Item>}
+      {row.onPublish && <Item onSelect={row.onPublish}><UploadCloud />{t('admin.articleSync.publish')}</Item>}
+      <Sub>
+        <SubTrigger disabled={row.publicLinks.length === 0}><Eye />{t('admin.articleSync.view')}</SubTrigger>
+        <SubContent className="min-w-40">
+          {row.publicLinks.map(link => <Item
+            key={link.target}
+            disabled={!link.url}
+            title={link.url || t('admin.articleSync.view_unavailable')}
+            onSelect={() => {
+              if (link.url) void Browser.OpenURL(link.url).catch(() => toast.error(t('admin.articleSync.view_failed')))
             }}
-            // 选中环用 `outline`（沿 border 外扩 1px）而不是 `ring`：ring 是 box-shadow，
-            // 会落在行自身盒外，被左栏滚动容器的 clip 边和相邻行的背景切掉；outline
-            // 与 border 同心，行间距（gap-[3px]，即相邻两行边框之间 2px）恰好容得下，
-            // 上下左右都不会被遮住。
-            className={cn(
-              'group relative flex items-center gap-3 rounded-lg border px-3 py-2 outline-none transition-colors hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-ring/50',
-              isSelected ? 'border-primary bg-primary/5 outline-1 outline-offset-1 outline-primary' : 'border-border bg-card',
-              row.openable && 'cursor-pointer',
-            )}
-          >
-            {/* 封面帧 */}
-            <div className="h-11 w-14 shrink-0 overflow-hidden rounded-md border border-border bg-muted">
-              {row.coverUrl ? (
-                <img src={row.coverUrl} alt="" loading="lazy" className="h-full w-full object-cover" style={row.coverStyle} />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                  <Icon size={16} />
-                </div>
-              )}
-            </div>
-
-            <div className="min-w-0 flex-1">
-              <div className="mb-0.5 flex items-center gap-2">
-                <h4 className={cn('min-w-0 flex-1 truncate font-serif text-sm transition-colors', row.openable && 'group-hover:text-primary')}>
-                  {row.title}
-                </h4>
-                {renderStatusIcon(row.status)}
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-caption uppercase tracking-wide text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Calendar className="size-3" />
-                  {new Date(row.time).toLocaleDateString()}
-                </span>
-                {row.photoCount > 0 ? (
-                  <span className="flex items-center gap-1.5">
-                    <ImageIcon className="size-3" />
-                    {row.photoCount}
-                  </span>
-                ) : null}
-                {!row.openable ? (
-                  <span className="flex items-center gap-1.5 normal-case tracking-normal">
-                    <Lock className="size-3" />
-                    {t('admin.read_only')}
-                  </span>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        </ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuLabel className="max-w-56 truncate">{row.title}</ContextMenuLabel>
-          <ContextMenuSeparator />
-          {row.openable && row.onOpen ? (
-            <ContextMenuItem onSelect={row.onOpen}>
-              <Edit3 className="size-3.5" />
-              {t('common.edit')}
-            </ContextMenuItem>
-          ) : null}
-          {row.onPublish ? (
-            <ContextMenuItem onSelect={row.onPublish}>
-              <UploadCloud className="size-3.5" />
-              {t('admin.articleSync.publish')}
-            </ContextMenuItem>
-          ) : null}
-          {/* 移到文件夹：子菜单里列现有文件夹 + 「未分类」；指向当前所在文件夹的那一项
-              不显示（点它等于什么也没做）。
-              **这里不提供「新建文件夹」入口**：文件夹一律由用户自己在文件夹栏里建，
-              归类动作不顺手替用户造分类 —— 那样会冒出「新建文件夹」这种名字的文件夹，
-              再让用户去改。还没有任何文件夹时整项隐藏（没有可移入的目标，子菜单
-              只剩禁用项，不如不出现）。 */}
-          {folders.length > 0 && (
-            <ContextMenuSub>
-              <ContextMenuSubTrigger>
-                <Folder className="size-3.5" />
-                {t('admin.local_folder_move')}
-              </ContextMenuSubTrigger>
-              <ContextMenuSubContent className="w-44">
-                {folders
-                  .filter((folder) => assignments[row.key] !== folder.id)
-                  .map((folder) => (
-                    <ContextMenuItem key={folder.id} onSelect={() => assignDraft(row.key, folder.id)}>
-                      <Folder className="size-3.5" />
-                      <span className="truncate">{folder.name}</span>
-                    </ContextMenuItem>
-                  ))}
-                {assignments[row.key] ? (
-                  <>
-                    <ContextMenuSeparator />
-                    <ContextMenuItem onSelect={() => assignDraft(row.key, null)}>
-                      <X className="size-3.5" />
-                      {t('admin.local_folder_unfiled')}
-                    </ContextMenuItem>
-                  </>
-                ) : null}
-              </ContextMenuSubContent>
-            </ContextMenuSub>
-          )}
-          {onRevealInFolder ? (
-            <ContextMenuItem onSelect={() => onRevealInFolder(row.key)}>
-              <FolderOpen className="size-3.5" />
-              {t('common.open_in_folder')}
-            </ContextMenuItem>
-          ) : null}
-          {onOpenStorageSettings ? (
-            <ContextMenuItem onSelect={onOpenStorageSettings}>
-              <HardDrive className="size-3.5" />
-              {t('common.storage_location')}
-            </ContextMenuItem>
-          ) : null}
-          <ContextMenuItem variant="destructive" onSelect={row.onDelete}>
-            <Trash2 className="size-3.5" />
-            {t('common.delete')}
-          </ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    )
+          ><ExternalLink />{t(link.target === 'site' ? 'admin.articleSync.view_site' : 'admin.articleSync.node_mo')}</Item>)}
+        </SubContent>
+      </Sub>
+      {folders.length > 0 && <Sub>
+        <SubTrigger><Folder />{t('admin.local_folder_move')}</SubTrigger>
+        <SubContent className="w-64">
+          <Item disabled={!assignments[row.key]} onSelect={() => moveArticle(row.key, null)}>
+            <FileText />{t('admin.local_root')}
+          </Item>
+          <Separator />
+          {[...folderPaths].map(([id, path]) => <Item key={id} disabled={assignments[row.key] === id} onSelect={() => moveArticle(row.key, id)}>
+            <Folder /><span className="truncate" title={path.label}>{path.label}</span>
+          </Item>)}
+        </SubContent>
+      </Sub>}
+      {onRevealInFolder && <Item onSelect={() => onRevealInFolder(row.key)}><FolderOpen />{t('common.open_in_folder')}</Item>}
+      <Separator />
+      <Item variant="destructive" onSelect={row.onDelete}><Trash2 />{t('common.delete')}</Item>
+    </>
   }
 
-  return (
-    <TooltipProvider delayDuration={300}>
-      <div ref={rootRef} className="flex flex-1 flex-col overflow-hidden">
-        {/* 工具栏：常驻搜索 + 类型筛选 + 排序菜单（字段与方向合并） */}
-        <div className="mx-3 shrink-0 space-y-2 pb-3">
-          <div className="relative flex items-center">
-            <Search
-              size={14}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              ref={searchInputRef}
-              type="text"
-              placeholder={t('admin.search_placeholder')}
-              aria-label={t('common.search')}
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape' && searchQuery) {
-                  event.preventDefault()
-                  setSearchQuery('')
-                }
+  const renderRow = (row: LocalDraftRow, depth: number) => {
+    const Icon = row.icon
+    const selected = !boardActive && !timelineActive && selectedDraftId === row.key
+    return <li key={row.key} data-article-key={row.key}>
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <div className="draft-sidebar-row group/draft pr-1" data-active={selected} data-dragging={draggingKey === row.key}>
+            <button
+              type="button"
+              onPointerEnter={event => {
+                if (event.pointerType === 'touch' || draggedArticle.current) return
+                previewRef.current?.enter({ ...row, savedAt: row.time, status: row.status?.label }, event.currentTarget)
               }}
-              className="h-7 rounded-md bg-card pl-8 pr-8 text-xs"
-            />
-            {searchQuery ? (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                onClick={() => {
-                  setSearchQuery('')
-                  searchInputRef.current?.focus()
-                }}
-                className="absolute right-1.5 text-muted-foreground"
-                title={t('admin.clear_filters')}
-                aria-label={t('admin.clear_filters')}
-              >
-                <X />
-              </Button>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1.5">
-            <Select
-              value={typeFilter || 'all'}
-              onValueChange={(value) => setTypeFilter(value === 'all' ? '' : value)}
+              onPointerLeave={() => previewRef.current?.leave()}
+              onFocus={event => {
+                if (event.currentTarget.matches(':focus-visible')) previewRef.current?.enter({ ...row, savedAt: row.time, status: row.status?.label }, event.currentTarget, true)
+              }}
+              onBlur={() => previewRef.current?.leave()}
+              aria-current={selected ? 'page' : undefined}
+              aria-disabled={!row.openable || undefined}
+              draggable
+              onPointerDown={() => { suppressOpen.current = false }}
+              onDragStart={event => {
+                event.dataTransfer.setData(ARTICLE_DRAG_TYPE, row.key)
+                event.dataTransfer.effectAllowed = 'move'
+                draggedArticle.current = row.key
+                suppressOpen.current = true
+                previewRef.current?.close()
+                setDraggingKey(row.key)
+              }}
+              onDragEnd={finishDrag}
+              onClick={event => {
+                if (suppressOpen.current && event.detail > 0) return
+                if (row.openable) row.onOpen?.()
+              }}
+              className="flex min-h-8 min-w-0 flex-1 items-center gap-2 rounded-[5px] py-1.5 text-left"
+              style={{ paddingInlineStart: 28 + depth * 14 }}
             >
-              <SelectTrigger className="h-7 min-w-0 flex-1 text-xs" aria-label={t('admin.local_all_types')}>
-                <SelectValue placeholder={t('admin.local_all_types')} />
-              </SelectTrigger>
-              <SelectContent>
-                {typeOptions.map((option) => (
-                  <SelectItem key={option.value || 'all'} value={option.value || 'all'}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+              <Icon size={16} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+              <span className="min-w-0 truncate">{row.title}</span>
+              <span className="sr-only">{row.status?.label}</span>
+            </button>
+            {renderStatusIcon(row.status)}
             <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="icon-sm"
-                      className="shrink-0"
-                      aria-label={`${t('admin.articleSync.sort_menu')}: ${sortLabel} · ${sortDirLabel}`}
-                    >
-                      <ArrowDownUp />
-                    </Button>
-                  </DropdownMenuTrigger>
-                </TooltipTrigger>
-                <TooltipContent side="top">{`${sortLabel} · ${sortDirLabel}`}</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-44">
-                <DropdownMenuLabel>{t('admin.articleSync.sort_menu')}</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={sort.key}
-                  onValueChange={(value) => changeSort({ key: value as LocalDraftSortKey, dir: sort.dir })}
-                >
-                  {sortOptions.map((option) => (
-                    <DropdownMenuRadioItem key={option.value} value={option.value}>
-                      {option.label}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-                <DropdownMenuSeparator />
-                <DropdownMenuRadioGroup
-                  value={sort.dir}
-                  onValueChange={(value) => changeSort({ key: sort.key, dir: value === 'asc' ? 'asc' : 'desc' })}
-                >
-                  <DropdownMenuRadioItem value="desc">{t('admin.articleSync.sort_desc')}</DropdownMenuRadioItem>
-                  <DropdownMenuRadioItem value="asc">{t('admin.articleSync.sort_asc')}</DropdownMenuRadioItem>
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="icon-xs" className="draft-sidebar-menu size-6 shrink-0 text-muted-foreground" aria-label={`${t('admin.local_article_actions')}: ${row.title}`}>
+                  <MoreHorizontal />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" side="right" className="w-52">{renderRowActions(row, true)}</DropdownMenuContent>
             </DropdownMenu>
-            {/* 新建文件夹就排在这一行：它跟「类型 / 排序」一样是「怎么看待这批文章」
-                的操作，本来就该在同一排，而不是另起一行加个分区标题。原先那一行
-                标题只为了放这一枚按钮，白白吃掉一整行高度（左栏只有 340px 宽，
-                纵向更金贵）。 */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="icon-sm"
-                  className="shrink-0"
-                  onClick={() => {
-                    setRenaming(null)
-                    setNewFolderName('')
-                    setCreatingFolder(true)
-                  }}
-                  aria-label={t('admin.local_folder_new')}
-                >
-                  <FolderPlus />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">{t('admin.local_folder_new')}</TooltipContent>
-            </Tooltip>
           </div>
-        </div>
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-52">{renderRowActions(row, false)}</ContextMenuContent>
+      </ContextMenu>
+    </li>
+  }
 
-        {/* ── 逻辑文件夹栏 ──────────────────────────────────────────────────
-            「全部 / 未分类 / 各文件夹」三档，单选切换（不是树：本地文章的分类本来
-            就浅，「哪一摞」一个维度就够，做嵌套只会让拖拽与计数变复杂）。
-            文件夹只存在 localStorage 索引里，跟磁盘目录无关 —— 见 store 顶部注释。
-            编辑态（新建 / 重命名）复用同一枚输入框，两者互斥。
-            没有分区标题：入口（新建）已经并进上面那排工具栏，文件夹名自己就说明
-            了这是什么，再挂一行「文件夹」只会重复。
-            间距也一并收紧（原先是 pb-3 之后再 mb-2），让「工具栏 / 文件夹 / 文章」
-            三段读起来是一叠，而不是三个各自为政的块。 */}
-        <div className="mx-3 mb-3 shrink-0 space-y-0.5">
-          {creatingFolder && (
-            <div className="flex items-center gap-1 px-1 py-0.5">
-              <Folder size={14} className="shrink-0 text-muted-foreground" />
-              <Input
-                ref={folderNameInputRef}
-                type="text"
-                value={newFolderName}
-                placeholder={t('admin.local_folder_name_placeholder')}
-                aria-label={t('admin.local_folder_new')}
-                onChange={(event) => setNewFolderName(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
+  const renderFolderActions = (folder: LocalArticleFolder, dropdown: boolean) => {
+    const Item = dropdown ? DropdownMenuItem : ContextMenuItem
+    const Separator = dropdown ? DropdownMenuSeparator : ContextMenuSeparator
+    const Sub = dropdown ? DropdownMenuSub : ContextMenuSub
+    const SubTrigger = dropdown ? DropdownMenuSubTrigger : ContextMenuSubTrigger
+    const SubContent = dropdown ? DropdownMenuSubContent : ContextMenuSubContent
+    const moveTo = (parentId?: string) => {
+      if (!moveFolder(folder.id, parentId)) {
+        toast.error(t('admin.local_folder_move_failed'))
+        return
+      }
+      expandAncestors(parentId)
+    }
+    return <>
+      <Item onSelect={() => startFolderCreation(folder.id)}><FolderPlus />{t('admin.local_subfolder_new')}</Item>
+      <Item onSelect={() => {
+        setCreating(null)
+        setRenaming({ id: folder.id, name: folder.name })
+      }}><Pencil />{t('admin.local_folder_rename')}</Item>
+      <Sub>
+        <SubTrigger><Folder />{t('admin.local_folder_move')}</SubTrigger>
+        <SubContent className="w-64">
+          <Item disabled={!folder.parentId} onSelect={() => moveTo()}><FileText />{t('admin.local_root')}</Item>
+          <Separator />
+          {[...folderPaths].filter(([id, path]) => id !== folder.id && !path.ancestors.includes(folder.id)).map(([id, path]) => (
+            <Item key={id} disabled={folder.parentId === id} onSelect={() => moveTo(id)}>
+              <Folder /><span className="truncate" title={path.label}>{path.label}</span>
+            </Item>
+          ))}
+        </SubContent>
+      </Sub>
+      <Separator />
+      <Item variant="destructive" onSelect={() => {
+        if (!deleteFolder(folder.id)) toast.error(t('admin.local_folder_delete_conflict'))
+      }}><Trash2 />{t('admin.local_folder_delete_keep')}</Item>
+    </>
+  }
+
+  const renderCreateFolder = (parentId: string | undefined, depth: number) => creating && creating.parentId === parentId ? (
+    <li key="create-folder">
+      <form className="flex min-h-8 items-center gap-1 pr-1" style={{ paddingInlineStart: 28 + depth * 14 }} onSubmit={event => {
+        event.preventDefault()
+        const id = createFolder(newFolderName, parentId)
+        if (!id) {
+          toast.error(t('admin.local_folder_invalid_name'))
+          return
+        }
+        setCreating(null)
+        setNewFolderName('')
+        setSearchQuery('')
+        requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(`[data-folder-button="${id}"]`)?.focus())
+      }}>
+        <Folder size={15} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+        <Input ref={folderNameInputRef} value={newFolderName} onChange={event => setNewFolderName(event.target.value)} placeholder={t('admin.local_folder_name_placeholder')} aria-label={t('admin.local_folder_new')} className="h-7 min-w-0 bg-background px-1.5 text-xs" onKeyDown={event => {
+          if (event.key === 'Escape') setCreating(null)
+        }} />
+        <Button type="button" variant="ghost" size="icon-xs" className="size-6 shrink-0" onClick={() => setCreating(null)} aria-label={t('common.cancel')}><X /></Button>
+      </form>
+    </li>
+  ) : null
+
+  const renderTree = (entries: TreeEntry[], parentId: string | undefined, depth: number): ReactNode => <>
+    {renderCreateFolder(parentId, depth)}
+    {entries.map(entry => {
+      if (entry.kind === 'article') return renderRow(entry.row, depth)
+      const { folder, children } = entry
+      const expanded = searching || !collapsedFolders.has(folder.id)
+      const toggle = () => setCollapsedFolders(current => {
+        const next = new Set(current)
+        if (next.has(folder.id)) next.delete(folder.id)
+        else next.add(folder.id)
+        return next
+      })
+      return <li key={folder.id} data-folder-id={folder.id}>
+        {renaming?.id === folder.id ? (
+          <form className="flex min-h-8 items-center gap-2 pr-1" style={{ paddingInlineStart: 28 + depth * 14 }} onSubmit={event => {
+            event.preventDefault()
+            if (!renameFolder(folder.id, renaming.name)) {
+              toast.error(t('admin.local_folder_invalid_name'))
+              return
+            }
+            setRenaming(null)
+            requestAnimationFrame(() => rootRef.current?.querySelector<HTMLButtonElement>(`[data-folder-button="${folder.id}"]`)?.focus())
+          }}>
+            <Folder size={15} aria-hidden="true" className="shrink-0 text-muted-foreground" />
+            <Input ref={folderNameInputRef} value={renaming.name} aria-label={t('admin.local_folder_rename')} onChange={event => setRenaming({ id: folder.id, name: event.target.value })} onKeyDown={event => {
+              if (event.key === 'Escape') setRenaming(null)
+            }} className="h-7 min-w-0 bg-background px-1.5 text-xs" />
+          </form>
+        ) : <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <div
+              className="draft-sidebar-row gap-1 pr-1"
+              data-drop-folder={folder.id}
+              data-drop-active={dropTarget === folder.id}
+              onDragOver={event => dragOverFolder(event, folder.id)}
+              onDragLeave={leaveDropTarget}
+              onDrop={event => dropArticle(event, folder.id)}
+            >
+              <button
+                type="button"
+                data-folder-button={folder.id}
+                aria-expanded={expanded}
+                disabled={searching}
+                aria-controls={`${sectionId}-${folder.id}`}
+                className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[5px] py-1 text-left"
+                style={{ paddingInlineStart: 8 + depth * 14 }}
+                onClick={toggle}
+                onKeyDown={event => {
+                  if (event.key === 'ArrowRight') {
                     event.preventDefault()
-                    setCreatingFolder(false)
-                    setNewFolderName('')
-                    return
+                    if (!expanded) toggle()
+                    else document.getElementById(`${sectionId}-${folder.id}`)?.querySelector<HTMLButtonElement>('button')?.focus()
                   }
-                  if (event.key !== 'Enter') return
-                  event.preventDefault()
-                  const name = newFolderName.trim()
-                  if (!name) return
-                  // 刻意**不**自动切到新文件夹：刚建好的文件夹必然是空的，切过去
-                  // 只会看到「没有匹配的结果」。留在原地，用户用右键「移动到文件夹」
-                  // 把文章放进去之后它会自己出现在那一摞里。
-                  createFolder(name)
-                  setCreatingFolder(false)
-                  setNewFolderName('')
+                  if (event.key === 'ArrowLeft') {
+                    event.preventDefault()
+                    if (expanded && !searching) toggle()
+                    else if (folder.parentId) rootRef.current?.querySelector<HTMLButtonElement>(`[data-folder-button="${folder.parentId}"]`)?.focus()
+                  }
                 }}
-                className="h-6 flex-1 rounded bg-card px-1.5 text-xs"
-              />
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="shrink-0 text-muted-foreground"
-                onClick={() => {
-                  setCreatingFolder(false)
-                  setNewFolderName('')
-                }}
-                aria-label={t('common.cancel')}
               >
-                <X />
-              </Button>
+                <ChevronRight size={14} aria-hidden="true" className={cn('shrink-0', expanded && 'rotate-90')} />
+                {expanded ? <FolderOpen size={16} aria-hidden="true" className="shrink-0" /> : <Folder size={16} aria-hidden="true" className="shrink-0" />}
+                <span className="min-w-0 truncate" title={folderPaths.get(folder.id)?.label}>{folder.name}</span>
+              </button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-xs" className="draft-sidebar-menu size-6 shrink-0 text-muted-foreground" aria-label={`${t('admin.local_folder_actions')}: ${folder.name}`}><MoreHorizontal /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" side="right" className="w-64" onCloseAutoFocus={event => {
+                  if (folderNameInputRef.current?.isConnected) {
+                    event.preventDefault()
+                    folderNameInputRef.current.focus()
+                  }
+                }}>{renderFolderActions(folder, true)}</DropdownMenuContent>
+              </DropdownMenu>
             </div>
-          )}
+          </ContextMenuTrigger>
+          <ContextMenuContent className="w-64" onCloseAutoFocus={event => {
+            if (folderNameInputRef.current?.isConnected) {
+              event.preventDefault()
+              folderNameInputRef.current.focus()
+            }
+          }}>{renderFolderActions(folder, false)}</ContextMenuContent>
+        </ContextMenu>}
+        <ul id={`${sectionId}-${folder.id}`} hidden={!expanded} className="space-y-0.5">
+          {renderTree(children, folder.id, depth + 1)}
+          {children.length === 0 && creating?.parentId !== folder.id && <li className="py-1.5 text-xs text-muted-foreground" style={{ paddingInlineStart: 28 + (depth + 1) * 14 }}>{t('admin.local_folder_empty')}</li>}
+        </ul>
+      </li>
+    })}
+  </>
 
-          {/* 文件夹多了不能把文章列表挤没：上限 28vh 后自己滚（左栏总高有限） */}
-          <div className="custom-scrollbar flex max-h-[28vh] flex-col overflow-y-auto">
-            {[
-              { id: ALL_FOLDERS, label: t('admin.local_folder_all'), count: countAll },
-              { id: UNFILED, label: t('admin.local_folder_unfiled'), count: countUnfiled },
-              ...folders.map((folder) => ({
-                id: folder.id,
-                label: folder.name,
-                count: countByFolder.get(folder.id) ?? 0,
-              })),
-            ].map((entry) => {
-              const active = folderFilter === entry.id
-              const folder = folders.find((item) => item.id === entry.id)
-              return (
-                <div key={entry.id} className="group/folder relative flex items-center">
-                  {renaming?.id === entry.id ? (
-                    <div className="flex w-full items-center gap-1 px-1 py-0.5">
-                      <Folder size={14} className="shrink-0 text-muted-foreground" />
-                      <Input
-                        ref={folderNameInputRef}
-                        type="text"
-                        value={renaming.name}
-                        aria-label={t('admin.local_folder_rename')}
-                        onChange={(event) => setRenaming({ id: entry.id, name: event.target.value })}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Escape') {
-                            event.preventDefault()
-                            setRenaming(null)
-                            return
-                          }
-                          if (event.key !== 'Enter') return
-                          event.preventDefault()
-                          const ok = renameFolder(entry.id, renaming.name)
-                          if (!ok) return
-                          setRenaming(null)
-                        }}
-                        onBlur={() => setRenaming(null)}
-                        className="h-6 flex-1 rounded bg-card px-1.5 text-xs"
-                      />
-                    </div>
-                  ) : (
-                    <ContextMenu>
-                      <ContextMenuTrigger asChild>
-                        <button
-                          type="button"
-                          onClick={() => setFolderFilter(entry.id)}
-                          onDoubleClick={() => {
-                            if (!folder) return
-                            setRenaming({ id: folder.id, name: folder.name })
-                          }}
-                          className={cn(
-                            'flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs transition-colors',
-                            active ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-                          )}
-                        >
-                          {/* 图标要能区分「范围」和「容器」：真实文件夹用文件夹图标；
-                              「全部文章」用堆叠、 「未分类」用收件匣 —— 两者都不是文件夹，
-                              用同一枚会发现它们看起来像两个同级文件夹。原先这里用
-                              FileArchive，又正好与文章行「只读」那枚图标撞脸。 */}
-                          {folder
-                            ? <Folder size={14} className="shrink-0" />
-                            : entry.id === UNFILED
-                              ? <Inbox size={14} className="shrink-0" />
-                              : <Layers size={14} className="shrink-0" />}
-                          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                          <span className="shrink-0 font-mono text-caption tabular-nums opacity-70">{entry.count}</span>
-                        </button>
-                      </ContextMenuTrigger>
-                      {/* 改名 / 删除走右键菜单，而不是 hover 才出现的「…」按钮：
-                          悬停显现的图标在键盘操作与触屏上等于不存在，文件夹行本来就窄、
-                          再塞一枚按钮会把名字挤掉。双击也能直接改名（与文件管理器同惯例）。 */}
-                      {folder && (
-                        <ContextMenuContent className="w-40">
-                          <ContextMenuItem onSelect={() => setRenaming({ id: folder.id, name: folder.name })}>
-                            <Pencil className="size-3.5" />
-                            {t('admin.local_folder_rename')}
-                          </ContextMenuItem>
-                          <ContextMenuSeparator />
-                          <ContextMenuItem
-                            variant="destructive"
-                            onSelect={() => {
-                              deleteFolder(folder.id)
-                              if (folderFilter === folder.id) setFolderFilter(ALL_FOLDERS)
-                            }}
-                          >
-                            <Trash2 className="size-3.5" />
-                            {t('admin.local_folder_delete')}
-                          </ContextMenuItem>
-                        </ContextMenuContent>
-                      )}
-                    </ContextMenu>
-                  )}
-                </div>
-              )
-            })}
+  return <TooltipProvider delayDuration={300}>
+    <div
+      ref={rootRef}
+      className="draft-sidebar flex min-h-0 flex-1 flex-col overflow-hidden"
+      onPointerDownCapture={event => {
+        if (event.currentTarget.contains(event.target as Node)) previewRef.current?.close()
+      }}
+      onContextMenuCapture={event => {
+        if (event.currentTarget.contains(event.target as Node)) previewRef.current?.close()
+      }}
+      onKeyDownCapture={event => { if (event.key === 'Escape') previewRef.current?.close() }}
+    >
+      <div className="shrink-0 px-2 pb-2 pt-3">
+        <div className="flex items-center gap-0.5">
+          <div className="relative min-w-0 flex-1">
+            <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input ref={searchInputRef} type="search" placeholder={t('admin.local_search_articles')} aria-label={t('admin.local_search_articles')} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} onKeyDown={event => {
+              if (event.key === 'Escape') setSearchQuery('')
+            }} className="h-8 rounded-md border-transparent bg-transparent pl-7 pr-7 text-xs shadow-none hover:bg-background/60 focus-visible:border-border focus-visible:bg-background [&::-webkit-search-cancel-button]:appearance-none" />
+            {searchQuery && <Button variant="ghost" size="icon-xs" className="absolute right-0.5 top-1 size-6" onClick={() => setSearchQuery('')} aria-label={t('admin.clear_filters')}><X /></Button>}
           </div>
+          <Button variant="ghost" size="icon-sm" onClick={onCreateStory} aria-label={t('ui.create_story')} title={t('ui.create_story')}><Edit3 /></Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => startFolderCreation()} aria-label={t('admin.local_folder_new')} title={t('admin.local_folder_new')}><FolderPlus /></Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className={cn('shrink-0 text-muted-foreground', typeFilter && 'bg-accent text-accent-foreground')} aria-label={`${t('admin.local_view_options')}: ${sortLabel} · ${sortDirLabel}`}><ArrowDownUp /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" side="right" className="w-48">
+              <DropdownMenuLabel>{t('admin.local_all_types')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={typeFilter || 'all'} onValueChange={value => setTypeFilter(value === 'all' ? '' : value)}>
+                {typeOptions.map(option => <DropdownMenuRadioItem key={option.value || 'all'} value={option.value || 'all'}>{option.label}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuLabel>{t('admin.articleSync.sort_menu')}</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={sort.key} onValueChange={value => changeSort({ key: value as LocalDraftSortKey, dir: sort.dir })}>
+                {sortOptions.map(option => <DropdownMenuRadioItem key={option.value} value={option.value}>{option.label}</DropdownMenuRadioItem>)}
+              </DropdownMenuRadioGroup>
+              <DropdownMenuSeparator />
+              <DropdownMenuRadioGroup value={sort.dir} onValueChange={value => changeSort({ key: sort.key, dir: value === 'asc' ? 'asc' : 'desc' })}>
+                <DropdownMenuRadioItem value="desc">{t('admin.articleSync.sort_desc')}</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="asc">{t('admin.articleSync.sort_asc')}</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-
-        <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-3">
-          {loading ? (
-            <AdminLoading text={t('common.loading')} className="min-h-[320px]" />
-          ) : hasNoMatches ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/50 px-4 py-20 text-center">
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
-                <Search size={20} />
-              </div>
-              <p className="mb-4 text-xs text-muted-foreground">
-                {t('admin.no_drafts_match_filters')}
-              </p>
-              {hasActiveFilters && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setSearchQuery('')
-                    setTypeFilter('')
-                    setFolderFilter(ALL_FOLDERS)
-                  }}
-                  className="gap-1.5"
-                >
-                  <X />
-                  {t('admin.clear_filters')}
-                </Button>
-              )}
-            </div>
-          ) : showEmptyLibrary ? (
-            <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/50 px-4 py-20 text-center">
-              <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-xl border border-border bg-muted text-muted-foreground">
-                <FileArchive size={20} />
-              </div>
-              <h3 className="mb-1 text-sm font-semibold">{t('admin.local_drafts')}</h3>
-              <p className="mb-4 text-xs text-muted-foreground">
-                {t('admin.drafts_hint')}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" onClick={onCreateStory} className="gap-1.5">
-                  <BookOpen />
-                  {t('ui.create_story')}
-                </Button>
-                <Button variant="outline" size="sm" onClick={onCreateBlog} className="gap-1.5">
-                  <BookText />
-                  {t('ui.create_blog')}
-                </Button>
-              </div>
-            </div>
-          ) : sort.key === 'savedAt' ? (
-            // 按最近保存排序时保留「今天 / 本周 / 更早」分组，组内遵循当前排序方向（对齐叙事列表）
-            <div className="space-y-2 pb-2">
-              {timeSectionLabels.map(({ key, label }) => {
-                const items = timeGroups[key]
-                if (items.length === 0) return null
-                return (
-                  <div key={key}>
-                    <div className="mb-2 flex items-center gap-2 px-1 pt-1">
-                      <span className="text-caption font-bold uppercase tracking-[0.2em] text-muted-foreground/60">{label}</span>
-                      <div className="h-px flex-1 bg-border/40" />
-                    </div>
-                    {/* 行间距是 3px 而不是 2px：选中环沿边框再外扩 1px，
-                        间距太小会让相邻两行的环贴在一起、看起来被对方压掉一半。 */}
-                    <div className="flex flex-col gap-[3px]">
-                      {items.map(renderRow)}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-[3px] pb-2">{rows.map(renderRow)}</div>
-          )}
-        </div>
-
-        {footer ? <div className="shrink-0">{footer}</div> : null}
+        {typeFilter && <button type="button" onClick={() => setTypeFilter('')} className="mt-1 flex min-h-6 items-center gap-1 rounded px-2 text-xs text-muted-foreground hover:bg-accent" aria-label={`${t('admin.clear_filters')}: ${typeOptions.find(option => option.value === typeFilter)?.label}`}>
+          {typeOptions.find(option => option.value === typeFilter)?.label}<X size={12} aria-hidden="true" />
+        </button>}
       </div>
-    </TooltipProvider>
-  )
+
+      <ScrollArea className="draft-sidebar-scroll min-h-0 flex-1" contentClassName="px-2 pb-3" onScroll={() => previewRef.current?.close()}>
+        <nav aria-label={t('admin.local_drafts')} aria-busy={loading}>
+          {loading ? <AdminLoading text={t('common.loading')} className="min-h-32" /> : <>
+            <ul className="space-y-0.5">{renderTree(tree, undefined, 0)}</ul>
+            {tree.length === 0 && !creating && <div className="px-4 py-6 text-xs leading-relaxed text-muted-foreground">
+              <p>{filtered ? t('admin.no_drafts_match_filters') : t('admin.no_drafts')}</p>
+              {filtered ? <Button variant="ghost" size="sm" className="mt-3" onClick={() => { setSearchQuery(''); setTypeFilter('') }}>{t('admin.clear_filters')}</Button> : !hasDocuments && <div className="mt-3 flex flex-wrap gap-1">
+                <Button variant="ghost" size="sm" onClick={onCreateStory}><Plus />{t('ui.create_story')}</Button>
+                <Button variant="ghost" size="sm" onClick={onCreateBlog}><BookText />{t('ui.create_blog')}</Button>
+              </div>}
+            </div>}
+          </>}
+        </nav>
+      </ScrollArea>
+
+      <div className="relative shrink-0">
+        {draggingKey && <div
+          className="draft-sidebar-root-drop absolute inset-x-2 bottom-full mb-2 flex min-h-9 items-center justify-center gap-2 rounded-md border border-dashed bg-popover px-2 text-xs text-popover-foreground shadow-sm"
+          data-drop-folder={ROOT_DROP_TARGET}
+          data-drop-active={dropTarget === ROOT_DROP_TARGET}
+          onDragOver={event => dragOverFolder(event, null)}
+          onDragLeave={leaveDropTarget}
+          onDrop={event => dropArticle(event, null)}
+        ><FolderOpen size={14} aria-hidden="true" />{t('admin.local_drop_root')}</div>}
+      </div>
+      <DraftArticleHoverPreview ref={previewRef} sidebarRef={rootRef} t={t} />
+    </div>
+  </TooltipProvider>
 }

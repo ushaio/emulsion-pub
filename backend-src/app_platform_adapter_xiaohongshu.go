@@ -8,26 +8,28 @@ import (
 	"strings"
 )
 
-// 小红书账号资料只走「创作平台我的信息接口」这一个权威来源，不做页面猜测兜底。
-//
-// 历史问题：账号 ID 曾取自 `location.pathname`，但登录窗口打开的是创作平台
-// creator.xiaohongshu.com，登录成功后页面停在 `/new/home`，于是「小红书号」被写成了
-// `/new/home`（页面反馈）。
-//
-// 现方案：借创作页自带的签名函数（_webmsxyw）算 X-s/X-t，由 Go 侧 GET
-// `/api/galaxy/user/info`（创作平台「我的信息」）。昵称 / 小红书号(redId) / userId /
-// 头像都在这份返回里，与当前停在哪个页面无关；签名算法用平台页面里的现成实现，抗改版。
-// 接口失败（页面没加载完 / 签名函数缺失 / 未登录）就如实返回空，由调用方报「未能读取到
-// 账号信息」，绝不拿页面路由或选择器猜一个假 ID。
+const xhsLoginProfileExpr = `(() => {
+  if (location.hostname !== 'www.xiaohongshu.com') return '{}';
+  const user = window.__INITIAL_STATE__?.user;
+  const profile = user?.userInfo?.value;
+  if (user?.loggedIn?.value !== true || profile?.guest !== false) return '{}';
+  if (typeof profile.userId !== 'string' || !profile.userId.trim() ||
+      typeof profile.nickname !== 'string' || !profile.nickname.trim() ||
+      typeof profile.redId !== 'string' || !profile.redId.trim()) return '{}';
+  return JSON.stringify({
+    name: profile.nickname.trim(),
+    id: profile.redId.trim(),
+    avatar: typeof profile.images === 'string' ? profile.images : ''
+  });
+})()`
 
 func init() {
 	platformAdapters["xiaohongshu"] = &platformLoginAdapter{
 		Slug:                 "xiaohongshu",
+		LoginProfileExpr:     xhsLoginProfileExpr,
 		FetchProfileWithConn: fetchXhsProfile,
 		// 禁用通用页面表达式兜底（那会把 location.pathname 当成 ID）。
 		NoPageFallback: true,
-		// 登录态检测只用本机 cookie 判断，**不发任何网络请求**（避免惊动小红书风控、影响随后的发布）：
-		// web_session 是唯一登录凭据，手动退出后会被清空（行可能还在但值为空，通用判定已忽略空值）。
 		AuthCookie: func(name string) bool { return strings.EqualFold(name, "web_session") },
 		LoginHint:  "请用手机号验证码或扫码登录",
 	}

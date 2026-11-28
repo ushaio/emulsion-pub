@@ -149,6 +149,10 @@ func (s *Store) Save(key string, payload map[string]json.RawMessage) (*Article, 
 		return nil, errors.New("draft key is required")
 	}
 
+	action, err := parseWritingAction(payload)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -162,6 +166,7 @@ func (s *Store) Save(key string, payload map[string]json.RawMessage) (*Article, 
 	}
 	// 合并前的元数据：用来判断这次保存到底改没改东西（见 writeMetaIfChanged）。
 	previousMeta := article.Meta
+	previousLinks := append([]Link(nil), article.Links...)
 	article.Meta.Key = key
 	article.Dir = dir
 	if article.Meta.EditorType == "" {
@@ -181,6 +186,7 @@ func (s *Store) Save(key string, payload map[string]json.RawMessage) (*Article, 
 			return nil, err
 		}
 	}
+	article.recordWriting(previousMeta, previousLinks, action, nowMS())
 	if err := s.writeMetaIfChanged(article, previousMeta); err != nil {
 		return nil, err
 	}

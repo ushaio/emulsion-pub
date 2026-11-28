@@ -40,7 +40,7 @@ export function ExpertPopover(props: ExpertPopoverProps) {
   return (
     <Popover open onOpenChange={next => { if (!next) closeRef.current(false) }}>
       <PopoverAnchor virtualRef={props.anchorRef} />
-      <PopoverContent
+      <PopoverContent scrollable
         id={props.id}
         side="top"
         align="start"
@@ -48,7 +48,7 @@ export function ExpertPopover(props: ExpertPopoverProps) {
         collisionPadding={8}
         role="dialog"
         aria-label={text('专家', 'Expert')}
-        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[300px] max-w-[calc(100vw-2rem)] gap-1"
+        className="model-settings-popover z-[140] max-h-(--radix-popover-content-available-height) w-[300px] max-w-[calc(100vw-2rem)]" scrollContentClassName="gap-1"
         onEscapeKeyDown={() => closeRef.current(true)}
         onOpenAutoFocus={event => {
           event.preventDefault()

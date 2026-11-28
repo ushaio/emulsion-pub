@@ -10,6 +10,7 @@
  */
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   DndContext,
@@ -308,15 +309,15 @@ function ColumnShell({
         </DropdownMenu>
       </div>
 
-      <div
-        ref={setNodeRef}
+      <ScrollArea
+        viewportRef={setNodeRef}
         className={cn(
-          'custom-scrollbar min-h-24 flex-1 space-y-1.5 overflow-y-auto px-2 pb-2 transition-colors',
+          'min-h-24 flex-1 transition-colors',
           isOver && 'bg-primary/5',
         )}
-      >
+       contentClassName="space-y-1.5 px-2 pb-2">
         {children}
-      </div>
+      </ScrollArea>
 
       <div className="px-2 pb-2">
         <Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground" onClick={onAddCard}>
@@ -436,9 +437,9 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
       {/* 工具栏：进度 + 新建入口。看板本身是规划视图，不放编辑相关按钮。 */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex min-w-40 flex-1 items-center gap-2">
-          <span className="shrink-0 text-caption text-muted-foreground">{t('admin.board_progress')}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{t('admin.board_progress')}</span>
           <Progress value={progress.percent} className="h-1 max-w-40" aria-label={t('admin.board_progress')} />
-          <span className="shrink-0 font-mono text-caption tabular-nums text-muted-foreground">
+          <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {progress.done}/{progress.total}
           </span>
         </div>
@@ -461,7 +462,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
         </DropdownMenu>
       </div>
 
-      <p className="text-caption text-muted-foreground/80">
+      <p className="text-xs text-muted-foreground">
         {cards.length === 0 ? t('admin.board_empty_hint') : t('admin.board_hint')}
       </p>
 
@@ -481,7 +482,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
           screenReaderInstructions: { draggable: t('admin.board_drag_hint') },
         }}
       >
-        <div className="custom-scrollbar flex min-h-0 flex-1 items-start gap-2.5 overflow-x-auto pb-2">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="flex items-start gap-2.5 pb-2" orientation="horizontal">
           {columns.map((column) => {
             const columnCards = cardsInColumn(cards, column.id)
             return (
@@ -514,7 +515,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
               </ColumnShell>
             )
           })}
-        </div>
+        </ScrollArea>
 
         <DragOverlay dropAnimation={null}>
           {activeCard ? (

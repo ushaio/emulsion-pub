@@ -4,7 +4,7 @@
  */
 'use client'
 
-import { createContext, useContext, useCallback, useEffect } from 'react'
+import { createContext, useContext, useCallback, useEffect, useMemo } from 'react'
 import { usePreferences } from '@/store/preferences'
 import { syncUiLanguageToNative } from '@/lib/desktop/app-close-guard'
 import { dictionaries, detectSystemLocale, t as tFn, type Locale } from '@/lib/i18n'
@@ -32,7 +32,8 @@ type LanguageContextType = {
 const LanguageContext = createContext<LanguageContextType | undefined>(undefined)
 
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
-  const { language, setLanguage } = usePreferences()
+  const language = usePreferences(state => state.language)
+  const setLanguage = usePreferences(state => state.setLanguage)
   // 偏好尚未落盘时跟随系统语言（非中文系统一律英文）。
   const locale = (language || detectSystemLocale()) as Locale
 
@@ -45,15 +46,17 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     setLanguage(next)
   }, [setLanguage])
 
-  const t = (path: string): string => {
+  const t = useCallback((path: string): string => {
     const localized = resolveTranslation(dictionaries[locale], path)
     if (localized !== undefined) return localized
     const fallback = resolveTranslation(dictionaries.en, path)
     return fallback ?? path
-  }
+  }, [locale])
+
+  const value = useMemo(() => ({ locale, setLocale, lang: locale, t }), [locale, setLocale, t])
 
   return (
-    <LanguageContext.Provider value={{ locale, setLocale, lang: locale, t }}>
+    <LanguageContext.Provider value={value}>
       {children}
     </LanguageContext.Provider>
   )

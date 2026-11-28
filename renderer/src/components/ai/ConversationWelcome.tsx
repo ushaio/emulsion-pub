@@ -3,23 +3,29 @@ import { ArrowUpRight, FileText, Images, PenLine, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLanguage } from '@/contexts/LanguageContext'
 import type { ComposerInputHandle } from '@/lib/ai-assistant/chat/composer-editable'
+import { SCENE_EMPTY_STATE_COPY, SCENE_MARK_ICON, type EmptyStateScene } from './conversation-scene-copy'
 
-export function ConversationWelcome() {
+export function ConversationWelcome({ scene }: { scene?: EmptyStateScene | null } = {}) {
   const { locale } = useLanguage()
+  const copy = scene ? SCENE_EMPTY_STATE_COPY[scene][locale] : undefined
+  const Icon = scene ? SCENE_MARK_ICON[scene] : Sparkles
   return (
     <header className="ai-conversation-welcome" data-ai-no-select="">
-      <span className="ai-conversation-welcome__eyebrow"><Sparkles size={16} aria-hidden="true" />{locale === 'zh' ? 'AI 助手' : 'AI assistant'}</span>
-      <h2>{locale === 'zh' ? '有什么可以帮你？' : 'What can I help with?'}</h2>
+      <span className="ai-conversation-welcome__eyebrow"><Icon size={16} aria-hidden="true" />{copy ? copy.eyebrow : (locale === 'zh' ? 'AI 助手' : 'AI assistant')}</span>
+      <h2>{copy ? copy.title : (locale === 'zh' ? '有什么可以帮你？' : 'What can I help with?')}</h2>
     </header>
   )
 }
 
-export function ConversationStarters({ inputRef, setInput }: {
+export function ConversationStarters({ inputRef, setInput, scene }: {
   inputRef: RefObject<ComposerInputHandle | null>
   setInput: (value: string) => void
+  scene?: EmptyStateScene | null
 }) {
   const { locale } = useLanguage()
-  const prompts = locale === 'zh' ? [
+  const prompts = scene ? SCENE_EMPTY_STATE_COPY[scene][locale].prompts.map(prompt => ({
+    icon: SCENE_MARK_ICON[scene], label: prompt.tag, text: prompt.text,
+  })) : locale === 'zh' ? [
     { icon: Images, label: '查找最近上传的照片', text: '帮我查找最近一天上传的照片。' },
     { icon: PenLine, label: '为照片写介绍', text: '我想为一组照片写一段介绍，请先了解我要表达的内容。' },
     { icon: FileText, label: '整理文章要点', text: '帮我整理一篇文章的要点，请先让我选择文章。' },

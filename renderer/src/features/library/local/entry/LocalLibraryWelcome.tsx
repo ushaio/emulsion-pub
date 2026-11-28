@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownToLine,
@@ -354,8 +355,8 @@ export function LocalLibraryWelcome({
   ];
 
   return (
-    <div
-      className="relative h-full overflow-y-auto bg-[color-mix(in_srgb,var(--background)_96%,var(--secondary))] custom-scrollbar"
+    <ScrollArea
+      className="relative h-full bg-[color-mix(in_srgb,var(--background)_96%,var(--secondary))]"
       data-file-drop-target="drop"
     >
       {/* Subtle Drag & Drop Visual Target */}
@@ -563,6 +564,6 @@ export function LocalLibraryWelcome({
           )}
         </section>
       </div>
-    </div>
+    </ScrollArea>
   );
 }

@@ -1,3 +1,4 @@
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Image as ImageIcon, Layers, LockKeyhole, Type, UnlockKeyhole } from 'lucide-react'
 
@@ -76,9 +77,9 @@ export function SlotLayers() {
           <p>{copy.emptyLayers}</p>
         </div>
       ) : (
-        <ul
+        <ScrollArea
           aria-label={copy.layers}
-          className="custom-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto px-2 pb-3"
+          className="min-h-0 flex-1" contentClassName="space-y-1 px-2 pb-3" contentAs="ul"
           onDragOver={(event) => {
             if (draggingId) event.preventDefault()
           }}
@@ -149,7 +150,7 @@ export function SlotLayers() {
               </li>
             )
           })}
-        </ul>
+        </ScrollArea>
       )}
     </div>
   )

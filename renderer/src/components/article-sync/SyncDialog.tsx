@@ -1,5 +1,6 @@
 'use client'
 
+import { ScrollArea } from '@/components/ui/scroll-area'
 import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -84,7 +85,7 @@ export function SyncDialog({
           </DialogClose>
         </DialogHeader>
         <DialogDescription className="sr-only">{title}</DialogDescription>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <ScrollArea className="min-h-0 flex-1" contentClassName="px-5 py-4">{children}</ScrollArea>
         {footer ? (
           <DialogFooter className="mx-0 mb-0 flex shrink-0 flex-wrap justify-end gap-2 p-4 px-5 py-3.5 sm:flex-row">
             {footer}

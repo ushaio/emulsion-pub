@@ -9,6 +9,7 @@
  * 通过 `layerZ={200}` 盖在输入区的专家浮层（`z-[140]`）上，并向嵌套确认弹窗传递层级；
  * 与草稿恢复弹窗同档（见 `lib/ui/overlay-layers.ts` 的阶梯表）。
  */
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { X } from 'lucide-react'
@@ -43,9 +44,9 @@ export function AgentPlazaDialog({ open, onClose }: { open: boolean; onClose: ()
           </Button>
         </div>
         {/* 面板自己有滚动与内边距，这里只给一个高度受限的容器。 */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="px-5 py-4">
           <AgentPlazaPanel />
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   )
