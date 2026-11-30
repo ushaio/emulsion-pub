@@ -11,5 +11,7 @@ export {
     WeChatBindingDTO,
     WeChatMaterialCapability,
     WeChatMaterialItem,
-    WeChatMaterialPage
+    WeChatMaterialPage,
+    WeChatOfficialAccount,
+    WeChatPublishedArticle
 } from "./models.js";

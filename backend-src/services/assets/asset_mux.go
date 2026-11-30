@@ -26,7 +26,8 @@ import (
 //
 // articleAssets 是文章工作区里本地素材的只读入口（/__articles/<draftKey>/<name>）。
 // pluginUI 是插件 ui@1 配置界面的静态入口（/__plugin-ui/<pluginId>/<asset>）。
-func NewDesktopAssetMiddleware(pluginMedia, pluginUI, zine, local, officialCloud, articleAssets http.Handler) func(http.Handler) http.Handler {
+// pluginIcon 是插件自带 logo 的入口（/__plugin-icon/<pluginId>）。
+func NewDesktopAssetMiddleware(pluginMedia, pluginUI, pluginIcon, zine, local, officialCloud, articleAssets http.Handler) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch {
@@ -44,6 +45,8 @@ func NewDesktopAssetMiddleware(pluginMedia, pluginUI, zine, local, officialCloud
 				articleAssets.ServeHTTP(w, r)
 			case pluginUI != nil && strings.HasPrefix(r.URL.Path, pluginUIPrefix):
 				pluginUI.ServeHTTP(w, r)
+			case pluginIcon != nil && strings.HasPrefix(r.URL.Path, pluginIconPrefix):
+				pluginIcon.ServeHTTP(w, r)
 			case pluginMedia != nil && strings.HasPrefix(r.URL.Path, pluginMediaPrefix):
 				pluginMedia.ServeHTTP(w, r)
 			default:

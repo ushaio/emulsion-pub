@@ -6,6 +6,49 @@
 import { Create as $Create } from "@wailsio/runtime";
 
 /**
+ * OpsAccountLoginStatus 是一次「运营账号登录状态检测」的单条结果。
+ * 
+ * Status 取值：
+ *   - logged_in  本机该账号的登录态仍有效
+ *   - logged_out 没有有效登录态
+ *   - no_login   手动登记 / OAuth 之外的平台，本机不持有网页登录态
+ *   - unknown    无法判定（如读取分区 cookie 失败）
+ */
+export class OpsAccountLoginStatus {
+    "accountId": string;
+    "platform": string;
+    "status": string;
+    "message"?: string;
+    "checkedAt": string;
+
+    /** Creates a new OpsAccountLoginStatus instance. */
+    constructor($$source: Partial<OpsAccountLoginStatus> = {}) {
+        if (!("accountId" in $$source)) {
+            this["accountId"] = "";
+        }
+        if (!("platform" in $$source)) {
+            this["platform"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("checkedAt" in $$source)) {
+            this["checkedAt"] = "0001-01-01T00:00:00.000Z";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new OpsAccountLoginStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): OpsAccountLoginStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new OpsAccountLoginStatus($$parsedSource as Partial<OpsAccountLoginStatus>);
+    }
+}
+
+/**
  * OpsAuthStart 是一次授权发起的回执：把 URL 交给前端去开系统浏览器。
  */
 export class OpsAuthStart {
@@ -476,7 +519,8 @@ export class OpsPlatformAccount {
     "avatarUrl"?: string;
 
     /**
-     * BindMethod: "manual"（手动登记）| "oauth"（走平台授权，凭据在本机加密保存）。
+     * BindMethod: "manual"（手动登记，仅存资料、无登录态）| "login"（应用内登录窗口接入，
+     * 本机持有登录态）| "oauth"（走平台授权，凭据在本机加密保存）。
      */
     "bindMethod": string;
     "note"?: string;

@@ -87,7 +87,7 @@ func (a *App) startDesktopMCPServer() {
 	bridge := &desktopMCPBridge{
 		app:            a,
 		token:          token,
-		descriptorPath: filepath.Join(config.SettingsDir(), desktopMCPDescriptorName),
+		descriptorPath: filepath.Join(config.StateDir(), desktopMCPDescriptorName),
 		baseURL:        fmt.Sprintf("http://127.0.0.1:%d", port),
 		listener:       listener,
 		pending:        make(map[string]chan string),
@@ -111,7 +111,7 @@ func (a *App) startDesktopMCPServer() {
 		_ = listener.Close()
 		return
 	}
-	if err := os.MkdirAll(config.SettingsDir(), 0o700); err != nil {
+	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		log.Printf("创建 Desktop MCP 描述符目录失败: %v", err)
 		_ = listener.Close()
 		return
@@ -285,7 +285,7 @@ func startDesktopMCPStdioBridge() {
 }
 
 func readDesktopMCPDescriptor() (string, string, error) {
-	data, err := os.ReadFile(filepath.Join(config.SettingsDir(), desktopMCPDescriptorName))
+	data, err := os.ReadFile(filepath.Join(config.StateDir(), desktopMCPDescriptorName))
 	if err != nil {
 		return "", "", err
 	}

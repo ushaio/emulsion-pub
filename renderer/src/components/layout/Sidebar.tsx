@@ -21,7 +21,7 @@ import {
 } from '@/store/preferences'
 import { useCloudService } from '@/store/cloud-service'
 import { t } from '@/lib/i18n'
-import { topLayerZClass } from '@/lib/ui/overlay-layers'
+import { sidebarPopoverZClass, topLayerZClass } from '@/lib/ui/overlay-layers'
 import { DESKTOP_NAV_GROUPS as navGroups, type NavGroup, type NavItem } from '@/lib/ui/desktop-menu'
 import { MoCloudQuotaWidget } from './MoCloudQuotaWidget'
 import {
@@ -46,16 +46,13 @@ import {
  * MO云 模式下隐藏的自部署专属入口（产品决策）：友链管理/存储整理虽有云分派或
  * 本机能力，但按站点导航定位保持隐藏。
  *
- * 「上传」不在其中：MO云 的上传是前端直传官网（`/api/cloud/images`），不依赖站点
- * 会话，入口与自部署共用同一条 `/upload` 路由——链路按云服务分派（见 App.tsx 的
- * UploadRoute）。因此 MO 模式下上传入口照常显示，未连站点时也能用。
  * 该过滤对所有登录态生效——只挂在「未登录白名单」上会让已登录自部署
  * 会话的用户在 MO 模式仍看到全部菜单。
  */
 const MO_CLOUD_HIDDEN_PATHS: ReadonlySet<string> = new Set(['/friends', '/storage'])
 
-/** MO云 模式下即使没有自部署站点会话也必须可见的入口（上传/概览只依赖官方账号）。 */
-const MO_CLOUD_ALWAYS_VISIBLE_PATHS: ReadonlySet<string> = new Set(['/home', '/upload'])
+/** MO云 模式下即使没有自部署站点会话也必须可见的入口（概览只依赖官方账号）。 */
+const MO_CLOUD_ALWAYS_VISIBLE_PATHS: ReadonlySet<string> = new Set(['/home'])
 
 // 主窗口内的页面集合（含设置页之外的所有侧栏目的地）。AdminLayout 据此决定哪些页面
 // 用 <Activity> 缓存；`/settings` 不在其中：它是齿轮按钮的目的地，与旧「独立设置窗口」
@@ -98,7 +95,7 @@ export function sidebarMenuLabelKey(pathname: string): string | null {
 export interface NavVisibility {
   isAuthenticated: boolean
   moCloud: boolean
-  /** 官方账号是否在线。只在**未连站点会话**时影响可见性（MO云 的上传 / 概览）。 */
+  /** 官方账号是否在线。只在**未连站点会话**时影响可见性（MO云 的概览）。 */
   hasOfficialUser: boolean
   hiddenMenus: readonly DesktopMenuKey[]
 }
@@ -107,9 +104,9 @@ export interface NavVisibility {
  * 单个导航项当前是否显示。判定按顺序叠加三层：
  *
  *  1. 未登录白名单——本地资源库 / 设计台 / AI 助手 / 文章创作（草稿是本地的）不依赖
- *     站点会话，未连站点时照常可见；MO云 的概览与上传只依赖官方账号。灵感页（含其中的
+ *     站点会话，未连站点时照常可见；MO云 的概览只依赖官方账号。灵感页（含其中的
  *     智能体广场页签）同样不依赖站点会话——作品流只是空态预留，广场读写的是本机 AiConfig。
- *  2. 「设置 · 菜单栏」里被关掉的入口——与 MO云 的隐藏项同层。固定入口（资源库 / 上传 /
+ *  2. 「设置 · 菜单栏」里被关掉的入口——与 MO云 的隐藏项同层。固定入口（资源库 /
  *     AI 助手 / 灵感，见 FIXED_DESKTOP_MENUS）不在 hidden 里，所以这一层对它们不起作用。
  *  3. MO云 的站点专属隐藏项（友链管理 / 存储整理）。
  */
@@ -126,7 +123,7 @@ function isNavItemVisible(item: NavItem, visibility: NavVisibility): boolean {
       || item.path === '/design'
       || item.path === '/ai-assistant'
       || item.path === '/inspiration'
-      // MO云 的上传与概览只依赖官方账号，没有自部署站点会话时也要给出入口。
+      // MO云 的概览只依赖官方账号，没有自部署站点会话时也要给出入口。
       || (moCloud && hasOfficialUser && MO_CLOUD_ALWAYS_VISIBLE_PATHS.has(item.path))
       || item.path === '/photo-journal'
       // 运营账号是最该在「没有官方登录」时出现的入口：进去就是登录与额度。
@@ -146,6 +143,35 @@ function visibleNavGroupsFor(visibility: NavVisibility): NavGroup[] {
     .filter((group) => group.items.length > 0)
 }
 
+/** 当前身份 / 云服务 / 菜单显隐共同决定的「侧栏实际可见分组」。 */
+export function useVisibleMenuGroups(): NavGroup[] {
+  const { isAuthenticated } = useAuth()
+  const { user: officialUser } = useOfficialAuth()
+  const cloudService = useCloudService((state) => state.service)
+  const hiddenMenus = useDesktopMenu((state) => state.hidden)
+
+  return visibleNavGroupsFor({
+    isAuthenticated,
+    moCloud: cloudService === 'mo',
+    hasOfficialUser: !!officialUser,
+    hiddenMenus,
+  })
+}
+
+/**
+ * 「设置 · 菜单栏」里指定的默认落点；没设置、或那个入口当前不可见时返回 `null`。
+ *
+ * 只回答「用户显式选过的那个菜单在哪」，不负责兜底——调用方按自己的语义决定
+ * 没选 / 选中的入口消失后落到哪里（见 `App.tsx` 的 `LandingRoute`）。
+ */
+export function usePreferredLandingPath(): string | null {
+  const defaultMenu = useDesktopMenu((state) => state.defaultMenu)
+  const groups = useVisibleMenuGroups()
+  if (!defaultMenu) return null
+  const item = groups.flatMap((group) => group.items).find((entry) => entry.menu === defaultMenu)
+  return item?.path ?? null
+}
+
 /**
  * 默认落点：侧栏从上到下**第一个还看得见的入口**。
  *
@@ -159,18 +185,9 @@ function visibleNavGroupsFor(visibility: NavVisibility): NavGroup[] {
  */
 export function useFirstVisibleMenuPath(fallback = '/home'): string {
   const { isAuthenticated } = useAuth()
-  const { user: officialUser } = useOfficialAuth()
-  const cloudService = useCloudService((state) => state.service)
-  const hiddenMenus = useDesktopMenu((state) => state.hidden)
+  const first = useVisibleMenuGroups()[0]?.items[0]
 
   if (!isAuthenticated) return fallback
-
-  const first = visibleNavGroupsFor({
-    isAuthenticated,
-    moCloud: cloudService === 'mo',
-    hasOfficialUser: !!officialUser,
-    hiddenMenus,
-  })[0]?.items[0]
   return first?.path ?? fallback
 }
 
@@ -282,7 +299,7 @@ export function Sidebar() {
               </div>
             )}
             {group.items.map(({ path, icon: Icon, key, menu }) => {
-              // 固定入口（资源库 / 上传 / AI 助手 / 灵感）不给「隐藏菜单」——与设置页里
+              // 固定入口（资源库 / AI 助手 / 灵感）不给「隐藏菜单」——与设置页里
               // 置灰的开关保持同一份判定（FIXED_DESKTOP_MENUS）。
               const isFixed = FIXED_DESKTOP_MENUS.includes(menu)
               const label = t(key, language)
@@ -373,7 +390,7 @@ export function Sidebar() {
         {userMenu.open && (
           <UserPreferencesPanel
             onClose={userMenu.close}
-            className={`absolute z-30 mb-2 ${
+            className={`absolute ${sidebarPopoverZClass} mb-2 ${
               sidebarCollapsed
                 ? 'bottom-0 left-full ml-2 w-[272px]'
                 : 'bottom-full left-2 w-[272px]'

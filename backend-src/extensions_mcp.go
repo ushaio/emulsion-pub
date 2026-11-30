@@ -79,7 +79,7 @@ func (a *App) startExtensionsMCPServer() {
 	port := listener.Addr().(*net.TCPAddr).Port
 	bridge := &extensionsMCPBridge{
 		token:          token,
-		descriptorPath: filepath.Join(config.SettingsDir(), extensionsMCPDescriptorName),
+		descriptorPath: filepath.Join(config.StateDir(), extensionsMCPDescriptorName),
 		baseURL:        fmt.Sprintf("http://127.0.0.1:%d", port),
 		listener:       listener,
 	}
@@ -100,7 +100,7 @@ func (a *App) startExtensionsMCPServer() {
 		_ = listener.Close()
 		return
 	}
-	if err := os.MkdirAll(config.SettingsDir(), 0o700); err != nil {
+	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		log.Printf("创建 Extensions MCP 描述符目录失败: %v", err)
 		_ = listener.Close()
 		return
@@ -542,7 +542,7 @@ func startExtensionsMCPStdioBridge() {
 }
 
 func readExtensionsMCPDescriptor() (string, string, error) {
-	data, err := os.ReadFile(filepath.Join(config.SettingsDir(), extensionsMCPDescriptorName))
+	data, err := os.ReadFile(filepath.Join(config.StateDir(), extensionsMCPDescriptorName))
 	if err != nil {
 		return "", "", err
 	}

@@ -253,8 +253,60 @@ func TestCachedNodeRuntimeVersionReusesProbeUntilFileChanges(t *testing.T) {
 	}
 }
 
-func isSHA256Hex(value string) bool {
-	if len(value) != 64 {
+// TestElectronRunAsNodeEnvironmentOnlyForInjectedBinary 覆盖「运行时换成了应用自带的
+// Electron」这条链路：只有命令确实是主进程注入的那份可执行文件时才补
+// ELECTRON_RUN_AS_NODE=1，其它 node.exe 不受影响（否则会把普通 Node 也带进这个模式）。
+func TestElectronRunAsNodeEnvironmentOnlyForInjectedBinary(t *testing.T) {
+	electron := filepath.Join(t.TempDir(), "Emulsion.exe")
+	t.Setenv(electronBinaryEnv, electron)
+	if got := electronRunAsNodeEnvironment(electron); len(got) != 1 || got[0] != electronRunAsNodeEnv {
+		t.Fatalf("electronRunAsNodeEnvironment(electron) = %v; want [%q]", got, electronRunAsNodeEnv)
+	}
+	if got := electronRunAsNodeEnvironment(filepath.Join(t.TempDir(), "node.exe")); len(got) != 0 {
+		t.Fatalf("electronRunAsNodeEnvironment(other binary) = %v; want nil", got)
+	}
+	// 相对路径不认：这条路径只能是 Electron 主进程告诉我们的绝对路径。
+	t.Setenv(electronBinaryEnv, "electron.exe")
+	if got := electronRunAsNodeEnvironment("electron.exe"); len(got) != 0 {
+		t.Fatalf("relative EMULSION_ELECTRON_BINARY was accepted: %v", got)
+	}
+	// Electron 主进程没注入（例如被别的方式拉起）时整条逻辑关闭。
+	t.Setenv(electronBinaryEnv, "")
+	if got := electronRunAsNodeEnvironment(electron); len(got) != 0 {
+		t.Fatalf("electronRunAsNodeEnvironment without injected binary = %v; want nil", got)
+	}
+}
+
+// TestResolveElectronRuntimeReportsMissingBinary 确认 Electron 这一档失败时是
+// runtime-missing（会被解析器当成「这一档不可用、继续回落」），而不是 panic 或误判可用。
+func TestResolveElectronRuntimeReportsMissingBinary(t *testing.T) {
+	if _, _, err := resolveElectronRuntime(""); err == nil {
+		t.Fatal("resolveElectronRuntime(\"\") = nil; want error")
+	}
+	if _, _, err := resolveElectronRuntime(filepath.Join(t.TempDir(), "missing", "Emulsion.exe")); err == nil {
+		t.Fatal("resolveElectronRuntime(missing binary) = nil; want error")
+	} else {
+		var pluginErr *PluginError
+		if !errors.As(err, &pluginErr) || pluginErr.Code != ErrorRuntimeMissing {
+			t.Fatalf("resolveElectronRuntime(missing binary) error = %v; want runtime-missing PluginError", err)
+		}
+	}
+	// 文件在但执行不了（不是真正的可执行文件）：探测失败必须转成 runtime-missing。
+	impostor := filepath.Join(t.TempDir(), "Emulsion.exe")
+	if err := os.WriteFile(impostor, []byte("not an executable"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := resolveElectronRuntime(impostor); err == nil {
+		t.Fatal("resolveElectronRuntime(not an executable) = nil; want error")
+	} else {
+		var pluginErr *PluginError
+		if !errors.As(err, &pluginErr) || pluginErr.Code != ErrorRuntimeMissing {
+			t.Fatalf("resolveElectronRuntime(not an executable) error = %v; want runtime-missing PluginError", err)
+		}
+	}
+}
+
+func isSHA256Hex(value string) bool {	if len(value) != 64 {
 		return false
 	}
 	for _, char := range value {

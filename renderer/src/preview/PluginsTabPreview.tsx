@@ -75,7 +75,7 @@ function HeaderRow({ view, dev }: { view: 'marketplace' | 'installed'; dev: bool
 /* 改版前的版式（等价于 `git show HEAD:src/pages/settings/NodeRuntimeCard.tsx` 的 body，去掉
    绑定、状态写成 props）：只用来量「同一份信息以前占多少高度」，随预览一起删。 */
 function LegacyNodeSection({ status }: { status: LegacyStatus }) {
-  const SOURCES: Record<string, string> = { bundled: '应用内置运行时', downloaded: '已下载的官方运行时', system: '系统已安装的 Node' }
+  const SOURCES: Record<string, string> = { bundled: '应用内置运行时', electron: '应用自带的 Electron（内置 Node）', downloaded: '已下载的官方运行时', system: '系统已安装的 Node' }
   const sourceLabel = status.source ? SOURCES[status.source] || status.source : ''
   return (
     <Section

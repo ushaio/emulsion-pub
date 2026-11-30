@@ -232,7 +232,7 @@ function MarketplaceList({ plugins, language, query, initialCategory, categories
               return (
                 <article key={plugin.id} className="flex min-w-0 flex-col rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
                   <div className="flex items-start gap-3">
-                    <span className="flex size-9 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
+                    <span className="flex size-10 shrink-0 items-center justify-center" style={{ color: 'var(--muted-foreground)' }}>
                       {pluginIcon(plugin.id)}
                     </span>
                     <div className="min-w-0 flex-1">

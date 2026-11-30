@@ -370,6 +370,7 @@ export function createZineDirectEditHost(
     const record = taskHistory.get(taskId)
     if (!record) return null
     const state = useZineStore.getState()
+    if (state.project?.id !== projectId || !state.project.spreads.some(spread => spread.id === targetSpreadId)) return null
     const revision = currentSnapshot().revision
     if (revision === record.resultRevision && state.undoStack.length === record.appliedUndoDepth) {
       if (record.state === 'undone') record.state = 'redone'

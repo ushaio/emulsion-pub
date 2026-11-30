@@ -196,7 +196,7 @@ export function LibraryTagSearchInput({
     // 外层只管定位：下拉面板与「清空」按钮都必须留在**滚动条之外** ——
     // 内层为了横向滚动设了 overflow-x:auto，按 CSS 规则另一轴的 visible 会被算成 auto，
     // 于是任何画在盒子外面的东西（下拉面板就在正下方）都会被它裁掉。
-    <div ref={containerRef} className={`relative min-w-0 flex-1 ${className ?? ''}`}>
+    <div ref={containerRef} className={cn('relative min-w-0 flex-1', className)}>
       <div
         onMouseDown={(event) => {
           if (event.target === event.currentTarget) inputRef.current?.focus()
@@ -253,6 +253,7 @@ export function LibraryTagSearchInput({
         <Input
           ref={inputRef}
           type="text"
+          aria-label={placeholder}
           value={value}
           placeholder={tagNames.length > 0 ? (tagPlaceholder ?? placeholder) : placeholder}
           onChange={(event) => {
@@ -264,7 +265,7 @@ export function LibraryTagSearchInput({
           onKeyDown={handleKeyDown}
           onKeyUp={(event) => setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length)}
           onSelect={(event) => setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length)}
-          className="h-6 min-w-[6rem] flex-1 border-0 bg-transparent px-0 text-xs shadow-none outline-none focus-visible:ring-0 focus-visible:border-0 md:text-xs dark:bg-transparent placeholder:text-muted-foreground/60 select-text"
+          className="h-6 min-w-[6rem] flex-1 border-0 bg-transparent px-0 text-xs shadow-none outline-none focus-visible:ring-0 focus-visible:border-0 md:text-xs dark:bg-transparent placeholder:text-foreground/65 select-text"
         />
       </div>
       {/* 右端按钮组钉在滚动流之外：滚得很远时它们仍然在。内层按按钮枚数留白（见 rightPadding）。

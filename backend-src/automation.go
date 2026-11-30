@@ -81,7 +81,7 @@ func (a *App) startAutomationServer() {
 	bridge := &automationBridge{
 		app:            a,
 		token:          token,
-		descriptorPath: filepath.Join(config.SettingsDir(), automationDescriptorName),
+		descriptorPath: filepath.Join(config.StateDir(), automationDescriptorName),
 		listener:       listener,
 		pending:        make(map[string]chan string),
 	}
@@ -109,7 +109,7 @@ func (a *App) startAutomationServer() {
 		_ = listener.Close()
 		return
 	}
-	if err := os.MkdirAll(config.ConfigDir(), 0o700); err != nil {
+	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		log.Printf("create automation descriptor directory: %v", err)
 		_ = listener.Close()
 		return

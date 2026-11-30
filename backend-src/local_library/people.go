@@ -45,6 +45,7 @@ type PeopleGroupQuery struct {
 
 // PersonGroupDTO 是网格里的一格：一个人物分组 + 足够渲染封面的信息。
 type PersonGroupDTO struct {
+	Kind         string  `json:"kind"`
 	PersonID     string  `json:"personId"`
 	Name         string  `json:"name,omitempty"`
 	State        string  `json:"state"`
@@ -363,6 +364,7 @@ func (m *Manager) DeleteAllFaceData(deleteModels bool) (PersonDeleteResult, erro
 			}
 		}
 		m.publishFaceModelsStatus(FaceModelsStatus{State: FaceModelsStateIdle, UpdatedAt: unixMillis(time.Now())})
+		m.publishRecognitionModelsStatus("animals", FaceModelsStatus{State: FaceModelsStateIdle})
 	}
 	m.publishFaceIndexStatus(FaceIndexStatus{State: FaceIndexStateIdle, UpdatedAt: unixMillis(time.Now())})
 	return result, nil
@@ -383,6 +385,7 @@ func (m *Manager) personGroupDTO(ctx context.Context, s *store, libraryID Librar
 		return PersonGroupDTO{}, err
 	}
 	dto := PersonGroupDTO{
+		Kind:         recognitionGroupKind(group.ModelID),
 		PersonID:     group.PersonID,
 		Name:         group.Name,
 		State:        group.State,

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,12 +38,12 @@ type Manager struct {
 }
 
 func NewManager(configDir string) (*Manager, error) {
-	root := filepath.Join(configDir, "agent-extensions")
+	root := appdata.New(configDir).AgentExtensions
 	if err := os.MkdirAll(root, 0755); err != nil {
 		return nil, fmt.Errorf("创建 Agent 扩展目录失败: %w", err)
 	}
 	// 扩展清单等 JSON 设置统一存放在 config 子目录，扩展本体仍在 installRoot。
-	settingsDir := filepath.Join(configDir, "config")
+	settingsDir := appdata.New(configDir).Config
 	if err := os.MkdirAll(settingsDir, 0755); err != nil {
 		return nil, fmt.Errorf("创建 Agent 扩展配置目录失败: %w", err)
 	}

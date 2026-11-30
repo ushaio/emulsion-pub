@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"mo-gallery-desktop/config"
 	"mo-gallery-desktop/platformweb"
 	"mo-gallery-desktop/services/core"
 	"mo-gallery-desktop/services/official"
@@ -43,9 +44,8 @@ func matchesLoginPage(target wechatCDPTarget, platform, key string, electron boo
 	return false
 }
 
-// logLW 追加写到 %AppData%\Emulsion\loginwatch.log，便于排查各平台登录检测。
 func logLW(format string, args ...any) {
-	dir := filepath.Join(os.Getenv("AppData"), "Emulsion")
+	dir := config.LogDir()
 	_ = os.MkdirAll(dir, 0o755)
 	f, err := os.OpenFile(filepath.Join(dir, "loginwatch.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {

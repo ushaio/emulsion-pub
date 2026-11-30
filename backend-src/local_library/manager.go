@@ -104,6 +104,8 @@ type Manager struct {
 	faceModelsMu       sync.Mutex
 	faceModelsRun      bool
 	faceModels         FaceModelsStatus
+	animalModelsRun    bool
+	animalModels       FaceModelsStatus
 	embeddingMu        sync.Mutex
 	embeddingInference *embeddingInferenceClient
 	// embeddingModels* drives the embedding model installer: same split as the
@@ -486,12 +488,12 @@ func (m *Manager) activateLibrarySession(session *librarySession) (LibrarySnapsh
 }
 
 func (m *Manager) Close() error {
+	// 人脸索引写在库里，必须赶在库关闭之前停下。
+	m.cancelFaceIndexRun()
 	// 人脸插件必须先收口：它不依赖当前是否打开了资源库。
 	m.closeFaceInference()
 	// embedding 插件同理：它也不依赖库是否打开，但它的记录要写到库里。
 	m.closeEmbeddingInference()
-	// 人脸索引写在库里，必须赶在库关闭之前停下。
-	m.cancelFaceIndexRun()
 	// 向量索引同理：它也在往库里写，晚一步就会写进已经关掉的连接。
 	m.cancelEmbeddingIndexRun()
 	// EXIF 补充扫描也在读原图、写 exif 行；它没有 wait group，取消后靠 ctx 在下一个

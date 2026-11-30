@@ -97,7 +97,7 @@ func TestPluginSwitchBlocksStoragePlugin(t *testing.T) {
 	if _, err = manager.TestSourceConfig(ctx, descriptor.ID, "", nil, nil); err == nil || !strings.Contains(err.Error(), "storage plugin is disabled") {
 		t.Fatalf("TestSourceConfig: %v", err)
 	}
-	if _, err = os.Stat(filepath.Join(configDir, pluginSettingsFileName)); err != nil {
+	if _, err = os.Stat(filepath.Join(configDir, "config", pluginSettingsFileName)); err != nil {
 		t.Fatalf("settings file: %v", err)
 	}
 	reopened, err := NewManager(configDir)

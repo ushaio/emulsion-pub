@@ -22,6 +22,7 @@
  */
 import { LIST_ARTICLES_TOOL, READ_ARTICLE_TOOL } from '@/lib/ai-assistant/tools/article'
 import { LIBRARY_LIST_TOOL, LIBRARY_SEARCH_TOOL } from '@/lib/ai-assistant/tools/library'
+import { LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL } from '@/lib/ai-assistant/tools/library-view'
 import { OPS_ADD_LINK_TOOL, OPS_READ_RADAR_TOOL } from '@/lib/ai-assistant/tools/ops'
 import { PAGE_APPLY_EDIT_TOOL, PAGE_READ_CONTEXT_TOOL } from '@/lib/ai-assistant/tools/page'
 import {
@@ -87,9 +88,9 @@ export const AI_SCENES: readonly AiSceneDefinition[] = [
   {
     id: 'library',
     skillId: 'library-curation',
-    label: 'the local resource library, with a folder, a filter set and possibly one asset selected',
+    label: 'the local resource library, with the current sidebar scope, filters, viewport assets, selection and preview',
     fallbackLabel: 'the resource library',
-    primaryTools: [LIBRARY_SEARCH_TOOL, LIBRARY_LIST_TOOL],
+    primaryTools: [LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL, LIBRARY_SEARCH_TOOL, LIBRARY_LIST_TOOL],
     match: ({ pathname, search }) =>
       pathname === '/library' && new URLSearchParams(search).get('source') === 'local',
   },

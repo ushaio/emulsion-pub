@@ -25,7 +25,7 @@ var mainWindowRef *application.WebviewWindow
 
 func main() {
 	// 命令行参数：指定配置文件路径
-	configPath := flag.String("config", "", "配置文件路径 (默认: ~/.mo-gallery-desktop/config.json)")
+	configPath := flag.String("config", "", "配置文件路径 (默认: Emulsion/data/config/config.json)")
 	automationEnabled := flag.Bool("automation", false, "启用仅限本机的编辑器自动化接口")
 	// Electron sidecar 模式：由 emulsion/ 的 Electron 外壳启动，只对外提供本地 JSON-RPC，
 	// 不创建任何 Wails 原生窗口。业务逻辑与正常启动完全一致（见 electron_rpc.go）。
@@ -44,6 +44,9 @@ func main() {
 	// 工具目录是动态的（取决于用户装了什么），所以它每次 tools/list 都问一次应用。
 	extensionsMCPStdio := flag.Bool("extensions-mcp", false, "以 extensions MCP stdio 服务模式运行（由外部 Agent 启动）")
 	flag.Parse()
+	if err := config.InitializeAppData(); err != nil {
+		log.Fatalf("初始化应用数据目录失败: %v", err)
+	}
 
 	if *zineMCPStdio {
 		startZineMCPStdioBridge()
@@ -106,6 +109,7 @@ func main() {
 
 	pluginMediaHandler := assetsvc.NewPluginMediaHandler(app.StoragePlugins, config.CacheDir())
 	pluginUIHandler := assetsvc.NewPluginUIHandler(app.StoragePlugins)
+	pluginIconHandler := assetsvc.NewPluginIconHandler(app.StoragePlugins)
 
 	// 单实例回调需要引用窗口，而窗口必须在 application.New 之后才能创建。
 	// v3 官方示例的做法就是先声明变量、在回调里沿用，创建后赋值。
@@ -136,6 +140,7 @@ func main() {
 	assetMiddleware := assetsvc.NewDesktopAssetMiddleware(
 		pluginMediaHandler,
 		pluginUIHandler,
+		pluginIconHandler,
 		assetsvc.NewZineAssetHandler(app.Proxy),
 		app.LocalLibrary.AssetHandler(),
 		official.NewOfficialCloudAssetHandler(app.officialCloudSession),
@@ -169,6 +174,7 @@ func main() {
 		// 对应 v2 wails.json 里的 dev.loglevel = WARNING。
 		LogLevel: slog.LevelWarn,
 		Windows: application.WindowsOptions{
+			WebviewUserDataPath: config.WebviewDataDir(),
 			// Synchronize the primary-plane buffer with the DComp commit. Disabling
 			// all DirectComposition avoids the first-hover flash after resize, but
 			// its redirected presentation lags behind during interactive resizing.

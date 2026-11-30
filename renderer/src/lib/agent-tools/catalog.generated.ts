@@ -1,6 +1,6 @@
 // ⚠️ 此文件由 `pnpm gen:agent-tools` 生成，不要手改。
 //
-// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 941f7a7c79792a5186346512d0752607e76c7a4847f9ba1671113f9d40f9db41）
+// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 2a0178eaa025cc95d94fb4167db522e9b22a110b20588191fd0afdb899a7aed2）
 // 生成脚本：scripts/gen-agent-tools-catalog.mjs
 //
 // 为什么要这份副本：渲染层跑在 Vite 里，不适合跨根引用 backend-src 下的文件；
@@ -467,6 +467,96 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
       },
       "required": [
         "prompt"
+      ],
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "library_read_view",
+    description: "Read the currently visible local resource library page: library identity, exact sidebar filters, visible viewport assets, selected assets, focused details, large preview and capture metadata including EXIF/GPS. Use this first for “这一屏 / these / selected photos”, never a guessed date or cross-library search. scope=query pages the currently loaded filtered results and reports loading and total counts. Subsequent pages must pass viewId from the first result. An inactive or pending page is reported explicitly.",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "enum": [
+            "visible",
+            "selected",
+            "focused",
+            "preview",
+            "query"
+          ],
+          "description": "Defaults to visible. Visible excludes virtualized overscan; query is the loaded filtered result."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "viewId": {
+          "type": "string",
+          "description": "Required when offset is greater than zero; rejects a changed library or query."
+        }
+      },
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "library_update_view",
+    description: "Interact with the current local resource library using its existing UI: select assets (empty list clears selection), preview one active asset, open the batch organization panel for at least two assets, or navigate a sidebar scope, folder or existing collection. Pass viewId from library_read_view and only exact asset ids from that view. This tool changes UI state only. organize opens the existing editing panel; the user must submit metadata changes there. Never report that collections, tags or ratings were saved from this call. Rejects stale views or assets outside the current result.",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "viewId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "select",
+            "preview",
+            "organize",
+            "scope",
+            "folder",
+            "collection"
+          ]
+        },
+        "assetIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "maxItems": 200
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            "all",
+            "favorites",
+            "videos",
+            "livePhoto",
+            "missing",
+            "trashed"
+          ]
+        },
+        "folder": {
+          "type": "string",
+          "description": "Exact library-relative folder path; empty string opens the root."
+        },
+        "collectionId": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "viewId",
+        "action"
       ],
       "additionalProperties": false
     },
@@ -962,4 +1052,4 @@ export const AGENT_TOOL_CATALOG: Record<AgentToolScene, readonly AgentToolSpec[]
   editor: EDITOR_TOOLS,
 }
 
-export const AGENT_TOOL_CATALOG_SHA256 = "941f7a7c79792a5186346512d0752607e76c7a4847f9ba1671113f9d40f9db41"
+export const AGENT_TOOL_CATALOG_SHA256 = "2a0178eaa025cc95d94fb4167db522e9b22a110b20588191fd0afdb899a7aed2"

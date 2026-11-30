@@ -1,7 +1,9 @@
 'use client'
 
+import { ArticleOpeningState } from '@/pages/admin-logs/shared/ArticleOpeningState'
+
 import { forwardRef, useImperativeHandle, useRef, useState } from 'react'
-import type { Dispatch, ReactNode, SetStateAction } from 'react'
+import type { ReactNode } from 'react'
 import { Check } from 'lucide-react'
 import { EditorContentPrompt } from '@mo-gallery/milkdown/editor-content'
 import { convertToMilkdown } from '@mo-gallery/milkdown/migration'
@@ -54,8 +56,6 @@ interface BlogEditorViewProps {
   isPhotoPanelCollapsed: boolean
   togglePhotoPanelCollapse: () => void
   sidePanel?: ReactNode
-  isImmersiveMode: boolean
-  setIsImmersiveMode: Dispatch<SetStateAction<boolean>>
   /** 远端只读浏览（博客页签降级为服务器现状视图）；编辑/发布动作隐藏。 */
   readOnly?: boolean
   /** 发布本地文章（本地优先）；未提供时不渲染发布按钮。 */
@@ -90,8 +90,6 @@ export const BlogEditorView = forwardRef<BlogEditorHandle, BlogEditorViewProps>(
   isPhotoPanelCollapsed,
   togglePhotoPanelCollapse,
   sidePanel,
-  isImmersiveMode,
-  setIsImmersiveMode,
   readOnly = false,
   onPublish,
   publishDisabled,
@@ -147,8 +145,6 @@ export const BlogEditorView = forwardRef<BlogEditorHandle, BlogEditorViewProps>(
         onPreview={() => { setPreviewMode('web'); setShowPreview(true) }}
         onWechatPreview={() => { setPreviewMode('wechat'); setShowPreview(true) }}
         previewLabel={t('admin.preview')}
-        isImmersiveMode={isImmersiveMode}
-        onToggleImmersive={() => setIsImmersiveMode((prev) => !prev)}
         immersiveLabel={t('ui.immersive')}
         listPaneCollapsed={listPaneCollapsed}
         onToggleListPane={onToggleListPane}
@@ -176,14 +172,13 @@ export const BlogEditorView = forwardRef<BlogEditorHandle, BlogEditorViewProps>(
         t={t}
       >
         <div className="relative flex min-h-0 flex-1 gap-0 overflow-hidden">
-          <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]', isImmersiveMode && 'shadow-none')}>
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+          <div className={cn('article-editor-surface flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]')}>
+            <div className="article-editor-boundary relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
               {renderEditor ? <NarrativeMilkdownEditor
                 contentVersion={`${editorSessionId ?? documentId}-${editorRevision ?? 0}`}
                 ref={editorRef}
                 target={{ documentId, documentKind: 'blog' }}
                 value={blog.milkContent ?? ''}
-                placeholder={t('editor.placeholder')}
                 readOnly={readOnly}
                 onChange={(milkContent) => onChange({ milkContent })}
                 className="overflow-hidden bg-background"
@@ -214,6 +209,7 @@ export const BlogEditorView = forwardRef<BlogEditorHandle, BlogEditorViewProps>(
                   milkContent: hasMilkdownContent ? blog.milkContent ?? '' : convertToMilkdown(blog),
                 })}
               />}
+              <ArticleOpeningState phase="editor" t={t} className="article-editor-opening" />
             </div>
           </div>
           {sidePanel}

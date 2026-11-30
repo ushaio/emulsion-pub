@@ -6,12 +6,12 @@
 // 只作为两点：① 提示词里把库里已有标签列为「可优先复用」的参考；② 返回后前端做一次命中匹配，
 // 命中的建议直接复用已有标签，避免重复建同义标签。
 //
-// 提示词来自「系统设置 · AI · 提示词管理」，见 `@/lib/ai/prompts`。
+// 模型与提示词来自「系统设置 · AI · 场景配置」。
 
 import { generateEditorAiText } from '@mo-gallery/ai-agent'
-import { GetAiConfig } from '@/lib/api/editor-ai-bridge'
-import { getLocalEndpoint, resolveAgentRoleModel } from '@/lib/api/editor-ai-local'
-import { AI_PROMPT_ASSET_TAGS, resolveAiPromptText } from '@/lib/ai/prompts'
+import { getLocalEndpoint } from '@/lib/api/editor-ai-local'
+import { AI_PROMPT_ASSET_TAGS } from '@/lib/ai/prompts'
+import { resolveAiScene } from '@/lib/ai/scene-runtime'
 import { fetchImageAsDataUrl } from '@/lib/ai-assistant/chat/image-data'
 import type { LocalAsset } from './types'
 
@@ -38,14 +38,13 @@ export async function generateAssetTags(
   const imageUrl = asset.previewUrl || asset.originalUrl || asset.thumbnailUrl
   if (!imageUrl) throw new Error('该资源没有可用的图片')
 
-  const [endpoint, model, config, dataUrl] = await Promise.all([
+  const [endpoint, scene, dataUrl] = await Promise.all([
     getLocalEndpoint(),
-    resolveAgentRoleModel(undefined, 'vision'),
-    GetAiConfig(),
+    resolveAiScene(AI_PROMPT_ASSET_TAGS),
     fetchImageAsDataUrl(imageUrl, signal, TAGS_IMAGE_MAX_EDGE),
   ])
 
-  const systemPrompt = resolveAiPromptText(config?.prompts, AI_PROMPT_ASSET_TAGS)
+  const { model, prompt: systemPrompt } = scene
   const hints = existingTagNames
     .map((name) => name.trim())
     .filter(Boolean)

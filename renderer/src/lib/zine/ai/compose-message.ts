@@ -4,6 +4,7 @@ export interface ComposeMessage {
   type: 'design_assistant_command'
   command: 'quick-compose'
   version: 1
+  projectId: string
   stage: 'materials' | 'result' | 'preview' | 'applied' | 'undone'
   assetIds: string[]
   brief: string
@@ -12,7 +13,7 @@ export interface ComposeMessage {
 }
 
 export const COMPOSE_MESSAGE_MAX_BYTES = 256 * 1024
-const keys = new Set(['type', 'command', 'version', 'stage', 'assetIds', 'brief', 'result', 'proposalId'])
+const keys = new Set(['type', 'command', 'version', 'projectId', 'stage', 'assetIds', 'brief', 'result', 'proposalId'])
 
 /** Inert history only. Reading metadata never grants permission to edit. */
 export function readComposeMessage(value: unknown): ComposeMessage | null {
@@ -26,6 +27,7 @@ export function readComposeMessage(value: unknown): ComposeMessage | null {
     const item = clone as unknown as ComposeMessage
     if (Object.keys(item).some(key => !keys.has(key))
       || item.type !== 'design_assistant_command' || item.command !== 'quick-compose' || item.version !== 1
+      || typeof item.projectId !== 'string' || !item.projectId.trim()
       || !['materials', 'result', 'preview', 'applied', 'undone'].includes(item.stage)
       || typeof item.brief !== 'string' || item.brief.length > 6000
       || !Array.isArray(item.assetIds) || item.assetIds.some(id => typeof id !== 'string' || !/^[^\s\u0000-\u001f\u007f]{1,128}$/u.test(id))

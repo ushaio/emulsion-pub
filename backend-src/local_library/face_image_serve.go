@@ -68,7 +68,7 @@ func (m *Manager) serveFaceCrop(ctx context.Context, session *librarySession, fa
 	if info, statErr := os.Stat(destination); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
 		return destination, "image/jpeg", nil
 	}
-	thumbnail, err := m.requestDerivative(ctx, session, source.AssetID, derivativeThumbnail, derivativePrioritySelected, true)
+	thumbnail, err := m.requestDerivative(ctx, session, source.AssetID, derivativeThumbnail, derivativePrioritySelected, true, false)
 	if err != nil {
 		return "", "", err
 	}

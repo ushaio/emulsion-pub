@@ -158,14 +158,16 @@ type ListPhotosParams struct {
 	ShowFlag  *bool    `json:"showFlag"`
 	// ColorLabels 命中任一即可（空=不限）；RatingMin/RatingMax 组合表达评分区间
 	// （0/0 = 未评分），单边为 nil 即不设该侧。
-	ColorLabels []string `json:"colorLabels"`
-	RatingMin   *int     `json:"ratingMin"`
-	RatingMax   *int     `json:"ratingMax"`
-	SortBy    string   `json:"sortBy"`
-	SortOrder string   `json:"sortOrder"`
-	Page      int      `json:"page"`
-	PageSize  int      `json:"pageSize"`
-	All       bool     `json:"all"`
+	ColorLabels      []string `json:"colorLabels"`
+	PaletteColor     string   `json:"paletteColor"`
+	PaletteTolerance string   `json:"paletteTolerance"`
+	RatingMin        *int     `json:"ratingMin"`
+	RatingMax        *int     `json:"ratingMax"`
+	SortBy           string   `json:"sortBy"`
+	SortOrder        string   `json:"sortOrder"`
+	Page             int      `json:"page"`
+	PageSize         int      `json:"pageSize"`
+	All              bool     `json:"all"`
 }
 
 type UpdatePhotoParams struct {
@@ -243,6 +245,10 @@ func (s *PhotoService) List(params ListPhotosParams) (*core.PaginatedResponse[Ph
 	}
 	if params.RatingMin != nil {
 		q.Set("ratingMin", fmt.Sprintf("%d", *params.RatingMin))
+	}
+	if params.PaletteColor != "" {
+		q.Set("paletteColor", params.PaletteColor)
+		q.Set("paletteTolerance", params.PaletteTolerance)
 	}
 	if params.RatingMax != nil {
 		q.Set("ratingMax", fmt.Sprintf("%d", *params.RatingMax))

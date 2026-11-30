@@ -3,7 +3,7 @@ import type { LibraryPhotoViewMode, LibraryTileCorner } from "@/lib/library/view
 import type { RecentLibrary } from "@/features/library/local/types";
 
 export interface PhotoCardActions {
-  onCardClick: (event: React.MouseEvent, photo: Photo) => void;
+  onCardClick: (event: React.MouseEvent | React.KeyboardEvent, photo: Photo) => void;
   onCardDoubleClick: (photo: Photo) => void;
   onContextOpen: (photo: Photo) => void;
   /** 右键菜单「信息」：打开「关联的文章」弹窗。 */

@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { SystemFileIcon } from './SystemFileIcon'
 import {
   useCallback,
   useEffect,
@@ -116,6 +117,7 @@ import {
   TAG_PREVIEW_COUNT,
 } from "@/features/library/local/workbench/details/format";
 import { CloudInfoDialog } from "@/features/library/local/workbench/details/CloudInfoDialog";
+import { AssetLocation } from "@/features/library/local/workbench/details/AssetLocation";
 
 /* ─── 主组件 ─── */
 
@@ -447,33 +449,25 @@ function LocalAssetDetailsContent({
     }
   };
 
-  /* 人脸重分析：交互与主色卡重分析一致（按钮 + 禁用态 + 内联结果），区别是结果
-     落在「人物」区块上，所以用一个 token 去触发它重新拉取。 */
+  /* 人脸重分析：结果是一次性反馈，走 toast（不留常驻提示行）；「人物」区块用
+     一个 token 触发重新拉取。 */
   const [reanalyzingFaces, setReanalyzingFaces] = useState(false);
-  const [faceNotice, setFaceNotice] = useState<
-    { tone: "ok" | "error"; text: string } | undefined
-  >(undefined);
   const [peopleReloadToken, setPeopleReloadToken] = useState(0);
 
   const reanalyzeFaces = async () => {
     if (!asset || reanalyzingFaces) return;
     setReanalyzingFaces(true);
-    setFaceNotice(undefined);
     try {
       const faces = await localLibraryApi.reanalyzeAssetFaces(asset.id);
       setPeopleReloadToken((token) => token + 1);
-      setFaceNotice({
-        tone: "ok",
-        text: faces > 0 ? copy.reanalyzeFacesDone : copy.reanalyzeFacesNone,
-      });
+      if (faces > 0) toast.success(copy.reanalyzeFacesDone);
+      else toast(copy.reanalyzeFacesNone);
     } catch (error) {
-      setFaceNotice({
-        tone: "error",
-        text:
-          error instanceof Error && error.message
-            ? error.message
-            : copy.reanalyzeFacesFailed,
-      });
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : copy.reanalyzeFacesFailed,
+      );
     } finally {
       setReanalyzingFaces(false);
     }
@@ -545,12 +539,6 @@ function LocalAssetDetailsContent({
         key: "dimensions",
         label: copy.dimensions,
         value: dimensionLabel,
-        mono: true,
-      },
-      {
-        key: "format",
-        label: copy.format,
-        value: asset.format.toUpperCase(),
         mono: true,
       },
       {
@@ -691,7 +679,9 @@ function LocalAssetDetailsContent({
               className="flex flex-col items-center gap-2"
               style={{ color: "var(--muted-foreground)" }}
             >
-              <FileText size={28} strokeWidth={1.2} />
+              {isPlayableAsset(asset)
+                ? <FileText size={28} strokeWidth={1.2} />
+                : <SystemFileIcon asset={asset} errorLabel={copy.systemIconFailed} />}
               <span className="text-[10px] font-bold uppercase tracking-widest">
                 {asset.format}
               </span>
@@ -717,17 +707,6 @@ function LocalAssetDetailsContent({
           </Button>
         )}
       </div>
-
-      {faceNotice && (
-        <p
-          className="mt-1.5 text-[10px] leading-4"
-          style={{
-            color: faceNotice.tone === "ok" ? "var(--muted-foreground)" : "var(--destructive)",
-          }}
-        >
-          {faceNotice.text}
-        </p>
-      )}
 
       {/* 色卡：紧贴预览图下方的独立一行（外层不加底色 / 边框 / 圆角，直接落在信息栏背景上），
           不再随「照片信息」折叠区隐藏 —— 点色块复制色值 + 重新分析 ── */}
@@ -1360,6 +1339,7 @@ function LocalAssetDetailsContent({
                 parameters={exposureCards}
                 details={exifDetails}
               />
+              <AssetLocation root={rootPath} latitude={exif?.latitude} longitude={exif?.longitude} />
             </div>
           )}
 

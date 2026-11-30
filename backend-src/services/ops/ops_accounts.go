@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -189,7 +190,7 @@ type OpsAccountService struct {
 }
 
 func NewOpsAccountService() *OpsAccountService {
-	dir := config.ConfigDir()
+	dir := config.SettingsDir()
 	s := &OpsAccountService{
 		path:            filepath.Join(dir, "ops-accounts.json"),
 		credentialsPath: filepath.Join(dir, "ops-account-credentials.json"),
@@ -220,6 +221,9 @@ func (s *OpsAccountService) load() error {
 func (s *OpsAccountService) save() error {
 	data, err := json.MarshalIndent(s.accounts, "", "  ")
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
 		return err
 	}
 	return core.WriteFile(s.path, data)

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"slices"
@@ -176,7 +177,7 @@ func (m *Manager) SetLibraryDatabase(path string) {
 // the download: models are global (one copy for every library) while the plugin
 // declaration only says which files and hashes it needs.
 func (m *Manager) FaceModelsDir() string {
-	return filepath.Join(m.configDir, "models", "face")
+	return filepath.Join(appdata.New(m.configDir).Models, "face")
 }
 
 // FacesStatus reports the faces@1 plugin state without starting anything, so the

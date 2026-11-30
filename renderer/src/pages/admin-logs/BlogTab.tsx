@@ -1,3 +1,4 @@
+import { useSetImmersive } from './shared/immersive-context'
 /**
  * 博客管理（master-detail）：左栏列表 + 右栏编辑器。
  * 选中行即编辑；切换/退出前先落盘草稿（桌面 SQLite/浏览器 IndexedDB 兜底）；
@@ -26,15 +27,13 @@ import { BlogListView } from './BlogListView'
 import { BlogEditorView, type BlogFormData, type BlogEditorHandle } from './BlogEditorView'
 import { BlogPhotoPanel, BLOG_PHOTO_PANEL_COLLAPSED_KEY } from '@/pages/admin-logs/shared/BlogPhotoPanel'
 import { PhotoLibraryDialog } from '@/components/zine/PhotoLibraryDialog'
-import { EditorEmptyState } from '@/pages/admin-logs/shared/EditorEmptyState'
+import { ArticleOpeningState } from '@/pages/admin-logs/shared/ArticleOpeningState'
 import { CollapsibleListPane } from '@/pages/admin-logs/shared/CollapsibleListPane'
 import { CollapsibleSidePane } from '@/pages/admin-logs/shared/CollapsibleSidePane'
 import { useDirtyLeaveGuard, useSaveShortcut } from '@/pages/admin-logs/shared/useDirtyLeaveGuard'
-import { useImmersiveMode } from '@/pages/admin-logs/shared/useImmersiveMode'
 import { cn } from '@/lib/utils'
 import { buildMediaMarkdown, getMilkdownPhotoIds } from '@mo-gallery/milkdown/media'
 import { getStoryReferencedPhotoIds } from '@/lib/content/story-rich-content'
-import { BookText } from 'lucide-react'
 
 const AUTO_SAVE_DELAY = 2000 // 自动保存防抖延迟（毫秒）
 
@@ -59,8 +58,6 @@ interface BlogTabProps {
   hideListPane?: boolean
   /** 当前子页签是否可见（沉浸模式仅在编辑器可见时保持） */
   active?: boolean
-  isImmersiveMode: boolean
-  setIsImmersiveMode: React.Dispatch<React.SetStateAction<boolean>>
   /** 远端只读浏览（博客页签降级为服务器现状视图）：禁用编辑保存，不再作为编辑入口。 */
   readOnly?: boolean
   /** 发布本地文章到显式目标（本地优先）；未提供时不渲染发布按钮。 */
@@ -114,7 +111,8 @@ function getBlogPhotoIds(blog: Pick<BlogFormData, 'milkContent' | 'tiptapContent
   ])]
 }
 
-export function BlogTab({ photos, settings, t, notify, refreshKey, createRequestKey = 0, editBlogFromDraft, editBlogId, editSource = 'draft', onDraftConsumed, onDraftSaved, onEditorClosed, listPaneCollapsed = false, onToggleListPane, hideListPane = false, active = true, isImmersiveMode, setIsImmersiveMode, readOnly = false, onPublish }: BlogTabProps) {
+export function BlogTab({ photos, settings, t, notify, refreshKey, createRequestKey = 0, editBlogFromDraft, editBlogId, editSource = 'draft', onDraftConsumed, onDraftSaved, onEditorClosed, listPaneCollapsed = false, onToggleListPane, hideListPane = false, active = true, readOnly = false, onPublish }: BlogTabProps) {
+  const setIsImmersiveMode = useSetImmersive()
   const { token: siteToken } = useAuth()
   // MO云 模式以官方账号在线作为「已连接」门控（哨兵 token，不作为凭证）。
   const { user: officialUser } = useOfficialAuth()
@@ -249,9 +247,6 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
     notify(t('admin.notify_photo_inserted'), 'info')
   }, [isAiTaskLocked, t, notify])
 
-  // 沉浸全屏/Esc 放在稳定的页签层持有：切换文章时编辑器不再重挂载
-  // （内容经 contentVersion 原地重置），若放在编辑器内会反复退/进全屏，表现为页面刷新。
-  useImmersiveMode(isImmersiveMode, () => setIsImmersiveMode(false))
 
   useEffect(() => {
     if (!currentBlog || !active) setIsImmersiveMode(false)
@@ -429,8 +424,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
       photoIds: normalized.photoIds,
       photos: normalized.photos,
     }
-    notify(t('admin.restored_from_draft'), 'info')
-  }, [t, notify])
+  }, [t])
 
   // 草稿恢复对话框 - 确认恢复
   const handleDraftRestore = useCallback(() => {
@@ -784,7 +778,9 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
     if (!editBlogFromDraft) return
     setEditorRevision((r) => r + 1)
 
+    let cancelled = false
     queueMicrotask(() => {
+      if (cancelled) return
       startEditorSession(editBlogFromDraft.id)
       const normalized: BlogFormData = {
         id: editBlogFromDraft.blogId,
@@ -811,10 +807,10 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
       }
       setCurrentBlog(normalized)
       setLastSavedAt(editBlogFromDraft.savedAt)
-      notify(t('admin.restored_from_draft'), 'info')
       onDraftConsumed?.()
     })
-  }, [editBlogFromDraft, notify, onDraftConsumed, startEditorSession, t])
+    return () => { cancelled = true }
+  }, [editBlogFromDraft, onDraftConsumed, startEditorSession, t])
 
   const blogDocumentId = resolveBlogDocumentId(currentBlog?.id, draftDocumentId)
 
@@ -841,8 +837,7 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
   }, [isDirty, onPublish, publishKey, saveDraft])
 
   return (
-    // 沉浸模式是整屏布局（无遮罩、无开关语义），不是弹窗外壳，故保留 fixed inset-0 而不作 Dialog 处理
-    <div className={cn('flex h-full min-h-0 overflow-hidden', isImmersiveMode ? 'fixed inset-0 z-[45] h-dvh w-screen gap-3 bg-background p-3 sm:p-4' : 'gap-5')}>
+    <div className="flex h-full min-h-0 gap-5 overflow-hidden">
       {/* 左栏：博客列表（可折叠；从草稿进入编辑时隐藏，左栏由草稿列表提供）。
           只有右侧开着编辑器才允许折叠 —— 列表态右侧是空态，收成窄栏就没东西可点了。 */}
       {hideListPane ? null : (
@@ -870,7 +865,8 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
 
       {/* 右栏：编辑器 + 素材库（无间隙） */}
       <div className={cn('flex min-w-0 flex-1 overflow-hidden', currentBlog && 'gap-0')}>
-        <main className={cn('min-w-0 overflow-hidden', currentBlog ? 'flex-1' : 'flex-1')}>
+        <main className={cn('relative min-w-0 overflow-hidden', currentBlog ? 'flex-1' : 'flex-1')}>
+          <div className="h-full" inert={Boolean(editBlogFromDraft)}>
           {currentBlog ? (
           <BlogEditorView
             ref={blogEditorRef}
@@ -913,22 +909,16 @@ export function BlogTab({ photos, settings, t, notify, refreshKey, createRequest
                 />
               </CollapsibleSidePane>
             }
-            isImmersiveMode={isImmersiveMode}
-            setIsImmersiveMode={setIsImmersiveMode}
             readOnly={readOnly}
             onPublish={onPublish ? handlePublishClick : undefined}
               published={editorPublished}
             publishDisabled={publishDisabled}
           />
         ) : (
-          <EditorEmptyState
-            icon={BookText}
-            title={t('ui.no_blog')}
-            hint={t('admin.select_article_hint')}
-            actionLabel={t('ui.create_blog')}
-            onAction={() => void handleCreateBlog()}
-          />
+          hideListPane || loading ? <ArticleOpeningState phase={hideListPane ? 'preparing' : 'reading'} t={t} /> : null
         )}
+          </div>
+          {editBlogFromDraft && <ArticleOpeningState phase="preparing" title={editBlogFromDraft.title} t={t} className="absolute inset-0 z-20" />}
       </main>
 
       </div>

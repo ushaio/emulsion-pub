@@ -12,6 +12,16 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
   isElectron: true,
   platform: platformOf(),
   arch: process.arch,
+  immersive: {
+    enter: () => ipcRenderer.invoke('emulsion:immersive:enter'),
+    exit: () => ipcRenderer.invoke('emulsion:immersive:exit'),
+    onExit: (callback) => {
+      const handler = () => callback()
+      ipcRenderer.on('emulsion:immersive:exit', handler)
+      return () => ipcRenderer.removeListener('emulsion:immersive:exit', handler)
+    },
+  },
+  getLibraryFileIcon: (request) => ipcRenderer.invoke('emulsion:library:file-icon', request),
   /**
    * object: Wails runtime object id (Call=0, Clipboard=1, Events=3, Dialog=5, Window=6, System=8, Browser=9, ...)
    * method: 对 Call 来说是生成的数字方法 ID；其余对象是方法序号

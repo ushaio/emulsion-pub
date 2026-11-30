@@ -14,6 +14,14 @@ type RuntimeResolver interface {
 	Resolve(ctx context.Context, manifest Manifest, pluginDir string) (command string, args []string, env []string, err error)
 }
 
+// NodeRuntime 是解析到的 Node 可执行文件，加上「让这份可执行文件按 Node 运行」所需的
+// 环境变量。官方 node 的 Env 为空；Electron 自带的那份 Node 需要 ELECTRON_RUN_AS_NODE=1。
+type NodeRuntime struct {
+	Path     string
+	Env      []string
+	Electron bool
+}
+
 type ExecutableRuntimeResolver struct{}
 
 func (ExecutableRuntimeResolver) Resolve(ctx context.Context, manifest Manifest, pluginDir string) (string, []string, []string, error) {
@@ -52,6 +60,11 @@ type NodeRuntimeResolver struct {
 	// RuntimeRoot is selected by the host/application bundle. It is never
 	// accepted from a manifest or renderer request.
 	RuntimeRoot string
+	// ElectronBinary is the application's own Electron executable, injected by
+	// the Electron main process (EMULSION_ELECTRON_BINARY). Electron embeds
+	// Node in the same binary: with ELECTRON_RUN_AS_NODE=1 it is a complete Node,
+	// so this tier needs no download and cannot drift from the app.
+	ElectronBinary string
 	// DownloadedRoot holds the runtime downloaded from nodejs.org into the
 	// configuration directory (verified against the pinned official SHA-256).
 	DownloadedRoot string
@@ -107,15 +120,16 @@ func (r NodeRuntimeResolver) Resolve(ctx context.Context, manifest Manifest, plu
 	}
 	// The verified Node executable is shared with the agent runtime; this
 	// method only adds the plugin entry and its environment on top of it.
-	nodePath, err := r.ResolveNodeExecutable(ctx)
+	runtime, err := r.ResolveNodeRuntime(ctx)
 	if err != nil {
 		return "", nil, nil, err
 	}
 	args := make([]string, 0, len(manifest.Args)+1)
 	args = append(args, entry)
 	args = append(args, manifest.Args...)
-	env := []string{"MO_GALLERY_PLUGIN_RUNTIME=" + RuntimeNode22}
-	return nodePath, args, env, nil
+	env := append([]string(nil), runtime.Env...)
+	env = append(env, "MO_GALLERY_PLUGIN_RUNTIME="+RuntimeNode22)
+	return runtime.Path, args, env, nil
 }
 
 // ResolveNodeExecutable returns the Node executable without a plugin manifest.
@@ -123,40 +137,60 @@ func (r NodeRuntimeResolver) Resolve(ctx context.Context, manifest Manifest, plu
 // same runtime, so they go through this method instead of trusting PATH:
 //
 //  1. a runtime that ships inside the application package (RuntimeRoot);
-//  2. a runtime downloaded from nodejs.org and verified against its official
+//  2. the application's own Electron executable, entered through
+//     ELECTRON_RUN_AS_NODE (ElectronBinary) — same file the app is already running
+//     from, so it costs no download and cannot be out of sync;
+//  3. a runtime downloaded from nodejs.org and verified against its official
 //     SHA-256 (DownloadedRoot);
-//  3. a Node found on PATH — only for development builds or when the user
+//  4. a Node found on PATH — only for development builds or when the user
 //     explicitly allowed the system Node (AllowSystemNode).
 //
 // A missing or too old runtime is reported as an error; the settings UI offers
 // the official download instead of silently running an unvetted binary.
 func (r NodeRuntimeResolver) ResolveNodeExecutable(ctx context.Context) (string, error) {
-	if err := contextError(ctx); err != nil {
+	runtime, err := r.ResolveNodeRuntime(ctx)
+	if err != nil {
 		return "", err
+	}
+	return runtime.Path, nil
+}
+
+// ResolveNodeRuntime is ResolveNodeExecutable with the environment the caller must
+// add when spawning the process (Electron's Node mode needs ELECTRON_RUN_AS_NODE=1).
+func (r NodeRuntimeResolver) ResolveNodeRuntime(ctx context.Context) (NodeRuntime, error) {
+	if err := contextError(ctx); err != nil {
+		return NodeRuntime{}, err
 	}
 	key, err := platformKey()
 	if err != nil {
-		return "", err
+		return NodeRuntime{}, err
 	}
 	var lastErr error
 	if strings.TrimSpace(r.RuntimeRoot) != "" {
 		nodePath, _, resolveErr := resolveNodeRuntimeTree(r.RuntimeRoot, key, "随包 Node 运行时", "", r.VerifyBundle)
 		if resolveErr == nil {
-			return nodePath, nil
+			return NodeRuntime{Path: nodePath}, nil
 		}
 		lastErr = resolveErr
-	} else if !r.AllowDevelopmentFallback && !r.AllowSystemNode {
+	} else if !r.AllowDevelopmentFallback && !r.AllowSystemNode && strings.TrimSpace(r.ElectronBinary) == "" {
 		lastErr = &PluginError{Code: ErrorRuntimeMissing, Message: "bundled Node runtime directory is not configured"}
+	}
+	if strings.TrimSpace(r.ElectronBinary) != "" {
+		if nodePath, _, err := resolveElectronRuntime(r.ElectronBinary); err == nil {
+			return NodeRuntime{Path: nodePath, Env: []string{electronRunAsNodeEnv}, Electron: true}, nil
+		} else if lastErr == nil {
+			lastErr = err
+		}
 	}
 	if strings.TrimSpace(r.DownloadedRoot) != "" {
 		if nodePath, _, err := verifiedDownloadedNodeRuntime(r.DownloadedRoot, key); err == nil {
-			return nodePath, nil
+			return NodeRuntime{Path: nodePath}, nil
 		}
 	}
 	if r.AllowDevelopmentFallback || r.AllowSystemNode {
 		nodePath, _, systemErr := systemNodeRuntimePath()
 		if systemErr == nil {
-			return nodePath, nil
+			return NodeRuntime{Path: nodePath}, nil
 		}
 		if lastErr == nil {
 			lastErr = systemErr
@@ -165,7 +199,7 @@ func (r NodeRuntimeResolver) ResolveNodeExecutable(ctx context.Context) (string,
 	if lastErr == nil {
 		lastErr = &PluginError{Code: ErrorRuntimeMissing, Message: "Node runtime is unavailable"}
 	}
-	return "", &PluginError{
+	return NodeRuntime{}, &PluginError{
 		Code: ErrorRuntimeMissing,
 		Message: fmt.Sprintf(
 			"未找到可用的 Node 运行时（需要 Node %s 及以上）：可在设置中下载官方 Node %s，或允许使用系统已安装的 Node",
@@ -193,9 +227,10 @@ func (r defaultRuntimeResolver) Resolve(ctx context.Context, manifest Manifest, 
 // buildRuntimeResolvers pairs the plugin runtime resolver with the Node runtime
 // resolver it uses, so the caller can keep both in sync while the Node settings
 // change at runtime.
-func buildRuntimeResolvers(runtimeRoot, downloadedRoot string, allowSystemNode, development bool) (RuntimeResolver, NodeRuntimeResolver) {
+func buildRuntimeResolvers(runtimeRoot, electronBinary, downloadedRoot string, allowSystemNode, development bool) (RuntimeResolver, NodeRuntimeResolver) {
 	node := NodeRuntimeResolver{
 		RuntimeRoot:              runtimeRoot,
+		ElectronBinary:           electronBinary,
 		DownloadedRoot:           downloadedRoot,
 		VerifyBundle:             true,
 		AllowSystemNode:          allowSystemNode || development,

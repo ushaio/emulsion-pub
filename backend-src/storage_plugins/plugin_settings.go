@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 )
@@ -20,7 +21,7 @@ func (m *Manager) loadPluginSettingsLocked() error {
 	if m.pluginDisabled != nil {
 		return nil
 	}
-	file, err := os.Open(filepath.Join(filepath.Dir(m.pluginDir), pluginSettingsFileName))
+	file, err := os.Open(filepath.Join(appdata.New(m.configDir).Config, pluginSettingsFileName))
 	if os.IsNotExist(err) {
 		m.pluginDisabled = map[string]bool{}
 		return nil
@@ -115,7 +116,11 @@ func (m *Manager) SetPluginEnabled(pluginID string, enabled bool) error {
 		m.mu.Unlock()
 		return errors.New("plugin settings limit exceeded")
 	}
-	path := filepath.Join(filepath.Dir(m.pluginDir), pluginSettingsFileName)
+	path := filepath.Join(appdata.New(m.configDir).Config, pluginSettingsFileName)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		m.mu.Unlock()
+		return err
+	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".plugin-settings-*")
 	if err != nil {
 		m.mu.Unlock()

@@ -11,6 +11,8 @@ package mcp
 // 前端收到 page_apply_edit 后按原文定位、弹差异浮窗、用户点确认才以一次事务写入编辑器，
 // 因此「能不能改」始终由用户当场决定（和 zine 的宿主校验 + 可撤销改动集同一个思路）。
 const (
+	DesktopMCPLibraryReadView   = "library_read_view"
+	DesktopMCPLibraryUpdateView = "library_update_view"
 	// DesktopMCPPageReadContext 读取桌面应用当前打开页面的渲染快照。
 	DesktopMCPPageReadContext = "page_read_context"
 

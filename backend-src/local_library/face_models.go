@@ -83,6 +83,7 @@ type FaceModelFileStatus struct {
 type FaceModelsStatus struct {
 	State     string                `json:"state"`
 	Files     []FaceModelFileStatus `json:"files"`
+	ErrorCode string                `json:"errorCode,omitempty"`
 	ErrorText string                `json:"errorText,omitempty"`
 	UpdatedAt int64                 `json:"updatedAt"`
 }
@@ -94,7 +95,9 @@ type faceModelInstaller struct {
 	onProgress func(FaceModelFileStatus)
 }
 
-func (inst *faceModelInstaller) tempDir() string { return filepath.Join(inst.modelsDir, faceModelsTempDirName) }
+func (inst *faceModelInstaller) tempDir() string {
+	return filepath.Join(inst.modelsDir, faceModelsTempDirName)
+}
 
 func (inst *faceModelInstaller) targetPath(spec FaceInferenceModel) string {
 	return filepath.Join(inst.modelsDir, spec.File)
@@ -385,20 +388,25 @@ func hashFileHex(path string) (string, error) {
 // sha256 校验 → 原子改名 → 让宿主按清单再校验一遍磁盘文件 → 写 face_models 记录。
 // 同一时刻只允许一次安装：并发调用会直接拿到「进行中」错误与当前进度快照。
 func (m *Manager) EnsureFaceModels(ctx context.Context) (FaceModelsStatus, error) {
+	return m.ensureRecognitionModels(ctx, "people")
+}
+
+func (m *Manager) ensureRecognitionModels(ctx context.Context, kind string) (FaceModelsStatus, error) {
 	modelsDir := m.faceModelsDirectory()
 	if modelsDir == "" {
-		return m.FaceModels(), faceInferenceErrorf(FaceInferenceCodeUnavailable, "人脸模型目录尚未配置")
+		return m.recognitionModels(kind), faceInferenceErrorf(FaceInferenceCodeUnavailable, "人脸模型目录尚未配置")
 	}
-	if !m.beginFaceModelsInstall() {
-		return m.FaceModels(), faceInferenceErrorf(FaceInferenceCodeUnavailable, "人脸模型安装已在进行中")
+	if !m.beginRecognitionModelsInstall(kind) {
+		return m.recognitionModels(kind), faceInferenceErrorf(FaceInferenceCodeUnavailable, "人脸模型安装已在进行中")
 	}
-	defer m.endFaceModelsInstall()
+	defer m.endRecognitionModelsInstall(kind)
 
-	specs, err := m.faceModelSpecList(ctx)
+	specs, err := m.recognitionModelSpecList(ctx, kind)
 	if err != nil {
-		return m.publishFaceModelsStatus(FaceModelsStatus{
+		return m.publishRecognitionModelsStatus(kind, FaceModelsStatus{
 			State:     FaceModelsStateFailed,
 			Files:     []FaceModelFileStatus{},
+			ErrorCode: FaceInferenceErrorCode(err),
 			ErrorText: err.Error(),
 		}), err
 	}
@@ -411,46 +419,56 @@ func (m *Manager) EnsureFaceModels(ctx context.Context) (FaceModelsStatus, error
 			TotalBytes: spec.SizeBytes,
 		})
 	}
-	m.publishFaceModelsStatus(status)
+	m.publishRecognitionModelsStatus(kind, status)
 
 	installer := &faceModelInstaller{
 		modelsDir: modelsDir,
 		client:    m.faceModelsHTTPClient(),
 		onProgress: func(file FaceModelFileStatus) {
-			m.updateFaceModelsFile(file)
+			m.updateRecognitionModelsFile(kind, file)
 		},
 	}
 	status.State = FaceModelsStateDownloading
-	m.publishFaceModelsStatus(status)
+	m.publishRecognitionModelsStatus(kind, status)
 	for index, spec := range specs {
 		fileStatus, err := installer.install(ctx, spec)
 		status.Files[index] = fileStatus
 		if err != nil {
 			status.State = FaceModelsStateFailed
+			status.ErrorCode = FaceInferenceErrorCode(err)
 			status.ErrorText = err.Error()
-			m.publishFaceModelsStatus(status)
-			return m.FaceModels(), err
+			m.publishRecognitionModelsStatus(kind, status)
+			return m.recognitionModels(kind), err
 		}
-		m.publishFaceModelsStatus(status)
+		m.publishRecognitionModelsStatus(kind, status)
 	}
 	// 清单由插件声明，权威校验在宿主：VerifyFaceModels 直接量磁盘上的体积与哈希。
-	verified, err := m.VerifyFaceModels(ctx)
+	verified, err := m.verifyRecognitionModels(ctx, kind)
 	if err != nil {
 		status.State = FaceModelsStateFailed
+		status.ErrorCode = FaceInferenceErrorCode(err)
 		status.ErrorText = err.Error()
-		m.publishFaceModelsStatus(status)
-		return m.FaceModels(), err
+		m.publishRecognitionModelsStatus(kind, status)
+		return m.recognitionModels(kind), err
 	}
-	if err := m.recordFaceModels(verified.Models); err != nil {
+	records := append([]FaceInferenceModel(nil), verified.Models...)
+	if kind == "animals" {
+		for i := range records {
+			records[i].Kind = "animal-" + records[i].Kind
+		}
+	}
+	if err := m.recordFaceModels(records); err != nil {
 		status.State = FaceModelsStateFailed
+		status.ErrorCode = FaceInferenceErrorCode(err)
 		status.ErrorText = err.Error()
-		m.publishFaceModelsStatus(status)
-		return m.FaceModels(), err
+		m.publishRecognitionModelsStatus(kind, status)
+		return m.recognitionModels(kind), err
 	}
 	status.State = FaceModelsStateReady
+	status.ErrorCode = ""
 	status.ErrorText = ""
-	m.publishFaceModelsStatus(status)
-	return m.FaceModels(), nil
+	m.publishRecognitionModelsStatus(kind, status)
+	return m.recognitionModels(kind), nil
 }
 
 // FaceModels 返回最近一次安装的状态快照（从未安装过时是 idle）。

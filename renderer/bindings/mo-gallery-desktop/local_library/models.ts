@@ -832,6 +832,7 @@ export class AssetQuery {
     "ratingMin"?: number | null;
     "ratingMax"?: number | null;
     "colorLabels"?: string[];
+    "palette"?: PaletteFilter | null;
     "formats"?: string[];
     "previewStatuses"?: string[];
     "capturedFromMs"?: number | null;
@@ -872,13 +873,14 @@ export class AssetQuery {
         const $$createField15_0 = $$createType2;
         const $$createField16_0 = $$createType2;
         const $$createField17_0 = $$createType2;
-        const $$createField21_0 = $$createType2;
         const $$createField22_0 = $$createType2;
-        const $$createField23_0 = $$createType2;
-        const $$createField28_0 = $$createType2;
-        const $$createField29_0 = $$createType2;
+        const $$createField23_0 = $$createType25;
+        const $$createField24_0 = $$createType2;
+        const $$createField25_0 = $$createType2;
         const $$createField30_0 = $$createType2;
-        const $$createField42_0 = $$createType2;
+        const $$createField31_0 = $$createType2;
+        const $$createField32_0 = $$createType2;
+        const $$createField44_0 = $$createType2;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("ids" in $$parsedSource) {
             $$parsedSource["ids"] = $$createField2_0($$parsedSource["ids"]);
@@ -899,25 +901,28 @@ export class AssetQuery {
             $$parsedSource["collectionIds"] = $$createField17_0($$parsedSource["collectionIds"]);
         }
         if ("colorLabels" in $$parsedSource) {
-            $$parsedSource["colorLabels"] = $$createField21_0($$parsedSource["colorLabels"]);
+            $$parsedSource["colorLabels"] = $$createField22_0($$parsedSource["colorLabels"]);
+        }
+        if ("palette" in $$parsedSource) {
+            $$parsedSource["palette"] = $$createField23_0($$parsedSource["palette"]);
         }
         if ("formats" in $$parsedSource) {
-            $$parsedSource["formats"] = $$createField22_0($$parsedSource["formats"]);
+            $$parsedSource["formats"] = $$createField24_0($$parsedSource["formats"]);
         }
         if ("previewStatuses" in $$parsedSource) {
-            $$parsedSource["previewStatuses"] = $$createField23_0($$parsedSource["previewStatuses"]);
+            $$parsedSource["previewStatuses"] = $$createField25_0($$parsedSource["previewStatuses"]);
         }
         if ("cameraMakes" in $$parsedSource) {
-            $$parsedSource["cameraMakes"] = $$createField28_0($$parsedSource["cameraMakes"]);
+            $$parsedSource["cameraMakes"] = $$createField30_0($$parsedSource["cameraMakes"]);
         }
         if ("cameraModels" in $$parsedSource) {
-            $$parsedSource["cameraModels"] = $$createField29_0($$parsedSource["cameraModels"]);
+            $$parsedSource["cameraModels"] = $$createField31_0($$parsedSource["cameraModels"]);
         }
         if ("lensModels" in $$parsedSource) {
-            $$parsedSource["lensModels"] = $$createField30_0($$parsedSource["lensModels"]);
+            $$parsedSource["lensModels"] = $$createField32_0($$parsedSource["lensModels"]);
         }
         if ("aspectRatios" in $$parsedSource) {
-            $$parsedSource["aspectRatios"] = $$createField42_0($$parsedSource["aspectRatios"]);
+            $$parsedSource["aspectRatios"] = $$createField44_0($$parsedSource["aspectRatios"]);
         }
         return new AssetQuery($$parsedSource as Partial<AssetQuery>);
     }
@@ -1013,7 +1018,7 @@ export class BackupOverview {
      * Creates a new BackupOverview instance from a string or object.
      */
     static createFrom($$source: any = {}): BackupOverview {
-        const $$createField2_0 = $$createType25;
+        const $$createField2_0 = $$createType27;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("backups" in $$parsedSource) {
             $$parsedSource["backups"] = $$createField2_0($$parsedSource["backups"]);
@@ -1045,7 +1050,7 @@ export class BatchAssetOrganizationUpdate {
      * Creates a new BatchAssetOrganizationUpdate instance from a string or object.
      */
     static createFrom($$source: any = {}): BatchAssetOrganizationUpdate {
-        const $$createField0_0 = $$createType26;
+        const $$createField0_0 = $$createType28;
         const $$createField4_0 = $$createType2;
         const $$createField5_0 = $$createType2;
         const $$createField6_0 = $$createType2;
@@ -1174,7 +1179,7 @@ export class ClipPage {
      * Creates a new ClipPage instance from a string or object.
      */
     static createFrom($$source: any = {}): ClipPage {
-        const $$createField0_0 = $$createType28;
+        const $$createField0_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
             $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
@@ -1389,7 +1394,7 @@ export class EmbeddingIndexScope {
      * Creates a new EmbeddingIndexScope instance from a string or object.
      */
     static createFrom($$source: any = {}): EmbeddingIndexScope {
-        const $$createField0_0 = $$createType26;
+        const $$createField0_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("assetIds" in $$parsedSource) {
             $$parsedSource["assetIds"] = $$createField0_0($$parsedSource["assetIds"]);
@@ -1507,7 +1512,7 @@ export class EmbeddingIndexStatus {
      * Creates a new EmbeddingIndexStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): EmbeddingIndexStatus {
-        const $$createField16_0 = $$createType30;
+        const $$createField16_0 = $$createType32;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("spaces" in $$parsedSource) {
             $$parsedSource["spaces"] = $$createField16_0($$parsedSource["spaces"]);
@@ -1576,7 +1581,7 @@ export class EmbeddingInferenceHealth {
      * Creates a new EmbeddingInferenceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): EmbeddingInferenceHealth {
-        const $$createField9_0 = $$createType32;
+        const $$createField9_0 = $$createType34;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("models" in $$parsedSource) {
             $$parsedSource["models"] = $$createField9_0($$parsedSource["models"]);
@@ -1720,7 +1725,7 @@ export class EmbeddingInferenceModels {
      * Creates a new EmbeddingInferenceModels instance from a string or object.
      */
     static createFrom($$source: any = {}): EmbeddingInferenceModels {
-        const $$createField0_0 = $$createType34;
+        const $$createField0_0 = $$createType36;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("models" in $$parsedSource) {
             $$parsedSource["models"] = $$createField0_0($$parsedSource["models"]);
@@ -1802,7 +1807,7 @@ export class EmbeddingModelsStatus {
      * Creates a new EmbeddingModelsStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): EmbeddingModelsStatus {
-        const $$createField1_0 = $$createType36;
+        const $$createField1_0 = $$createType38;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField1_0($$parsedSource["files"]);
@@ -2010,9 +2015,9 @@ export class EmbeddingVectorOverview {
      * Creates a new EmbeddingVectorOverview instance from a string or object.
      */
     static createFrom($$source: any = {}): EmbeddingVectorOverview {
-        const $$createField0_0 = $$createType38;
-        const $$createField4_0 = $$createType40;
-        const $$createField6_0 = $$createType42;
+        const $$createField0_0 = $$createType40;
+        const $$createField4_0 = $$createType42;
+        const $$createField6_0 = $$createType44;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("libraries" in $$parsedSource) {
             $$parsedSource["libraries"] = $$createField0_0($$parsedSource["libraries"]);
@@ -2141,9 +2146,52 @@ export class ExifMetadataDTO {
 }
 
 /**
+ * FFmpegStatus 是前端展示「有没有 ffmpeg / 下载到哪一步」的唯一快照。
+ */
+export class FFmpegStatus {
+    "available": boolean;
+    "path"?: string;
+    "version"?: string;
+    "installable": boolean;
+
+    /**
+     * idle | downloading | extracting | verifying | installed | failed
+     */
+    "state": string;
+    "receivedBytes"?: number;
+    "totalBytes"?: number;
+    "error"?: string;
+    "hint"?: string;
+
+    /** Creates a new FFmpegStatus instance. */
+    constructor($$source: Partial<FFmpegStatus> = {}) {
+        if (!("available" in $$source)) {
+            this["available"] = false;
+        }
+        if (!("installable" in $$source)) {
+            this["installable"] = false;
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new FFmpegStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): FFmpegStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new FFmpegStatus($$parsedSource as Partial<FFmpegStatus>);
+    }
+}
+
+/**
  * FaceIndexStatus 是整任务的快照，也是进度事件的载荷。
  */
 export class FaceIndexStatus {
+    "kind": string;
     "state": string;
     "modelId"?: string;
     "modelVersion"?: string;
@@ -2163,6 +2211,9 @@ export class FaceIndexStatus {
 
     /** Creates a new FaceIndexStatus instance. */
     constructor($$source: Partial<FaceIndexStatus> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
         if (!("state" in $$source)) {
             this["state"] = "";
         }
@@ -2276,8 +2327,8 @@ export class FaceInferenceHealth {
      * Creates a new FaceInferenceHealth instance from a string or object.
      */
     static createFrom($$source: any = {}): FaceInferenceHealth {
-        const $$createField6_0 = $$createType44;
-        const $$createField7_0 = $$createType45;
+        const $$createField6_0 = $$createType46;
+        const $$createField7_0 = $$createType47;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("models" in $$parsedSource) {
             $$parsedSource["models"] = $$createField6_0($$parsedSource["models"]);
@@ -2425,7 +2476,7 @@ export class FaceInferenceModels {
      * Creates a new FaceInferenceModels instance from a string or object.
      */
     static createFrom($$source: any = {}): FaceInferenceModels {
-        const $$createField0_0 = $$createType47;
+        const $$createField0_0 = $$createType49;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("models" in $$parsedSource) {
             $$parsedSource["models"] = $$createField0_0($$parsedSource["models"]);
@@ -2481,6 +2532,7 @@ export class FaceModelFileStatus {
 export class FaceModelsStatus {
     "state": string;
     "files": FaceModelFileStatus[];
+    "errorCode"?: string;
     "errorText"?: string;
     "updatedAt": number;
 
@@ -2503,7 +2555,7 @@ export class FaceModelsStatus {
      * Creates a new FaceModelsStatus instance from a string or object.
      */
     static createFrom($$source: any = {}): FaceModelsStatus {
-        const $$createField1_0 = $$createType49;
+        const $$createField1_0 = $$createType51;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("files" in $$parsedSource) {
             $$parsedSource["files"] = $$createField1_0($$parsedSource["files"]);
@@ -2623,7 +2675,7 @@ export class FolderFileOperationExecution {
      * Creates a new FolderFileOperationExecution instance from a string or object.
      */
     static createFrom($$source: any = {}): FolderFileOperationExecution {
-        const $$createField2_0 = $$createType50;
+        const $$createField2_0 = $$createType52;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("folder" in $$parsedSource) {
             $$parsedSource["folder"] = $$createField2_0($$parsedSource["folder"]);
@@ -2729,7 +2781,7 @@ export class FolderFileOperationPlan {
      * Creates a new FolderFileOperationPlan instance from a string or object.
      */
     static createFrom($$source: any = {}): FolderFileOperationPlan {
-        const $$createField6_0 = $$createType52;
+        const $$createField6_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
             $$parsedSource["items"] = $$createField6_0($$parsedSource["items"]);
@@ -2837,6 +2889,133 @@ export class FolderTrashEntry {
     static createFrom($$source: any = {}): FolderTrashEntry {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new FolderTrashEntry($$parsedSource as Partial<FolderTrashEntry>);
+    }
+}
+
+export class GeocodedLocation {
+    "formatted": string;
+    "result_type": string;
+    "distance": number;
+    "country": string;
+    "country_code": string;
+    "state": string;
+    "county": string;
+    "city": string;
+    "district": string;
+    "suburb": string;
+    "street": string;
+    "housenumber": string;
+    "postcode": string;
+    "datasource": {"attribution": string, "url": string};
+
+    /** Creates a new GeocodedLocation instance. */
+    constructor($$source: Partial<GeocodedLocation> = {}) {
+        if (!("formatted" in $$source)) {
+            this["formatted"] = "";
+        }
+        if (!("result_type" in $$source)) {
+            this["result_type"] = "";
+        }
+        if (!("distance" in $$source)) {
+            this["distance"] = 0;
+        }
+        if (!("country" in $$source)) {
+            this["country"] = "";
+        }
+        if (!("country_code" in $$source)) {
+            this["country_code"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("county" in $$source)) {
+            this["county"] = "";
+        }
+        if (!("city" in $$source)) {
+            this["city"] = "";
+        }
+        if (!("district" in $$source)) {
+            this["district"] = "";
+        }
+        if (!("suburb" in $$source)) {
+            this["suburb"] = "";
+        }
+        if (!("street" in $$source)) {
+            this["street"] = "";
+        }
+        if (!("housenumber" in $$source)) {
+            this["housenumber"] = "";
+        }
+        if (!("postcode" in $$source)) {
+            this["postcode"] = "";
+        }
+        if (!("datasource" in $$source)) {
+            this["datasource"] = {"attribution": "", "url": ""};
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GeocodedLocation instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GeocodedLocation {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GeocodedLocation($$parsedSource as Partial<GeocodedLocation>);
+    }
+}
+
+export class GeocodingResult {
+    "enabled": boolean;
+    "location": GeocodedLocation | null;
+
+    /** Creates a new GeocodingResult instance. */
+    constructor($$source: Partial<GeocodingResult> = {}) {
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
+        }
+        if (!("location" in $$source)) {
+            this["location"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GeocodingResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GeocodingResult {
+        const $$createField1_0 = $$createType56;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("location" in $$parsedSource) {
+            $$parsedSource["location"] = $$createField1_0($$parsedSource["location"]);
+        }
+        return new GeocodingResult($$parsedSource as Partial<GeocodingResult>);
+    }
+}
+
+export class GeocodingSettings {
+    "apiKey": string;
+    "language": string;
+
+    /** Creates a new GeocodingSettings instance. */
+    constructor($$source: Partial<GeocodingSettings> = {}) {
+        if (!("apiKey" in $$source)) {
+            this["apiKey"] = "";
+        }
+        if (!("language" in $$source)) {
+            this["language"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new GeocodingSettings instance from a string or object.
+     */
+    static createFrom($$source: any = {}): GeocodingSettings {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new GeocodingSettings($$parsedSource as Partial<GeocodingSettings>);
     }
 }
 
@@ -3026,7 +3205,7 @@ export class LibraryAssetSearchRequest {
      * Creates a new LibraryAssetSearchRequest instance from a string or object.
      */
     static createFrom($$source: any = {}): LibraryAssetSearchRequest {
-        const $$createField0_0 = $$createType53;
+        const $$createField0_0 = $$createType57;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("query" in $$parsedSource) {
             $$parsedSource["query"] = $$createField0_0($$parsedSource["query"]);
@@ -3074,8 +3253,8 @@ export class LibraryAssetSearchResult {
      * Creates a new LibraryAssetSearchResult instance from a string or object.
      */
     static createFrom($$source: any = {}): LibraryAssetSearchResult {
-        const $$createField0_0 = $$createType55;
-        const $$createField1_0 = $$createType57;
+        const $$createField0_0 = $$createType59;
+        const $$createField1_0 = $$createType61;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("libraries" in $$parsedSource) {
             $$parsedSource["libraries"] = $$createField0_0($$parsedSource["libraries"]);
@@ -3156,9 +3335,9 @@ export class LibraryExtensionGroup {
      * Creates a new LibraryExtensionGroup instance from a string or object.
      */
     static createFrom($$source: any = {}): LibraryExtensionGroup {
-        const $$createField0_0 = $$createType58;
-        const $$createField4_0 = $$createType62;
-        const $$createField5_0 = $$createType64;
+        const $$createField0_0 = $$createType62;
+        const $$createField4_0 = $$createType66;
+        const $$createField5_0 = $$createType68;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("locales" in $$parsedSource) {
             $$parsedSource["locales"] = $$createField0_0($$parsedSource["locales"]);
@@ -3201,7 +3380,7 @@ export class LibraryExtensionResults {
      * Creates a new LibraryExtensionResults instance from a string or object.
      */
     static createFrom($$source: any = {}): LibraryExtensionResults {
-        const $$createField0_0 = $$createType66;
+        const $$createField0_0 = $$createType70;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("groups" in $$parsedSource) {
             $$parsedSource["groups"] = $$createField0_0($$parsedSource["groups"]);
@@ -3262,8 +3441,8 @@ export class LibraryExtensionTask {
      * Creates a new LibraryExtensionTask instance from a string or object.
      */
     static createFrom($$source: any = {}): LibraryExtensionTask {
-        const $$createField0_0 = $$createType67;
-        const $$createField5_0 = $$createType58;
+        const $$createField0_0 = $$createType71;
+        const $$createField5_0 = $$createType62;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("parameters" in $$parsedSource) {
             $$parsedSource["parameters"] = $$createField0_0($$parsedSource["parameters"]);
@@ -3470,10 +3649,10 @@ export class LocalLibraryCacheStats {
      * Creates a new LocalLibraryCacheStats instance from a string or object.
      */
     static createFrom($$source: any = {}): LocalLibraryCacheStats {
-        const $$createField0_0 = $$createType68;
-        const $$createField1_0 = $$createType68;
-        const $$createField2_0 = $$createType68;
-        const $$createField3_0 = $$createType68;
+        const $$createField0_0 = $$createType72;
+        const $$createField1_0 = $$createType72;
+        const $$createField2_0 = $$createType72;
+        const $$createField3_0 = $$createType72;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("internal" in $$parsedSource) {
             $$parsedSource["internal"] = $$createField0_0($$parsedSource["internal"]);
@@ -3524,6 +3703,67 @@ export class LocalLibraryPreferences {
     static createFrom($$source: any = {}): LocalLibraryPreferences {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new LocalLibraryPreferences($$parsedSource as Partial<LocalLibraryPreferences>);
+    }
+}
+
+export class LocationBackfillStatus {
+    "runId": string;
+    "state": string;
+    "root": string;
+    "libraryName": string;
+    "language": string;
+    "total": number;
+    "processed": number;
+    "updated": number;
+    "notFound": number;
+    "requests": number;
+    "errorText": string;
+
+    /** Creates a new LocationBackfillStatus instance. */
+    constructor($$source: Partial<LocationBackfillStatus> = {}) {
+        if (!("runId" in $$source)) {
+            this["runId"] = "";
+        }
+        if (!("state" in $$source)) {
+            this["state"] = "";
+        }
+        if (!("root" in $$source)) {
+            this["root"] = "";
+        }
+        if (!("libraryName" in $$source)) {
+            this["libraryName"] = "";
+        }
+        if (!("language" in $$source)) {
+            this["language"] = "";
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("processed" in $$source)) {
+            this["processed"] = 0;
+        }
+        if (!("updated" in $$source)) {
+            this["updated"] = 0;
+        }
+        if (!("notFound" in $$source)) {
+            this["notFound"] = 0;
+        }
+        if (!("requests" in $$source)) {
+            this["requests"] = 0;
+        }
+        if (!("errorText" in $$source)) {
+            this["errorText"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new LocationBackfillStatus instance from a string or object.
+     */
+    static createFrom($$source: any = {}): LocationBackfillStatus {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new LocationBackfillStatus($$parsedSource as Partial<LocationBackfillStatus>);
     }
 }
 
@@ -3597,7 +3837,7 @@ export class NearDuplicateReport {
      * Creates a new NearDuplicateReport instance from a string or object.
      */
     static createFrom($$source: any = {}): NearDuplicateReport {
-        const $$createField0_0 = $$createType70;
+        const $$createField0_0 = $$createType74;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("groups" in $$parsedSource) {
             $$parsedSource["groups"] = $$createField0_0($$parsedSource["groups"]);
@@ -3636,6 +3876,31 @@ export class PHashSimilarQuery {
     static createFrom($$source: any = {}): PHashSimilarQuery {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new PHashSimilarQuery($$parsedSource as Partial<PHashSimilarQuery>);
+    }
+}
+
+export class PaletteFilter {
+    "color": string;
+    "tolerance": number | null;
+
+    /** Creates a new PaletteFilter instance. */
+    constructor($$source: Partial<PaletteFilter> = {}) {
+        if (!("color" in $$source)) {
+            this["color"] = "";
+        }
+        if (!("tolerance" in $$source)) {
+            this["tolerance"] = null;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PaletteFilter instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PaletteFilter {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PaletteFilter($$parsedSource as Partial<PaletteFilter>);
     }
 }
 
@@ -3683,7 +3948,7 @@ export class PeopleIndexScope {
      * Creates a new PeopleIndexScope instance from a string or object.
      */
     static createFrom($$source: any = {}): PeopleIndexScope {
-        const $$createField1_0 = $$createType26;
+        const $$createField1_0 = $$createType28;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("assetIds" in $$parsedSource) {
             $$parsedSource["assetIds"] = $$createField1_0($$parsedSource["assetIds"]);
@@ -3800,6 +4065,7 @@ export class PersonFaceDTO {
  * PersonGroupDTO 是网格里的一格：一个人物分组 + 足够渲染封面的信息。
  */
 export class PersonGroupDTO {
+    "kind": string;
     "personId": string;
     "name"?: string;
     "state": string;
@@ -3817,6 +4083,9 @@ export class PersonGroupDTO {
 
     /** Creates a new PersonGroupDTO instance. */
     constructor($$source: Partial<PersonGroupDTO> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
         if (!("personId" in $$source)) {
             this["personId"] = "";
         }
@@ -3850,6 +4119,7 @@ export class PersonGroupDTO {
  * ExcludedCount 让界面能显示「已移出 N 张」而不必再查一次。
  */
 export class PersonGroupDetailDTO {
+    "kind": string;
     "personId": string;
     "name"?: string;
     "state": string;
@@ -3871,6 +4141,9 @@ export class PersonGroupDetailDTO {
 
     /** Creates a new PersonGroupDetailDTO instance. */
     constructor($$source: Partial<PersonGroupDetailDTO> = {}) {
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
         if (!("personId" in $$source)) {
             this["personId"] = "";
         }
@@ -3906,10 +4179,10 @@ export class PersonGroupDetailDTO {
      * Creates a new PersonGroupDetailDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): PersonGroupDetailDTO {
-        const $$createField9_0 = $$createType72;
+        const $$createField10_0 = $$createType76;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("faces" in $$parsedSource) {
-            $$parsedSource["faces"] = $$createField9_0($$parsedSource["faces"]);
+            $$parsedSource["faces"] = $$createField10_0($$parsedSource["faces"]);
         }
         return new PersonGroupDetailDTO($$parsedSource as Partial<PersonGroupDetailDTO>);
     }
@@ -4201,47 +4474,6 @@ export class UpdateAssetClipPatch {
     }
 }
 
-/**
- * FFmpegStatus 是前端展示「有没有 ffmpeg / 下载到哪一步」的唯一快照。
- */
-export class FFmpegStatus {
-    "available": boolean;
-    "installable": boolean;
-    /**
-     * idle | downloading | extracting | verifying | installed | failed
-     */
-    "state": string;
-    "path"?: string;
-    "version"?: string;
-    "receivedBytes"?: number;
-    "totalBytes"?: number;
-    "error"?: string;
-    "hint"?: string;
-
-    /** Creates a new FFmpegStatus instance. */
-    constructor($$source: Partial<FFmpegStatus> = {}) {
-        if (!("available" in $$source)) {
-            this["available"] = false;
-        }
-        if (!("installable" in $$source)) {
-            this["installable"] = false;
-        }
-        if (!("state" in $$source)) {
-            this["state"] = "";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new FFmpegStatus instance from a string or object.
-     */
-    static createFrom($$source: any = {}): FFmpegStatus {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new FFmpegStatus($$parsedSource as Partial<FFmpegStatus>);
-    }
-}
-
 // Private type creation functions
 const $$createType0 = ImageCropRect.createFrom;
 const $$createType1 = $Create.Nullable($$createType0);
@@ -4267,58 +4499,61 @@ const $$createType20 = SemanticQuery.createFrom;
 const $$createType21 = $Create.Nullable($$createType20);
 const $$createType22 = PHashSimilarQuery.createFrom;
 const $$createType23 = $Create.Nullable($$createType22);
-const $$createType24 = BackupInfo.createFrom;
-const $$createType25 = $Create.Array($$createType24);
-const $$createType26 = $Create.Array($Create.Any);
-const $$createType27 = AssetClipDTO.createFrom;
-const $$createType28 = $Create.Array($$createType27);
-const $$createType29 = EmbeddingIndexSpace.createFrom;
+const $$createType24 = PaletteFilter.createFrom;
+const $$createType25 = $Create.Nullable($$createType24);
+const $$createType26 = BackupInfo.createFrom;
+const $$createType27 = $Create.Array($$createType26);
+const $$createType28 = $Create.Array($Create.Any);
+const $$createType29 = AssetClipDTO.createFrom;
 const $$createType30 = $Create.Array($$createType29);
-const $$createType31 = EmbeddingInferenceModelStatus.createFrom;
+const $$createType31 = EmbeddingIndexSpace.createFrom;
 const $$createType32 = $Create.Array($$createType31);
-const $$createType33 = EmbeddingInferenceModel.createFrom;
+const $$createType33 = EmbeddingInferenceModelStatus.createFrom;
 const $$createType34 = $Create.Array($$createType33);
-const $$createType35 = EmbeddingModelFileStatus.createFrom;
+const $$createType35 = EmbeddingInferenceModel.createFrom;
 const $$createType36 = $Create.Array($$createType35);
-const $$createType37 = EmbeddingVectorLibrary.createFrom;
+const $$createType37 = EmbeddingModelFileStatus.createFrom;
 const $$createType38 = $Create.Array($$createType37);
-const $$createType39 = EmbeddingVectorSpace.createFrom;
+const $$createType39 = EmbeddingVectorLibrary.createFrom;
 const $$createType40 = $Create.Array($$createType39);
-const $$createType41 = EmbeddingVectorCell.createFrom;
+const $$createType41 = EmbeddingVectorSpace.createFrom;
 const $$createType42 = $Create.Array($$createType41);
-const $$createType43 = FaceInferenceModelStatus.createFrom;
+const $$createType43 = EmbeddingVectorCell.createFrom;
 const $$createType44 = $Create.Array($$createType43);
-const $$createType45 = FaceInferenceCacheStatus.createFrom;
-const $$createType46 = FaceInferenceModel.createFrom;
-const $$createType47 = $Create.Array($$createType46);
-const $$createType48 = FaceModelFileStatus.createFrom;
+const $$createType45 = FaceInferenceModelStatus.createFrom;
+const $$createType46 = $Create.Array($$createType45);
+const $$createType47 = FaceInferenceCacheStatus.createFrom;
+const $$createType48 = FaceInferenceModel.createFrom;
 const $$createType49 = $Create.Array($$createType48);
-const $$createType50 = FolderDTO.createFrom;
-const $$createType51 = FolderFileOperationItem.createFrom;
-const $$createType52 = $Create.Array($$createType51);
-const $$createType53 = AssetQuery.createFrom;
-const $$createType54 = LibrarySearchScope.createFrom;
-const $$createType55 = $Create.Array($$createType54);
-const $$createType56 = LibrarySearchHit.createFrom;
-const $$createType57 = $Create.Array($$createType56);
-var $$createType58 = (function $$initCreateType58(...args: any[]): any {
-    if ($$createType58 === $$initCreateType58) {
-        $$createType58 = $$createType60;
+const $$createType50 = FaceModelFileStatus.createFrom;
+const $$createType51 = $Create.Array($$createType50);
+const $$createType52 = FolderDTO.createFrom;
+const $$createType53 = FolderFileOperationItem.createFrom;
+const $$createType54 = $Create.Array($$createType53);
+const $$createType55 = GeocodedLocation.createFrom;
+const $$createType56 = $Create.Nullable($$createType55);
+const $$createType57 = AssetQuery.createFrom;
+const $$createType58 = LibrarySearchScope.createFrom;
+const $$createType59 = $Create.Array($$createType58);
+const $$createType60 = LibrarySearchHit.createFrom;
+const $$createType61 = $Create.Array($$createType60);
+var $$createType62 = (function $$initCreateType62(...args: any[]): any {
+    if ($$createType62 === $$initCreateType62) {
+        $$createType62 = $$createType64;
     }
-    return $$createType58(...args);
+    return $$createType62(...args);
 });
-const $$createType59 = $Create.Map($Create.Any, $Create.Any);
-const $$createType60 = $Create.Map($Create.Any, $$createType59);
-const $$createType61 = LibraryExtensionAsset.createFrom;
-const $$createType62 = $Create.Array($$createType61);
-const $$createType63 = storage_plugins$0.LibraryMetric.createFrom;
-const $$createType64 = $Create.Array($$createType63);
-const $$createType65 = LibraryExtensionGroup.createFrom;
+const $$createType63 = $Create.Map($Create.Any, $Create.Any);
+const $$createType64 = $Create.Map($Create.Any, $$createType63);
+const $$createType65 = LibraryExtensionAsset.createFrom;
 const $$createType66 = $Create.Array($$createType65);
-const $$createType67 = $Create.Map($Create.Any, $Create.Any);
-const $$createType68 = CacheUsage.createFrom;
-const $$createType69 = NearDuplicateGroup.createFrom;
+const $$createType67 = storage_plugins$0.LibraryMetric.createFrom;
+const $$createType68 = $Create.Array($$createType67);
+const $$createType69 = LibraryExtensionGroup.createFrom;
 const $$createType70 = $Create.Array($$createType69);
-const $$createType71 = PersonFaceDTO.createFrom;
-const $$createType72 = $Create.Array($$createType71);
-const $$createType73 = FFmpegStatus.createFrom;
+const $$createType71 = $Create.Map($Create.Any, $Create.Any);
+const $$createType72 = CacheUsage.createFrom;
+const $$createType73 = NearDuplicateGroup.createFrom;
+const $$createType74 = $Create.Array($$createType73);
+const $$createType75 = PersonFaceDTO.createFrom;
+const $$createType76 = $Create.Array($$createType75);

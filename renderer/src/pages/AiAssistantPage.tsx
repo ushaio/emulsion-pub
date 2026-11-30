@@ -2059,6 +2059,8 @@ export function AiAssistantPage() {
       setSelectedAgentId(requestedAgent
         ? (agents.some(agent => agent.id === requestedAgent) ? requestedAgent : defaultAgentIdRef.current)
         : defaultAgentIdRef.current)
+      const requestedModel = searchParams.get('model')
+      if (requestedModel) setSelectedModel(requestedModel)
       setPreparedHandoff(handoffSignature)
       return
     }
@@ -2071,6 +2073,15 @@ export function AiAssistantPage() {
     const requestedAgent = searchParams.get('agent')
     if (requestedAgent && !agents.some(agent => agent.id === requestedAgent)) {
       toast.error('Agent 不可用，任务已保留为草稿 / Agent unavailable; task kept as draft')
+      return
+    }
+    const requestedModel = searchParams.get('model')
+    if (requestedModel && selectedAgentIsCli) {
+      toast.error('此场景指定了提供商模型，请选择内置 Agent 后发送。任务已保留为草稿。')
+      return
+    }
+    if (requestedModel && (!chatRoute.valid || chatRoute.outputModel !== requestedModel)) {
+      toast.error('场景模型不可用，请检查场景配置。任务已保留为草稿。')
       return
     }
     if (searchParams.get('send') === '1') {

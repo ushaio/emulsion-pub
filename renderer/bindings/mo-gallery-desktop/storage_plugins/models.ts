@@ -635,7 +635,7 @@ export class NodeRuntimeStatus {
     "available": boolean;
 
     /**
-     * bundled | downloaded | system
+     * bundled | electron | downloaded | system
      */
     "source"?: string;
     "version"?: string;
@@ -646,6 +646,17 @@ export class NodeRuntimeStatus {
     "downloaded": boolean;
     "downloadedVersion"?: string;
     "allowSystemNode": boolean;
+
+    /**
+     * EmbeddedVersion 是应用自带的 Electron 内置 Node 的版本（不校验门槛）。
+     * 它用来解释「为什么内置这一档没被采用」——例如 Electron 33 只有 20.18.1。
+     */
+    "embeddedVersion"?: string;
+
+    /**
+     * EmbeddedAcceptable 表示内置 Node 版本达标（不代表它一定是当前采用的那一份）。
+     */
+    "embeddedAcceptable": boolean;
     "systemNodeVersion"?: string;
 
     /**
@@ -669,6 +680,9 @@ export class NodeRuntimeStatus {
         }
         if (!("allowSystemNode" in $$source)) {
             this["allowSystemNode"] = false;
+        }
+        if (!("embeddedAcceptable" in $$source)) {
+            this["embeddedAcceptable"] = false;
         }
         if (!("systemNodeAcceptable" in $$source)) {
             this["systemNodeAcceptable"] = false;

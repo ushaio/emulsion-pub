@@ -15,6 +15,7 @@ export interface UseZineComposeCommandInput {
   project: ZineProject | null
   conversationId: string | null
   language: 'zh' | 'en'
+  modelId: string
   messages: EditorAiMessageDto[]
   setMessages: Dispatch<SetStateAction<EditorAiMessageDto[]>>
   instruction: string
@@ -139,7 +140,7 @@ export function useZineComposeCommand(input: UseZineComposeCommandInput): ZineCo
   }
 
   function data(s: Session, stage: ComposeMessage['stage']): ComposeMessage {
-    return { type: 'design_assistant_command', command: 'quick-compose', version: 1, stage,
+    return { type: 'design_assistant_command', command: 'quick-compose', version: 1, projectId: s.source.id, stage,
       assetIds: [...s.assetIds], brief: s.brief,
       ...(stage === 'materials' ? {} : { result: s.result }),
       ...(['preview', 'applied', 'undone'].includes(stage) ? { proposalId: s.proposalId } : {}),
@@ -194,7 +195,7 @@ export function useZineComposeCommand(input: UseZineComposeCommandInput): ZineCo
     const history = s.result ? [...s.history, { feedback, result: s.result, selectedProposalId: s.proposalId }].slice(-8) : s.history
     const token = generation.current
     const result = await requestZineCompose({ assets: s.source.assets.filter(asset => s.assetIds.includes(asset.id)),
-      brief: s.brief, language: current.current.language, history, selectedProposalId: s.proposalId, signal,
+      brief: s.brief, language: current.current.language, modelId: current.current.modelId, history, selectedProposalId: s.proposalId, signal,
       onProgress: (stage, detail) => {
         if (signal.aborted || token !== generation.current || !valid(s)) return
         const label = {
@@ -310,7 +311,7 @@ export function useZineComposeCommand(input: UseZineComposeCommandInput): ZineCo
     /** A finished card (undone, or pages already appended) has nothing left to re-open. */
     const canRevive = () => {
       if (metadata.stage === 'undone' || metadata.stage === 'applied') return false
-      if (!input.conversationId || !input.project) return false
+      if (!input.conversationId || input.project?.id !== metadata.projectId || message.conversationId !== input.conversationId) return false
       if (metadata.stage === 'result' || metadata.stage === 'materials') return true
       const proposalId = metadata.proposalId
       return Boolean(proposalId && metadata.result?.proposals.some(item => item.id === proposalId))
@@ -327,7 +328,7 @@ export function useZineComposeCommand(input: UseZineComposeCommandInput): ZineCo
       if (!canRevive()) return null
       const conversationId = current.current.conversationId
       const project = useZineStore.getState().project
-      if (!conversationId || !project) return null
+      if (!conversationId || !project || project.id !== metadata.projectId || message.conversationId !== conversationId) return null
       const proposalId = metadata.stage === 'result' || metadata.stage === 'materials' ? undefined : metadata.proposalId
       const proposal = proposalId ? metadata.result?.proposals.find(item => item.id === proposalId) : undefined
       if (metadata.stage !== 'result' && metadata.stage !== 'materials' && !proposal) return null
@@ -359,10 +360,11 @@ export function useZineComposeCommand(input: UseZineComposeCommandInput): ZineCo
       setActive(true)
       action(next)
     }
-    return <ZineComposeMessageCard data={metadata} language={input.language} project={input.project}
+    const cardProject = input.project?.id === metadata.projectId ? input.project : null
+    return <ZineComposeMessageCard data={metadata} language={input.language} project={cardProject}
       readOnly={!editable} disabled={input.disabled || busy} reopenable={reopenable}
       selected={editable && s ? s.assetIds : undefined}
-      assets={metadata.stage === 'materials' ? getUnusedZineAssets(editable && s ? s.source : input.project!) : undefined}
+      assets={metadata.stage === 'materials' && cardProject ? getUnusedZineAssets(editable && s ? s.source : cardProject) : undefined}
       plan={editable && s ? s.plan : undefined} checked={!!editable && !!s && s.checked} draft={!!input.instruction.trim()}
       retry={!!editable && !!s && s.pendingReview !== undefined}
       onRetry={() => act(s => { if (!current.current.instruction.trim()) void run(s, t('重新审阅', 'Retrying review'), (check, signal) => review(s, check, signal, s.pendingReview ?? '')) })}

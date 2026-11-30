@@ -242,7 +242,7 @@ func sqliteQuotaBytes(manifest Manifest) int64 {
 }
 
 // pluginDataDir returns, and creates, the private data directory of a plugin:
-// <configDir>/storage-plugins/<id>/data. It is keyed by plugin id rather than by
+// <configDir>/extensions/plugin/<id>/data. It is keyed by plugin id rather than by
 // version so upgrades and rollbacks keep using the same database, and it lives
 // outside the library so a plugin never needs write access to the photo folder.
 func (m *Manager) pluginDataDir(id string) (string, error) {

@@ -1,11 +1,10 @@
-/* 设计助手侧栏样式。
+/* 影集对话卡片样式。
  *
  * 对话界面本身（消息、输入框、会话列表）由共享的 `components/ai/*` 提供；
  * 这里只保留 zine 专属的两块内容（改动集卡片、成刊讨论卡），并让它们的排版、
  * 字号与按钮和消息区属于同一套设计语言：正文 13px/1.75、次要文字 muted、
  * 按钮 28px 高 8px 圆角、悬停 accent、聚焦 ring。 */
-.zine-assistant { color: var(--foreground); }
-.zine-assistant :is(button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+:is(.zine-compose-message, .zine-assistant-changes) :is(button, summary):focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* ── 统一按钮：卡片里的动作按钮不再各写一套 Tailwind ── */
 .zine-card-button {

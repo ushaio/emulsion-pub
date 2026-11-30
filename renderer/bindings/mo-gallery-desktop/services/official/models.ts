@@ -400,6 +400,81 @@ export class WeChatMaterialPage {
     }
 }
 
+/**
+ * WeChatOfficialAccount 是「搜索公众号」返回的一条账号。
+ */
+export class WeChatOfficialAccount {
+    "fakeId": string;
+    "nickName": string;
+    "avatarUrl"?: string;
+    "signature"?: string;
+
+    /** Creates a new WeChatOfficialAccount instance. */
+    constructor($$source: Partial<WeChatOfficialAccount> = {}) {
+        if (!("fakeId" in $$source)) {
+            this["fakeId"] = "";
+        }
+        if (!("nickName" in $$source)) {
+            this["nickName"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WeChatOfficialAccount instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WeChatOfficialAccount {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WeChatOfficialAccount($$parsedSource as Partial<WeChatOfficialAccount>);
+    }
+}
+
+/**
+ * WeChatPublishedArticle 是公众号「已发表」列表里的一篇文章（多图文会展开成多条）。
+ */
+export class WeChatPublishedArticle {
+    "appMsgId": number;
+    "title": string;
+    "link": string;
+    "cover"?: string;
+    "publishedAt": number;
+    "readNum": number;
+    "likeNum": number;
+
+    /** Creates a new WeChatPublishedArticle instance. */
+    constructor($$source: Partial<WeChatPublishedArticle> = {}) {
+        if (!("appMsgId" in $$source)) {
+            this["appMsgId"] = 0;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("link" in $$source)) {
+            this["link"] = "";
+        }
+        if (!("publishedAt" in $$source)) {
+            this["publishedAt"] = 0;
+        }
+        if (!("readNum" in $$source)) {
+            this["readNum"] = 0;
+        }
+        if (!("likeNum" in $$source)) {
+            this["likeNum"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WeChatPublishedArticle instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WeChatPublishedArticle {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WeChatPublishedArticle($$parsedSource as Partial<WeChatPublishedArticle>);
+    }
+}
+
 // Private type creation functions
 const $$createType0 = UserInfo.createFrom;
 const $$createType1 = OfficialUser.createFrom;

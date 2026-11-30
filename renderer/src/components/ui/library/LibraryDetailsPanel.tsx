@@ -258,6 +258,8 @@ export function LibraryMetaList({
   items: {
     key?: string
     label: string
+    /** 键右侧的小控件（如数据来源说明 / 帮助入口），不占行尾操作槽。 */
+    labelAction?: ReactNode
     value: string
     mono?: boolean
     /** 行尾操作槽（按钮等）；「点击值复制」优先用下面的 `onValueClick`，不必再放图标。 */
@@ -283,11 +285,14 @@ export function LibraryMetaList({
             key={item.key ?? `${item.label}-${index}`}
             className="flex min-w-0 items-center justify-between gap-3 rounded-md px-1 py-1 transition-colors hover:bg-secondary/40"
           >
-            <span
-              className="max-w-[52%] shrink-0 truncate whitespace-nowrap text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80"
-              title={item.label}
-            >
-              {item.label}
+            <span className="flex min-w-0 max-w-[52%] shrink-0 items-center gap-1">
+              <span
+                className="truncate whitespace-nowrap text-[10px] font-medium uppercase tracking-wider text-muted-foreground/80"
+                title={item.label}
+              >
+                {item.label}
+              </span>
+              {item.labelAction}
             </span>
             {item.onValueClick ? (
               <button

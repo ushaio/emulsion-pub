@@ -85,7 +85,7 @@ func (a *App) startZineMCPServer() {
 	bridge := &zineMCPBridge{
 		app:            a,
 		token:          token,
-		descriptorPath: filepath.Join(config.SettingsDir(), zineMCPDescriptorName),
+		descriptorPath: filepath.Join(config.StateDir(), zineMCPDescriptorName),
 		baseURL:        fmt.Sprintf("http://127.0.0.1:%d", port),
 		listener:       listener,
 		pending:        make(map[string]chan string),
@@ -109,7 +109,7 @@ func (a *App) startZineMCPServer() {
 		_ = listener.Close()
 		return
 	}
-	if err := os.MkdirAll(config.SettingsDir(), 0o700); err != nil {
+	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		log.Printf("创建 Zine MCP 描述符目录失败: %v", err)
 		_ = listener.Close()
 		return
@@ -284,7 +284,7 @@ func startZineMCPStdioBridge() {
 }
 
 func readZineMCPDescriptor() (string, string, error) {
-	data, err := os.ReadFile(filepath.Join(config.SettingsDir(), zineMCPDescriptorName))
+	data, err := os.ReadFile(filepath.Join(config.StateDir(), zineMCPDescriptorName))
 	if err != nil {
 		return "", "", err
 	}

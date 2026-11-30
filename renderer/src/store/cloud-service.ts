@@ -61,8 +61,7 @@ export const CLOUD_SERVICE_LOGIN_REQUIRED = 'CLOUD_LOGIN_REQUIRED'
  * 路由层（App.tsx 的 SiteOnlyRoute）据此把直接敲地址进来的访问落到解释页。
  *
  * /home 与 /friends 已接入云服务分派（概览卡片 / 友链管理在 MO云 模式下改走官网
- * /api/site/* 契约），因此不再算站点专属；/upload 也不在其中——它在 MO云 模式下
- * 换成直传云相册的上传面板。
+ * /api/site/* 契约），因此不再算站点专属；资源库内的上传面板按云服务选择上传链路。
  *
  * /storage（存储整理）在：它整理的是自部署站点的存储源，MO云 侧没有对应物，侧栏
  * （Sidebar 的 MO_CLOUD_HIDDEN_PATHS）本来就把它收起；列在这里是为了让直接敲

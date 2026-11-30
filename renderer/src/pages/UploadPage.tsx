@@ -1,6 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -137,6 +136,7 @@ let uploadPageDraftState: UploadPageDraftState = {
 }
 
 export function UploadPage() {
+  const pendingIntent = useUploadIntentStore(state => state.pending)
   const { language } = usePreferences()
   // 两朵云共用这一个上传页，链路（字节怎么出去、往哪写元数据）在页面内按云服务分派：
   // 自部署 → Go 上传队列（站点/插件，需要站点会话）；MO云 → 前端直传官网（只需官方账号）。
@@ -610,6 +610,7 @@ export function UploadPage() {
 
   useEffect(() => {
     const handlePaste = (event: ClipboardEvent) => {
+      if (!dropSurfaceRef.current || dropSurfaceRef.current.getClientRects().length === 0) return
       const imageFiles = Array.from(event.clipboardData?.items || [])
         .filter(item => item.kind === 'file' && item.type.startsWith('image/'))
         .map(item => item.getAsFile())
@@ -643,7 +644,7 @@ export function UploadPage() {
       return
     }
     if (intent.paths.length > 0) void processFiles(intent.paths)
-  }, [isMo])
+  }, [isMo, pendingIntent])
 
   const handleUpload = async () => {
     const pending = items.filter(i => i.status === 'pending')
@@ -818,11 +819,8 @@ export function UploadPage() {
 
   return (
     <>
-      {/* 数码/胶片切换依赖照片级胶片元数据，MO云 的照片没有（与资源库共用能力声明）。
-          位置照资源库顶栏：页签贴在标题右侧的同一行（PageHeader 的 children 插槽），
-          不再单独占一条带分隔线的工具栏行。 */}
-      <PageHeader title={t('admin.page_upload', language)}>
-        {capabilities.photoTypeFilter && (
+      {capabilities.photoTypeFilter && (
+        <div className="flex shrink-0 items-center border-b border-border/70 px-6 py-2">
           <SegmentedTabs
             size="sm"
             fill={false}
@@ -834,8 +832,8 @@ export function UploadPage() {
               { value: 'film' as const, label: t('admin.photos_type_film', language), icon: Film },
             ]}
           />
-        )}
-      </PageHeader>
+        </div>
+      )}
 
       <ScrollArea viewportRef={dropSurfaceRef} data-file-drop-target="drop" className="flex-1 min-h-0" orientation="both">
         <div className="grid grid-cols-1 gap-8 p-6 max-w-[1600px] lg:h-full lg:min-h-0 lg:grid-cols-12">

@@ -87,6 +87,9 @@ type derivativeRequest struct {
 	priority derivativePriority
 	cacheKey string
 	source   derivativeSource
+	// refreshColors re-derives the colour card of an already cached thumbnail
+	// instead of serving it as-is. One-shot per asset after a palette upgrade.
+	refreshColors bool
 }
 
 type derivativeResult struct {
@@ -503,7 +506,7 @@ func (m *Manager) queueThumbnail(session *librarySession, id AssetID) {
 		(isTimedMediaKind(source.Category) && (source.Category != CategoryVideo || ResolveFFmpeg() == "")) {
 		return
 	}
-	_, _ = m.requestDerivative(session.ctx, session, id, derivativeThumbnail, derivativePriorityBackground, false)
+	_, _ = m.requestDerivative(session.ctx, session, id, derivativeThumbnail, derivativePriorityBackground, false, false)
 }
 
 // queueThumbnailCandidate skips the asset lookup when the caller already knows
@@ -517,21 +520,21 @@ func (m *Manager) queueThumbnailCandidate(session *librarySession, candidate thu
 	if isVideoExtension(candidate.Extension) && ResolveFFmpeg() == "" {
 		return
 	}
-	_, _ = m.requestDerivative(session.ctx, session, candidate.ID, derivativeThumbnail, derivativePriorityBackground, false)
+	_, _ = m.requestDerivative(session.ctx, session, candidate.ID, derivativeThumbnail, derivativePriorityBackground, false, candidate.RefreshColors)
 }
 
 func (m *Manager) ensureThumbnail(session *librarySession, id AssetID) (string, error) {
-	result, err := m.requestDerivative(session.ctx, session, id, derivativeThumbnail, derivativePrioritySelected, true)
+	result, err := m.requestDerivative(session.ctx, session, id, derivativeThumbnail, derivativePrioritySelected, true, false)
 	return result.status, err
 }
 
-func (m *Manager) requestDerivative(ctx context.Context, session *librarySession, id AssetID, variant derivativeVariant, priority derivativePriority, wait bool) (derivativeResult, error) {
+func (m *Manager) requestDerivative(ctx context.Context, session *librarySession, id AssetID, variant derivativeVariant, priority derivativePriority, wait bool, refreshColors bool) (derivativeResult, error) {
 	for attempt := 0; attempt < 2; attempt++ {
 		source, err := session.store.derivativeSource(ctx, id)
 		if err != nil {
 			return derivativeResult{status: "unavailable", err: err}, err
 		}
-		result, retry := m.submitDerivative(ctx, session, id, source, variant, priority, wait)
+		result, retry := m.submitDerivative(ctx, session, id, source, variant, priority, wait, refreshColors)
 		if !retry {
 			return result, result.err
 		}
@@ -542,7 +545,7 @@ func (m *Manager) requestDerivative(ctx context.Context, session *librarySession
 // submitDerivative queues one derivative for an already-loaded asset row. The
 // initialization warm-up prefetches sources in bulk, which removes one indexed
 // query per image from the hot path.
-func (m *Manager) submitDerivative(ctx context.Context, session *librarySession, id AssetID, source derivativeSource, variant derivativeVariant, priority derivativePriority, wait bool) (derivativeResult, bool) {
+func (m *Manager) submitDerivative(ctx context.Context, session *librarySession, id AssetID, source derivativeSource, variant derivativeVariant, priority derivativePriority, wait bool, refreshColors bool) (derivativeResult, bool) {
 	if source.Availability != "active" {
 		err := newError(ErrAssetNotFound, "asset is not active", map[string]any{"assetId": id})
 		return derivativeResult{status: "unavailable", err: err}, false
@@ -551,8 +554,9 @@ func (m *Manager) submitDerivative(ctx context.Context, session *librarySession,
 		assetID:  id,
 		variant:  variant,
 		priority: priority,
-		cacheKey: derivativeCacheKey(id, source.ModifiedAtNS, source.ByteSize, variant),
-		source:   source,
+		cacheKey:      derivativeCacheKey(id, source.ModifiedAtNS, source.ByteSize, variant),
+		source:        source,
+		refreshColors: refreshColors,
 	}
 	result := session.derivatives.submit(ctx, request, wait)
 	return result, wait && errors.Is(result.err, errDerivativeSourceChanged)
@@ -560,13 +564,13 @@ func (m *Manager) submitDerivative(ctx context.Context, session *librarySession,
 
 // warmDerivative generates a thumbnail from a prefetched asset row, falling back
 // to a fresh lookup when the source turns out to have changed in the meantime.
-func (m *Manager) warmDerivative(ctx context.Context, session *librarySession, id AssetID, source derivativeSource) {
-	result, retry := m.submitDerivative(ctx, session, id, source, derivativeThumbnail, derivativePriorityBackground, true)
+func (m *Manager) warmDerivative(ctx context.Context, session *librarySession, id AssetID, source derivativeSource, refreshColors bool) {
+	result, retry := m.submitDerivative(ctx, session, id, source, derivativeThumbnail, derivativePriorityBackground, true, refreshColors)
 	if !retry {
 		_ = result
 		return
 	}
-	_, _ = m.requestDerivative(ctx, session, id, derivativeThumbnail, derivativePriorityBackground, true)
+	_, _ = m.requestDerivative(ctx, session, id, derivativeThumbnail, derivativePriorityBackground, true, refreshColors)
 }
 
 func (m *Manager) generateDerivative(ctx context.Context, session *librarySession, request derivativeRequest) (result derivativeResult) {
@@ -582,10 +586,15 @@ func (m *Manager) generateDerivative(ctx context.Context, session *librarySessio
 	destination := derivativePath(session.root, request.assetID, request.variant, request.cacheKey)
 	writer := session.derivatives.writer
 
+	// A palette refresh exists to re-derive the colour card from the file that is
+	// already on disk, so it must fall through to the adopt/render path below: a
+	// cache hit would serve the old card and the asset would be queued again on
+	// every open.
+	refreshColors := request.refreshColors && request.variant == derivativeThumbnail
 	// A row that is queued for the next batched commit is as good as committed:
 	// without this check a grid request could regenerate a thumbnail that was
 	// just produced by the initialization warm-up.
-	if write, ok := writer.lookup(request.assetID, request.variant); ok && write.CacheKey == request.cacheKey && write.Status == "ready" {
+	if write, ok := writer.lookup(request.assetID, request.variant); !refreshColors && ok && write.CacheKey == request.cacheKey && write.Status == "ready" {
 		if info, statErr := os.Stat(destination); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
 			result.path, result.mime, result.status = destination, "image/jpeg", "ready"
 			return result
@@ -599,7 +608,7 @@ func (m *Manager) generateDerivative(ctx context.Context, session *librarySessio
 		if record.CacheKey != request.cacheKey {
 			previousCacheKey = record.CacheKey
 		}
-		if record.CacheKey == request.cacheKey && record.Status == "ready" && record.Width > 0 && record.ByteSize > 0 {
+		if !refreshColors && record.CacheKey == request.cacheKey && record.Status == "ready" && record.Width > 0 && record.ByteSize > 0 {
 			if info, statErr := os.Stat(destination); statErr == nil && info.Mode().IsRegular() && info.Size() == record.ByteSize {
 				if request.variant == derivativePreview {
 					// Only previews are trimmed by an LRU sweep, so only previews
@@ -800,7 +809,7 @@ func adoptDerivativeFile(path string, policy derivativeSizePolicy) (derivativeRe
 		Width:    bounds.Dx(),
 		Height:   bounds.Dy(),
 		ByteSize: info.Size(),
-		Colors:   extractDominantColors(image, 5),
+		Colors:   extractDominantColors(image, DominantColorCountAuto),
 		PHash:    perceptualHashString(image),
 	}, true
 }

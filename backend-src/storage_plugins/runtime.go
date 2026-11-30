@@ -184,6 +184,12 @@ func startPluginRuntimeMode(command string, args, environment []string, framed b
 	if strings.TrimSpace(command) == "" {
 		return nil, errors.New("storage plugin command is required")
 	}
+	// 运行时如果解析到应用自带的 Electron（EMULSION_ELECTRON_BINARY），同一个二进制
+	// 只有带上 ELECTRON_RUN_AS_NODE=1 才是 Node —— 否则它会把插件当成应用启动起来。
+	// 存储插件、人脸、embedding 三条链路都在这里起进程，所以只需在这一处补。
+	if extra := electronRunAsNodeEnvironment(command); len(extra) > 0 {
+		environment = append(environment, extra...)
+	}
 	process := exec.Command(command, args...)
 	configureHiddenProcess(process)
 	process.Env = environment

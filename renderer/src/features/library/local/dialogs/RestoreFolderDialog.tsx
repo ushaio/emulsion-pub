@@ -30,7 +30,7 @@ export function RestoreFolderDialog({ entry, folders, copy, busy, onClose, onCon
 
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose() }}>
-      <DialogContent className="z-[140] sm:max-w-md">
+      <DialogContent layerZ={140} className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-start gap-3">
             <DialogMedia className="bg-secondary"><ArchiveRestore size={17} /></DialogMedia>

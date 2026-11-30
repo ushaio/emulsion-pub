@@ -12,13 +12,18 @@ import (
 // -ldflags 注入）。自 0.8.6 起改成「就地解析 + 官方归档 SHA-256 钉死」：
 //
 //  1. 随包运行时：<exe 目录>/resources/runtimes/node/<platform>/node[.exe]（打包时若准备了就用）；
-//  2. 应用自己下载的官方运行时：<配置目录>/runtime-bundles/node-<版本>/<platform>/node[.exe]，
+//  2. 应用自带的 Electron 可执行文件：它把 Node 编在同一个二进制里，带
+//     ELECTRON_RUN_AS_NODE=1 启动就是一份完整的 Node（路径由 Electron 主进程经
+//     EMULSION_ELECTRON_BINARY 注入）。它跟着应用版本与代码签名走，不需要下载；
+//  3. 应用自己下载的官方运行时：<配置目录>/runtimes/node-<版本>/<platform>/node[.exe]，
 //     下载时用 nodejs.org 的 SHASUMS256.txt 哈希校验归档；
-//  3. 系统 PATH 上的 Node：默认关闭，用户在设置里显式开启后才参与解析。
+//  4. 系统 PATH 上的 Node：默认关闭，用户在设置里显式开启后才参与解析。
 //
 // 版本门槛是 MinimumNodeRuntimeVersion（22.19.0，依赖树 undici / @earendil-works/*
 // 声明的下限）。BundledNodeRuntimeVersion（22.23.2）现在只表示「下载哪一份、界面推荐哪一版」，
-// 不再要求运行时版本与之完全相等——只要 >= 门槛即可。
+// 不再要求运行时版本与之完全相等——只要 >= 门槛即可。Electron 那一档同样过这道门槛：
+// Electron 33 里的 Node 是 20.18.1，undici v7 在它上面连加载都会失败，所以会被拒掉并
+// 继续回落到官方下载；Electron 39 起内置 Node 22.20.0，这一档才会真正命中。
 const (
 	// nodeRuntimeDownloadBaseURL 是唯一的下载来源：官方发布，不做自建镜像。
 	nodeRuntimeDownloadBaseURL = "https://nodejs.org/dist"

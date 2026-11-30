@@ -665,7 +665,7 @@ func (m *Manager) resolveAssetRequest(ctx context.Context, scope assetScope, id 
 			// generates it.
 			return derivativePath(scope.root, id, variant, expectedCacheKey), "image/jpeg", "", nil
 		}
-		result, requestErr := m.requestDerivative(ctx, scope.session, id, variant, priority, true)
+		result, requestErr := m.requestDerivative(ctx, scope.session, id, variant, priority, true, false)
 		if requestErr != nil {
 			return "", "", "", requestErr
 		}
@@ -730,7 +730,8 @@ func (m *Manager) serveLivePhotoVideo(ctx context.Context, session *librarySessi
 
 func (m *Manager) AssetHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost {
+		previewCall := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/__local-library/file-preview/")
+		if r.Method == http.MethodPost && !previewCall {
 			// The only write request is the frontend-captured video poster
 			// frame; everything else is a read.
 			if strings.TrimPrefix(r.URL.Path, "/__local-library/") == "" {
@@ -746,7 +747,7 @@ func (m *Manager) AssetHandler() http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && !previewCall {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
@@ -1035,7 +1036,7 @@ func (m *Manager) ReanalyzeAssetColors(id AssetID) ([]string, error) {
 	if decodeErr != nil {
 		return nil, newError(ErrInvalidLibrary, "图片解码失败，无法分析色彩", map[string]any{"assetId": id, "cause": decodeErr.Error()})
 	}
-	colors := extractDominantColors(image, 5)
+	colors := extractDominantColors(image, DominantColorCountAuto)
 	if len(colors) == 0 {
 		return nil, newError(ErrInvalidLibrary, "未能从该图片提取到主色", map[string]any{"assetId": id})
 	}

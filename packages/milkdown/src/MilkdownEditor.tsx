@@ -21,7 +21,8 @@ import { hasNonTextNodeInside, locateText, replaceDocumentWithMarkdown, replaceR
 import { attachFontSizeEdit } from './font-size-edit'
 import { createMediaView, mediaDirective, mediaSchema } from './media-plugin'
 import { createMediaMergePlugin, handleMediaCardDrop, handleMediaTileDrop } from './media-merge'
-import { createTextStyleInheritancePlugin, textStyleSchema } from './text-style-plugin'
+import { createTextStyleInheritancePlugin, emptyLineStyleMemory, textStyleSchema } from './text-style-plugin'
+import { persistEmptyLineStyles, textStyleBlockRemark, textStyleBlockSchema } from './text-style-block'
 import { ColorPalette } from './color-palette'
 import { blockStyleSchema } from './block-style-plugin'
 import { MediaDialog } from './MediaDialog'
@@ -388,7 +389,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
             const wasBusy = busy.current
             if (nextBusy !== wasBusy) { busy.current = nextBusy; options.current.onBusyChange?.(nextBusy) }
             if (!nextBusy && !suppressed.current && (wasBusy || !nextView.state.doc.eq(previous.doc))) {
-              const markdown = ctx.get(serializerCtx)(nextView.state.doc)
+              const markdown = ctx.get(serializerCtx)(persistEmptyLineStyles(nextView.state.doc, emptyLineStyleMemory(nextView.state)))
               setCharacters(nextView.state.doc.textContent.length)
               if (markdown !== latestValue.current) {
                 latestValue.current = markdown
@@ -405,6 +406,8 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       .use(mediaDirective)
       .use(mediaSchema)
       .use(textStyleSchema)
+      .use(textStyleBlockSchema)
+      .use(textStyleBlockRemark)
       .use($prose(() => createTextStyleInheritancePlugin()))
       .use(blockStyleSchema)
       .use(createMediaView(() => ({
@@ -504,7 +507,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
       reportError(new Error(say('选中的是空白，没有可润色的文字。', 'The selection has no text to polish.')))
       return
     }
-    const documentMarkdown = request.ctx.get(serializerCtx)(state.doc)
+    const documentMarkdown = request.ctx.get(serializerCtx)(persistEmptyLineStyles(state.doc, emptyLineStyleMemory(state)))
     polishAbort.current?.abort()
     const controller = new AbortController()
     polishAbort.current = controller
@@ -642,7 +645,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
     // 整篇对照用序列化后的 Markdown，而不是 textBetween 的纯文本：右侧（润色结果）本来就是
     // Markdown，左侧若是纯文本，媒体卡会只剩一行 `::media{...}` 之差、格式也全被抹平，
     // 渲染式对照就会把「一张没动过的图」显示成「删掉一张、又加了一张」。
-    const before = whole ? editor.ctx.get(serializerCtx)(state.doc) : state.doc.textBetween(from, to, '\n\n')
+    const before = whole ? editor.ctx.get(serializerCtx)(persistEmptyLineStyles(state.doc, emptyLineStyleMemory(state))) : state.doc.textBetween(from, to, '\n\n')
     if (!before.trim()) return Promise.resolve({ ok: false, reason: say('这段范围里没有文字。', 'That range has no text.') })
 
     const controller = new AbortController()

@@ -19,7 +19,6 @@ export const editorMessages: LocaleDictionaryGroup = {
       no_association: '不关联',
     },
     editor: {
-      placeholder: '开始编写你的故事...',
       characters: '个字符',
       materials: '项素材',
       heading_level: '标题级别',
@@ -169,7 +168,6 @@ export const editorMessages: LocaleDictionaryGroup = {
       no_association: 'None',
     },
     editor: {
-      placeholder: 'Start writing your story...',
       characters: 'chars',
       materials: 'assets',
       heading_level: 'Heading level',

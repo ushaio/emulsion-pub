@@ -1,6 +1,7 @@
 'use client'
 
-import { type ReactNode } from 'react'
+import { useContext, type ReactNode } from 'react'
+import { ImmersiveStateContext, useSetImmersive } from './immersive-context'
 import { Eye, EyeOff, LoaderCircle, Maximize2, Minimize2, Monitor, PanelLeftClose, PanelLeftOpen, Save, X } from 'lucide-react'
 import { WechatIcon } from '@/components/icons/WechatIcon'
 import { Button } from '@/components/ui/button'
@@ -73,8 +74,6 @@ export interface EditorShellProps {
   /** 微信公众号效果预览；与 onPreview 同时提供时预览按钮展开选项菜单 */
   onWechatPreview?: () => void
   previewLabel?: string
-  isImmersiveMode?: boolean
-  onToggleImmersive?: () => void
   immersiveLabel?: string
 
   // 左栏列表收起/展开（编辑态内嵌控制）
@@ -118,8 +117,6 @@ export function EditorShell({
   onPreview,
   onWechatPreview,
   previewLabel,
-  isImmersiveMode,
-  onToggleImmersive,
   immersiveLabel,
   listPaneCollapsed,
   onToggleListPane,
@@ -242,22 +239,7 @@ export function EditorShell({
               </Button>
             )
           ) : null}
-          {onToggleImmersive ? (
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleImmersive}
-              className={cn(
-                'size-8 shrink-0 text-muted-foreground hover:text-foreground',
-                isImmersiveMode && 'bg-muted text-foreground',
-              )}
-              title={isImmersiveMode ? `${immersiveLabel || t('ui.immersive')} (Esc)` : immersiveLabel || t('ui.immersive')}
-              aria-label={immersiveLabel || t('ui.immersive')}
-              aria-pressed={isImmersiveMode}
-            >
-              {isImmersiveMode ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-            </Button>
-          ) : null}
+          <ImmersiveButton label={immersiveLabel || t('ui.immersive')} />
           <Button
             variant="ghost"
             size="icon"
@@ -294,4 +276,14 @@ export function EditorShell({
       ) : null}
     </div>
   )
+}
+
+function ImmersiveButton({ label }: { label: string }) {
+  const immersive = useContext(ImmersiveStateContext)
+  const setImmersive = useSetImmersive()
+  return <Button variant="ghost" size="icon" onClick={() => setImmersive(value => !value)}
+    className={cn('size-8 shrink-0 text-muted-foreground hover:text-foreground', immersive && 'bg-muted text-foreground')}
+    title={immersive ? label + ' (Esc)' : label} aria-label={label} aria-pressed={immersive}>
+    {immersive ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+  </Button>
 }

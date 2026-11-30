@@ -1,0 +1,6 @@
+.library-asset-marquee.selecto-selection {
+  position: absolute;
+  border: 1px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  z-index: 40;
+}

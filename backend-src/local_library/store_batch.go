@@ -26,7 +26,16 @@ type assetIndexRow struct {
 	Extension       string
 	Width           int
 	HasColors       bool
+	HasColorsStale  bool
 	LivePhotoProbed bool
+}
+
+// needsPaletteRefresh reports whether this asset already carries a card that was
+// derived by an older palette algorithm. Such a card is re-derived exactly once:
+// the rewrite stamps dominantColorVersion, so the next scan of the same library
+// stops reporting it stale.
+func (row assetIndexRow) needsPaletteRefresh() bool {
+	return row.HasColorsStale
 }
 
 // assetWriteResult mirrors the return values of the single-asset upsert so the
@@ -74,7 +83,7 @@ func chunkedAssetIDs(ids []AssetID, size int) func(func([]AssetID) bool) {
 // read replaces the per-file SELECT the scanner used to issue for every file on
 // disk.
 func (s *store) indexSnapshot(ctx context.Context) (map[string]assetIndexRow, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT a.path_key,a.id,a.availability,a.byte_size,a.modified_at_ns,a.preview_status,a.extension,a.width,a.dominant_colors,COALESCE(lp.video_length,0)
+	rows, err := s.db.QueryContext(ctx, `SELECT a.path_key,a.id,a.availability,a.byte_size,a.modified_at_ns,a.preview_status,a.extension,a.width,a.dominant_colors,COALESCE(a.dominant_colors_version,0),COALESCE(lp.video_length,0)
 		FROM assets a LEFT JOIN asset_live_photos lp ON lp.asset_id=a.id`)
 	if err != nil {
 		return nil, err
@@ -83,12 +92,14 @@ func (s *store) indexSnapshot(ctx context.Context) (map[string]assetIndexRow, er
 	snapshot := make(map[string]assetIndexRow, 1024)
 	for rows.Next() {
 		var pathKey, dominantColors string
+		var colorsVersion int
 		var row assetIndexRow
 		var videoLength int64
-		if err := rows.Scan(&pathKey, &row.ID, &row.Availability, &row.ByteSize, &row.ModifiedAtNS, &row.PreviewStatus, &row.Extension, &row.Width, &dominantColors, &videoLength); err != nil {
+		if err := rows.Scan(&pathKey, &row.ID, &row.Availability, &row.ByteSize, &row.ModifiedAtNS, &row.PreviewStatus, &row.Extension, &row.Width, &dominantColors, &colorsVersion, &videoLength); err != nil {
 			return nil, err
 		}
 		row.HasColors = dominantColors != "" && dominantColors != "[]"
+		row.HasColorsStale = row.HasColors && colorsVersion < dominantColorVersion
 		// video_length 0 (or NULL) means "never probed"; -1 means "probed and
 		// not a live photo". Only never-probed files pay the slow probe again.
 		row.LivePhotoProbed = videoLength != 0
@@ -546,6 +557,9 @@ type thumbnailCandidate struct {
 	ID        AssetID
 	Format    string
 	Extension string
+	// RefreshColors marks a candidate that already has a thumbnail: it is queued
+	// only to re-derive the colour card written by an older palette algorithm.
+	RefreshColors bool
 }
 
 // livePhotoWrite carries the result of a one-time Live Photo backfill probe.

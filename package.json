@@ -1,6 +1,6 @@
 {
   "name": "emulsion",
-  "version": "0.9.11",
+  "version": "0.9.12",
   "private": true,
   "author": "ushaio",
   "description": "Emulsion desktop client — Electron shell + reused React renderer + Go sidecar (keeps emulsion-desktop-v3 business logic)",
@@ -24,7 +24,8 @@
     "publish:r2": "node build/publish-r2.mjs --r2-env-file ../.secrets/r2-download.env",
     "release:all": "node build/release-all.mjs",
     "release:all:check": "node build/release-all.mjs --dry-run",
-    "release:all:build": "node build/release-all.mjs --build-only"
+    "release:all:build": "node build/release-all.mjs --build-only",
+    "plugin:package": "node build/package-desktop-plugin.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

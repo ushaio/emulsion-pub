@@ -59,6 +59,7 @@ var faceIndexProgressInterval = 200 * time.Millisecond
 
 // FaceIndexStatus 是整任务的快照，也是进度事件的载荷。
 type FaceIndexStatus struct {
+	Kind            string     `json:"kind"`
 	State           string     `json:"state"`
 	ModelID         string     `json:"modelId,omitempty"`
 	ModelVersion    string     `json:"modelVersion,omitempty"`
@@ -115,6 +116,10 @@ func (m *Manager) StartFaceIndex() (FaceIndexStatus, error) {
 // startFaceIndex 是 StartFaceIndex 与 StartPeopleIndex 共用的实现：filter 为 nil
 // 时遍历全部候选照片，否则只处理范围内的照片。
 func (m *Manager) startFaceIndex(filter *faceIndexFilter) (FaceIndexStatus, error) {
+	return m.startRecognitionIndex(filter, "people")
+}
+
+func (m *Manager) startRecognitionIndex(filter *faceIndexFilter, kind string) (FaceIndexStatus, error) {
 	session, err := m.currentSession()
 	if err != nil {
 		return m.FaceIndex(), err
@@ -126,6 +131,7 @@ func (m *Manager) startFaceIndex(filter *faceIndexFilter) (FaceIndexStatus, erro
 		return status, nil
 	}
 	m.faceIndexRun = true
+	m.faceIndex = FaceIndexStatus{State: FaceIndexStateRunning, Kind: kind, UpdatedAt: unixMillis(time.Now())}
 	// 任务自己的上下文：库关闭不应该在写一半时把库从下面抽走，
 	// 但 CancelFaceIndex 必须能立刻叫停。
 	ctx, cancel := context.WithCancel(context.WithoutCancel(session.ctx))
@@ -136,7 +142,7 @@ func (m *Manager) startFaceIndex(filter *faceIndexFilter) (FaceIndexStatus, erro
 		defer m.faceIndexWait.Done()
 		defer cancel()
 		defer m.endFaceIndexRun()
-		m.runFaceIndex(ctx, session, filter)
+		m.runRecognitionIndex(ctx, session, filter, kind)
 	}()
 	return m.FaceIndex(), nil
 }
@@ -206,17 +212,28 @@ func cloneFaceIndexStatus(status FaceIndexStatus) FaceIndexStatus {
 
 // runFaceIndex 是任务的入口：确定模型身份、列出候选照片、交给 faceIndexRun。
 func (m *Manager) runFaceIndex(ctx context.Context, session *librarySession, filter *faceIndexFilter) {
+	m.runRecognitionIndex(ctx, session, filter, "people")
+}
+
+func (m *Manager) runRecognitionIndex(ctx context.Context, session *librarySession, filter *faceIndexFilter, kind string) {
 	dbCtx := context.WithoutCancel(session.ctx)
 	startedAt := time.Now().UTC()
-	target, err := session.store.faceIndexTarget(dbCtx)
+	var target faceIndexTarget
+	var err error
+	if kind == "animals" {
+		target, err = m.prepareAnimalIndex(ctx, session)
+		dbCtx = ctx
+	} else {
+		target, err = session.store.faceIndexTarget(dbCtx)
+	}
 	if err != nil {
-		m.finishFaceIndex(FaceIndexStatus{State: FaceIndexStateFailed, ErrorText: err.Error(), StartedAt: &startedAt})
+		m.finishRecognitionIndexStartup(ctx, kind, err, startedAt, target)
 		log.Printf("[local-library] face index unavailable: %v", err)
 		return
 	}
 	assets, err := session.store.listFaceIndexAssets(dbCtx)
 	if err != nil {
-		m.finishFaceIndex(FaceIndexStatus{State: FaceIndexStateFailed, ModelID: target.ModelID, ModelVersion: target.ModelVersion, ErrorText: err.Error(), StartedAt: &startedAt})
+		m.finishRecognitionIndexStartup(ctx, kind, err, startedAt, target)
 		log.Printf("[local-library] face index listing failed: %v", err)
 		return
 	}
@@ -226,6 +243,7 @@ func (m *Manager) runFaceIndex(ctx context.Context, session *librarySession, fil
 		session: session,
 		target:  target,
 		status: FaceIndexStatus{
+			Kind:            kind,
 			State:           FaceIndexStateRunning,
 			ModelID:         target.ModelID,
 			ModelVersion:    target.ModelVersion,
@@ -248,7 +266,13 @@ func (r *faceIndexRun) process(ctx context.Context, dbCtx context.Context, asset
 			r.finish(FaceIndexStateCanceled, "", time.Since(startedAt))
 			return
 		}
-		result, err := r.indexAsset(ctx, dbCtx, asset)
+		var result faceIndexAssetResult
+		var err error
+		if r.status.Kind == "animals" {
+			result, err = r.indexAnimalAsset(ctx, asset)
+		} else {
+			result, err = r.indexAsset(ctx, dbCtx, asset)
+		}
 		if err != nil {
 			if ctx.Err() != nil || indexErrorIsCancellation(err) {
 				r.finish(FaceIndexStateCanceled, "", time.Since(startedAt))
@@ -281,10 +305,31 @@ func (r *faceIndexRun) process(ctx context.Context, dbCtx context.Context, asset
 			r.sinceCluster++
 			if r.sinceCluster >= faceIndexClusterInterval {
 				r.sinceCluster = 0
-				r.rebuildClusters(ctx, dbCtx)
+				if err := r.rebuildClusters(ctx); err != nil {
+					state := FaceIndexStateFailed
+					if indexErrorIsCancellation(err) {
+						state = FaceIndexStateCanceled
+					}
+					r.finish(state, err.Error(), time.Since(startedAt))
+					return
+				}
 			}
 		}
 		r.publish(false)
+	}
+	if err := ctx.Err(); err != nil {
+		r.finish(FaceIndexStateCanceled, "", time.Since(startedAt))
+		return
+	}
+	if r.status.Kind == "animals" {
+		if err := r.rebuildClusters(ctx); err != nil {
+			state := FaceIndexStateFailed
+			if indexErrorIsCancellation(err) {
+				state = FaceIndexStateCanceled
+			}
+			r.finish(state, err.Error(), time.Since(startedAt))
+			return
+		}
 	}
 	r.finish(FaceIndexStateCompleted, "", time.Since(startedAt))
 }
@@ -388,14 +433,23 @@ func (r *faceIndexRun) recordFailure(dbCtx context.Context, asset faceIndexAsset
 
 // rebuildClusters 是渐进聚类的挂点（Step6 接入）。没有接入时什么也不做——
 // 索引的推进不该因为聚类还没实现而停下来。
-func (r *faceIndexRun) rebuildClusters(ctx context.Context, dbCtx context.Context) {
+func (r *faceIndexRun) rebuildClusters(ctx context.Context) error {
 	if r.manager.rebuildPersonGroups == nil {
-		return
+		return nil
 	}
-	if err := r.manager.rebuildPersonGroups(ctx, r.session, r.target.ModelID, r.target.ModelVersion); err != nil {
-		// 聚类失败不回滚已经入库的人脸：下次重建会重来。
-		log.Printf("[local-library] face cluster rebuild failed: %v", err)
+	targets := []faceIndexTarget{r.target}
+	if r.status.Kind == "animals" {
+		targets = []faceIndexTarget{animalSpeciesTarget(r.target, "cat"), animalSpeciesTarget(r.target, "dog")}
 	}
+	for _, target := range targets {
+		if err := r.checkSession(ctx); err != nil {
+			return err
+		}
+		if err := r.manager.rebuildPersonGroups(ctx, r.session, target.ModelID, target.ModelVersion); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // publish 节流地发进度；force 用于阶段结束。
@@ -421,13 +475,23 @@ func (r *faceIndexRun) finish(state, errorText string, elapsed time.Duration) {
 // finishFaceIndex 处理"任务还没开始就失败"的路径（模型没装、列不出资产）。
 func (m *Manager) finishFaceIndex(status FaceIndexStatus) {
 	finishedAt := time.Now().UTC()
-	status.State = FaceIndexStateFailed
+	if status.State != FaceIndexStateCanceled {
+		status.State = FaceIndexStateFailed
+	}
 	status.FinishedAt = &finishedAt
 	if status.StartedAt == nil {
 		started := finishedAt
 		status.StartedAt = &started
 	}
 	m.publishFaceIndexStatus(status)
+}
+
+func (m *Manager) finishRecognitionIndexStartup(ctx context.Context, kind string, cause error, startedAt time.Time, target faceIndexTarget) {
+	state, errorText := FaceIndexStateFailed, cause.Error()
+	if ctx.Err() != nil || indexErrorIsCancellation(cause) {
+		state, errorText = FaceIndexStateCanceled, ""
+	}
+	m.finishFaceIndex(FaceIndexStatus{Kind: kind, State: state, ModelID: target.ModelID, ModelVersion: target.ModelVersion, ErrorText: errorText, StartedAt: &startedAt})
 }
 
 // faceIndexAssetResult 是单张照片的处理结果。Fatal 表示"推理服务本身坏了"，

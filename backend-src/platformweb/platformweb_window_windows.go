@@ -382,7 +382,7 @@ func PlacePopupInMainWindow(key string, x, y, w, h int, dpr float64) error {
 	if p.ctl != nil {
 		_ = p.ctl.NotifyParentWindowPositionChanged()
 	}
-	// 诊断：位置对不齐时先看这一行（%AppData%\Emulsion\platformweb.log），
+	// 诊断：位置对不齐时先看应用数据目录 data/logs/platformweb.log，
 	// 前端的 CSS 矩形与换算后的屏幕矩形都在里面。2s 节流，避免每 400ms 刷一行。
 	placeLogMu.Lock()
 	if time.Since(placeLoggedAt) > 2*time.Second {

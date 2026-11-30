@@ -100,6 +100,7 @@ type App struct {
 	Updater             *core.UpdateService
 	Usage               *official.UsageService
 	LocalLibrary        *local_library.Manager
+	localGeocoder       *local_library.Geocoder
 	platformCapture     *platformCaptureRuntime
 	AgentExtensions     *agent_extensions.Manager
 	StoragePlugins      *storage_plugins.Manager
@@ -109,8 +110,11 @@ type App struct {
 	// 那时不该顺手把插件进程重启一遍。
 	embeddingBackend string
 	// nodeExecutablePath 是最近一次解析到的共享 Node 运行时（空 = 尚未准备，
-	// 插件与人脸推理会失败关闭）；nodeRuntimeInstalling 防止并发下载。
+	// 插件与人脸推理会失败关闭）；nodeRuntimeEnv 是把它当 Node 跑所需的额外环境
+	// （应用自带的 Electron 需要 ELECTRON_RUN_AS_NODE=1，官方 node 为空）。
+	// nodeRuntimeInstalling 防止并发下载。
 	nodeExecutablePath    string
+	nodeRuntimeEnv        []string
 	nodeRuntimeInstalling atomic.Bool
 	// StorageMaintenance serves Desktop plugin sources locally;
 	// StorageWebService serves the server's own sources over the proxy. The
@@ -151,9 +155,10 @@ func NewApp(cfg *config.Config, automationEnabled bool) *App {
 		ZineOperationLogger: assetsvc.NewZineOperationLogger(config.ConfigDir()),
 		Updater:             core.NewUpdateService(config.ConfigDir()),
 		Usage:               official.NewUsageService(config.ConfigDir(), desktopAppVersion()),
-		ModelCatalog:        editorai.NewModelCatalogService(config.SettingsDir()),
+		ModelCatalog:        editorai.NewModelCatalogService(config.CacheDir()),
 		Inspiration:         content.NewInspirationService(),
 		OpsAccounts:         ops.NewOpsAccountService(),
+		localGeocoder:       local_library.NewGeocoder(config.SettingsDir()),
 	}
 	if storageManager, err := storage_plugins.NewManager(config.ConfigDir()); err != nil {
 		log.Printf("storage plugin manager init failed: %v", err)
@@ -276,6 +281,8 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 		snapshot, err := a.LocalLibrary.Snapshot()
 		return snapshot.RootPath, err
 	}, db.DraftsWorkspaceDir)
+	// 运行时可能是应用自带的 Electron（Node 模式），Mastra 起子进程时也要带上同一份环境。
+	a.AgentRuntime.SetNodeRuntimeEnv(a.nodeRuntimeEnv)
 	// Mastra sidecar 的模型走本地 /v1 代理（密钥由代理注入），端口归 EditorAi 所有；
 	// 这里注入取值函数而不是端口快照，因为端口要等本地 HTTP 服务起来才确定。
 	a.AgentRuntime.SetHTTPPortGetter(a.EditorAi.GetHTTPPort)

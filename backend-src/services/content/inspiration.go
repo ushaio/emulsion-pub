@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -87,7 +88,7 @@ type InspirationService struct {
 }
 
 func NewInspirationService() *InspirationService {
-	dir := config.ConfigDir()
+	dir := config.StateDir()
 	s := &InspirationService{
 		path:      filepath.Join(dir, "inspiration-feeds.json"),
 		itemsPath: filepath.Join(dir, "inspiration-items.json"),
@@ -127,6 +128,9 @@ func (s *InspirationService) save() error {
 	if err != nil {
 		return err
 	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
+		return err
+	}
 	return core.WriteFile(s.path, data)
 }
 
@@ -145,6 +149,9 @@ func (s *InspirationService) loadItems() error {
 func (s *InspirationService) saveItems() error {
 	data, err := json.MarshalIndent(s.items, "", "  ")
 	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.itemsPath), 0o700); err != nil {
 		return err
 	}
 	return core.WriteFile(s.itemsPath, data)

@@ -51,8 +51,9 @@ import type { Locale } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { usePreferences, useSettingsNav } from '@/store/preferences'
 import { useAiConfigStore } from '@/store/ai-config'
-import {GetAiConfig, GetLocalLibraryEntryState} from '@/../bindings/mo-gallery-desktop/app'
-import { AI_PROMPT_ESSAY_INTERVIEW, AI_PROMPT_ESSAY_ONE_CLICK, interpolateAiPrompt, resolveAiPromptText } from '@/lib/ai/prompts'
+import {GetLocalLibraryEntryState} from '@/../bindings/mo-gallery-desktop/app'
+import { AI_PROMPT_ESSAY_INTERVIEW, AI_PROMPT_ESSAY_ONE_CLICK, interpolateAiPrompt } from '@/lib/ai/prompts'
+import { loadAiScene } from '@/lib/ai/scene-runtime'
 // 概览取数走云服务分派层：self 走站点代理（Go binding），MO 走官网
 // /api/site/overview 并折算成同一 OverviewDTO 形状——首页组件不感知后端差异。
 import {GetOverview, GetOverviewYear} from '@/lib/api/desktop-library'
@@ -273,7 +274,7 @@ function OmniBox({
   }, [])
 
   const chips: { label: string; icon: typeof Upload; to: string }[] = [
-    { label: t('admin.home_action_upload', language), icon: Upload, to: '/upload' },
+    { label: t('admin.home_action_upload', language), icon: Upload, to: '/library?source=cloud&action=upload' },
     // 本地入口排在云端动作之前：这台机器上的东西不依赖站点
     { label: t('admin.home_action_local_library', language), icon: HardDrive, to: '/library?source=local' },
     { label: t('admin.home_act_write', language), icon: PenLine, to: '/photo-journal' },
@@ -1056,24 +1057,14 @@ export function HomePage() {
         : `${skipped} photos could not be sent to AI and were skipped; sending ${urls.length}`)
     }
     const ids = picked.map(photo => photo.id).join(', ')
-    // 提示词走「系统设置 · AI · 提示词管理」，可被用户二次维护；读配置失败时退回本地化内置文案。
     void (async () => {
-      let template: string
       try {
-        const config = await GetAiConfig()
-        template = resolveAiPromptText(
-          config?.prompts,
-          mode === 'one' ? AI_PROMPT_ESSAY_ONE_CLICK : AI_PROMPT_ESSAY_INTERVIEW,
-        )
-      } catch {
-        template = t(
-          mode === 'one' ? 'admin.home_essay_one_prompt' : 'admin.home_essay_chat_prompt',
-          language,
-          { n: urls.length, ids },
-        )
+        const scene = await loadAiScene(mode === 'one' ? AI_PROMPT_ESSAY_ONE_CLICK : AI_PROMPT_ESSAY_INTERVIEW)
+        const prompt = interpolateAiPrompt(scene.prompt, { n: urls.length, ids }).trim()
+        navigate(buildWorkbenchHandoffUrl({ prompt, images: urls, agent: defaultAiAgentId.trim(), model: scene.model }))
+      } catch (error) {
+        toast.error(getErrorMessage(error))
       }
-      const prompt = interpolateAiPrompt(template, { n: urls.length, ids }).trim()
-      navigate(buildWorkbenchHandoffUrl({ prompt, images: urls, agent: defaultAiAgentId.trim() }))
     })()
   }, [buildPhotoHandoff, defaultAiAgentId, language, navigate, t])
 

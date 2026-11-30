@@ -29,7 +29,6 @@ export type { PendingImage }
 
 interface StoryPhotoPanelProps {
   disabled: boolean
-  isImmersiveMode: boolean
   currentStory: StoryDto | null
   editorContent: string
   pendingImages: PendingImage[]
@@ -110,7 +109,6 @@ function StoryPhotoPanelBoundary({
  */
 function StoryPhotoPanelImpl({
   disabled,
-  isImmersiveMode,
   currentStory,
   editorContent,
   pendingImages,
@@ -362,11 +360,11 @@ function StoryPhotoPanelImpl({
         ))}
       </div>
 
-      <ScrollArea className="flex-1" contentClassName="p-4">
-        {filteredItems.length > 0 ? (
-          /* 一行 3 张：面板 340px（宽屏 390px）时瓦片约 97–114px。
+      {filteredItems.length > 0 ? (
+        <ScrollArea className="flex-1" contentClassName="p-4">
+          {/* 一行 3 张：面板 340px（宽屏 390px）时瓦片约 97–114px。
              间距取 gap-2 而非资源库全宽网格的 gap-1 —— 相邻瓦片的右下序号与左下状态角标
-             之间只剩 4px 的话，两枚深色胶囊会连成一片读不出来。 */
+             之间只剩 4px 的话，两枚深色胶囊会连成一片读不出来。 */}
           <div className="grid grid-cols-3 gap-2">
             {filteredItems.map((item, idx) => {
               if (item.type === 'photo') {
@@ -670,8 +668,9 @@ function StoryPhotoPanelImpl({
               )
             })}
           </div>
-        ) : (
-          <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
+        </ScrollArea>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center px-4 text-muted-foreground">
             {filterTab === 'used' ? (
               <p className="mb-1 text-center text-xs">{t('story.material_no_used')}</p>
             ) : filterTab === 'unused' ? (
@@ -686,9 +685,8 @@ function StoryPhotoPanelImpl({
                 </Button>
               </>
             )}
-          </div>
-        )}
-        </ScrollArea>
+        </div>
+      )}
       </div>
       </StoryPhotoPanelBoundary>
       {/* 浮层必须渲染在 StoryPhotoPanelBoundary（contents fieldset）之外：

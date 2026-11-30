@@ -120,6 +120,7 @@ export class AIConfig {
      * 没被改过的提示词不落在这里，默认文案由前端目录提供，因此这里只当作不透明 map 持久化。
      */
     "prompts"?: { [_ in string]?: string };
+    "scene_models"?: { [_ in string]?: string };
 
     /**
      * Search 是「系统设置 · AI · 网络搜索」的通道配置。Provider 为空表示未启用，
@@ -147,7 +148,8 @@ export class AIConfig {
         const $$createField7_0 = $$createType4;
         const $$createField8_0 = $$createType6;
         const $$createField10_0 = $$createType7;
-        const $$createField11_0 = $$createType8;
+        const $$createField11_0 = $$createType7;
+        const $$createField12_0 = $$createType8;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("providers" in $$parsedSource) {
             $$parsedSource["providers"] = $$createField6_0($$parsedSource["providers"]);
@@ -161,8 +163,11 @@ export class AIConfig {
         if ("prompts" in $$parsedSource) {
             $$parsedSource["prompts"] = $$createField10_0($$parsedSource["prompts"]);
         }
+        if ("scene_models" in $$parsedSource) {
+            $$parsedSource["scene_models"] = $$createField11_0($$parsedSource["scene_models"]);
+        }
         if ("search" in $$parsedSource) {
-            $$parsedSource["search"] = $$createField11_0($$parsedSource["search"]);
+            $$parsedSource["search"] = $$createField12_0($$parsedSource["search"]);
         }
         return new AIConfig($$parsedSource as Partial<AIConfig>);
     }
@@ -186,6 +191,7 @@ export class AIExpertProfile {
     "name": string;
     "enabled": boolean;
     "system_prompt"?: string;
+    "skill_ids": string[];
 
     /**
      * * 建议的模型（provider:model）；空表示跟随所选 Agent / 模型源。
@@ -213,6 +219,9 @@ export class AIExpertProfile {
         if (!("enabled" in $$source)) {
             this["enabled"] = false;
         }
+        if (!("skill_ids" in $$source)) {
+            this["skill_ids"] = [];
+        }
 
         Object.assign(this, $$source);
     }
@@ -221,7 +230,11 @@ export class AIExpertProfile {
      * Creates a new AIExpertProfile instance from a string or object.
      */
     static createFrom($$source: any = {}): AIExpertProfile {
+        const $$createField4_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("skill_ids" in $$parsedSource) {
+            $$parsedSource["skill_ids"] = $$createField4_0($$parsedSource["skill_ids"]);
+        }
         return new AIExpertProfile($$parsedSource as Partial<AIExpertProfile>);
     }
 }

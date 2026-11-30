@@ -84,7 +84,7 @@ export const SCENE_EMPTY_STATE_COPY: Record<EmptyStateScene, Record<'zh' | 'en',
       prompts: [
         { tag: '诊断', text: '看看当前这一跨页的排版，指出最明显的问题' },
         { tag: '文案', text: '给这一跨页写一段图注，克制一点' },
-        { tag: '节奏', text: '前后几页的节奏读起来怎么样？给个调整建议' },
+        { tag: '快速成刊', text: '/快速成刊 ' },
       ],
     },
     en: {
@@ -94,7 +94,7 @@ export const SCENE_EMPTY_STATE_COPY: Record<EmptyStateScene, Record<'zh' | 'en',
       prompts: [
         { tag: 'Critique', text: 'Look at the open spread and name the most obvious layout problem' },
         { tag: 'Caption', text: 'Write a restrained caption for this spread' },
-        { tag: 'Pacing', text: 'How does the pacing read across the surrounding spreads?' },
+        { tag: 'Quick compose', text: '/quick-compose ' },
       ],
     },
   },

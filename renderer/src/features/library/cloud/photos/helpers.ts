@@ -1,4 +1,5 @@
 import type { Photo } from "@/types/index";
+import { createPaletteMatcher, type PaletteFilter } from '@mo-gallery/image-pipeline/colors';
 
 export function getPhotoFileFormat(photo: Pick<Photo, "path" | "url">) {
   const source = photo.path || photo.url;
@@ -9,6 +10,7 @@ export function getPhotoFileFormat(photo: Pick<Photo, "path" | "url">) {
 }
 
 export interface AlbumPhotoFilters {
+  palette?: PaletteFilter;
   search: string;
   /** 已选标签名，多枚之间取交集（AND）。 */
   tags: string[];
@@ -30,8 +32,10 @@ export function filterAndSortAlbumPhotos(
 ) {
   const search = filters.search.trim().toLocaleLowerCase();
   const tags = filters.tags.filter(Boolean);
+  const matchesPalette = filters.palette ? createPaletteMatcher(filters.palette) : undefined;
 
   return photos
+    .filter((photo) => !matchesPalette || matchesPalette(photo.dominantColors))
     .filter((photo) => {
       if (tags.length === 0) return true;
       // 云端照片的标签是逗号拼接的一个字段（服务端 join 出来的），这里按它逐枚判断；

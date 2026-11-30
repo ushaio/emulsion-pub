@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 )
@@ -171,12 +170,12 @@ func (c *Config) ArticleWorkspaceDir() string {
 			return filepath.Clean(path)
 		}
 	}
-	return filepath.Join(configDir(), "articles")
+	return Paths().Articles
 }
 
 // DefaultArticleWorkspaceDir 返回未配置时的默认文章工作区目录。
 func DefaultArticleWorkspaceDir() string {
-	return filepath.Join(configDir(), "articles")
+	return Paths().Articles
 }
 
 // CloudServiceConfig 记录云端入口当前使用的云服务。空值与未知值一律回落成
@@ -211,7 +210,8 @@ type AIConfig struct {
 	DefaultExpertID string `json:"default_expert_id,omitempty"`
 	// Prompts 是「系统设置 · AI · 提示词管理」里被用户改过的提示词（键=提示词 id，值=正文）。
 	// 没被改过的提示词不落在这里，默认文案由前端目录提供，因此这里只当作不透明 map 持久化。
-	Prompts map[string]string `json:"prompts,omitempty"`
+	Prompts     map[string]string `json:"prompts,omitempty"`
+	SceneModels map[string]string `json:"scene_models,omitempty"`
 	// Search 是「系统设置 · AI · 网络搜索」的通道配置。Provider 为空表示未启用，
 	// 此时 web_search 工具根本不会挂到模型面前（而不是挂上了再报错）。
 	Search AISearchConfig `json:"search,omitempty"`
@@ -826,6 +826,12 @@ func (c AIConfig) NormalizedCopy() AIConfig {
 		}
 	}
 	clone.Agents = append([]AIAgentProfile(nil), c.Agents...)
+	if c.SceneModels != nil {
+		clone.SceneModels = make(map[string]string, len(c.SceneModels))
+		for key, value := range c.SceneModels {
+			clone.SceneModels[key] = value
+		}
+	}
 	clone.Experts = append([]AIExpertProfile(nil), c.Experts...)
 	for index := range clone.Experts {
 		clone.Experts[index].SkillIDs = append([]string(nil), c.Experts[index].SkillIDs...)
@@ -1020,22 +1026,7 @@ func defaultConfig() *Config {
 
 // configDir 返回配置文件目录
 func configDir() string {
-	var dir string
-	switch runtime.GOOS {
-	case "windows":
-		dir = os.Getenv("APPDATA")
-		if dir == "" {
-			dir = filepath.Join(os.Getenv("USERPROFILE"), "AppData", "Roaming")
-		}
-		dir = filepath.Join(dir, "mo-gallery-desktop")
-	case "darwin":
-		dir = filepath.Join(os.Getenv("HOME"), "Library", "Application Support", "mo-gallery-desktop")
-	default:
-		// 桌面端只发布 Windows 与 macOS。其它平台（Linux 等）不再支持，
-		// 这里仍给一个 XDG 目录，只为让本地开发构建能启动，不构成发布承诺。
-		dir = filepath.Join(os.Getenv("HOME"), ".config", "mo-gallery-desktop")
-	}
-	return dir
+	return filepath.Join(AppDataDir(), "data")
 }
 
 // ConfigDir 返回应用配置目录。
@@ -1045,22 +1036,22 @@ func ConfigDir() string {
 
 // LogDir 返回日志文件统一存放目录。
 func LogDir() string {
-	return filepath.Join(configDir(), "logs")
+	return Paths().Logs
 }
 
 // DBDir 返回本地数据库文件统一存放目录。
 func DBDir() string {
-	return filepath.Join(configDir(), "db")
+	return Paths().DB
 }
 
 // SettingsDir 返回各类 JSON 设置文件统一存放目录。
 func SettingsDir() string {
-	return filepath.Join(configDir(), "config")
+	return Paths().Config
 }
 
 // CacheDir 返回可重建的缓存文件目录（插件媒体等）。
 func CacheDir() string {
-	return filepath.Join(configDir(), "cache")
+	return Paths().Cache
 }
 
 // configPath 返回配置文件完整路径
@@ -1070,6 +1061,9 @@ func configPath() string {
 
 // Load 加载配置文件。如果文件不存在则创建默认配置。
 func Load(customPath string) (*Config, error) {
+	if _, err := resolveAppDataDir(); err != nil {
+		return nil, err
+	}
 	path := customPath
 	if path == "" {
 		path = configPath()

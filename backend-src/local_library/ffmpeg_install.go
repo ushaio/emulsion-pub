@@ -2,7 +2,7 @@ package local_library
 
 // 应用不随包携带 ffmpeg：安装包里没有它，仓库里也没有。渲染层在缺 ffmpeg 时把
 // 提示文字做成可点击的入口，点一下走这里的按需下载——下载一次装进用户配置目录
-// （<config>/ffmpeg/emulsion-ffmpeg），之后 ResolveFFmpeg 直接命中，重启与否都能用。
+// （<config>/runtimes/ffmpeg/emulsion-ffmpeg），之后 ResolveFFmpeg 直接命中，重启与否都能用。
 //
 // 只有 Windows/amd64 有可直接下载的静态构建（BtbN 的 LGPL 版本，约 170MB 压缩包）。
 // 其它平台返回 Installable=false 并给出手动安装指引——macOS 的包直接 brew 装出来的
@@ -37,7 +37,7 @@ func ffmpegDownloadSource() string {
 
 // ffmpegManagedDir 是应用自己管理 ffmpeg 的目录，与配置、日志同属一个应用数据根。
 func ffmpegManagedDir() string {
-	return filepath.Join(config.ConfigDir(), "ffmpeg")
+	return filepath.Join(config.Paths().Runtimes, "ffmpeg")
 }
 
 // managedFFmpegPath 是托管 ffmpeg 的最终落点，命名与随 app 可执行文件探针保持
@@ -62,13 +62,13 @@ func FFmpegUnavailableError(message string) error {
 
 // FFmpegStatus 是前端展示「有没有 ffmpeg / 下载到哪一步」的唯一快照。
 type FFmpegStatus struct {
-	Available   bool   `json:"available"`
-	Path        string `json:"path,omitempty"`
-	Version     string `json:"version,omitempty"`
-	Installable bool   `json:"installable"`
-	State       string `json:"state"` // idle | downloading | extracting | verifying | installed | failed
-	ReceivedBytes int64 `json:"receivedBytes,omitempty"`
-	TotalBytes    int64 `json:"totalBytes,omitempty"`
+	Available     bool   `json:"available"`
+	Path          string `json:"path,omitempty"`
+	Version       string `json:"version,omitempty"`
+	Installable   bool   `json:"installable"`
+	State         string `json:"state"` // idle | downloading | extracting | verifying | installed | failed
+	ReceivedBytes int64  `json:"receivedBytes,omitempty"`
+	TotalBytes    int64  `json:"totalBytes,omitempty"`
 	Error         string `json:"error,omitempty"`
 	Hint          string `json:"hint,omitempty"`
 }

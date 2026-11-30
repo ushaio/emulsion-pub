@@ -1,7 +1,8 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { Check, Heart } from 'lucide-react'
+import { Heart } from 'lucide-react'
 
 import { LIBRARY_TILE_VARIABLE } from './zoom'
+import { formatFileSize } from './format'
 import type { LibraryPhotoViewMode, LibraryTileCorner } from '@/lib/library/view-modes'
 
 /**
@@ -38,18 +39,18 @@ export function libraryTileStyle(): CSSProperties {
  * 调用方不必自己算内层圆角。
  */
 export function libraryCardShellClassName(extra?: string, corners: LibraryTileCorner = 'rounded') {
-  const base = `group relative min-w-0 overflow-hidden ${corners === 'square' ? 'rounded-none' : 'rounded-lg'} text-left focus:outline-none`
+  const base = `group relative min-w-0 overflow-hidden ${corners === 'square' ? 'rounded-none' : 'rounded-lg'} text-left select-none focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring`
   return extra ? `${base} ${extra}` : base
 }
 
-/** 选中/聚焦描边：2px 主色实线，画在缩略图之上、瓦片边界之内，不外溢。 */
-export function LibraryCardFocusRing({ active }: { active: boolean }) {
-  if (!active) return null
+/** 描边画在瓦片内：选中为实线，独立详情焦点为虚线。 */
+export function LibraryCardFocusRing({ active, focused = false }: { active: boolean; focused?: boolean }) {
+  if (!active && !focused) return null
   return (
     <span
       aria-hidden
       className="pointer-events-none absolute inset-0 z-30 rounded-[inherit] border-2"
-      style={{ borderColor: 'var(--primary)' }}
+      style={{ borderColor: 'var(--primary)', borderStyle: active ? 'solid' : 'dashed' }}
     />
   )
 }
@@ -96,56 +97,6 @@ export function libraryTileGridStyle(): CSSProperties {
  */
 export function LibraryJustifiedFiller({ style }: { style?: CSSProperties }) {
   return <span aria-hidden className="block" style={{ flexGrow: 100000, flexBasis: 0, ...style }} />
-}
-
-/**
- * 瓦片左上角选择复选框：16px、4px 圆角，悬停或选中时出现。
- *
- * 用 `span[role=checkbox]` 而非 `button`，因为本地卡壳本身就是 `<button>`，
- * 嵌套按钮是非法结构；云端卡壳是 `div`，同样兼容。
- */
-export function LibraryCardCheckbox({
-  selected,
-  onToggle,
-  label,
-  disabled = false,
-}: {
-  selected: boolean
-  onToggle: () => void
-  label: string
-  disabled?: boolean
-}) {
-  return (
-    <span
-      role="checkbox"
-      aria-checked={selected}
-      aria-label={label}
-      aria-disabled={disabled || undefined}
-      tabIndex={disabled ? -1 : 0}
-      onClick={(event) => {
-        event.stopPropagation()
-        if (!disabled) onToggle()
-      }}
-      onKeyDown={(event) => {
-        if (event.key !== ' ' && event.key !== 'Enter') return
-        event.preventDefault()
-        event.stopPropagation()
-        if (!disabled) onToggle()
-      }}
-      className={`absolute left-2 top-2 z-30 flex h-[18px] w-[18px] items-center justify-center rounded-full border-[1.5px] shadow-[0_1px_3px_rgba(0,0,0,0.25)] transition-opacity ${selected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-      style={{
-        // 不用 backdrop-blur：这张卡片是虚拟化列表里被反复挂载的，每个模糊都等于一张
-        // 独立的离屏表面，而它的背景正是随滚动一起动的缩略图 —— 逐帧重采样、逐帧重糊，
-        // 屏上同时有几十个时栅格线程直接顶不住（表现为快速滚动露白）。改成更高的不透明度兜底。
-        backgroundColor: selected ? 'var(--primary)' : 'color-mix(in srgb, var(--background) 92%, transparent)',
-        borderColor: selected ? 'var(--primary)' : 'color-mix(in srgb, var(--border) 70%, transparent)',
-      }}
-    >
-      {selected && (
-        <Check size={11} strokeWidth={3} style={{ color: 'var(--primary-foreground)' }} />
-      )}
-    </span>
-  )
 }
 
 /** 右上角状态角标：深色半透明胶囊；warn 为白底深色。color 可覆盖文字色，background 可覆盖底色。 */
@@ -287,8 +238,7 @@ export function LibraryCardCaption({ name, meta }: { name: ReactNode; meta?: Rea
   )
 }
 
-/** 角标/浮层用的大小文案：MB 一位小数，未知时返回 undefined。 */
 export function formatLibraryCardSize(bytes?: number | null) {
-  if (!bytes || bytes <= 0) return undefined
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  if (bytes == null || !Number.isFinite(bytes) || bytes < 0) return undefined
+  return formatFileSize(bytes)
 }

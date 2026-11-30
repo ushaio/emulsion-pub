@@ -5,6 +5,7 @@ import { Sidebar, sidebarMenuKey } from './Sidebar'
 import { useWindowFrameVariant } from './DesktopWindowFrame'
 import { MenuWindowPlaceholder } from './MenuWindowPlaceholder'
 import { useMenuWindows } from '@/store/menu-windows'
+import { AssistantDock } from '@/components/ai/AssistantDock'
 
 function CachedMenuOutlet({ suppressedKey, keepKey }: { suppressedKey?: string | null; keepKey?: string | null }) {
   const location = useLocation()
@@ -105,6 +106,7 @@ export function AdminLayout() {
         <CachedMenuOutlet suppressedKey={takenRoute ? menuKey : null} keepKey={settingsUnderlayKey} />
         {takenRoute && <MenuWindowPlaceholder route={takenRoute} />}
       </main>
+      {variant === 'main' && <AssistantDock enabled={!takenRoute} />}
     </div>
   )
 }

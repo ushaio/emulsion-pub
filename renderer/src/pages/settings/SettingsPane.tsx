@@ -102,7 +102,7 @@ export function SettingsPane({
           {visibleGroups.map(group => (
             <div key={group.title} className="mb-4 last:mb-0">
               {/* 分组名：小一号、加宽字距，读起来是「标签」而不是「一级标题」 */}
-              <div className="mb-1 px-2 text-label-sm font-medium tracking-[0.12em] text-muted-foreground">
+              <div className="mb-1 px-2 text-label-sm font-medium tracking-[0.12em] text-foreground/65">
                 {group.title}
               </div>
               <div className="space-y-0.5">

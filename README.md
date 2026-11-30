@@ -47,6 +47,36 @@ emulsion/
 └─ docs/                    迁移说明
 ```
 
+## 应用数据目录
+
+Electron 与 Go 后端共用一个数据根目录：Windows 为 `%APPDATA%\Emulsion`，macOS 为 `~/Library/Application Support/Emulsion`。源码和安装目录不决定用户数据位置。
+
+- Electron 的浏览器会话、`Partitions/` 与 `platform-browser.json` 保留在根目录。
+- Go 的业务数据位于 `data/`，由 `backend-src/appdata/layout.go` 统一定义子目录：
+
+```text
+data/
+  config/                应用、账号、插件和资源库设置
+  db/                    当前业务数据库
+  state/                 安装标识、灵感内容、待办和本地连接信息
+  assets/ai-images/      持久化 AI 图片
+  assets/models/         下载的模型
+  extensions/plugin/    存储和资源库插件
+  extensions/agent/     Agent 扩展、Skills
+  runtimes/              托管 Node、FFmpeg
+  cache/                 模型目录、插件市场、更新下载等可重建缓存
+  logs/                  各模块日志，纸刊诊断在 zine/ 子目录
+  workspaces/            默认文章工作区和纸刊 Agent 工作区
+  .tmp/                  一次性临时文件
+```
+- 原生 Wails 主窗口显式使用 `webview2/`，平台 WebView2 使用 `platform-web/`，不再按可执行文件名创建顶层目录。
+- 可在启动前设置 `EMULSION_DATA_DIR` 为绝对路径。Electron 将解析后的路径传给 Go 与子进程；空值、相对路径、文件系统根或无法创建的目录会阻止启动。没有旧路径回退。
+- 用户显式选择的媒体库、文章工作区、外部工具路径及 `EMULSION_CONFIG` / `-config` 文件继续使用所选位置。
+
+已有数据不会自动迁移或删除。旧布局升级须完全退出应用及后端，备份后按上述分类一次性搬移文件，并同步更新配置中的内部绝对路径与 AI 消息 metadata.localPath；AI 图片属于资产，不能按临时缓存丢弃。不得覆盖同名历史文件、合并旧数据库或在 SQLite/WAL 被占用时搬移。旧布局归档留在应用目录外，新代码只读取上述布局；用户指定的媒体库和文章工作区不搬动。
+
+验证：`node --test scripts/app-data.test.cjs`；在 `backend-src` 执行 `go test ./config`。测试使用隔离目录，不访问真实账号。
+
 ## 构建与运行（开发）
 
 ```bash

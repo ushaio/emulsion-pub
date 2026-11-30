@@ -335,7 +335,7 @@ func (a *App) runPlatformCapture(ctx context.Context, r *platformCaptureRuntime,
 		finishError(ctx.Err())
 		return
 	}
-	root := filepath.Join(config.ConfigDir(), ".tmp", "platform-capture")
+	root := filepath.Join(config.Paths().Temp, "platform-capture")
 	if err := os.MkdirAll(root, 0o700); err != nil {
 		finishError(err)
 		return

@@ -461,6 +461,11 @@ export class InspirationFeedItem {
     "fetchedAt"?: string;
 
     /**
+     * FeedKind 让前端区分来源类型（"wechat" 显示公众号图标）。
+     */
+    "feedKind"?: string;
+
+    /**
      * Read / Bookmarked 是本机状态，随条目一起落盘。收藏的条目永不淘汰，
      * 见 evictFeedItems 与用户决议「留档优先于时间窗口」。
      */
@@ -518,6 +523,13 @@ export class InspirationSubscription {
     "addedAt": string;
     "lastFetched"?: string;
     "lastError"?: string;
+
+    /**
+     * 公众号订阅：Kind="wechat" 时用 FakeID 作为查询键，条目由 App 层用公众号会话拉取。
+     */
+    "kind"?: string;
+    "fakeId"?: string;
+    "avatarUrl"?: string;
 
     /** Creates a new InspirationSubscription instance. */
     constructor($$source: Partial<InspirationSubscription> = {}) {

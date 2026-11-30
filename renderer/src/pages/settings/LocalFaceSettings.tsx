@@ -191,7 +191,7 @@ export function LocalFaceSettings() {
     try {
       await deleteAllFaceData(false)
       setConfirmingDelete(false)
-      toast.success('已删除全部人脸数据')
+      toast.success('已删除全部人物与动物识别数据')
       await refreshIndex()
     } catch (error) {
       toast.error(peopleErrorMessage(error))
@@ -201,18 +201,18 @@ export function LocalFaceSettings() {
   }
 
   const modelReady = models?.state === 'ready'
-  const indexLabel = indexRunning ? '正在分析照片' : (INDEX_STATE_LABELS[index?.state ?? 'idle'] ?? '未开始')
+  const indexLabel = indexRunning ? (index?.kind === 'animals' ? '正在识别动物' : '正在分析人物') : (INDEX_STATE_LABELS[index?.state ?? 'idle'] ?? '未开始')
 
   const modelTone: 'green' | 'red' | 'amber' = modelReady ? 'green' : models?.state === 'failed' ? 'red' : 'amber'
 
   return (
     <Section
-      title="人物识别"
-      description="基于本地模型进行人脸检测与智能聚类，离线运行且不上传照片。"
+      title="特征识别"
+      description="人物分析在此设置；猫狗模型与识别入口位于资源库「特征识别 → 动物」。全部在本机运行，不上传照片。"
     >
       <div className="divide-y divide-border/40">
         <SettingRow
-          title="模型状态"
+          title="人物模型状态"
           description={
             modelBusy && downloadBytes.total > 0
               ? `${MODEL_STATE_LABELS[models?.state ?? 'idle']} · ${Math.round(downloadBytes.installed / (1024 * 1024))} / ${Math.round(downloadBytes.total / (1024 * 1024))} MB`
@@ -240,8 +240,8 @@ export function LocalFaceSettings() {
         )}
 
         <SettingRow
-          title="自动分析"
-          description="扫描完成后自动检测与聚类新入库照片"
+          title="自动分析人物"
+          description="扫描完成后自动检测与聚类新入库照片中的人物"
           action={
             <Switch
               aria-label="自动分析"
@@ -253,8 +253,8 @@ export function LocalFaceSettings() {
         />
 
         <SettingRow
-          title="全库照片分析"
-          description={index && index.total > 0 ? `共 ${index.total} 张 · 已分析 ${index.processed} 张 · 发现 ${index.faces} 张人脸` : '未开始分析'}
+          title="识别任务"
+          description={index && index.total > 0 ? `共 ${index.total} 张 · 已分析 ${index.processed} 张 · 发现 ${index.faces} ${index.kind === 'animals' ? '个动物识别结果' : '张人脸'}` : '未开始分析'}
           action={
             <div className="flex items-center gap-2">
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -267,7 +267,7 @@ export function LocalFaceSettings() {
                 </Button>
               ) : (
                 <Button variant="outline" size="sm" type="button" className={btnOutline} disabled={busy || !modelReady} onClick={() => void handleAnalyze()}>
-                  开始分析
+                  分析人物
                 </Button>
               )}
             </div>
@@ -278,12 +278,12 @@ export function LocalFaceSettings() {
         )}
 
         <SettingRow
-          title="人脸数据管理"
-          description="清空已识别的人脸聚类与特征数据（原照片不受影响）"
+          title="识别数据管理"
+          description="清空全部人物和动物分组、人工标记与特征数据，原照片不受影响。"
           action={
             confirmingDelete ? (
               <div className="flex items-center gap-2 text-xs">
-                <span className="text-destructive font-medium">确认清空？</span>
+                <span className="text-destructive font-medium">清空人物与动物数据？</span>
                 <Button variant="destructive" size="sm"
                   type="button"
                   disabled={busy}

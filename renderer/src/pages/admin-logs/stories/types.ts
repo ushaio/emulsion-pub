@@ -1,6 +1,5 @@
 'use client'
 
-import type { Dispatch, SetStateAction } from 'react'
 import type { StoryDto } from '@/lib/api/types'
 import type { StoryEditorDraftData } from '@/lib/db/client-db'
 import type { UploadSettings } from '@/components/admin/ImageUploadSettingsModal'
@@ -33,8 +32,6 @@ export interface StoriesTabProps {
   hideListPane?: boolean
   /** 当前子页签是否可见（沉浸模式仅在编辑器可见时保持） */
   active?: boolean
-  isImmersiveMode: boolean
-  setIsImmersiveMode: Dispatch<SetStateAction<boolean>>
   /** 远端只读浏览（叙事页签降级为服务器现状视图）：禁用编辑保存，不再作为编辑入口。 */
   readOnly?: boolean
   /** 发布本地文章到显式目标（本地优先）；未提供时不渲染发布按钮。 */

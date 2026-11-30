@@ -17,7 +17,7 @@ import { DesktopWindowFrame, type WindowFrameVariant } from '@/components/layout
 import { LoginPage } from '@/pages/LoginPage'
 import { ConnectPage } from '@/pages/ConnectPage'
 import { ResourceLibrary } from '@/features/library/ResourceLibrary'
-import { UploadPage } from '@/pages/UploadPage'
+
 import { PhotoJournalPage } from '@/pages/PhotoJournalPage'
 import { DesignStudioPage } from '@/pages/DesignStudioPage'
 import { CanvasEditorPage } from '@/pages/design-canvas/CanvasEditorPage'
@@ -33,7 +33,7 @@ import { HomePage } from '@/pages/HomePage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { CloudServiceSiteOnlyNotice } from '@/components/layout/CloudServiceSiteOnlyNotice'
 import { CLOUD_SERVICE_FALLBACK_PATH, SITE_ONLY_PATHS, useCloudService, useCloudServiceAvailability } from '@/store/cloud-service'
-import { useFirstVisibleMenuPath } from '@/components/layout/Sidebar'
+import { useFirstVisibleMenuPath, usePreferredLandingPath } from '@/components/layout/Sidebar'
 import { useEffect, useState, type ReactNode } from 'react'
 import {GetSetupState} from '@/../bindings/mo-gallery-desktop/app'
 import { SetupPage, type SetupState } from '@/pages/SetupPage'
@@ -64,10 +64,15 @@ function LandingRoute() {
   const { isAuthenticated, isReady } = useAuth()
   const cloudReady = useCloudService((state) => state.ready)
   const cloudService = useCloudService((state) => state.service)
+  // 「设置 · 菜单栏」里指定的默认菜单；没设过 / 那个入口当前不可见时为 null。
+  const preferredPath = usePreferredLandingPath()
   // 侧栏从上到下第一个还看得见的入口：可能不是首页（首页能在「设置 · 菜单栏」里关掉）。
   const defaultMenuPath = useFirstVisibleMenuPath()
 
   if (!isReady || !cloudReady) return null
+
+  // 显式指定过默认菜单就先进它（含 MO云 —— 那里选的也是同一个侧栏里的入口）。
+  if (preferredPath) return <Navigate to={preferredPath} replace />
 
   // MO云 模式下默认落点不再是站点首页概览（那里是自部署站点的数据），
   // 而是资源库的云空间。
@@ -101,25 +106,6 @@ function SiteOnlyRoute({ path, children }: { path: string; children: ReactNode }
   }
 
   return <>{children}</>
-}
-
-/**
- * 上传入口两朵云共用同一个页面（UploadPage）：界面、上传设置与持久化偏好只有一份，
- * 「链路」在页面内按云服务分派——自部署走 Go 上传队列（站点/插件，需要站点会话），
- * MO云 走前端直传官网（见 lib/upload/mo-cloud.ts）。因此 MO 模式不套站点登录门禁。
- */
-function UploadRoute() {
-  const cloudService = useCloudService((state) => state.service)
-
-  if (cloudService === 'mo') {
-    return <UploadPage />
-  }
-
-  return (
-    <AuthenticatedRoute>
-      <UploadPage />
-    </AuthenticatedRoute>
-  )
 }
 
 /**
@@ -283,7 +269,7 @@ function AppRoutes({ registerAutomation = true }: { registerAutomation?: boolean
         <Route path="local-library" element={<Navigate to="/library?source=local" replace />} />
         <Route path="albums" element={<AuthenticatedRoute><Navigate to="/library?source=cloud&view=albums" replace /></AuthenticatedRoute>} />
         <Route path="film-rolls" element={<AuthenticatedRoute><Navigate to="/library?source=cloud&view=film-rolls" replace /></AuthenticatedRoute>} />
-        <Route path="upload" element={<UploadRoute />} />
+
         {/* 照片日志离线可用（草稿为本地文章），仅叙事/博客子页签依赖云端 */}
       <Route path="photo-journal" element={<PhotoJournalPage />} />
         {/* 发布助手已并入「社媒平台」的第二个页签；旧的独立入口保留跳转，老书签 / 菜单窗口仍可用。 */}

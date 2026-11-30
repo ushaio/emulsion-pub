@@ -648,7 +648,7 @@ func boundedError(value string) string { return boundedString(value, maxPreviewE
 // so the first scan after an algorithm change re-extracts them instead of
 // leaving a stale colour card in place. Bump it whenever
 // extractDominantColors changes shape.
-const dominantColorVersion = 1
+const dominantColorVersion = 2
 
 const (
 	// A pixel at the centre of the frame counts up to 2.6x one at a corner.
@@ -660,6 +660,21 @@ const (
 	// eye is concerned, and collapsing them is what keeps a card from showing
 	// five shades of the same background.
 	dominantColorMinDeltaE = 12.0
+)
+
+// 色卡数量不再固定：提取器只看这张图自己有多少站得住的颜色，结果落在
+// [DominantColorCountMin, DominantColorCountMax] 之内；图片本身可辨识颜色不足时更少，
+// 但不会强行凑色。
+const (
+	DominantColorCountMin = 3
+	DominantColorCountMax = 7
+
+	// dominantColorShareFloor 是一个候选色要占多大权重份额才算「这张图真有这个颜色」。
+	// 低于该份额的候选只在凑够下限时才补进来，避免把画面上零星几个像素当成主色。
+	dominantColorShareFloor = 0.03
+
+	// DominantColorCountAuto 让调用方把数量交给图片自己决定（按图片色彩丰富度自适应）。
+	DominantColorCountAuto = 0
 )
 
 // dominantColorPass is one attempt at building a palette with a given set of
@@ -693,6 +708,12 @@ var dominantColorPasses = []dominantColorPass{
 type dominantColorBucket struct {
 	weight  float64
 	r, g, b float64
+}
+
+// dominantColorCandidate 是一个通过感知去重的主色候选，weight 是该色桶在这一趟采样里的累计权重。
+type dominantColorCandidate struct {
+	hex    string
+	weight float64
 }
 
 type labColor struct{ l, a, b float64 }
@@ -788,12 +809,16 @@ func clampInt(value, low, high int) int {
 // the site extracts colours on its own upload paths (web admin multipart and the
 // MO cloud pipeline), and a desktop-plugin upload never passes through them, so
 // without this the photo lands in the library with an empty 色彩分析 card.
+//
+// count 传 DominantColorCountAuto（0）表示色块数量由图片自身的色彩丰富度决定；
+// 结果恒定落在 [DominantColorCountMin, DominantColorCountMax]，调用方传正数时
+// 该值同样被钳制到同一区间，且不会超过实际候选数。
 func ExtractDominantColors(source image.Image, count int) []string {
 	return extractDominantColors(source, count)
 }
 
 func extractDominantColors(source image.Image, count int) []string {
-	if source == nil || count <= 0 {
+	if source == nil {
 		return nil
 	}
 	bounds := source.Bounds()
@@ -805,14 +830,76 @@ func extractDominantColors(source image.Image, count int) []string {
 		step++
 	}
 	for _, pass := range dominantColorPasses {
-		if colors := sampleDominantColors(source, bounds, step, count, pass); len(colors) > 0 {
-			return colors
+		candidates, totalWeight := collectDominantColorCandidates(source, bounds, step, pass)
+		take := dominantColorCount(candidates, totalWeight, count)
+		if take <= 0 {
+			continue
 		}
+		colors := make([]string, 0, take)
+		for _, candidate := range candidates[:take] {
+			colors = append(colors, candidate.hex)
+		}
+		return colors
 	}
 	return nil
 }
 
-func sampleDominantColors(source image.Image, bounds image.Rectangle, step, count int, pass dominantColorPass) []string {
+// clampDominantColorCount 把调用方要求 / 图片自适应得出的数量收进 [Min, Max]。
+func clampDominantColorCount(count int) int {
+	return clampInt(count, DominantColorCountMin, DominantColorCountMax)
+}
+
+// dominantColorCount 决定这次到底出几个色块。
+//
+//   - count > 0：调用方点名要的数量，仍然被钳制在 [Min, Max]，且不超过实际候选数。
+//   - count <= 0：按图片自适应。先数「权重份额达到 floor」的候选（候选已按权重降序，
+//     所以这些就是排名靠前的那几个），再钳制进 [Min, Max]；图片本身可辨识颜色不足时
+//     取到下限为止就不再往下凑，宁可少也不塞杂色。
+func dominantColorCount(candidates []dominantColorCandidate, totalWeight float64, count int) int {
+	upper := len(candidates)
+	if upper > DominantColorCountMax {
+		upper = DominantColorCountMax
+	}
+	if upper <= 0 {
+		return 0
+	}
+
+	floorCount := DominantColorCountMin
+	if floorCount > upper {
+		floorCount = upper
+	}
+
+	if count > 0 {
+		if clamped := clampDominantColorCount(count); clamped < upper {
+			return clamped
+		}
+		return upper
+	}
+
+	if totalWeight <= 0 {
+		return floorCount
+	}
+
+	meaningful := 0
+	for _, candidate := range candidates {
+		if candidate.weight/totalWeight >= dominantColorShareFloor {
+			meaningful++
+		}
+	}
+
+	if meaningful < floorCount {
+		return floorCount
+	}
+	if meaningful > upper {
+		return upper
+	}
+	return meaningful
+}
+
+// collectDominantColorCandidates 跑一趟采样，返回通过感知去重的候选色（按权重降序，
+// 最多 DominantColorCountMax 个）与参与比较的总权重。候选数比上限短，说明这张图
+// 本身就没有那么多可区分的颜色。
+func collectDominantColorCandidates(source image.Image, bounds image.Rectangle, step int, pass dominantColorPass) ([]dominantColorCandidate, float64) {
 	centerX := float64(bounds.Min.X+bounds.Max.X) / 2
 	centerY := float64(bounds.Min.Y+bounds.Max.Y) / 2
 	halfW, halfH := float64(bounds.Dx())/2, float64(bounds.Dy())/2
@@ -869,13 +956,15 @@ func sampleDominantColors(source image.Image, bounds image.Rectangle, step, coun
 		}
 	}
 	values := make([]*dominantColorBucket, 0, len(buckets))
+	totalWeight := 0.0
 	for _, bucket := range buckets {
 		values = append(values, bucket)
+		totalWeight += bucket.weight
 	}
 	sort.Slice(values, func(i, j int) bool { return values[i].weight > values[j].weight })
 
-	result := make([]string, 0, count)
-	seen := make([]labColor, 0, count)
+	candidates := make([]dominantColorCandidate, 0, DominantColorCountMax)
+	seen := make([]labColor, 0, DominantColorCountMax)
 	for _, bucket := range values {
 		r, g, b := roundToByte(bucket.r/bucket.weight), roundToByte(bucket.g/bucket.weight), roundToByte(bucket.b/bucket.weight)
 		lab := srgbToLab(r, g, b)
@@ -890,12 +979,16 @@ func sampleDominantColors(source image.Image, bounds image.Rectangle, step, coun
 			continue
 		}
 		seen = append(seen, lab)
-		result = append(result, fmt.Sprintf("#%02x%02x%02x", r, g, b))
-		if len(result) >= count {
+		candidates = append(candidates, dominantColorCandidate{
+			hex:    fmt.Sprintf("#%02x%02x%02x", r, g, b),
+			weight: bucket.weight,
+		})
+		// 上限之外的颜色不参与挑选：再往里收只会把边缘杂色当主色。
+		if len(candidates) >= DominantColorCountMax {
 			break
 		}
 	}
-	return result
+	return candidates, totalWeight
 }
 
 func roundToByte(value float64) uint8 {
@@ -1818,7 +1911,7 @@ func renderJPEGDerivative(ctx context.Context, sourcePath, destination string, p
 	var colors []string
 	var pHash string
 	if policy.variant == derivativeThumbnail {
-		colors = extractDominantColors(target, 5)
+		colors = extractDominantColors(target, DominantColorCountAuto)
 		pHash = perceptualHashString(target)
 	}
 	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {

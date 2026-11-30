@@ -27,16 +27,17 @@ export function toWorkbenchHandoffImages(
   return { urls, skipped: photos.length - urls.length }
 }
 
-export const HANDOFF_PARAMS = ['q', 'image', 'images', 'agent', 'send', 'mode', 'newConversation', 'handoffId'] as const
+export const HANDOFF_PARAMS = ['q', 'image', 'images', 'agent', 'model', 'send', 'mode', 'newConversation', 'handoffId'] as const
 
-export function buildWorkbenchHandoffUrl({ prompt, images = [], agent = '', autoSend = true }: {
-  prompt: string; images?: string[]; agent?: string; autoSend?: boolean
+export function buildWorkbenchHandoffUrl({ prompt, images = [], agent = '', model = '', autoSend = true }: {
+  prompt: string; images?: string[]; agent?: string; model?: string; autoSend?: boolean
 }): string {
   const params = new URLSearchParams({
     q: prompt, mode: 'chat', newConversation: '1', handoffId: crypto.randomUUID(),
   })
   if (autoSend) params.set('send', '1')
   if (agent) params.set('agent', agent)
+  if (model) params.set('model', model)
   for (const url of toWorkbenchHandoffImages(images.map(url => ({ url })), '').urls) params.append('image', url)
   return `/ai-assistant?${params}`
 }

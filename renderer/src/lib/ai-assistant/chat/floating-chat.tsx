@@ -1,24 +1,5 @@
-/**
- * 悬浮球的对话能力 —— 那颗球出现在两处（照片日志的文章编辑页、运营工作台）
- * 共用的宿主实现。
- *
- * 已经挂到两处时它做「对话」，也能落笔：改正文不自己决定 —— 走 `page_apply_edit`，应用弹出前后对照，
- * 用户点确认才写进编辑器（一次事务，可撤销）。链路与 AI 助手、zine 设计助手完全同一条
- * （`streamDesktopArticleAgentGenerate` → `/ai/agent/run`），只是把场景声明成 article，
- * 于是选外部 CLI 时它的工作目录落在文章工作区，选内建 Agent 时走桌面模型循环。
- *
- * 这里不替用户把正文抄进对话框：读当前文章是 AI 自己的事 —— 内建模型走 `page_read_context`
- * 工具，外部 CLI 走同名的 MCP 工具（见 `page-tools.ts` / `page-mcp-bridge.ts`）。
- * 运营页同理，走的是 `ops_read_radar` / `ops_add_link`（见 `ops-tools.ts` / `ops-context.ts`）：
- * 场景不同，但「上下文由页面注册、球按需现取」这套结构是同一份。
- * 界面上不再说明这件事：能读到文章本来就是默认行为，不值得占掉对话框的一行。
- *
- * 这里复用 `ConversationPanel` 而不是 AI 助手页：面板自带会话栏、消息流、滚动跟随与
- * 「更早的消息」翻页，并且在窄容器里会自动退化成「消息列 + 头部按钮拉出会话列表」，
- * 正是浮窗要的形态；AI 助手页是整页布局、还要吃路由上下文，塞进浮窗会很难看。
- */
 import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import { Maximize2, Minimize2, Minus } from 'lucide-react'
+import { Maximize2, Minimize2, Minus, PanelRightClose, PanelsTopLeft } from 'lucide-react'
 import { toast } from 'sonner'
 import { reduceEditorAiTrace, type EditorAiTraceBlock, type EditorAiReasoningEffort } from '@mo-gallery/ai-agent'
 import { t as translate } from '@/lib/i18n'
@@ -42,6 +23,7 @@ import {
   getLocalEditorAiConversation,
   getLocalStoryAiModels,
   streamDesktopArticleAgentGenerate,
+  streamDesktopZineAgentGenerate,
   type LocalAgentSummary,
 } from '@/lib/api/editor-ai-local'
 import type { EditorAiMessageDto, StoryAiModelOption } from '@/lib/api/types'
@@ -50,6 +32,9 @@ import { fileToDataUrl } from './image-data'
 import type { AttachedImage } from './types'
 import type { ComposerInputHandle } from './composer-editable'
 import { summarizeSessionUsage } from './utils'
+import type { FloatingAssistantRequest } from './floating-request'
+import { useZineChatFeatures } from '@/lib/zine/ai/chat-features'
+import { useZineStore } from '@/store/zine'
 
 /** 只有聊天能力的模型才进候选：纯对话宿主里选一个生图模型没有任何意义。 */
 function isChatModel(model: StoryAiModelOption) {
@@ -67,6 +52,10 @@ export type FloatingChatCapability = {
 }
 
 export type FloatingChatCapabilityOptions = {
+  docked?: boolean
+  onToggleDocked?: () => void
+  initialCommand?: FloatingAssistantRequest
+  zineProjectId?: string
   /** 会话归属：同一 scopeId 的会话共用一份会话栏。 */
   scopeId: string
   /**
@@ -78,12 +67,7 @@ export type FloatingChatCapabilityOptions = {
   scene?: AiSceneId | null
   /** 最小化：顶栏最右那颗按钮把浮窗收回悬浮球。宿主常驻不卸载，正在跑的回答不会被打断。 */
   onClose?: () => void
-  /**
-   * 面板是否展开（从球点开为 true、最小化为 false）。
-   *
-   * 宿主常驻不卸载，所以会话运行时只挂载一次；这里用「每次从球展开」这个上升沿
-   * 主动开一段新会话——点开浮窗默认就是全新对话，而不是接着上次那段。
-   */
+  /** 面板是否展开。影集场景与嵌入模式重新展开时保留当前对话。 */
   open?: boolean
   /** 是否处于放大态（决定顶栏展开按钮的图标与说明）。 */
   expanded?: boolean
@@ -92,6 +76,8 @@ export type FloatingChatCapabilityOptions = {
 }
 
 export function useFloatingChatCapability(options: FloatingChatCapabilityOptions): FloatingChatCapability {
+  const loadedZineProjectId = useZineStore(state => state.project?.id)
+  const zineReady = options.scene === 'zine' && Boolean(options.zineProjectId) && loadedZineProjectId === options.zineProjectId
   const language = usePreferences(state => state.language)
   const tr = useCallback((key: string) => translate(key, language), [language])
   // 模型清单与默认模型都来自「系统设置 · AI」：设置页保存后会广播一次 settings 失效，
@@ -119,6 +105,8 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   const [liveTraceMessageId, setLiveTraceMessageId] = useState<string | null>(null)
   const composerRef = useRef<ComposerInputHandle | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const zineBusyRef = useRef(false)
+  const handledCommandRef = useRef<string | null>(null)
   const liveTraceRef = useRef<EditorAiTraceBlock[]>([])
   // 发送时要读到最新的附件：回调里不能依赖 state 闭包（它们可能比用户操作旧一拍）。
   const attachmentsRef = useRef<AttachedImage[]>([])
@@ -178,7 +166,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     createWhenEmpty: false,
     activateFirst: false,
     // 一轮在跑时挡住切会话 / 删会话 / 清空（语义是「被阻止」，不是「被允许」）。
-    isTransitionBlocked: () => sending,
+    isTransitionBlocked: () => sending || zineBusyRef.current,
     // 回到某条会话时把它上次用的模型接回来，免得「同一段对话换了模型」。
     onActivated: event => {
       if (event.lastModel && models.some(model => model.id === event.lastModel)) {
@@ -189,9 +177,6 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     onSuccess: message => toast.success(message),
   })
 
-  // 每次从球展开浮窗＝开一段新会话。宿主常驻不卸载（收起来只是 display:none），
-  // 没法靠重新挂载来重置，所以盯住 open 的上升沿；正在跑一轮时 startNewConversation
-  // 会被 isTransitionBlocked 挡住，不会打断还没出完的回答。
   const wasOpenRef = useRef(false)
   useEffect(() => {
     if (!options.open) {
@@ -200,13 +185,17 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     }
     if (wasOpenRef.current) return
     wasOpenRef.current = true
+    if ((options.docked || options.scene === 'zine') && runtime.activeConversationId) return
     runtime.startNewConversation()
-  }, [options.open, runtime.startNewConversation])
+  }, [options.open, options.docked, options.scene, runtime.activeConversationId, runtime.startNewConversation])
 
   const { messages, activeConversationId } = runtime
   const conversationId = activeConversationId
   // 与主窗口同一张登记表：浮窗开着时，桥上的审批条与提问卡跟着它走。
-  useEffect(() => registerActiveAgentConversation(conversationId), [conversationId])
+  useEffect(() => {
+    if (!options.open && !sending) return
+    return registerActiveAgentConversation(conversationId)
+  }, [conversationId, options.open, sending])
   /** 浮窗的状态行与主窗口共用同一套用量口径。 */
   const sessionUsage = useMemo(() => summarizeSessionUsage(messages), [messages])
   /**
@@ -232,8 +221,22 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   }, [selectedModel])
   const activeModel = models.find(model => model.id === selectedModel)
   const activeAgent = agents.find(agent => agent.id === selectedAgentId) ?? null
-  const busy = sending || runtime.loading || runtime.loadingConversation
-  const canSend = Boolean(conversationId && activeModel && instruction.trim() && !busy && !attaching)
+  const zine = useZineChatFeatures({
+    enabled: zineReady, runtime, language, instruction, setInstruction, modelId: selectedModel,
+    inputRef: composerRef, disabled: sending || runtime.loading || runtime.loadingConversation,
+  })
+  zineBusyRef.current = zine.busy
+  const busy = sending || zine.busy || zine.locked || runtime.loading || runtime.loadingConversation || (options.scene === 'zine' && !zineReady)
+  const canSend = Boolean(conversationId && (zine.handlesInput || activeModel || activeAgent?.backend === 'external') && instruction.trim() && !busy && !attaching)
+
+  useEffect(() => {
+    const command = options.initialCommand
+    if (!command || handledCommandRef.current === command.id || busy || !options.open) return
+    handledCommandRef.current = command.id
+    if (options.scene !== 'zine' || useZineStore.getState().project?.id !== command.projectId) return
+    setInstruction(command.text)
+    composerRef.current?.focus({ preventScroll: true })
+  }, [options.initialCommand, options.open, options.scene, busy])
 
   // 发送失败后的文本草稿恢复：快照按会话隔离（附件在成功前本就不清，无需快照）。
   const { fail: failDraft, recovery: draftRecovery } = useComposerRecovery<{ input: string }>({
@@ -303,7 +306,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
    * 回来 —— 面板显示的必须是库里的内容，而不是本地拼出来的副本。
    */
   const sendPrompt = useCallback(async (prompt: string) => {
-    if (!models.some(model => model.id === selectedModel)) {
+    if (activeAgent?.backend !== 'external' && !models.some(model => model.id === selectedModel)) {
       toast.error(language === 'zh' ? '请选择可用的对话模型' : 'Select an available chat model')
       return
     }
@@ -334,7 +337,8 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     }
 
     try {
-      await streamDesktopArticleAgentGenerate({
+      const generate = options.scene === 'zine' ? streamDesktopZineAgentGenerate : streamDesktopArticleAgentGenerate
+      await generate({
         conversationId: targetId,
         prompt,
         action: 'custom',
@@ -389,17 +393,24 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       abortRef.current = null
       setSending(false)
     }
-  }, [clearAttachments, conversationAgents, failDraft, language, models, options.scene, pinConversationAgent, reasoningEffort, runtime, selectedAgentId, selectedModel, setMessages, tr])
+  }, [activeAgent, clearAttachments, conversationAgents, failDraft, language, models, options.scene, pinConversationAgent, reasoningEffort, runtime, selectedAgentId, selectedModel, setMessages, tr])
 
   const handleSend = useCallback(() => {
     const prompt = instruction.trim()
-    if (!prompt || sending || !runtime.activeConversationId) return
-    void sendPrompt(prompt)
-  }, [instruction, runtime.activeConversationId, sendPrompt, sending])
+    if (!canSend) return
+    void (async () => {
+      if (zine.handlesInput && attachmentsRef.current.length > 0) {
+        toast.error(language === 'zh' ? '快速成刊使用作品内的照片，请先移除聊天附件。' : 'Quick compose uses project photos. Remove chat attachments first.')
+        return
+      }
+      if (!await zine.handlePrompt(prompt)) await sendPrompt(prompt)
+    })()
+  }, [canSend, instruction, language, sendPrompt, zine])
 
   const handleStop = useCallback(() => {
-    abortRef.current?.abort()
-  }, [])
+    if (zine.busy) zine.stop()
+    else abortRef.current?.abort()
+  }, [zine])
 
   const renderMessage = useCallback((message: EditorAiMessageDto) => (
     <DesktopMessageBubble
@@ -410,9 +421,10 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       onCopy={copyMessage}
       agent={bubbleAgent}
       userName={userName}
+      extras={zine.renderMessage(message)}
       t={tr}
     />
-  ), [bubbleAgent, copiedId, copyMessage, liveTrace, liveTraceMessageId, tr, userName])
+  ), [bubbleAgent, copiedId, copyMessage, liveTrace, liveTraceMessageId, tr, userName, zine])
 
   const capability = useMemo<AiChatCapability>(() => ({
     id: 'floating-ai',
@@ -421,8 +433,22 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     },
     // 顶栏右侧的窗口控件：放大/还原 + 最小化（最右那颗沿用了原先「叉」的位置，
     // 但语义不是关闭而是收回悬浮球 —— 宿主不卸载，正在跑的回答照跑）。
-    headerTrailing: options.onClose || options.onToggleExpanded ? (
+    headerTrailing: options.onClose || options.onToggleExpanded || options.onToggleDocked ? (
       <>
+        {options.onToggleDocked && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={options.onToggleDocked}
+            className="shrink-0 text-muted-foreground"
+            aria-label={tr(options.docked ? 'admin.ai_ball_undock' : 'admin.ai_ball_dock')}
+            title={tr(options.docked ? 'admin.ai_ball_undock' : 'admin.ai_ball_dock')}
+            aria-pressed={options.docked === true}
+          >
+            {options.docked ? <PanelsTopLeft /> : <PanelRightClose />}
+          </Button>
+        )}
         {options.onToggleExpanded && (
           <Button
             type="button"
@@ -455,11 +481,12 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     starters: <ConversationStarters scene={options.scene} inputRef={composerRef} setInput={setInstruction} />,
     renderMessage,
     // 成文落稿卡是对话内容的一部分：跟着消息流走，而不是浮在输入框上方。
-    messageFooter: <ArticleDraftInline conversationId={conversationId} language={language} />,
+    messageFooter: <>{zine.footer}<ArticleDraftInline conversationId={conversationId} language={language} /></>,
     // 工具审批卡与提问卡都盖在输入框上（宿主 ConversationPanel 那层 relative 是共同定位基准），
     // 不占一行、也不往消息区顶部飘：工具在后台跑，浮窗打开时就该在要动手的地方看见它。
     // 失败草稿的「恢复」入口也在这里：失败会弹 toast，toast 没接住时这颗按钮是兜底。
     composerNotice: <>
+      {zine.notice}
       <AgentToolApprovalBar conversationId={conversationId} />
       <UserQuestionBar conversationId={conversationId} />
       {draftRecovery}
@@ -480,7 +507,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       onSelectText: () => {},
       onFiles: addFiles,
       busy,
-      sending,
+      sending: sending || zine.busy,
       loadingImages: attaching,
       attachmentError,
       canSend,
@@ -507,13 +534,14 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       mentionIndex: 0,
       onMentionSelect: () => {},
       onDismissMention: () => {},
+      ...zine.composer,
     },
   }), [
     activeAgent, activeModel, addFiles, agents, attaching, attachmentError,
     attachments, busy, canSend, clearAttachments, conversationId, copiedId,
     copyMessage, draftRecovery, handleSend, handleStop, instruction, language, messages, models,
-    options.expanded, options.onClose, options.onToggleExpanded, options.scene, removeAttachment, renderMessage, runtime.activeConversation, selectedAgentId,
-    selectedModel, reasoningEffort, sending, tr,
+    options.expanded, options.docked, options.onToggleDocked, options.onClose, options.onToggleExpanded, options.scene, removeAttachment, renderMessage, runtime.activeConversation, selectedAgentId,
+    selectedModel, reasoningEffort, sending, tr, zine,
   ])
 
   return { capability, runtime }

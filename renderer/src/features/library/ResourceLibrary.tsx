@@ -1,10 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Activity, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Cloud, HardDrive, Settings } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Cloud, HardDrive, Settings, Upload } from "lucide-react";
 import { WechatIcon } from "@/components/icons/WechatIcon";
 import { Button } from "@/components/ui/button";
 import { useSearchParams } from "react-router-dom";
+import {
+  applyLibraryNavigation,
+  useLibraryNavigationHistory,
+  type CloudLibraryView,
+  type LibraryNavigationSnapshot,
+} from "./navigation-history";
 import { CloudLibrary } from "@/features/library/cloud/CloudLibrary";
+import { UploadPage } from "@/pages/UploadPage";
 import { LocalLibrary } from "@/features/library/local/LocalLibrary";
 import { WeChatLibrary } from "@/features/library/wechat/WeChatLibrary";
 import { useAuth } from "@/contexts/AuthContext";
@@ -30,6 +37,11 @@ export function ResourceLibrary() {
   const language = usePreferences((state) => state.language);
   const [searchParams, setSearchParams] = useSearchParams();
   const copy = localLibraryCopy[language];
+  const uploadOpen = searchParams.get("action") === "upload";
+  const [uploadVisited, setUploadVisited] = useState(uploadOpen);
+  const uploadPanelRef = useRef<HTMLDivElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const previousUploadVisibleRef = useRef(false);
 
   // 标题栏的「选项」入口：弹窗内容就是系统设置里「资源库」分组的设置面板
   // （与设置页共用 SettingsPane / SettingsTabBody / TAB_GROUPS 一套实现）。
@@ -58,19 +70,38 @@ export function ResourceLibrary() {
       window.localStorage.setItem(SOURCE_STORAGE_KEY, source);
 
     const querySource = searchParams.get("source");
-    const hasLocalOnlyParams = !cloudAvailable && searchParams.has("view");
+    const hasLocalOnlyParams = !cloudAvailable && (searchParams.has("view") || searchParams.has("action"));
     if (querySource !== source || hasLocalOnlyParams) {
       setSearchParams(
         (current) => {
           const next = new URLSearchParams(current);
           next.set("source", source);
-          if (!cloudAvailable) next.delete("view");
+          if (!cloudAvailable) { next.delete("view"); next.delete("action"); }
           return next;
         },
         { replace: true },
       );
     }
   }, [cloudAvailable, searchParams, setSearchParams, source]);
+
+  const uploadVisible = cloudAvailable && source === "cloud" && uploadOpen;
+  useEffect(() => {
+    if (uploadVisible) {
+      setUploadVisited(true);
+      uploadPanelRef.current?.focus();
+    } else if (previousUploadVisibleRef.current && source === "cloud") {
+      uploadButtonRef.current?.focus();
+    }
+    previousUploadVisibleRef.current = uploadVisible;
+  }, [source, uploadVisible, uploadVisited]);
+
+  const toggleUpload = () => setSearchParams(current => {
+    const next = new URLSearchParams(current);
+    next.set("source", "cloud");
+    if (uploadOpen) next.delete("action");
+    else next.set("action", "upload");
+    return next;
+  });
 
   const switchSource = useCallback(
     (nextSource: LibrarySource) => {
@@ -121,6 +152,57 @@ export function ResourceLibrary() {
   // 方向键 / Home / End 的键盘导航不再手写：SegmentedTabs 内部（Nova ToggleGroup）
   // 已经做了「切值 + 把焦点带到新选项」，这里少一份重复实现就少一处会走样的行为。
 
+  // 标签组右侧的上一步 / 下一步做的是「撤销 / 恢复浏览跳转」：回到上一个文件夹、
+  // 集合、相册或来源，再往前恢复回来。记录与回放都在 navigation-history 里，这里只
+  // 负责把来源与 URL 上的 view 一起写回去。
+  const viewParam = searchParams.get("view");
+  const cloudView: CloudLibraryView =
+    viewParam === "albums" || viewParam === "film-rolls" ? viewParam : "photos";
+  // 相册详情同样是 URL 上的浏览位置（`?view=albums&manage=<id>`），历史里一并记下；
+  // 胶卷详情当前是页面内部状态，暂不参与回放。
+  const albumManageId =
+    source === "cloud" && cloudView === "albums" ? searchParams.get("manage") : null;
+  const albumTab: "overview" | "photos" =
+    source === "cloud" && cloudView === "albums" && searchParams.get("tab") === "photos"
+      ? "photos"
+      : "overview";
+  const applyNavigation = useCallback(
+    (snapshot: LibraryNavigationSnapshot) => {
+      applyLibraryNavigation(snapshot);
+      switchSource(snapshot.source);
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          next.set("source", snapshot.source);
+          next.delete("action");
+          next.delete("create");
+          next.delete("manage");
+          next.delete("tab");
+          if (snapshot.source === "cloud") {
+            if (snapshot.cloud.view === "photos") next.delete("view");
+            else next.set("view", snapshot.cloud.view);
+            if (snapshot.cloud.view === "albums" && snapshot.cloud.manageId) {
+              next.set("manage", snapshot.cloud.manageId);
+              if (snapshot.cloud.albumTab === "photos") next.set("tab", "photos");
+            }
+          } else {
+            next.delete("view");
+          }
+          return next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams, switchSource],
+  );
+  const navigation = useLibraryNavigationHistory({
+    source,
+    view: cloudView,
+    manageId: albumManageId,
+    albumTab,
+    apply: applyNavigation,
+  });
+
   // 与本地资源库的「使用指南」图标同一套尺寸与悬停样式，投放进标题栏同一行。
   // 标题栏槽位要它撑满整行高，所以用 icon-sm 再覆盖成 h-full / w-10。
   const optionsAction = (
@@ -154,23 +236,57 @@ export function ResourceLibrary() {
         <div className="flex shrink-0 items-center gap-4">
           <div className="flex min-w-0 items-center">
             <span className="truncate text-[1.05rem] font-semibold tracking-[-0.02em]">
-              {t("admin.resource_library", language)}
+              {uploadVisible ? t("admin.page_upload", language) : t("admin.resource_library", language)}
             </span>
           </div>
-          {cloudAvailable && (
-            <SegmentedTabs
-              size="sm"
-              fill={false}
-              className="shrink-0"
-              ariaLabel={t("admin.resource_library", language)}
-              value={source}
-              onChange={switchSource}
-              options={sources.map(({ value, label, icon }) => ({ value, label, icon }))}
-              itemAttributes={(value) => ({
-                "data-library-source": value,
-                "aria-controls": `resource-library-${value}`,
-              })}
-            />
+          {!uploadVisible && (
+            <div className="flex shrink-0 items-center gap-1.5">
+              {cloudAvailable && (
+                <SegmentedTabs
+                  size="sm"
+                  fill={false}
+                  className="shrink-0"
+                  ariaLabel={t("admin.resource_library", language)}
+                  value={source}
+                  onChange={switchSource}
+                  options={sources.map(({ value, label, icon }) => ({ value, label, icon }))}
+                  itemAttributes={(value) => ({
+                    "data-library-source": value,
+                    "aria-controls": `resource-library-${value}`,
+                  })}
+                />
+              )}
+              {/* 上一步 / 下一步摆在标签组右边：两者一起构成「撤销 / 恢复浏览跳转」，
+                  没有云端来源（标签组整个不出现）时也照常可用。 */}
+              <div className="flex shrink-0 items-center">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-library-nav="undo"
+                  onClick={navigation.undo}
+                  disabled={!navigation.canUndo}
+                  title={copy.sourcePrev}
+                  aria-label={copy.sourcePrev}
+                  className="h-8 w-7 rounded-md text-muted-foreground"
+                >
+                  <ChevronLeft size={15} />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  data-library-nav="redo"
+                  onClick={navigation.redo}
+                  disabled={!navigation.canRedo}
+                  title={copy.sourceNext}
+                  aria-label={copy.sourceNext}
+                  className="h-8 w-7 rounded-md text-muted-foreground"
+                >
+                  <ChevronRight size={15} />
+                </Button>
+              </div>
+            </div>
           )}
         </div>
 
@@ -181,7 +297,13 @@ export function ResourceLibrary() {
               本地标签页的「导入 / 数据库备份 / 关闭资源库」来自 `LocalLibraryWorkbench`，
               云端胶卷页的「新建胶卷」来自 `CloudFilmRolls`（都用 `usePortalTarget` +
               `createPortal`）。槽位恒定存在，投放什么、是否投放由各页自判。 */}
-          <div data-library-toolbar-slot="" className="flex shrink-0 items-center gap-2" />
+          <div data-library-toolbar-slot="" className={uploadVisible ? "hidden" : "flex shrink-0 items-center gap-2"} />
+          {source === "cloud" && cloudAvailable && (
+            <Button ref={uploadButtonRef} type="button" size="sm" variant={uploadOpen ? "outline" : "default"} onClick={toggleUpload}>
+              {uploadOpen ? <ArrowLeft /> : <Upload />}
+              {uploadOpen ? (language === "zh" ? "返回资源库" : "Back to library") : (language === "zh" ? "上传" : "Upload")}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -200,7 +322,16 @@ export function ResourceLibrary() {
                 : "hidden"
             }
           >
-            <CloudLibrary />
+            <div aria-hidden={uploadOpen || undefined} inert={uploadOpen} className={uploadOpen ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>
+              <CloudLibrary />
+            </div>
+            {uploadVisited && (
+              <Activity mode={uploadVisible ? "visible" : "hidden"}>
+                <div ref={uploadPanelRef} tabIndex={-1} aria-label={t("admin.page_upload", language)} className="flex min-h-0 flex-1 flex-col outline-none">
+                  <UploadPage />
+                </div>
+              </Activity>
+            )}
           </div>
         )}
         <div

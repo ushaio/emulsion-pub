@@ -33,6 +33,21 @@ func TestPrepareExternalMCPWithoutServersAddsNothing(t *testing.T) {
 	}
 }
 
+func TestCodexMCPSerializesApplicationDataRoot(t *testing.T) {
+	server := zineMCPFixture(t.TempDir())
+	root := filepath.Join(t.TempDir(), "个人 数据")
+	server.Env["EMULSION_DATA_DIR"] = root
+	args, cleanup, err := prepareCodexMCPArgs([]ExternalMCPServer{server})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	want := `"EMULSION_DATA_DIR"=` + tomlString(root)
+	if !strings.Contains(strings.Join(args, "\n"), want) {
+		t.Fatalf("explicit MCP root missing from Codex configuration: %v", args)
+	}
+}
+
 // prepareExternalMCP 对未知预设必须报错：多一种预设而忘记接线时不能静默丢弃场景能力。
 func TestPrepareExternalMCPRejectsUnknownKind(t *testing.T) {
 	_, _, err := prepareExternalMCP(ExternalOptions{

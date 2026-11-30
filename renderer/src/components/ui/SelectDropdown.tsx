@@ -45,6 +45,12 @@ interface SelectDropdownProps {
    * 而其余三十多处调用保持原样。
    */
   triggerClassName?: string
+  /**
+   * 列表浮层的额外类名。默认与触发器同宽（Radix 的 trigger-width 变量）；
+   * 选项文字比触发器长（例如「CSV & TSV / Text & Markdown」这类插件名 + 版本徽标 + 勾）
+   * 时传一个更宽的固定/最小宽度，避免文字被挤成逐字换行。
+   */
+  menuClassName?: string
   /** 下拉列表展开方向；侧栏底部控件使用 top 避免被容器裁切 */
   placement?: 'top' | 'bottom'
 }
@@ -75,6 +81,7 @@ export function SelectDropdown({
   ariaLabel,
   className = '',
   triggerClassName = '',
+  menuClassName = '',
   placement = 'bottom',
 }: SelectDropdownProps) {
   const [open, setOpen] = useState(false)
@@ -155,7 +162,7 @@ export function SelectDropdown({
           align="start"
           side={placement === 'top' ? 'top' : 'bottom'}
           sideOffset={4}
-          className="desktop-menu-surface z-50 max-h-56 w-[var(--radix-popover-trigger-width)] min-w-[var(--radix-popover-trigger-width)] p-1.5" scrollContentClassName="gap-0"
+          className={cn('desktop-menu-surface z-50 max-h-56 w-[var(--radix-popover-trigger-width)] min-w-[var(--radix-popover-trigger-width)] p-1.5', menuClassName)} scrollContentClassName="gap-0"
         >
           {!multiple && clearLabel && (
             <Button

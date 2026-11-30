@@ -2126,7 +2126,7 @@ func (s *EditorAiService) getImageMetadata(_ string, messageId string) (*AiImage
 }
 
 func aiImageTempDir() string {
-	return filepath.Join(config.ConfigDir(), "temp", "ai-images")
+	return config.Paths().AIImages
 }
 
 func validateAiImagePath(path string) error {

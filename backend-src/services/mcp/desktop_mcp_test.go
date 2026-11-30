@@ -16,8 +16,8 @@ import (
 // 多一个工具就是多一份「Agent 能做什么」的承诺，这里钉死它。
 func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 	tools := DesktopMCPTools()
-	if len(tools) != 16 {
-		t.Fatalf("expected exactly 16 desktop tools, got %v", DesktopMCPToolNames())
+	if len(tools) != 18 {
+		t.Fatalf("expected exactly 18 desktop tools, got %v", DesktopMCPToolNames())
 	}
 	if tools[0].Name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %s", tools[0].Name)
@@ -171,7 +171,7 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 			t.Fatalf("generate-image schema is missing %s: %s", field, imageSchema)
 		}
 	}
-	if names := DesktopMCPToolNames(); len(names) != 16 ||
+	if names := DesktopMCPToolNames(); len(names) != 18 ||
 		names[0] != DesktopMCPPageReadContext ||
 		names[1] != DesktopMCPPageApplyEdit ||
 		names[2] != DesktopMCPWebSearch ||
@@ -187,7 +187,9 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 		names[12] != DesktopMCPCurrentDateTime ||
 		names[13] != DesktopMCPRunCommand ||
 		names[14] != DesktopMCPAskUserQuestion ||
-		names[15] != DesktopMCPGenerateImage {
+		names[15] != DesktopMCPGenerateImage ||
+		names[16] != DesktopMCPLibraryReadView ||
+		names[17] != DesktopMCPLibraryUpdateView {
 		t.Fatalf("unexpected tool names: %v", names)
 	}
 }
@@ -238,8 +240,8 @@ func TestDesktopMCPStdioServesItsOwnScene(t *testing.T) {
 
 	list := decodeLine(t, []byte(lines[1]))["result"].(map[string]any)
 	tools := list["tools"].([]any)
-	if len(tools) != 16 {
-		t.Fatalf("expected sixteen desktop tools, got %v", tools)
+	if len(tools) != 18 {
+		t.Fatalf("expected eighteen desktop tools, got %v", tools)
 	}
 	if name := tools[0].(map[string]any)["name"]; name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %v", name)

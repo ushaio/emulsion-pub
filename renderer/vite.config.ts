@@ -94,6 +94,7 @@ export default defineConfig({
       '/__local-library': { target: 'http://127.0.0.1:47901', changeOrigin: false },
       '/__articles': { target: 'http://127.0.0.1:47901', changeOrigin: false },
       '/__plugin-ui': { target: 'http://127.0.0.1:47901', changeOrigin: false },
+      '/__plugin-icon': { target: 'http://127.0.0.1:47901', changeOrigin: false },
       '/__plugin-media': { target: 'http://127.0.0.1:47901', changeOrigin: false },
     },
   },

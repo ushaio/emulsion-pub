@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)" />
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+<title>Emulsion · 手机传图</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f7;
+    --card: #ffffff;
+    --fg: #18181b;
+    --muted: #71717a;
+    --line: #e4e4e7;
+    --accent: #18181b;
+    --accent-fg: #ffffff;
+    --ok: #16a34a;
+    --warn: #b45309;
+    --err: #dc2626;
+    --track: #ececee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #09090b;
+      --card: #141417;
+      --fg: #f4f4f5;
+      --muted: #9f9fa8;
+      --line: #27272a;
+      --accent: #fafafa;
+      --accent-fg: #18181b;
+      --ok: #4ade80;
+      --warn: #fbbf24;
+      --err: #f87171;
+      --track: #232327;
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", Roboto, sans-serif;
+    padding: max(18px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+  }
+  .wrap { max-width: 560px; margin: 0 auto; }
+  header { display: flex; align-items: center; gap: 10px; padding: 6px 2px 18px; }
+  .mark {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--accent); color: var(--accent-fg);
+    display: grid; place-items: center; font-weight: 700; font-size: 15px;
+  }
+  .brand { font-weight: 650; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 18px 16px;
+  }
+  .lead { font-size: 14px; line-height: 1.6; color: var(--muted); margin: 0 0 16px; }
+  .drop {
+    border: 1.5px dashed var(--line);
+    border-radius: 14px;
+    padding: 22px 14px;
+    text-align: center;
+    transition: border-color .15s ease, background-color .15s ease;
+  }
+  .drop.hot { border-color: var(--accent); }
+  .actions { display: grid; gap: 10px; }
+  button {
+    font: inherit; font-size: 15px; font-weight: 600;
+    padding: 13px 16px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--card); color: var(--fg);
+    width: 100%; cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+  button:active { transform: scale(.985); }
+  .dest { color: var(--fg); font-weight: 600; }
+  .fine { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 12px 0 0; }
+  .summary { display: none; margin: 16px 2px 0; font-size: 13px; color: var(--muted); }
+  .summary.show { display: block; }
+  .list { display: grid; gap: 8px; margin-top: 14px; }
+  .row {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+    padding: 11px 12px;
+  }
+  .row-top { display: flex; align-items: baseline; gap: 8px; }
+  .name { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .meta { color: var(--muted); font-size: 11px; flex-shrink: 0; }
+  .bar { height: 3px; border-radius: 3px; background: var(--track); margin-top: 9px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .18s linear; }
+  .bar > i.ok { background: var(--ok); }
+  .bar > i.err { background: var(--err); }
+  .status { font-size: 11px; margin-top: 6px; color: var(--muted); }
+  .status.err { color: var(--err); }
+  .status.ok { color: var(--ok); }
+  .retry {
+    margin-top: 8px; font-size: 12px; padding: 7px 10px; width: auto; border-radius: 9px;
+  }
+  footer { color: var(--muted); font-size: 11px; line-height: 1.7; text-align: center; margin-top: 20px; }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="mark">E</div>
+    <div>
+      <div class="brand">Emulsion</div>
+      <div class="sub">手机传图 · 直传当前资源库</div>
+    </div>
+  </header>
+
+  <div class="card">
+    <p class="lead">在同一个 Wi‑Fi 下，选择照片或视频就会直接传进电脑资源库的「<span class="dest">{{DEST}}</span>」，原图不压缩。</p>
+    <div class="drop" id="drop">
+      <div class="actions">
+        <button class="primary" id="pick">选择照片 / 视频</button>
+        <button id="shoot">拍一张传过去</button>
+      </div>
+    </div>
+    <p class="fine" id="limit">单张上限 {{MAX_MB}} MB。传完可以在电脑端面板里看到进度与结果。</p>
+    <div class="summary" id="summary"></div>
+  </div>
+
+  <div class="list" id="list"></div>
+
+  <footer>关闭电脑端「局域网传输」面板后，本页立即失效。<br />若一直传不上去，确认手机和电脑连的是同一个 Wi‑Fi。</footer>
+</div>
+
+<input type="file" id="input" multiple accept="image/*,video/*,.heic,.heif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2" />
+<input type="file" id="camera" accept="image/*" capture="environment" />
+
+<script>
+  var TOKEN = "{{TOKEN}}";
+  var MAX_BYTES = {{MAX_MB}} * 1024 * 1024;
+  var MAX_CONCURRENT = 2;
+
+  var queue = [];
+  var running = 0;
+  var seq = 0;
+
+  var listEl = document.getElementById('list');
+  var summaryEl = document.getElementById('summary');
+  var inputEl = document.getElementById('input');
+  var cameraEl = document.getElementById('camera');
+  var dropEl = document.getElementById('drop');
+
+  document.getElementById('pick').addEventListener('click', function () { inputEl.click(); });
+  document.getElementById('shoot').addEventListener('click', function () { cameraEl.click(); });
+  inputEl.addEventListener('change', function () { addFiles(inputEl.files); inputEl.value = ''; });
+  cameraEl.addEventListener('change', function () { addFiles(cameraEl.files); cameraEl.value = ''; });
+  ['dragenter', 'dragover'].forEach(function (ev) {
+    dropEl.addEventListener(ev, function (e) { e.preventDefault(); dropEl.classList.add('hot'); });
+  });
+  ['dragleave', 'drop'].forEach(function (ev) {
+    dropEl.addEventListener(ev, function (e) { e.preventDefault(); dropEl.classList.remove('hot'); });
+  });
+  dropEl.addEventListener('drop', function (e) { if (e.dataTransfer && e.dataTransfer.files) addFiles(e.dataTransfer.files); });
+
+  function fmtSize(n) {
+    if (!n && n !== 0) return '';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(0) + ' KB';
+    return (n / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  function fallbackName(file) {
+    var d = new Date();
+    var pad = function (v) { return ('0' + v).slice(-2); };
+    var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+    var ext = (file.type && file.type.indexOf('video/') === 0) ? '.mp4' : '.jpg';
+    return '手机照片_' + stamp + ext;
+  }
+
+  function addFiles(files) {
+    if (!files || !files.length) return;
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      var entry = {
+        id: ++seq,
+        file: f,
+        name: f.name || fallbackName(f),
+        size: f.size || 0,
+        state: f.size > MAX_BYTES ? 'toolarge' : 'waiting',
+        progress: 0,
+        error: ''
+      };
+      queue.push(entry);
+      render(entry);
+      if (entry.state === 'waiting') pump();
+    }
+    refreshSummary();
+  }
+
+  function entryEl(entry) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.id = 'row-' + entry.id;
+    row.innerHTML =
+      '<div class="row-top"><div class="name"></div><div class="meta">' + fmtSize(entry.size) + '</div></div>' +
+      '<div class="bar"><i></i></div>' +
+      '<div class="status"></div>';
+    row.querySelector('.name').textContent = entry.name;
+    listEl.appendChild(row);
+    return row;
+  }
+
+  function render(entry) {
+    var row = document.getElementById('row-' + entry.id) || entryEl(entry);
+    var bar = row.querySelector('.bar > i');
+    var status = row.querySelector('.status');
+    bar.style.width = Math.round((entry.progress || 0) * 100) + '%';
+    bar.className = entry.state === 'done' ? 'ok' : (entry.state === 'failed' || entry.state === 'toolarge' ? 'err' : '');
+    status.className = 'status';
+    if (entry.state === 'waiting') status.textContent = '等待上传';
+    if (entry.state === 'uploading') status.textContent = '正在上传 ' + Math.round((entry.progress || 0) * 100) + '%';
+    if (entry.state === 'done') { status.textContent = '已传入资源库'; status.className = 'status ok'; }
+    if (entry.state === 'duplicate') { status.textContent = '这张已经在资源库里，自动跳过'; status.className = 'status ok'; }
+    if (entry.state === 'failed') { status.textContent = entry.error || '上传失败，点这里重试'; status.className = 'status err'; addRetry(row, entry); }
+    if (entry.state === 'toolarge') { status.textContent = '超过单张上限'; status.className = 'status err'; }
+  }
+
+  function addRetry(row, entry) {
+    if (row.querySelector('.retry')) return;
+    var btn = document.createElement('button');
+    btn.className = 'retry';
+    btn.textContent = '重试';
+    btn.addEventListener('click', function () {
+      btn.remove();
+      entry.state = 'waiting';
+      entry.progress = 0;
+      entry.error = '';
+      render(entry);
+      pump();
+    });
+    row.appendChild(btn);
+  }
+
+  function pump() {
+    while (running < MAX_CONCURRENT) {
+      var next = null;
+      for (var i = 0; i < queue.length; i++) {
+        if (queue[i].state === 'waiting') { next = queue[i]; break; }
+      }
+      if (!next) return;
+      upload(next);
+    }
+  }
+
+  function upload(entry) {
+    entry.state = 'uploading';
+    running++;
+    render(entry);
+    refreshSummary();
+
+    var xhr = new XMLHttpRequest();
+    xhr.open('POST', '/t/' + TOKEN + '/upload?name=' + encodeURIComponent(entry.name));
+    xhr.setRequestHeader('Content-Type', entry.file.type || 'application/octet-stream');
+    xhr.upload.onprogress = function (e) {
+      if (e.lengthComputable) {
+        entry.progress = e.loaded / e.total;
+        render(entry);
+      }
+    };
+    xhr.onload = function () {
+      running--;
+      var body = {};
+      try { body = JSON.parse(xhr.responseText || '{}'); } catch (err) {}
+      if (xhr.status >= 200 && xhr.status < 300) {
+        entry.progress = 1;
+        entry.state = body.duplicate ? 'duplicate' : 'done';
+      } else {
+        entry.state = 'failed';
+        entry.error = body.error || ('上传失败（' + xhr.status + '）');
+      }
+      render(entry);
+      refreshSummary();
+      pump();
+    };
+    xhr.onerror = xhr.ontimeout = function () {
+      running--;
+      entry.state = 'failed';
+      entry.error = '网络中断，检查是否还在同一个 Wi‑Fi';
+      render(entry);
+      refreshSummary();
+      pump();
+    };
+    xhr.send(entry.file);
+  }
+
+  function refreshSummary() {
+    var done = 0, failed = 0, pending = 0;
+    for (var i = 0; i < queue.length; i++) {
+      var s = queue[i].state;
+      if (s === 'done' || s === 'duplicate') done++;
+      else if (s === 'failed' || s === 'toolarge') failed++;
+      else pending++;
+    }
+    if (!queue.length) { summaryEl.className = 'summary'; summaryEl.textContent = ''; return; }
+    var parts = ['已传 ' + done + ' 张'];
+    if (failed) parts.push(failed + ' 张失败');
+    if (pending) parts.push(pending + ' 张进行中');
+    summaryEl.textContent = parts.join(' · ');
+    summaryEl.className = 'summary show';
+  }
+</script>
+</body>
+</html>

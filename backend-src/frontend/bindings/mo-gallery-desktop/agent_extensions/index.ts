@@ -15,6 +15,7 @@ export {
     MCPToolCallResult,
     Skill,
     SkillContent,
+    SkillManifest,
     SkillReference,
     SkillResource,
     ToolInvocationAudit

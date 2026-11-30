@@ -1,3 +1,4 @@
+import { selectLibraryItem, type LibrarySelectionIntent } from '@/lib/library/selection'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -60,6 +61,9 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
   const [pageBusy, setPageBusy] = useState(false)
   const [action, setAction] = useState<'start' | 'cancel' | 'trash' | 'enable' | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const selectionAnchor = useRef<string | null>(null)
+  useEffect(() => { selectionAnchor.current = null }, [taskId])
+  useEffect(() => { if (selected.size === 0) selectionAnchor.current = null }, [selected])
   const [removed, setRemoved] = useState<Set<string>>(new Set())
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set())
   const [confirm, setConfirm] = useState(false)
@@ -283,14 +287,14 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
   const assets = new Map(visibleGroups.flatMap((group) => group.assets.map((asset) => [asset.id, asset] as const)))
   const bytes = [...selected].reduce((sum, id) => sum + (assets.get(id)?.byteSize ?? 0), 0)
   const wouldEmptyGroup = (ids: Set<string>) => visibleGroups.some((group) => group.assets.length > 0 && group.assets.every((asset) => ids.has(asset.id)))
-  const toggle = (id: string) => {
+  const selectResult = (id: string, intent?: LibrarySelectionIntent) => {
     if (busy || confirm) return
-    const next = new Set(selected)
-    if (next.has(id)) next.delete(id)
-    else {
-      if (next.size >= 256) { setError(copy.extensionSelectionLimit); setFailure(null); return }
-      next.add(id); if (wouldEmptyGroup(next)) return
-    }
+    const orderedIds = visibleGroups.flatMap((group) => group.assets.map((asset) => asset.id))
+    const result = selectLibraryItem(orderedIds, [...selected], selectionAnchor.current, id, intent)
+    const next = new Set(result.selectedIds)
+    if (next.size > 256) { setError(copy.extensionSelectionLimit); setFailure(null); return }
+    if (wouldEmptyGroup(next)) return
+    selectionAnchor.current = result.anchorId
     setSelected(next)
   }
   /** 组内全选 / 撤销全选。「每组至少保留一项」意味着全选也不能真的全勾上，所以留下这一组最后一张。 */
@@ -529,7 +533,7 @@ export function LocalLibraryExtensionsDialog({ copy, libraryId, sessionId, open,
                   <p className="max-w-md whitespace-pre-wrap text-[11px] leading-4">{displayCommand?.presentation?.emptyMessage || copy.extensionNoResults}</p>
                 </div>}
               <ExtensionResults groups={displayGroups} selected={selected} disabled={busy || !canTrash} failedImages={failedImages}
-                copy={copy} wouldEmptyGroup={wouldEmptyGroup} onToggle={toggle} onToggleGroup={toggleGroup}
+                copy={copy} wouldEmptyGroup={wouldEmptyGroup} onSelect={selectResult} onToggleGroup={toggleGroup}
                 onImageError={(id) => setFailedImages((old) => new Set(old).add(id))} />
               {hasMore && <Button type="button" variant="outline" size="sm" className="self-center" disabled={busy} onClick={() => void more()}>{copy.extensionMore}</Button>}
             </>}

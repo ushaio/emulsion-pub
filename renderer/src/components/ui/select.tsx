@@ -3,6 +3,7 @@
 import * as React from "react"
 import { CheckCircle, ChevronDownIcon, ChevronUpIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { resolveOverlayZ, useEnclosingOverlayZ } from "@/lib/ui/overlay-layers"
 import { Select as SelectPrimitive } from "radix-ui"
 
 
@@ -63,21 +64,34 @@ function SelectContent({
   children,
   position = "item-aligned",
   align = "center",
+  layerZ,
+  style,
   ...props
-}: React.ComponentProps<typeof SelectPrimitive.Content>) {
+}: React.ComponentProps<typeof SelectPrimitive.Content> & {
+  /**
+   * 本下拉的数值层级。省略时跟着外层容器浮层抬一档（见 lib/ui/overlay-layers 的
+   * 「嵌套浮层的层级接力」）：弹窗里再开下拉，原来写死 z-50 会被弹窗本体（z-130/170）
+   * 整个盖住，只剩露在弹窗外面的半截。
+   */
+  layerZ?: number | null
+}) {
+  const enclosingZ = useEnclosingOverlayZ()
+  const contentZ = resolveOverlayZ(layerZ, enclosingZ)
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
         data-align-trigger={position === "item-aligned"}
         className={cn(
-          "cn-menu-target cn-menu-translucent relative z-50 max-h-(--radix-select-content-available-height) min-w-36 origin-(--radix-select-content-transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "cn-menu-target cn-menu-translucent relative max-h-(--radix-select-content-available-height) min-w-36 origin-(--radix-select-content-transform-origin) overflow-hidden rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10 duration-100 data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          contentZ === null && "z-50",
           position === "popper" &&
             "data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1",
           className
         )}
         position={position}
         align={align}
+        style={contentZ === null ? style : { ...style, zIndex: contentZ }}
         {...props}
       >
         <SelectScrollUpButton />

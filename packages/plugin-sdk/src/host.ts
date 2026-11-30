@@ -109,14 +109,16 @@ function validateUiSurface(manifest: StoragePlugin['manifest'], contributions: P
   if (contribution && contribution.apiVersion !== DESKTOP_PLUGIN_UI_API_VERSION) {
     throw new PluginError(ERROR_CODES.INVALID_MANIFEST, `unsupported plugin ui api version: ${contribution.apiVersion}`)
   }
+  const preview = contributions.some(item => item.domain === 'file-preview' && item.apiVersion === '1')
+  if (preview && contribution) throw new PluginError(ERROR_CODES.INVALID_MANIFEST, 'file preview requires its own UI surface')
   const ui = manifest.ui
   if (!ui) {
-    if (contribution) {
+    if (contribution || preview) {
       throw new PluginError(ERROR_CODES.INVALID_MANIFEST, 'plugin ui contribution requires a ui entry')
     }
     return
   }
-  if (!contribution) {
+  if (!contribution && !preview) {
     throw new PluginError(ERROR_CODES.INVALID_MANIFEST, `plugin ui requires a ${DESKTOP_PLUGIN_UI_DOMAIN}@${DESKTOP_PLUGIN_UI_API_VERSION} contribution`)
   }
   const entry = typeof ui.entry === 'string' ? ui.entry.trim() : ''
@@ -130,6 +132,7 @@ function validateUiSurface(manifest: StoragePlugin['manifest'], contributions: P
   if (/^[a-zA-Z]:/.test(entry) || segments[0] === '' || segments.includes('..')) {
     throw new PluginError(ERROR_CODES.INVALID_MANIFEST, 'plugin ui entry must be a relative path inside the plugin directory')
   }
+  if (!contribution) return
   const capabilities = Array.isArray(contribution.capabilities) ? contribution.capabilities : []
   if (capabilities.length !== 1 || capabilities[0] !== DESKTOP_PLUGIN_UI_CONFIG_CAPABILITY) {
     throw new PluginError(ERROR_CODES.INVALID_MANIFEST, `ui@${DESKTOP_PLUGIN_UI_API_VERSION} requires exactly the ${DESKTOP_PLUGIN_UI_CONFIG_CAPABILITY} capability`)

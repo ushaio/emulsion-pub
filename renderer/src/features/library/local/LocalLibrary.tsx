@@ -35,7 +35,9 @@ interface LocalLibraryProps {
   onSelectionChange?: (assets: LocalAsset[]) => void
 }
 
-export function LocalLibrary({ active = false, selectionMode = false, existingAssetIds = [], onSelectionChange }: LocalLibraryProps = {}) {
+const EMPTY_EXISTING_ASSET_IDS: string[] = []
+
+export function LocalLibrary({ active = false, selectionMode = false, existingAssetIds = EMPTY_EXISTING_ASSET_IDS, onSelectionChange }: LocalLibraryProps = {}) {
   const language = usePreferences((state) => state.language)
   const copy = localLibraryCopy[language]
   const snapshot = useLocalLibraryStore((state) => state.snapshot)

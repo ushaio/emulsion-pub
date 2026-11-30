@@ -49,6 +49,15 @@
   outline-offset: -2px;
 }
 
+/* 自定义顺序：拖到某篇文章的上 / 下半边时，用一条主线标出插入位置 */
+.draft-sidebar-row[data-drop-position='before'] {
+  box-shadow: inset 0 2px 0 var(--primary);
+}
+
+.draft-sidebar-row[data-drop-position='after'] {
+  box-shadow: inset 0 -2px 0 var(--primary);
+}
+
 .draft-article-tooltip {
   max-width: min(320px, var(--radix-popover-content-available-width));
 }

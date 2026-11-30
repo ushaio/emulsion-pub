@@ -3,6 +3,7 @@ package local_library
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -14,7 +15,7 @@ import (
 func (m *Manager) handleFilePreview(w http.ResponseWriter, r *http.Request, scope assetScope, id AssetID, formatsOnly bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	if r.Method != http.MethodGet {
+	if (formatsOnly && r.Method != http.MethodGet) || (!formatsOnly && r.Method != http.MethodPost) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -37,7 +38,7 @@ func (m *Manager) handleFilePreview(w http.ResponseWriter, r *http.Request, scop
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"providers": providers, "maxInputBytes": storage_plugins.FilePreviewMaxInputBytes, "maxContentBytes": storage_plugins.FilePreviewMaxContentBytes})
+		_ = json.NewEncoder(w).Encode(map[string]any{"providers": providers})
 		return
 	}
 	file, err := openVerifiedWithinRoot(scope.root, path)
@@ -51,7 +52,18 @@ func (m *Manager) handleFilePreview(w http.ResponseWriter, r *http.Request, scop
 		http.Error(w, "FILE_PREVIEW_SOURCE_CHANGED", http.StatusConflict)
 		return
 	}
-	result, err := m.extensions.PreviewFile(ctx, r.URL.Query().Get("plugin"), file, extension, r.URL.Query().Get("encoding"))
+	var call storage_plugins.FilePreviewCall
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, storage_plugins.FilePreviewMaxRequestBytes))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&call); err != nil {
+		http.Error(w, "FILE_PREVIEW_INVALID_CALL", http.StatusBadRequest)
+		return
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		http.Error(w, "FILE_PREVIEW_INVALID_CALL", http.StatusBadRequest)
+		return
+	}
+	result, err := m.extensions.InvokeFilePreview(ctx, r.URL.Query().Get("plugin"), file, extension, call)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return

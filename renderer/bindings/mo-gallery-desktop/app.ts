@@ -173,6 +173,10 @@ export function CancelLibraryExtensionTask(taskId: string): $CancellablePromise<
     return $Call.ByID(3519233750, taskId);
 }
 
+export function CancelLibraryLocationBackfill(runID: string): $CancellablePromise<void> {
+    return $Call.ByID(70208695, runID);
+}
+
 /**
  * CancelLocalEmbeddingIndex 请求停止当前索引；已入库的向量保留，下次接着编。
  */
@@ -254,9 +258,31 @@ export function CheckLocalLibraryUpgrade(root: string): $CancellablePromise<{ [_
     });
 }
 
+/**
+ * CheckOpsAccountLogin 检测单个运营账号的登录态（发布前用，复用同一套判定）。
+ */
+export function CheckOpsAccountLogin(accountID: string): $CancellablePromise<ops$0.OpsAccountLoginStatus> {
+    return $Call.ByID(4294717877, accountID).then(($result: any) => {
+        return $$createType21($result);
+    });
+}
+
+/**
+ * CheckOpsAccountLogins 逐个运营账号读取它自己持久化分区里的登录 cookie，判定当前登录态。
+ * 
+ * 不打开任何窗口：桌面端每个账号的登录态本就落在独立浏览器分区
+ * `persist:platform-<平台#账号ID>` 里，Electron 主进程用 session.fromPartition 直接读该
+ * 分区已持久化的 cookie；凭证规则复用各平台登录适配器的 isAuth（与登录成功判定同一套）。
+ */
+export function CheckOpsAccountLogins(): $CancellablePromise<ops$0.OpsAccountLoginStatus[]> {
+    return $Call.ByID(3221379762).then(($result: any) => {
+        return $$createType22($result);
+    });
+}
+
 export function CleanupStorage(params: media$0.StorageCleanupParams): $CancellablePromise<media$0.StorageCleanupResult | null> {
     return $Call.ByID(2619329624, params).then(($result: any) => {
-        return $$createType22($result);
+        return $$createType24($result);
     });
 }
 
@@ -266,7 +292,7 @@ export function ClearAuth(): $CancellablePromise<void> {
 
 export function ClearEditorAiConversation(conversationId: string): $CancellablePromise<editorai$0.EditorAiConversationDTO | null> {
     return $Call.ByID(1816997926, conversationId).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType26($result);
     });
 }
 
@@ -314,7 +340,7 @@ export function ClosePlatformWebView(platform: string): $CancellablePromise<void
  */
 export function CollectSignal(input: ops$0.SignalInput): $CancellablePromise<ops$0.SignalResult | null> {
     return $Call.ByID(2512501829, input).then(($result: any) => {
-        return $$createType26($result);
+        return $$createType28($result);
     });
 }
 
@@ -382,19 +408,19 @@ export function CreateAlbum(params: media$0.CreateAlbumParams): $CancellableProm
 
 export function CreateBlog(params: content$0.CreateBlogParams): $CancellablePromise<content$0.BlogDTO | null> {
     return $Call.ByID(1749577809, params).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType30($result);
     });
 }
 
 export function CreateDesktopStorageSource(input: storage_plugins$0.SourceInput): $CancellablePromise<storage_plugins$0.SourceDTO> {
     return $Call.ByID(3603393317, input).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType31($result);
     });
 }
 
 export function CreateEditorAiConversation(input: editorai$0.EditorAiConversationCreateInput): $CancellablePromise<editorai$0.EditorAiConversationDTO | null> {
     return $Call.ByID(1390361373, input).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType26($result);
     });
 }
 
@@ -406,55 +432,55 @@ export function CreateFilmRoll(params: content$0.CreateFilmRollParams): $Cancell
 
 export function CreateFriend(params: content$0.CreateFriendParams): $CancellablePromise<content$0.FriendDTO | null> {
     return $Call.ByID(1213493741, params).then(($result: any) => {
-        return $$createType31($result);
+        return $$createType33($result);
     });
 }
 
 export function CreateLocalAssetClip(input: local_library$0.CreateAssetClipInput): $CancellablePromise<local_library$0.AssetClipDTO> {
     return $Call.ByID(4121529646, input).then(($result: any) => {
-        return $$createType32($result);
+        return $$createType34($result);
     });
 }
 
 export function CreateLocalAssetQueryToken(query: local_library$0.AssetQuery): $CancellablePromise<local_library$0.AssetQueryToken> {
     return $Call.ByID(3210948073, query).then(($result: any) => {
-        return $$createType33($result);
+        return $$createType35($result);
     });
 }
 
 export function CreateLocalLibrary(root: string, name: string): $CancellablePromise<local_library$0.LibrarySnapshot> {
     return $Call.ByID(1075675715, root, name).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType36($result);
     });
 }
 
 export function CreateLocalLibraryBackup(): $CancellablePromise<local_library$0.BackupInfo> {
     return $Call.ByID(848474673).then(($result: any) => {
-        return $$createType35($result);
+        return $$createType37($result);
     });
 }
 
 export function CreateLocalLibraryCollection(groupID: string | null, name: string, notes: string): $CancellablePromise<local_library$0.CollectionDTO> {
     return $Call.ByID(3785309563, groupID, name, notes).then(($result: any) => {
-        return $$createType36($result);
+        return $$createType38($result);
     });
 }
 
 export function CreateLocalLibraryFolder(parentRelative: string, name: string): $CancellablePromise<local_library$0.FolderDTO> {
     return $Call.ByID(2468249159, parentRelative, name).then(($result: any) => {
-        return $$createType37($result);
+        return $$createType39($result);
     });
 }
 
 export function CreateLocalLibraryTag(name: string, color: string): $CancellablePromise<local_library$0.TagDTO> {
     return $Call.ByID(2526164289, name, color).then(($result: any) => {
-        return $$createType38($result);
+        return $$createType40($result);
     });
 }
 
 export function CreateStory(params: content$0.CreateStoryParams): $CancellablePromise<content$0.StoryDTO | null> {
     return $Call.ByID(187268242, params).then(($result: any) => {
-        return $$createType40($result);
+        return $$createType42($result);
     });
 }
 
@@ -467,7 +493,7 @@ export function CreateStory(params: content$0.CreateStoryParams): $CancellablePr
  */
 export function Decide(input: aitools$0.DecisionInput): $CancellablePromise<aitools$0.DecisionResult | null> {
     return $Call.ByID(46751833, input).then(($result: any) => {
-        return $$createType42($result);
+        return $$createType44($result);
     });
 }
 
@@ -480,7 +506,7 @@ export function DeleteAlbum(id: string): $CancellablePromise<void> {
  */
 export function DeleteAllLocalFaceData(deleteModels: boolean): $CancellablePromise<local_library$0.PersonDeleteResult> {
     return $Call.ByID(4239117885, deleteModels).then(($result: any) => {
-        return $$createType43($result);
+        return $$createType45($result);
     });
 }
 
@@ -569,7 +595,7 @@ export function DeleteLocalLibraryTag(id: string): $CancellablePromise<void> {
 
 export function DeleteLocalPersonGroups(personIDs: string[]): $CancellablePromise<local_library$0.PersonDeleteResult> {
     return $Call.ByID(3189051876, personIDs).then(($result: any) => {
-        return $$createType43($result);
+        return $$createType45($result);
     });
 }
 
@@ -620,7 +646,7 @@ export function DetachPlatformWebView(platform: string): $CancellablePromise<voi
  */
 export function DetectExternalAgents(): $CancellablePromise<agent_runtime$0.ExternalAgentCandidate[]> {
     return $Call.ByID(764551163).then(($result: any) => {
-        return $$createType45($result);
+        return $$createType47($result);
     });
 }
 
@@ -642,7 +668,7 @@ export function DisconnectSite(): $CancellablePromise<void> {
 
 export function DiscoverAgentMCPServerTools(id: string): $CancellablePromise<agent_extensions$0.MCPServer> {
     return $Call.ByID(4234426873, id).then(($result: any) => {
-        return $$createType46($result);
+        return $$createType48($result);
     });
 }
 
@@ -677,7 +703,7 @@ export function DownloadCloudPhotoToFolder(taskID: string, photoID: string, targ
  */
 export function DownloadCloudPhotoToLocalLibrary(taskID: string, photoID: string, destination: string, libraryPath: string, conflictPolicy: string): $CancellablePromise<local_library$0.ImportResult[]> {
     return $Call.ByID(4101847153, taskID, photoID, destination, libraryPath, conflictPolicy).then(($result: any) => {
-        return $$createType48($result);
+        return $$createType50($result);
     });
 }
 
@@ -690,7 +716,7 @@ export function DownloadMOCloudPhotoToFolder(taskID: string, imageID: string, sc
 
 export function DownloadMOCloudPhotoToLocalLibrary(taskID: string, imageID: string, scope: string, destination: string, libraryPath: string, conflictPolicy: string): $CancellablePromise<local_library$0.ImportResult[]> {
     return $Call.ByID(2042276289, taskID, imageID, scope, destination, libraryPath, conflictPolicy).then(($result: any) => {
-        return $$createType48($result);
+        return $$createType50($result);
     });
 }
 
@@ -700,7 +726,13 @@ export function DownloadMessageImageToLocal(imageURL: string): $CancellablePromi
 
 export function DownloadUpdate(): $CancellablePromise<core$0.UpdateDownloadResult | null> {
     return $Call.ByID(115027584).then(($result: any) => {
-        return $$createType50($result);
+        return $$createType52($result);
+    });
+}
+
+export function EnsureLocalAnimalModels(): $CancellablePromise<local_library$0.FaceModelsStatus> {
+    return $Call.ByID(3228901212).then(($result: any) => {
+        return $$createType53($result);
     });
 }
 
@@ -710,7 +742,7 @@ export function DownloadUpdate(): $CancellablePromise<core$0.UpdateDownloadResul
  */
 export function EnsureLocalEmbeddingModels(): $CancellablePromise<local_library$0.EmbeddingModelsStatus> {
     return $Call.ByID(1823517409).then(($result: any) => {
-        return $$createType51($result);
+        return $$createType54($result);
     });
 }
 
@@ -719,19 +751,19 @@ export function EnsureLocalEmbeddingModels(): $CancellablePromise<local_library$
  */
 export function EnsureLocalFaceModels(): $CancellablePromise<local_library$0.FaceModelsStatus> {
     return $Call.ByID(4085578341).then(($result: any) => {
-        return $$createType52($result);
+        return $$createType53($result);
     });
 }
 
 export function ExecuteLocalAssetMovePlan(planID: string): $CancellablePromise<local_library$0.AssetFileOperationExecution> {
     return $Call.ByID(3585675519, planID).then(($result: any) => {
-        return $$createType53($result);
+        return $$createType55($result);
     });
 }
 
 export function ExecuteLocalLibraryFolderMovePlan(planID: string): $CancellablePromise<local_library$0.FolderFileOperationExecution> {
     return $Call.ByID(3152542500, planID).then(($result: any) => {
-        return $$createType54($result);
+        return $$createType56($result);
     });
 }
 
@@ -743,7 +775,7 @@ export function ExecuteLocalLibraryFolderMovePlan(planID: string): $CancellableP
  */
 export function ExportLocalAssetClip(clipID: string): $CancellablePromise<local_library$0.ClipExportProgress> {
     return $Call.ByID(3144175848, clipID).then(($result: any) => {
-        return $$createType55($result);
+        return $$createType57($result);
     });
 }
 
@@ -757,7 +789,7 @@ export function ExportLocalAssetClip(clipID: string): $CancellablePromise<local_
  */
 export function FetchURLContent(rawURL: string): $CancellablePromise<$models.FetchURLContentResult | null> {
     return $Call.ByID(4269191497, rawURL).then(($result: any) => {
-        return $$createType57($result);
+        return $$createType59($result);
     });
 }
 
@@ -767,7 +799,7 @@ export function FetchURLContent(rawURL: string): $CancellablePromise<$models.Fet
  */
 export function FetchURLMetadata(rawURL: string): $CancellablePromise<$models.FetchURLMetadataResult | null> {
     return $Call.ByID(3237845465, rawURL).then(($result: any) => {
-        return $$createType59($result);
+        return $$createType61($result);
     });
 }
 
@@ -777,7 +809,7 @@ export function FetchURLMetadata(rawURL: string): $CancellablePromise<$models.Fe
  */
 export function FindLocalLibraryAssetsByIDs(ids: string[]): $CancellablePromise<local_library$0.LibraryAssetSearchResult> {
     return $Call.ByID(2034678134, ids).then(($result: any) => {
-        return $$createType60($result);
+        return $$createType62($result);
     });
 }
 
@@ -787,7 +819,7 @@ export function FindLocalLibraryAssetsByIDs(ids: string[]): $CancellablePromise<
  */
 export function FindLocalLibraryNearDuplicates(threshold: number): $CancellablePromise<local_library$0.NearDuplicateReport> {
     return $Call.ByID(2862399820, threshold).then(($result: any) => {
-        return $$createType61($result);
+        return $$createType63($result);
     });
 }
 
@@ -804,7 +836,7 @@ export function FinishEditorAiMessage(input: editorai$0.EditorAiMessageFinishInp
  */
 export function FixMissingPhotos(params: media$0.StorageMissingParams): $CancellablePromise<media$0.FixMissingPhotosResult | null> {
     return $Call.ByID(1546890821, params).then(($result: any) => {
-        return $$createType63($result);
+        return $$createType65($result);
     });
 }
 
@@ -818,13 +850,21 @@ export function GenerateThumbnail(params: media$0.StorageThumbnailParams): $Canc
 
 export function GetAgentExtensionSnapshot(): $CancellablePromise<agent_extensions$0.AgentExtensionSnapshot> {
     return $Call.ByID(3051815081).then(($result: any) => {
-        return $$createType64($result);
+        return $$createType66($result);
     });
+}
+
+/**
+ * GetAgentToken 返回 `/ai/agent/run` 的 capability token。旧名字
+ * GetDshAgentToken 已随 DSH 下线移除，绑定名直接换掉，渲染层同步更新。
+ */
+export function GetAgentToken(): $CancellablePromise<string> {
+    return $Call.ByID(1472067825);
 }
 
 export function GetAiConfig(): $CancellablePromise<config$0.AIConfig> {
     return $Call.ByID(2678746443).then(($result: any) => {
-        return $$createType65($result);
+        return $$createType67($result);
     });
 }
 
@@ -845,7 +885,7 @@ export function GetAiImageDataURL(messageId: string): $CancellablePromise<string
  */
 export function GetAiUsageOverview(days: number): $CancellablePromise<editorai$0.AiUsageOverview | null> {
     return $Call.ByID(1992395023, days).then(($result: any) => {
-        return $$createType67($result);
+        return $$createType69($result);
     });
 }
 
@@ -857,13 +897,13 @@ export function GetAlbum(id: string): $CancellablePromise<media$0.AlbumDTO | nul
 
 export function GetAlbums(): $CancellablePromise<media$0.AlbumDTO[]> {
     return $Call.ByID(3056473311).then(($result: any) => {
-        return $$createType68($result);
+        return $$createType70($result);
     });
 }
 
 export function GetAllPhotos(): $CancellablePromise<media$0.PhotoDTO[]> {
     return $Call.ByID(2969316323).then(($result: any) => {
-        return $$createType70($result);
+        return $$createType72($result);
     });
 }
 
@@ -892,19 +932,19 @@ export function GetArticleWorkspaceDir(): $CancellablePromise<string> {
 
 export function GetBlog(id: string): $CancellablePromise<content$0.BlogDTO | null> {
     return $Call.ByID(538802455, id).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType30($result);
     });
 }
 
 export function GetBlogs(): $CancellablePromise<content$0.BlogDTO[]> {
     return $Call.ByID(4066777196).then(($result: any) => {
-        return $$createType71($result);
+        return $$createType73($result);
     });
 }
 
 export function GetBrowserBridgeStatus(): $CancellablePromise<$models.BrowserBridgeStatus> {
     return $Call.ByID(4042181506).then(($result: any) => {
-        return $$createType72($result);
+        return $$createType74($result);
     });
 }
 
@@ -913,13 +953,13 @@ export function GetBrowserBridgeStatus(): $CancellablePromise<$models.BrowserBri
  */
 export function GetBuiltinSkillCatalog(): $CancellablePromise<agent_extensions$0.BuiltinSkillDescriptor[]> {
     return $Call.ByID(920245770).then(($result: any) => {
-        return $$createType74($result);
+        return $$createType76($result);
     });
 }
 
 export function GetCameras(): $CancellablePromise<media$0.CameraDTO[]> {
     return $Call.ByID(222690505).then(($result: any) => {
-        return $$createType76($result);
+        return $$createType78($result);
     });
 }
 
@@ -932,7 +972,7 @@ export function GetCloudService(): $CancellablePromise<string> {
 
 export function GetComments(params: content$0.ListCommentsParams): $CancellablePromise<core$0.PaginatedResponse<content$0.CommentDTO> | null> {
     return $Call.ByID(240214129, params).then(($result: any) => {
-        return $$createType79($result);
+        return $$createType81($result);
     });
 }
 
@@ -953,13 +993,13 @@ export function GetDesignCanvasProject(id: string): $CancellablePromise<string> 
 
 export function GetDesktopPluginMarketplace(force: boolean): $CancellablePromise<storage_plugins$0.MarketplaceCatalog> {
     return $Call.ByID(1817615725, force).then(($result: any) => {
-        return $$createType80($result);
+        return $$createType82($result);
     });
 }
 
 export function GetDesktopStoragePlugins(): $CancellablePromise<storage_plugins$0.PluginDescriptor[]> {
     return $Call.ByID(3687334038).then(($result: any) => {
-        return $$createType82($result);
+        return $$createType84($result);
     });
 }
 
@@ -970,7 +1010,7 @@ export function GetDesktopStoragePlugins(): $CancellablePromise<storage_plugins$
  */
 export function GetDesktopStorageSourceCredentials(sourceID: string): $CancellablePromise<{ [_ in string]?: string }> {
     return $Call.ByID(2289681427, sourceID).then(($result: any) => {
-        return $$createType83($result);
+        return $$createType85($result);
     });
 }
 
@@ -994,23 +1034,19 @@ export function GetDesktopStorageSourceCredentials(sourceID: string): $Cancellab
  */
 export function GetDesktopStorageSources(): $CancellablePromise<storage_plugins$0.SourceDTO[]> {
     return $Call.ByID(3795121384).then(($result: any) => {
-        return $$createType84($result);
+        return $$createType86($result);
     });
 }
 
 export function GetDesktopSystemPlugins(): $CancellablePromise<storage_plugins$0.PluginDescriptor[]> {
     return $Call.ByID(953283508).then(($result: any) => {
-        return $$createType82($result);
+        return $$createType84($result);
     });
-}
-
-export function GetAgentToken(): $CancellablePromise<string> {
-    return $Call.ByID(1472067825);
 }
 
 export function GetEditorAiConversation(conversationId: string): $CancellablePromise<editorai$0.EditorAiConversationWithMessagesDTO | null> {
     return $Call.ByID(53695927, conversationId).then(($result: any) => {
-        return $$createType86($result);
+        return $$createType88($result);
     });
 }
 
@@ -1020,7 +1056,7 @@ export function GetEditorAiConversation(conversationId: string): $CancellablePro
  */
 export function GetEditorAiConversationForkSource(conversationId: string): $CancellablePromise<editorai$0.EditorAiConversationForkSourceDTO | null> {
     return $Call.ByID(1074357806, conversationId).then(($result: any) => {
-        return $$createType88($result);
+        return $$createType90($result);
     });
 }
 
@@ -1030,25 +1066,25 @@ export function GetEditorAiConversationForkSource(conversationId: string): $Canc
  */
 export function GetEditorAiConversationForks(conversationId: string): $CancellablePromise<editorai$0.EditorAiConversationForksDTO[]> {
     return $Call.ByID(2972934472, conversationId).then(($result: any) => {
-        return $$createType90($result);
+        return $$createType92($result);
     });
 }
 
 export function GetEditorAiConversationMessagesPage(conversationId: string, beforeCreatedAt: string, beforeId: string, limit: number): $CancellablePromise<editorai$0.EditorAiConversationWithMessagesDTO | null> {
     return $Call.ByID(794453828, conversationId, beforeCreatedAt, beforeId, limit).then(($result: any) => {
-        return $$createType86($result);
+        return $$createType88($result);
     });
 }
 
 export function GetEditorAiConversationPage(scopeId: string, offset: number, limit: number): $CancellablePromise<editorai$0.EditorAiConversationPageDTO | null> {
     return $Call.ByID(672865788, scopeId, offset, limit).then(($result: any) => {
-        return $$createType92($result);
+        return $$createType94($result);
     });
 }
 
 export function GetEditorAiConversations(scopeId: string): $CancellablePromise<editorai$0.EditorAiConversationDTO[]> {
     return $Call.ByID(3452961676, scopeId).then(($result: any) => {
-        return $$createType93($result);
+        return $$createType95($result);
     });
 }
 
@@ -1057,7 +1093,7 @@ export function GetEditorAiConversations(scopeId: string): $CancellablePromise<e
  */
 export function GetEditorAiLibraryItems(scopeId: string, workspace: string, kind: string, offset: number, limit: number): $CancellablePromise<editorai$0.AiLibraryItemDTO[]> {
     return $Call.ByID(3540052941, scopeId, workspace, kind, offset, limit).then(($result: any) => {
-        return $$createType94($result);
+        return $$createType96($result);
     });
 }
 
@@ -1068,7 +1104,7 @@ export function GetEditorAiLibraryItems(scopeId: string, workspace: string, kind
  */
 export function GetEditorAiWorkspaceConversationPage(scopeId: string, workspace: string, offset: number, limit: number): $CancellablePromise<editorai$0.EditorAiConversationPageDTO | null> {
     return $Call.ByID(2589642949, scopeId, workspace, offset, limit).then(($result: any) => {
-        return $$createType92($result);
+        return $$createType94($result);
     });
 }
 
@@ -1077,7 +1113,7 @@ export function GetEditorAiWorkspaceConversationPage(scopeId: string, workspace:
  */
 export function GetEditorAiWorkspaceSummary(scopeId: string): $CancellablePromise<editorai$0.EditorAiWorkspaceSummaryDTO | null> {
     return $Call.ByID(3953972603, scopeId).then(($result: any) => {
-        return $$createType96($result);
+        return $$createType98($result);
     });
 }
 
@@ -1086,7 +1122,7 @@ export function GetEditorAiWorkspaceSummary(scopeId: string): $CancellablePromis
  */
 export function GetEmbeddingBackendConfig(): $CancellablePromise<$models.EmbeddingBackendConfig> {
     return $Call.ByID(3234524282).then(($result: any) => {
-        return $$createType97($result);
+        return $$createType99($result);
     });
 }
 
@@ -1096,7 +1132,7 @@ export function GetEmbeddingBackendConfig(): $CancellablePromise<$models.Embeddi
  */
 export function GetEmbeddingRuntimeStatus(): $CancellablePromise<storage_plugins$0.EmbeddingRuntimeStatus> {
     return $Call.ByID(3871740810).then(($result: any) => {
-        return $$createType98($result);
+        return $$createType100($result);
     });
 }
 
@@ -1106,7 +1142,7 @@ export function GetEmbeddingRuntimeStatus(): $CancellablePromise<storage_plugins
  */
 export function GetEmbeddingVectorAsset(scope: local_library$0.EmbeddingVectorScope, assetID: string): $CancellablePromise<local_library$0.EmbeddingVectorAssetDetail> {
     return $Call.ByID(433966213, scope, assetID).then(($result: any) => {
-        return $$createType99($result);
+        return $$createType101($result);
     });
 }
 
@@ -1119,7 +1155,7 @@ export function GetEmbeddingVectorAsset(scope: local_library$0.EmbeddingVectorSc
  */
 export function GetEmbeddingVectorOverview(scope: local_library$0.EmbeddingVectorScope): $CancellablePromise<local_library$0.EmbeddingVectorOverview> {
     return $Call.ByID(35179948, scope).then(($result: any) => {
-        return $$createType100($result);
+        return $$createType102($result);
     });
 }
 
@@ -1129,7 +1165,7 @@ export function GetEmbeddingVectorOverview(scope: local_library$0.EmbeddingVecto
  */
 export function GetFacePluginStatus(): $CancellablePromise<storage_plugins$0.FacesPluginStatus> {
     return $Call.ByID(3169248291).then(($result: any) => {
-        return $$createType101($result);
+        return $$createType103($result);
     });
 }
 
@@ -1148,43 +1184,61 @@ export function GetFilmRoll(id: string): $CancellablePromise<content$0.FilmRollD
 
 export function GetFilmRolls(): $CancellablePromise<content$0.FilmRollDTO[]> {
     return $Call.ByID(2091250155).then(($result: any) => {
-        return $$createType102($result);
+        return $$createType104($result);
     });
 }
 
 export function GetFriends(): $CancellablePromise<content$0.FriendDTO[]> {
     return $Call.ByID(2782228896).then(($result: any) => {
-        return $$createType103($result);
+        return $$createType105($result);
     });
 }
 
 export function GetLenses(): $CancellablePromise<media$0.LensDTO[]> {
     return $Call.ByID(330165455).then(($result: any) => {
-        return $$createType105($result);
+        return $$createType107($result);
     });
 }
 
 export function GetLibraryExtensionTask(taskId: string): $CancellablePromise<local_library$0.LibraryExtensionTask> {
     return $Call.ByID(3906758466, taskId).then(($result: any) => {
-        return $$createType106($result);
+        return $$createType108($result);
+    });
+}
+
+export function GetLibraryLocationBackfillStatus(): $CancellablePromise<local_library$0.LocationBackfillStatus> {
+    return $Call.ByID(1849245541).then(($result: any) => {
+        return $$createType109($result);
+    });
+}
+
+export function GetLibraryLocationSettings(): $CancellablePromise<local_library$0.GeocodingSettings> {
+    return $Call.ByID(1997320572).then(($result: any) => {
+        return $$createType110($result);
     });
 }
 
 export function GetLinuxDoAuthUrl(): $CancellablePromise<official$0.LinuxDoAuthUrlDTO | null> {
     return $Call.ByID(2298012401).then(($result: any) => {
-        return $$createType108($result);
+        return $$createType112($result);
     });
 }
 
 export function GetLinuxDoBinding(): $CancellablePromise<official$0.LinuxDoBindingDTO | null> {
     return $Call.ByID(2661553175).then(($result: any) => {
-        return $$createType110($result);
+        return $$createType114($result);
+    });
+}
+
+export function GetLocalAnimalModels(): $CancellablePromise<local_library$0.FaceModelsStatus> {
+    return $Call.ByID(2486744636).then(($result: any) => {
+        return $$createType53($result);
     });
 }
 
 export function GetLocalAssetOriginalPaths(ids: string[]): $CancellablePromise<string[]> {
     return $Call.ByID(1615214315, ids).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -1200,7 +1254,7 @@ export function GetLocalDraft(key: string): $CancellablePromise<string> {
  */
 export function GetLocalEmbeddingIndexStatus(): $CancellablePromise<local_library$0.EmbeddingIndexStatus> {
     return $Call.ByID(3894037571).then(($result: any) => {
-        return $$createType112($result);
+        return $$createType116($result);
     });
 }
 
@@ -1210,13 +1264,13 @@ export function GetLocalEmbeddingIndexStatus(): $CancellablePromise<local_librar
  */
 export function GetLocalEmbeddingInferenceHealth(): $CancellablePromise<local_library$0.EmbeddingInferenceHealth> {
     return $Call.ByID(4091075976).then(($result: any) => {
-        return $$createType113($result);
+        return $$createType117($result);
     });
 }
 
 export function GetLocalEmbeddingModelSpecs(): $CancellablePromise<local_library$0.EmbeddingInferenceModel[]> {
     return $Call.ByID(545787696).then(($result: any) => {
-        return $$createType115($result);
+        return $$createType119($result);
     });
 }
 
@@ -1225,7 +1279,7 @@ export function GetLocalEmbeddingModelSpecs(): $CancellablePromise<local_library
  */
 export function GetLocalEmbeddingModels(): $CancellablePromise<local_library$0.EmbeddingModelsStatus> {
     return $Call.ByID(3081044033).then(($result: any) => {
-        return $$createType51($result);
+        return $$createType54($result);
     });
 }
 
@@ -1237,7 +1291,7 @@ export function GetLocalEmbeddingModels(): $CancellablePromise<local_library$0.E
  */
 export function GetLocalEmbeddingVariants(): $CancellablePromise<$models.EmbeddingLocalVariantMenu> {
     return $Call.ByID(2634979341).then(($result: any) => {
-        return $$createType116($result);
+        return $$createType120($result);
     });
 }
 
@@ -1246,31 +1300,31 @@ export function GetLocalEmbeddingVariants(): $CancellablePromise<$models.Embeddi
  */
 export function GetLocalFaceInferenceHealth(): $CancellablePromise<local_library$0.FaceInferenceHealth> {
     return $Call.ByID(1866297252).then(($result: any) => {
-        return $$createType117($result);
+        return $$createType121($result);
     });
 }
 
 export function GetLocalFaceModelSpecs(): $CancellablePromise<local_library$0.FaceInferenceModel[]> {
     return $Call.ByID(2279715676).then(($result: any) => {
-        return $$createType119($result);
+        return $$createType123($result);
     });
 }
 
 export function GetLocalFaceModels(): $CancellablePromise<local_library$0.FaceModelsStatus> {
     return $Call.ByID(2115654469).then(($result: any) => {
-        return $$createType52($result);
+        return $$createType53($result);
     });
 }
 
 export function GetLocalLibraryBackups(): $CancellablePromise<local_library$0.BackupOverview> {
     return $Call.ByID(1134092048).then(($result: any) => {
-        return $$createType120($result);
+        return $$createType124($result);
     });
 }
 
 export function GetLocalLibraryCacheStats(): $CancellablePromise<local_library$0.LocalLibraryCacheStats> {
     return $Call.ByID(34888512).then(($result: any) => {
-        return $$createType121($result);
+        return $$createType125($result);
     });
 }
 
@@ -1297,19 +1351,19 @@ export function GetLocalLibraryEntryState(): $CancellablePromise<{ [_ in string]
  */
 export function GetLocalLibraryFFmpegStatus(): $CancellablePromise<local_library$0.FFmpegStatus> {
     return $Call.ByID(2567946502).then(($result: any) => {
-        return $$createType252($result);
+        return $$createType126($result);
     });
 }
 
 export function GetLocalLibraryFolderProperties(relative: string): $CancellablePromise<local_library$0.FolderProperties> {
     return $Call.ByID(1325580648, relative).then(($result: any) => {
-        return $$createType122($result);
+        return $$createType127($result);
     });
 }
 
 export function GetLocalLibraryPreferences(): $CancellablePromise<local_library$0.LocalLibraryPreferences> {
     return $Call.ByID(3907572673).then(($result: any) => {
-        return $$createType123($result);
+        return $$createType128($result);
     });
 }
 
@@ -1322,7 +1376,7 @@ export function GetLocalLibraryPreferences(): $CancellablePromise<local_library$
  */
 export function GetLocalLibraryRecents(): $CancellablePromise<local_library$0.RecentLibrary[]> {
     return $Call.ByID(2032676523).then(($result: any) => {
-        return $$createType125($result);
+        return $$createType130($result);
     });
 }
 
@@ -1336,19 +1390,19 @@ export function GetLocalLibraryRoot(): $CancellablePromise<string> {
 
 export function GetLocalLibrarySnapshot(): $CancellablePromise<local_library$0.LibrarySnapshot> {
     return $Call.ByID(697229633).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType36($result);
     });
 }
 
 export function GetLocalPeopleIndexStatus(): $CancellablePromise<local_library$0.FaceIndexStatus> {
     return $Call.ByID(2800641493).then(($result: any) => {
-        return $$createType126($result);
+        return $$createType131($result);
     });
 }
 
 export function GetLocalPersonGroup(personID: string, faceLimit: number, faceOffset: number): $CancellablePromise<local_library$0.PersonGroupDetailDTO> {
     return $Call.ByID(586886570, personID, faceLimit, faceOffset).then(($result: any) => {
-        return $$createType127($result);
+        return $$createType132($result);
     });
 }
 
@@ -1370,7 +1424,7 @@ export function GetLogStats(): $CancellablePromise<{ [_ in string]?: any }> {
 
 export function GetLogs(categories: string[], level: string, limit: number): $CancellablePromise<core$0.LogEntry[]> {
     return $Call.ByID(1743981476, categories, level, limit).then(($result: any) => {
-        return $$createType129($result);
+        return $$createType134($result);
     });
 }
 
@@ -1382,7 +1436,7 @@ export function GetLogs(categories: string[], level: string, limit: number): $Ca
  */
 export function GetMenuWindows(): $CancellablePromise<string[]> {
     return $Call.ByID(1126501309).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -1392,7 +1446,7 @@ export function GetMenuWindows(): $CancellablePromise<string[]> {
  */
 export function GetModelCatalog(): $CancellablePromise<editorai$0.ModelCatalogDTO> {
     return $Call.ByID(1970867667).then(($result: any) => {
-        return $$createType130($result);
+        return $$createType135($result);
     });
 }
 
@@ -1401,7 +1455,7 @@ export function GetModelCatalog(): $CancellablePromise<editorai$0.ModelCatalogDT
  */
 export function GetNodeRuntimeStatus(): $CancellablePromise<storage_plugins$0.NodeRuntimeStatus> {
     return $Call.ByID(3683734243).then(($result: any) => {
-        return $$createType131($result);
+        return $$createType136($result);
     });
 }
 
@@ -1431,7 +1485,7 @@ export function GetOfficialSession(): $CancellablePromise<{ [_ in string]?: any 
 
 export function GetOpsAccountAuthStatus(state: string): $CancellablePromise<ops$0.OpsAuthStatus> {
     return $Call.ByID(2461101640, state).then(($result: any) => {
-        return $$createType132($result);
+        return $$createType137($result);
     });
 }
 
@@ -1448,13 +1502,13 @@ export function GetOpsAccountRedirectURI(): $CancellablePromise<string> {
  */
 export function GetOpsRun(id: string): $CancellablePromise<ops$0.OpsRunDTO> {
     return $Call.ByID(99630150, id).then(($result: any) => {
-        return $$createType133($result);
+        return $$createType138($result);
     });
 }
 
 export function GetOverview(): $CancellablePromise<core$0.OverviewDTO | null> {
     return $Call.ByID(3630548360).then(($result: any) => {
-        return $$createType135($result);
+        return $$createType140($result);
     });
 }
 
@@ -1463,7 +1517,7 @@ export function GetOverview(): $CancellablePromise<core$0.OverviewDTO | null> {
  */
 export function GetOverviewYear(year: number): $CancellablePromise<core$0.OverviewDTO | null> {
     return $Call.ByID(3867475233, year).then(($result: any) => {
-        return $$createType135($result);
+        return $$createType140($result);
     });
 }
 
@@ -1472,25 +1526,25 @@ export function GetOverviewYear(year: number): $CancellablePromise<core$0.Overvi
  */
 export function GetPersonalProfile(): $CancellablePromise<ops$0.PersonalProfileDTO> {
     return $Call.ByID(1695547568).then(($result: any) => {
-        return $$createType136($result);
+        return $$createType141($result);
     });
 }
 
 export function GetPhoto(id: string): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(227416569, id).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
 export function GetPhotos(params: media$0.ListPhotosParams): $CancellablePromise<core$0.PaginatedResponse<media$0.PhotoDTO> | null> {
     return $Call.ByID(3769775166, params).then(($result: any) => {
-        return $$createType139($result);
+        return $$createType144($result);
     });
 }
 
 export function GetPlatformCaptureState(): $CancellablePromise<$models.PlatformCaptureState> {
     return $Call.ByID(1886218007).then(($result: any) => {
-        return $$createType140($result);
+        return $$createType145($result);
     });
 }
 
@@ -1499,19 +1553,19 @@ export function GetPlatformCaptureState(): $CancellablePromise<$models.PlatformC
  */
 export function GetPlatformLoginState(sessionID: string): $CancellablePromise<$models.platformLoginSnapshot> {
     return $Call.ByID(1050572030, sessionID).then(($result: any) => {
-        return $$createType141($result);
+        return $$createType146($result);
     });
 }
 
 export function GetPlatformMediaCapture(taskID: string): $CancellablePromise<$models.PlatformCaptureTask> {
     return $Call.ByID(184030550, taskID).then(($result: any) => {
-        return $$createType142($result);
+        return $$createType147($result);
     });
 }
 
 export function GetSettings(): $CancellablePromise<{ [_ in string]?: string }> {
     return $Call.ByID(2554697378).then(($result: any) => {
-        return $$createType83($result);
+        return $$createType85($result);
     });
 }
 
@@ -1538,43 +1592,43 @@ export function GetSiteSession(): $CancellablePromise<{ [_ in string]?: any }> {
 
 export function GetStorageSources(): $CancellablePromise<types$0.StorageSourceDTO[]> {
     return $Call.ByID(3842147958).then(($result: any) => {
-        return $$createType144($result);
+        return $$createType149($result);
     });
 }
 
 export function GetStories(): $CancellablePromise<content$0.StoryDTO[]> {
     return $Call.ByID(2833633880).then(($result: any) => {
-        return $$createType145($result);
+        return $$createType150($result);
     });
 }
 
 export function GetStory(id: string): $CancellablePromise<content$0.StoryDTO | null> {
     return $Call.ByID(2768760748, id).then(($result: any) => {
-        return $$createType40($result);
+        return $$createType42($result);
     });
 }
 
 export function GetStoryAiModels(): $CancellablePromise<editorai$0.StoryAiModelsResponseDTO | null> {
     return $Call.ByID(999124972).then(($result: any) => {
-        return $$createType147($result);
+        return $$createType152($result);
     });
 }
 
 export function GetStoryAiProviderModels(providerID: string): $CancellablePromise<editorai$0.StoryAiModelsResponseDTO | null> {
     return $Call.ByID(3047253477, providerID).then(($result: any) => {
-        return $$createType147($result);
+        return $$createType152($result);
     });
 }
 
 export function GetTags(): $CancellablePromise<string[]> {
     return $Call.ByID(4196874850).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
 export function GetWeChatBinding(): $CancellablePromise<official$0.WeChatBindingDTO | null> {
     return $Call.ByID(1151666814).then(($result: any) => {
-        return $$createType149($result);
+        return $$createType154($result);
     });
 }
 
@@ -1583,7 +1637,7 @@ export function GetWeChatBinding(): $CancellablePromise<official$0.WeChatBinding
  */
 export function GetWeChatMaterialCapability(): $CancellablePromise<official$0.WeChatMaterialCapability | null> {
     return $Call.ByID(1300496338).then(($result: any) => {
-        return $$createType151($result);
+        return $$createType156($result);
     });
 }
 
@@ -1600,7 +1654,7 @@ export function GetWeChatMaterialThumb(mediaID: string, kind: string, materialTy
  */
 export function GetWeChatMaterials(kind: string, materialType: string, offset: number, count: number): $CancellablePromise<official$0.WeChatMaterialPage | null> {
     return $Call.ByID(1196883509, kind, materialType, offset, count).then(($result: any) => {
-        return $$createType153($result);
+        return $$createType158($result);
     });
 }
 
@@ -1609,7 +1663,7 @@ export function GetWeChatMaterials(kind: string, materialType: string, offset: n
  */
 export function GetWeChatPublishState(sessionID: string): $CancellablePromise<$models.wechatPublishSnapshot> {
     return $Call.ByID(3176642665, sessionID).then(($result: any) => {
-        return $$createType154($result);
+        return $$createType159($result);
     });
 }
 
@@ -1623,7 +1677,7 @@ export function GetZineAssetBlob(id: string): $CancellablePromise<string> {
  */
 export function GetZineCJKFontInfo(): $CancellablePromise<assets$0.ZineCJKFontInfo> {
     return $Call.ByID(3554149830).then(($result: any) => {
-        return $$createType155($result);
+        return $$createType160($result);
     });
 }
 
@@ -1645,7 +1699,7 @@ export function GetZineProject(id: string): $CancellablePromise<string> {
 
 export function GetZineSystemFonts(): $CancellablePromise<string[]> {
     return $Call.ByID(361918904).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -1667,7 +1721,7 @@ export function HideToTray(): $CancellablePromise<void> {
 
 export function ImportAgentMCPServers(data: string): $CancellablePromise<agent_extensions$0.MCPServer[]> {
     return $Call.ByID(1010544521, data).then(($result: any) => {
-        return $$createType156($result);
+        return $$createType161($result);
     });
 }
 
@@ -1679,19 +1733,19 @@ export function ImportAgentMCPServers(data: string): $CancellablePromise<agent_e
  */
 export function ImportAgentSkillFromURL(sourceURL: string): $CancellablePromise<agent_extensions$0.Skill[]> {
     return $Call.ByID(1699170395, sourceURL).then(($result: any) => {
-        return $$createType158($result);
+        return $$createType163($result);
     });
 }
 
 export function ImportLocalLibraryFiles(paths: string[], destination: string): $CancellablePromise<local_library$0.ImportResult[]> {
     return $Call.ByID(3398350653, paths, destination).then(($result: any) => {
-        return $$createType48($result);
+        return $$createType50($result);
     });
 }
 
 export function InitializeLocalLibrary(root: string, name: string): $CancellablePromise<local_library$0.LibrarySnapshot> {
     return $Call.ByID(763012885, root, name).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType36($result);
     });
 }
 
@@ -1700,7 +1754,7 @@ export function InitializeLocalLibrary(root: string, name: string): $Cancellable
  */
 export function InstallBuiltinAgentSkill(id: string): $CancellablePromise<agent_extensions$0.Skill> {
     return $Call.ByID(1329235857, id).then(($result: any) => {
-        return $$createType157($result);
+        return $$createType162($result);
     });
 }
 
@@ -1709,37 +1763,37 @@ export function InstallBuiltinAgentSkill(id: string): $CancellablePromise<agent_
  */
 export function InstallBuiltinAgentSkills(): $CancellablePromise<agent_extensions$0.Skill[]> {
     return $Call.ByID(2602821830).then(($result: any) => {
-        return $$createType158($result);
+        return $$createType163($result);
     });
 }
 
 export function InstallDesktopMarketplacePlugin(pluginID: string, version: string): $CancellablePromise<storage_plugins$0.PluginDescriptor> {
     return $Call.ByID(3411662144, pluginID, version).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType83($result);
     });
 }
 
 export function InstallDesktopStoragePlugin(pluginDirectory: string): $CancellablePromise<storage_plugins$0.PluginDescriptor> {
     return $Call.ByID(539265238, pluginDirectory).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType83($result);
     });
 }
 
 export function InstallDesktopStoragePluginPackage(packagePath: string): $CancellablePromise<storage_plugins$0.PluginDescriptor> {
     return $Call.ByID(968545110, packagePath).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType83($result);
     });
 }
 
 export function InstallDesktopSystemPlugin(pluginDirectory: string): $CancellablePromise<storage_plugins$0.PluginDescriptor> {
     return $Call.ByID(3970446134, pluginDirectory).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType83($result);
     });
 }
 
 export function InstallDesktopSystemPluginPackage(packagePath: string): $CancellablePromise<storage_plugins$0.PluginDescriptor> {
     return $Call.ByID(128716790, packagePath).then(($result: any) => {
-        return $$createType81($result);
+        return $$createType83($result);
     });
 }
 
@@ -1751,7 +1805,7 @@ export function InstallDesktopSystemPluginPackage(packagePath: string): $Cancell
  */
 export function InstallLocalLibraryFFmpeg(): $CancellablePromise<local_library$0.FFmpegStatus> {
     return $Call.ByID(42931283).then(($result: any) => {
-        return $$createType252($result);
+        return $$createType126($result);
     });
 }
 
@@ -1761,7 +1815,7 @@ export function InstallLocalLibraryFFmpeg(): $CancellablePromise<local_library$0
  */
 export function InstallNodeRuntime(): $CancellablePromise<storage_plugins$0.NodeRuntimeStatus> {
     return $Call.ByID(1586289048).then(($result: any) => {
-        return $$createType131($result);
+        return $$createType136($result);
     });
 }
 
@@ -1769,7 +1823,7 @@ export function InstallNodeRuntime(): $CancellablePromise<storage_plugins$0.Node
  * IsDevBuild 让前端拿到与后端**同一判据**的开发模式标志。
  * v2 时代前端读 Environment().buildType === "dev"，而 v3 的 EnvironmentInfo 里没有
  * buildType；这里不做前端侧的启发式猜测（读环境变量之类的判据可以被伪造），而是直接
- * 暴露编译期常量 —— 插件的开发者模式由它把关，前后端必须一致。
+ * 暴露编译期常量。
  */
 export function IsDevBuild(): $CancellablePromise<boolean> {
     return $Call.ByID(2498903844);
@@ -1787,13 +1841,13 @@ export function IsLinuxDoEnabled(): $CancellablePromise<boolean> {
  */
 export function ListArticles(limit: number, keyword: string): $CancellablePromise<$models.AiArticleSummaryDTO[]> {
     return $Call.ByID(3343057770, limit, keyword).then(($result: any) => {
-        return $$createType160($result);
+        return $$createType165($result);
     });
 }
 
 export function ListDesignCanvasProjects(): $CancellablePromise<string[]> {
     return $Call.ByID(3420973709).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -1802,19 +1856,19 @@ export function ListDesignCanvasProjects(): $CancellablePromise<string[]> {
  */
 export function ListDesktopStorageObjects(sourceID: string, prefix: string, cursor: string, limit: number): $CancellablePromise<storage_plugins$0.ListResult> {
     return $Call.ByID(790369712, sourceID, prefix, cursor, limit).then(($result: any) => {
-        return $$createType161($result);
+        return $$createType166($result);
     });
 }
 
 export function ListDesktopStoragePluginVersions(pluginID: string): $CancellablePromise<storage_plugins$0.PluginVersionDescriptor[]> {
     return $Call.ByID(229484574, pluginID).then(($result: any) => {
-        return $$createType163($result);
+        return $$createType168($result);
     });
 }
 
 export function ListDesktopSystemPluginVersions(pluginID: string): $CancellablePromise<storage_plugins$0.PluginVersionDescriptor[]> {
     return $Call.ByID(1966181216, pluginID).then(($result: any) => {
-        return $$createType163($result);
+        return $$createType168($result);
     });
 }
 
@@ -1823,7 +1877,7 @@ export function ListDesktopSystemPluginVersions(pluginID: string): $CancellableP
  */
 export function ListDraftLinks(key: string): $CancellablePromise<db$0.DraftLink[]> {
     return $Call.ByID(969836121, key).then(($result: any) => {
-        return $$createType165($result);
+        return $$createType170($result);
     });
 }
 
@@ -1833,7 +1887,7 @@ export function ListDraftLinks(key: string): $CancellablePromise<db$0.DraftLink[
  */
 export function ListExternalModels(kind: string, executable: string, executableArgs: string[]): $CancellablePromise<agent_runtime$0.ExternalAgentModelList> {
     return $Call.ByID(834151552, kind, executable, executableArgs).then(($result: any) => {
-        return $$createType166($result);
+        return $$createType171($result);
     });
 }
 
@@ -1842,37 +1896,43 @@ export function ListExternalModels(kind: string, executable: string, executableA
  */
 export function ListInspirationFeedItems(): $CancellablePromise<content$0.InspirationFeedItem[]> {
     return $Call.ByID(2689356973).then(($result: any) => {
-        return $$createType168($result);
+        return $$createType173($result);
     });
 }
 
 export function ListInspirationSubscriptions(): $CancellablePromise<content$0.InspirationSubscription[]> {
     return $Call.ByID(1062759235).then(($result: any) => {
-        return $$createType170($result);
+        return $$createType175($result);
     });
 }
 
 export function ListLibraryExtensionResults(taskId: string, offset: number, limit: number): $CancellablePromise<local_library$0.LibraryExtensionResults> {
     return $Call.ByID(2417717233, taskId, offset, limit).then(($result: any) => {
-        return $$createType171($result);
+        return $$createType176($result);
     });
 }
 
 export function ListLibraryExtensionTasks(): $CancellablePromise<local_library$0.LibraryExtensionTask[]> {
     return $Call.ByID(2206219505).then(($result: any) => {
-        return $$createType172($result);
+        return $$createType177($result);
     });
 }
 
 export function ListLibraryExtensions(): $CancellablePromise<storage_plugins$0.LibraryExtension[]> {
     return $Call.ByID(361616318).then(($result: any) => {
-        return $$createType174($result);
+        return $$createType179($result);
+    });
+}
+
+export function ListLocalAnimalGroups(query: local_library$0.PeopleGroupQuery): $CancellablePromise<local_library$0.PersonGroupDTO[]> {
+    return $Call.ByID(2565420316, query).then(($result: any) => {
+        return $$createType180($result);
     });
 }
 
 export function ListLocalAssetClips(assetID: string): $CancellablePromise<local_library$0.AssetClipDTO[]> {
     return $Call.ByID(2634915187, assetID).then(($result: any) => {
-        return $$createType175($result);
+        return $$createType181($result);
     });
 }
 
@@ -1882,49 +1942,49 @@ export function ListLocalAssetClips(assetID: string): $CancellablePromise<local_
  */
 export function ListLocalAssetDerivations(id: string): $CancellablePromise<local_library$0.AssetDerivationsDTO> {
     return $Call.ByID(3098611798, id).then(($result: any) => {
-        return $$createType176($result);
+        return $$createType182($result);
     });
 }
 
 export function ListLocalAssetPeople(assetID: string): $CancellablePromise<local_library$0.AssetPersonDTO[]> {
     return $Call.ByID(1550629591, assetID).then(($result: any) => {
-        return $$createType178($result);
+        return $$createType184($result);
     });
 }
 
 export function ListLocalAssets(query: local_library$0.AssetQuery): $CancellablePromise<local_library$0.AssetPage> {
     return $Call.ByID(1305656709, query).then(($result: any) => {
-        return $$createType179($result);
+        return $$createType185($result);
     });
 }
 
 export function ListLocalDrafts(): $CancellablePromise<string[]> {
     return $Call.ByID(860669044).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
 export function ListLocalFolders(): $CancellablePromise<local_library$0.FolderDTO[]> {
     return $Call.ByID(3195369953).then(($result: any) => {
-        return $$createType180($result);
+        return $$createType186($result);
     });
 }
 
 export function ListLocalLibraryClips(query: local_library$0.ClipListQuery): $CancellablePromise<local_library$0.ClipPage> {
     return $Call.ByID(4268395830, query).then(($result: any) => {
-        return $$createType181($result);
+        return $$createType187($result);
     });
 }
 
 export function ListLocalLibraryCollectionGroups(): $CancellablePromise<local_library$0.CollectionGroupDTO[]> {
     return $Call.ByID(3865355943).then(($result: any) => {
-        return $$createType183($result);
+        return $$createType189($result);
     });
 }
 
 export function ListLocalLibraryCollections(): $CancellablePromise<local_library$0.CollectionDTO[]> {
     return $Call.ByID(3008134236).then(($result: any) => {
-        return $$createType184($result);
+        return $$createType190($result);
     });
 }
 
@@ -1934,46 +1994,32 @@ export function ListLocalLibraryCollections(): $CancellablePromise<local_library
  */
 export function ListLocalLibraryScopes(): $CancellablePromise<local_library$0.LibrarySearchScope[]> {
     return $Call.ByID(1631616930).then(($result: any) => {
-        return $$createType186($result);
+        return $$createType192($result);
     });
 }
 
 export function ListLocalLibraryTags(): $CancellablePromise<local_library$0.TagDTO[]> {
     return $Call.ByID(4137188666).then(($result: any) => {
-        return $$createType187($result);
+        return $$createType193($result);
     });
 }
 
 export function ListLocalLibraryTrashedFolders(): $CancellablePromise<local_library$0.FolderTrashEntry[]> {
     return $Call.ByID(3375929227).then(($result: any) => {
-        return $$createType189($result);
+        return $$createType195($result);
     });
 }
 
 export function ListLocalPeopleGroups(query: local_library$0.PeopleGroupQuery): $CancellablePromise<local_library$0.PersonGroupDTO[]> {
     return $Call.ByID(2351585263, query).then(($result: any) => {
-        return $$createType190($result);
+        return $$createType180($result);
     });
 }
 
 export function ListOpsAccounts(): $CancellablePromise<ops$0.OpsPlatformAccount[]> {
     return $Call.ByID(504387947).then(($result: any) => {
-        return $$createType192($result);
+        return $$createType197($result);
     });
-}
-
-/**
- * CheckOpsAccountLogins 逐账号读取已持久化的登录 cookie 判定当前登录态（不打开任何窗口）。
- */
-export function CheckOpsAccountLogins(): $CancellablePromise<any[]> {
-    return $Call.ByID(3221379762);
-}
-
-/**
- * CheckOpsAccountLogin 检测单个运营账号的登录态（发布前复用同一套判定）。
- */
-export function CheckOpsAccountLogin(accountID: string): $CancellablePromise<any> {
-    return $Call.ByID(4294717877, accountID);
 }
 
 /**
@@ -1981,13 +2027,13 @@ export function CheckOpsAccountLogin(accountID: string): $CancellablePromise<any
  */
 export function ListOpsPlans($from: string, to: string): $CancellablePromise<ops$0.OpsPlanDTO[]> {
     return $Call.ByID(669456065, $from, to).then(($result: any) => {
-        return $$createType194($result);
+        return $$createType199($result);
     });
 }
 
 export function ListOpsPlatforms(): $CancellablePromise<ops$0.OpsPlatformDescriptor[]> {
     return $Call.ByID(550763769).then(($result: any) => {
-        return $$createType196($result);
+        return $$createType201($result);
     });
 }
 
@@ -1996,7 +2042,7 @@ export function ListOpsPlatforms(): $CancellablePromise<ops$0.OpsPlatformDescrip
  */
 export function ListOpsRuns(limit: number): $CancellablePromise<ops$0.OpsRunSummary[]> {
     return $Call.ByID(3800264449, limit).then(($result: any) => {
-        return $$createType198($result);
+        return $$createType203($result);
     });
 }
 
@@ -2005,13 +2051,8 @@ export function ListOpsRuns(limit: number): $CancellablePromise<ops$0.OpsRunSumm
  */
 export function ListPlatformWebPages(): $CancellablePromise<platformweb$0.Page[]> {
     return $Call.ByID(617627856).then(($result: any) => {
-        return $$createType200($result);
+        return $$createType205($result);
     });
-}
-
-/** SetPlatformPageTitle 更新页签标题（Electron 由 webview 的 page-title-updated 回写真实标题）。 */
-export function SetPlatformPageTitle(key: string, title: string): $CancellablePromise<void> {
-    return $Call.ByID(59508887, key, title);
 }
 
 /**
@@ -2019,13 +2060,22 @@ export function SetPlatformPageTitle(key: string, title: string): $CancellablePr
  */
 export function ListWeChatWebAccounts(): $CancellablePromise<$models.wechatWebStatus[]> {
     return $Call.ByID(1173865639).then(($result: any) => {
-        return $$createType202($result);
+        return $$createType207($result);
+    });
+}
+
+/**
+ * ListWechatPublishedArticles 拉取指定公众号账号的「已发表」文章列表（只读，不打开窗口）。
+ */
+export function ListWechatPublishedArticles(accountId: string, begin: number, count: number): $CancellablePromise<official$0.WeChatPublishedArticle[]> {
+    return $Call.ByID(923809456, accountId, begin, count).then(($result: any) => {
+        return $$createType209($result);
     });
 }
 
 export function ListZineProjects(): $CancellablePromise<string[]> {
     return $Call.ByID(4051360815).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -2038,13 +2088,22 @@ export function ListZineProjects(): $CancellablePromise<string[]> {
  */
 export function LoadOpsDraft(): $CancellablePromise<ops$0.OpsDraftDTO | null> {
     return $Call.ByID(2133144562).then(($result: any) => {
-        return $$createType204($result);
+        return $$createType211($result);
+    });
+}
+
+/**
+ * LoadWechatPublishedArticles 读取本地缓存的已发表文章（不访问网络）。
+ */
+export function LoadWechatPublishedArticles(accountId: string): $CancellablePromise<official$0.WeChatPublishedArticle[]> {
+    return $Call.ByID(2475627656, accountId).then(($result: any) => {
+        return $$createType209($result);
     });
 }
 
 export function Login(serverURL: string, username: string, password: string, rememberLogin: boolean): $CancellablePromise<official$0.LoginResult | null> {
     return $Call.ByID(1387155178, serverURL, username, password, rememberLogin).then(($result: any) => {
-        return $$createType206($result);
+        return $$createType213($result);
     });
 }
 
@@ -2061,7 +2120,7 @@ export function LogoutPlatformAccount(platform: string, accountId: string): $Can
  */
 export function LookupModelSpecs(input: editorai$0.ModelCatalogBatchLookupInput): $CancellablePromise<editorai$0.ModelCatalogBatchLookupResult> {
     return $Call.ByID(3431348424, input).then(($result: any) => {
-        return $$createType207($result);
+        return $$createType214($result);
     });
 }
 
@@ -2092,13 +2151,13 @@ export function MoveDesktopPluginPhotos(input: $models.MoveDesktopPhotosInput): 
 
 export function MoveLocalAssets(ids: string[], destinationFolder: string): $CancellablePromise<local_library$0.AssetMoveResult[]> {
     return $Call.ByID(2568872678, ids, destinationFolder).then(($result: any) => {
-        return $$createType209($result);
+        return $$createType216($result);
     });
 }
 
 export function MoveLocalLibraryFolder(relative: string, destinationParent: string, topLevelName: string): $CancellablePromise<local_library$0.FolderDTO> {
     return $Call.ByID(4018103954, relative, destinationParent, topLevelName).then(($result: any) => {
-        return $$createType37($result);
+        return $$createType39($result);
     });
 }
 
@@ -2108,7 +2167,7 @@ export function MoveLocalLibraryFolder(relative: string, destinationParent: stri
  */
 export function OfficialLogin(baseURL: string, username: string, password: string, rememberLogin: boolean): $CancellablePromise<official$0.OfficialAuthResult | null> {
     return $Call.ByID(3058550117, baseURL, username, password, rememberLogin).then(($result: any) => {
-        return $$createType211($result);
+        return $$createType218($result);
     });
 }
 
@@ -2128,7 +2187,7 @@ export function OfficialLogout(): $CancellablePromise<void> {
  */
 export function OfficialRegister(baseURL: string, username: string, password: string): $CancellablePromise<official$0.OfficialAuthResult | null> {
     return $Call.ByID(1240397089, baseURL, username, password).then(($result: any) => {
-        return $$createType211($result);
+        return $$createType218($result);
     });
 }
 
@@ -2168,7 +2227,7 @@ export function OpenLocalAssetInFileManager(id: string): $CancellablePromise<voi
 
 export function OpenLocalLibrary(root: string): $CancellablePromise<local_library$0.LibrarySnapshot> {
     return $Call.ByID(49746287, root).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType36($result);
     });
 }
 
@@ -2236,7 +2295,7 @@ export function PermanentDeleteActiveLocalLibraryFolder(relative: string): $Canc
 
 export function PermanentDeleteLocalAssets(ids: string[]): $CancellablePromise<local_library$0.TrashResult[]> {
     return $Call.ByID(1915651676, ids).then(($result: any) => {
-        return $$createType213($result);
+        return $$createType220($result);
     });
 }
 
@@ -2261,13 +2320,13 @@ export function PlacePlatformLoginWindow(sessionID: string, x: number, y: number
 
 export function PlanLocalAssetMove(ids: string[], destinationFolder: string, conflictPolicy: string): $CancellablePromise<local_library$0.AssetFileOperationPlan> {
     return $Call.ByID(1669723526, ids, destinationFolder, conflictPolicy).then(($result: any) => {
-        return $$createType214($result);
+        return $$createType221($result);
     });
 }
 
 export function PlanLocalLibraryFolderMove(relative: string, destinationParent: string, topLevelName: string, conflictPolicy: string): $CancellablePromise<local_library$0.FolderFileOperationPlan> {
     return $Call.ByID(2850105557, relative, destinationParent, topLevelName, conflictPolicy).then(($result: any) => {
-        return $$createType215($result);
+        return $$createType222($result);
     });
 }
 
@@ -2283,37 +2342,37 @@ export function PlatformWebNav(platform: string, action: string): $CancellablePr
  */
 export function PlatformWebState(platform: string): $CancellablePromise<$models.PlatformWebState | null> {
     return $Call.ByID(1222203921, platform).then(($result: any) => {
-        return $$createType217($result);
+        return $$createType224($result);
     });
 }
 
 export function PrepareAgentSkills(skillIDs: string[]): $CancellablePromise<agent_extensions$0.SkillResource[]> {
     return $Call.ByID(4149562567, skillIDs).then(($result: any) => {
-        return $$createType253($result);
+        return $$createType226($result);
     });
 }
 
 export function PrepareClipboardUpload(fileNames: string[], dataURLs: string[]): $CancellablePromise<media$0.PreparedFile[]> {
     return $Call.ByID(3830167879, fileNames, dataURLs).then(($result: any) => {
-        return $$createType219($result);
+        return $$createType228($result);
     });
 }
 
 export function PrepareLocalAssetUpload(ids: string[]): $CancellablePromise<media$0.PreparedFile[]> {
     return $Call.ByID(3773702336, ids).then(($result: any) => {
-        return $$createType219($result);
+        return $$createType228($result);
     });
 }
 
 export function PrepareUpload(filePaths: string[]): $CancellablePromise<media$0.PreparedFile[]> {
     return $Call.ByID(1510822613, filePaths).then(($result: any) => {
-        return $$createType219($result);
+        return $$createType228($result);
     });
 }
 
 export function PreviewLocalLibraryFolderDeletion(relative: string): $CancellablePromise<local_library$0.FolderDeletionPreview> {
     return $Call.ByID(4167864707, relative).then(($result: any) => {
-        return $$createType220($result);
+        return $$createType229($result);
     });
 }
 
@@ -2323,7 +2382,7 @@ export function PreviewLocalLibraryFolderDeletion(relative: string): $Cancellabl
  */
 export function ProbeXhsApi(accountId: string): $CancellablePromise<$models.xhsApiProbe> {
     return $Call.ByID(485246114, accountId).then(($result: any) => {
-        return $$createType221($result);
+        return $$createType230($result);
     });
 }
 
@@ -2332,22 +2391,8 @@ export function ProbeXhsApi(accountId: string): $CancellablePromise<$models.xhsA
  */
 export function PublishWeChatWebDraft(accountId: string, input: $models.wechatWebPublishInput): $CancellablePromise<$models.wechatWebPublishResult | null> {
     return $Call.ByID(2479817411, accountId, input).then(($result: any) => {
-        return $$createType223($result);
+        return $$createType232($result);
     });
-}
-
-/**
- * ListWechatPublishedArticles 拉取指定公众号账号的「已发表」文章列表（只读）。
- */
-export function ListWechatPublishedArticles(accountId: string, begin: number, count: number): $CancellablePromise<any[]> {
-    return $Call.ByID(923809456, accountId, begin, count);
-}
-
-/**
- * LoadWechatPublishedArticles 读取本地缓存的公众号已发表文章（不访问网络）。
- */
-export function LoadWechatPublishedArticles(accountId: string): $CancellablePromise<any[]> {
-    return $Call.ByID(2475627656, accountId);
 }
 
 /**
@@ -2361,7 +2406,7 @@ export function LoadWechatPublishedArticles(accountId: string): $CancellableProm
  */
 export function PublishXhsDraft(accountId: string, input: $models.xhsDraftInput): $CancellablePromise<$models.xhsDraftResult | null> {
     return $Call.ByID(4245132976, accountId, input).then(($result: any) => {
-        return $$createType225($result);
+        return $$createType234($result);
     });
 }
 
@@ -2371,7 +2416,7 @@ export function PublishXhsDraft(accountId: string, input: $models.xhsDraftInput)
  */
 export function PublishXhsNoteViaApi(accountId: string, input: $models.xhsDraftInput): $CancellablePromise<$models.xhsDraftResult | null> {
     return $Call.ByID(1592287445, accountId, input).then(($result: any) => {
-        return $$createType225($result);
+        return $$createType234($result);
     });
 }
 
@@ -2387,13 +2432,13 @@ export function PutDraftAsset(key: string, entryID: string, fileName: string, da
 
 export function ReadAgentSkill(id: string): $CancellablePromise<agent_extensions$0.SkillContent> {
     return $Call.ByID(3521494199, id).then(($result: any) => {
-        return $$createType226($result);
+        return $$createType235($result);
     });
 }
 
 export function ReadAgentSkillResource(id: string, path: string): $CancellablePromise<agent_extensions$0.SkillResource> {
     return $Call.ByID(485784099, id, path).then(($result: any) => {
-        return $$createType227($result);
+        return $$createType225($result);
     });
 }
 
@@ -2402,7 +2447,7 @@ export function ReadAgentSkillResource(id: string, path: string): $CancellablePr
  */
 export function ReadArticle(key: string): $CancellablePromise<$models.AiArticleDetailDTO | null> {
     return $Call.ByID(4082332721, key).then(($result: any) => {
-        return $$createType229($result);
+        return $$createType237($result);
     });
 }
 
@@ -2413,7 +2458,7 @@ export function ReadArticle(key: string): $CancellablePromise<$models.AiArticleD
  */
 export function ReanalyzeLocalAssetColors(id: string): $CancellablePromise<string[]> {
     return $Call.ByID(559311237, id).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -2431,7 +2476,7 @@ export function RebuildLocalLibraryThumbnails(mode: string): $CancellablePromise
 
 export function RecheckMissingLocalAssets(ids: string[]): $CancellablePromise<local_library$0.AssetMaintenanceResult[]> {
     return $Call.ByID(4015059786, ids).then(($result: any) => {
-        return $$createType231($result);
+        return $$createType239($result);
     });
 }
 
@@ -2441,7 +2486,7 @@ export function RecheckMissingLocalAssets(ids: string[]): $CancellablePromise<lo
  */
 export function RefreshAccountInfo(platform: string, accountId: string): $CancellablePromise<ops$0.OpsPlatformAccount | null> {
     return $Call.ByID(4660391, platform, accountId).then(($result: any) => {
-        return $$createType232($result);
+        return $$createType240($result);
     });
 }
 
@@ -2451,7 +2496,7 @@ export function RefreshAccountInfo(platform: string, accountId: string): $Cancel
  */
 export function RefreshInspirationFeeds(force: boolean): $CancellablePromise<content$0.InspirationFeedItem[]> {
     return $Call.ByID(2944161693, force).then(($result: any) => {
-        return $$createType168($result);
+        return $$createType173($result);
     });
 }
 
@@ -2460,7 +2505,7 @@ export function RefreshInspirationFeeds(force: boolean): $CancellablePromise<con
  */
 export function RefreshInspirationSource(id: string): $CancellablePromise<content$0.InspirationFeedItem[]> {
     return $Call.ByID(421426213, id).then(($result: any) => {
-        return $$createType168($result);
+        return $$createType173($result);
     });
 }
 
@@ -2469,7 +2514,7 @@ export function RefreshInspirationSource(id: string): $CancellablePromise<conten
  */
 export function RefreshModelCatalog(): $CancellablePromise<editorai$0.ModelCatalogDTO> {
     return $Call.ByID(3426337188).then(($result: any) => {
-        return $$createType130($result);
+        return $$createType135($result);
     });
 }
 
@@ -2484,7 +2529,19 @@ export function RefreshModelCatalog(): $CancellablePromise<editorai$0.ModelCatal
  */
 export function RegisterLocalAssetRepaintResult(params: $models.RegisterLocalAssetRepaintResultParams): $CancellablePromise<local_library$0.RepaintResultDTO> {
     return $Call.ByID(3821838885, params).then(($result: any) => {
-        return $$createType233($result);
+        return $$createType241($result);
+    });
+}
+
+/**
+ * RegisterPlatformChildPage 在某个账号下新建一个「子页签」（网页里 window.open / target=_blank
+ * 打开的新标签）。Electron 模式下网页在 <webview> 里，原生窗口不存在，所以这里只登记页签元数据，
+ * 真正的渲染由前端按 Key 再挂一个 <webview>；AccountKey/ParentKey 都指向账号根，前端据此把子页签
+ * 挂在账号下面。返回新 Page（含 key/url）供主进程转给渲染层立即选中。
+ */
+export function RegisterPlatformChildPage(accountKey: string, url: string): $CancellablePromise<platformweb$0.Page> {
+    return $Call.ByID(2768320992, accountKey, url).then(($result: any) => {
+        return $$createType204($result);
     });
 }
 
@@ -2508,7 +2565,7 @@ export function RemoveLocalPersonFace(personID: string, faceID: string): $Cancel
 
 export function RemoveMissingLocalAssets(ids: string[]): $CancellablePromise<local_library$0.AssetMaintenanceResult[]> {
     return $Call.ByID(284887443, ids).then(($result: any) => {
-        return $$createType231($result);
+        return $$createType239($result);
     });
 }
 
@@ -2538,7 +2595,7 @@ export function RenameEditorAiLibraryItem(id: string, title: string): $Cancellab
 
 export function RenameLocalAsset(id: string, fileName: string): $CancellablePromise<local_library$0.AssetMoveResult> {
     return $Call.ByID(2171429886, id, fileName).then(($result: any) => {
-        return $$createType208($result);
+        return $$createType215($result);
     });
 }
 
@@ -2560,7 +2617,7 @@ export function ReorderFriends(items: content$0.ReorderFriendItem[]): $Cancellab
 
 export function ReorderStoryPhotos(storyID: string, photoIDs: string[]): $CancellablePromise<content$0.StoryDTO | null> {
     return $Call.ByID(1049793120, storyID, photoIDs).then(($result: any) => {
-        return $$createType40($result);
+        return $$createType42($result);
     });
 }
 
@@ -2580,18 +2637,30 @@ export function RequestClose(): $CancellablePromise<void> {
     return $Call.ByID(4269026070);
 }
 
+export function ResolveLibraryLocation(root: string, latitude: number, longitude: number, language: string): $CancellablePromise<local_library$0.GeocodingResult> {
+    return $Call.ByID(1812744645, root, latitude, longitude, language).then(($result: any) => {
+        return $$createType242($result);
+    });
+}
+
 export function RestoreLocalAsset(id: string): $CancellablePromise<void> {
     return $Call.ByID(3052948484, id);
 }
 
 export function RestoreLocalLibraryBackup(id: string): $CancellablePromise<local_library$0.LibrarySnapshot> {
     return $Call.ByID(618076429, id).then(($result: any) => {
-        return $$createType34($result);
+        return $$createType36($result);
     });
 }
 
 export function RestoreLocalLibraryFolder(trashID: string, destinationParent: string, topLevelName: string): $CancellablePromise<void> {
     return $Call.ByID(3313096515, trashID, destinationParent, topLevelName);
+}
+
+export function RestorePlatformWebPages(pages: platformweb$0.Page[]): $CancellablePromise<platformweb$0.Page[]> {
+    return $Call.ByID(3851729984, pages).then(($result: any) => {
+        return $$createType205($result);
+    });
 }
 
 export function ResumeLocalLibraryScan(): $CancellablePromise<void> {
@@ -2600,7 +2669,7 @@ export function ResumeLocalLibraryScan(): $CancellablePromise<void> {
 
 export function RetryLocalAssetPreviews(ids: string[]): $CancellablePromise<local_library$0.AssetMaintenanceResult[]> {
     return $Call.ByID(3237564017, ids).then(($result: any) => {
-        return $$createType231($result);
+        return $$createType239($result);
     });
 }
 
@@ -2623,7 +2692,7 @@ export function RevokeAgentAuthorization(id: string): $CancellablePromise<void> 
  */
 export function RevokeBrowserBridgePairing(origin: string): $CancellablePromise<$models.BrowserBridgeStatus> {
     return $Call.ByID(655463824, origin).then(($result: any) => {
-        return $$createType72($result);
+        return $$createType74($result);
     });
 }
 
@@ -2640,7 +2709,7 @@ export function RollbackDesktopSystemPlugin(pluginID: string, version: string): 
  */
 export function RotateBrowserBridgePairCode(): $CancellablePromise<$models.BrowserBridgeStatus> {
     return $Call.ByID(1766718286).then(($result: any) => {
-        return $$createType72($result);
+        return $$createType74($result);
     });
 }
 
@@ -2652,19 +2721,19 @@ export function RotateBrowserBridgePairCode(): $CancellablePromise<$models.Brows
  */
 export function RunAgentCommand(command: string, cwd: string, timeoutSeconds: number): $CancellablePromise<$models.AiAgentCommandResult | null> {
     return $Call.ByID(2435835060, command, cwd, timeoutSeconds).then(($result: any) => {
-        return $$createType235($result);
+        return $$createType244($result);
     });
 }
 
 export function SaveAgentMCPServer(input: agent_extensions$0.MCPServerInput): $CancellablePromise<agent_extensions$0.MCPServer> {
     return $Call.ByID(841799348, input).then(($result: any) => {
-        return $$createType46($result);
+        return $$createType48($result);
     });
 }
 
 export function SaveAiImageToAlbum(messageId: string): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(3910363549, messageId).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
@@ -2675,7 +2744,7 @@ export function SaveAiImageToAlbum(messageId: string): $CancellablePromise<media
  */
 export function SaveAiImageURLToAlbum(imageURL: string, title: string): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(78532868, imageURL, title).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
@@ -2695,8 +2764,12 @@ export function SaveDesignCanvasProject(projectJSON: string): $CancellablePromis
  */
 export function SaveEmbeddingBackendConfig(input: $models.EmbeddingBackendConfig): $CancellablePromise<$models.EmbeddingBackendConfig> {
     return $Call.ByID(2790004213, input).then(($result: any) => {
-        return $$createType97($result);
+        return $$createType99($result);
     });
+}
+
+export function SaveLibraryLocationSettings(settings: local_library$0.GeocodingSettings): $CancellablePromise<void> {
+    return $Call.ByID(29616241, settings);
 }
 
 export function SaveLocalDraft(key: string, data: string): $CancellablePromise<void> {
@@ -2705,19 +2778,19 @@ export function SaveLocalDraft(key: string, data: string): $CancellablePromise<v
 
 export function SaveMessageImageToAlbum(messageId: string, imageURL: string): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(4145239324, messageId, imageURL).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
 export function SaveMessageImageToLocalLibrary(imageURL: string, destination: string): $CancellablePromise<local_library$0.ImportResult[]> {
     return $Call.ByID(1313840819, imageURL, destination).then(($result: any) => {
-        return $$createType48($result);
+        return $$createType50($result);
     });
 }
 
 export function SaveOpsAccount(input: ops$0.OpsPlatformAccount): $CancellablePromise<ops$0.OpsPlatformAccount | null> {
     return $Call.ByID(1587845619, input).then(($result: any) => {
-        return $$createType232($result);
+        return $$createType240($result);
     });
 }
 
@@ -2726,7 +2799,7 @@ export function SaveOpsAccount(input: ops$0.OpsPlatformAccount): $CancellablePro
  */
 export function SaveOpsBrief(id: string, brief: { [_ in string]?: any }, model: string): $CancellablePromise<ops$0.OpsRunDTO> {
     return $Call.ByID(1088677244, id, brief, model).then(($result: any) => {
-        return $$createType133($result);
+        return $$createType138($result);
     });
 }
 
@@ -2735,7 +2808,7 @@ export function SaveOpsBrief(id: string, brief: { [_ in string]?: any }, model: 
  */
 export function SaveOpsDraft(input: ops$0.OpsDraftInput): $CancellablePromise<ops$0.OpsDraftDTO> {
     return $Call.ByID(2361871855, input).then(($result: any) => {
-        return $$createType203($result);
+        return $$createType210($result);
     });
 }
 
@@ -2744,7 +2817,7 @@ export function SaveOpsDraft(input: ops$0.OpsDraftInput): $CancellablePromise<op
  */
 export function SaveOpsPlan(input: ops$0.OpsPlanInput): $CancellablePromise<ops$0.OpsPlanDTO> {
     return $Call.ByID(879287119, input).then(($result: any) => {
-        return $$createType193($result);
+        return $$createType198($result);
     });
 }
 
@@ -2756,7 +2829,7 @@ export function SaveOpsPlan(input: ops$0.OpsPlanInput): $CancellablePromise<ops$
  */
 export function SaveOpsRun(input: ops$0.OpsRunInput): $CancellablePromise<ops$0.OpsRunDTO> {
     return $Call.ByID(1295713657, input).then(($result: any) => {
-        return $$createType133($result);
+        return $$createType138($result);
     });
 }
 
@@ -2765,7 +2838,18 @@ export function SaveOpsRun(input: ops$0.OpsRunInput): $CancellablePromise<ops$0.
  */
 export function SavePersonalProfile(input: ops$0.PersonalProfileInput): $CancellablePromise<ops$0.PersonalProfileDTO> {
     return $Call.ByID(3696473269, input).then(($result: any) => {
-        return $$createType136($result);
+        return $$createType141($result);
+    });
+}
+
+/**
+ * SavePlatformCapturedFile 把一个已下载到本机的文件导入本地资源库的「采集箱」，复用
+ * media_capture 的命名/哈希/去重与 LocalLibrary 入库。Electron 的网页采集走这条链路
+ * （主进程用该账号 session 带 cookie 下载 → 这里入库），因此不依赖 WebView2。
+ */
+export function SavePlatformCapturedFile(input: $models.PlatformCapturedFileInput): $CancellablePromise<$models.PlatformCaptureTask> {
+    return $Call.ByID(4106869635, input).then(($result: any) => {
+        return $$createType147($result);
     });
 }
 
@@ -2786,7 +2870,7 @@ export function SaveZineProject(projectJSON: string): $CancellablePromise<void> 
 
 export function ScanStorage(params: media$0.StorageScanParams): $CancellablePromise<media$0.StorageScanResult | null> {
     return $Call.ByID(1255185761, params).then(($result: any) => {
-        return $$createType237($result);
+        return $$createType246($result);
     });
 }
 
@@ -2800,7 +2884,7 @@ export function ScanStorage(params: media$0.StorageScanParams): $CancellableProm
  */
 export function SearchLocalLibraryAssets(request: local_library$0.LibraryAssetSearchRequest): $CancellablePromise<local_library$0.LibraryAssetSearchResult> {
     return $Call.ByID(1184431838, request).then(($result: any) => {
-        return $$createType60($result);
+        return $$createType62($result);
     });
 }
 
@@ -2811,19 +2895,28 @@ export function SearchLocalLibraryAssets(request: local_library$0.LibraryAssetSe
  */
 export function SearchWeb(query: string): $CancellablePromise<aitools$0.WebSearchResult> {
     return $Call.ByID(3778251557, query).then(($result: any) => {
-        return $$createType238($result);
+        return $$createType247($result);
+    });
+}
+
+/**
+ * SearchWechatAccounts 按名称搜索公众号（用于「订阅公众号」）。
+ */
+export function SearchWechatAccounts(query: string): $CancellablePromise<official$0.WeChatOfficialAccount[]> {
+    return $Call.ByID(2154811127, query).then(($result: any) => {
+        return $$createType249($result);
     });
 }
 
 export function SelectAndImportSkillArchive(): $CancellablePromise<agent_extensions$0.Skill[]> {
     return $Call.ByID(2617753030).then(($result: any) => {
-        return $$createType158($result);
+        return $$createType163($result);
     });
 }
 
 export function SelectAndImportSkillDirectory(): $CancellablePromise<agent_extensions$0.Skill[]> {
     return $Call.ByID(1456081867).then(($result: any) => {
-        return $$createType158($result);
+        return $$createType163($result);
     });
 }
 
@@ -2851,7 +2944,7 @@ export function SelectDesktopStoragePluginPackage(): $CancellablePromise<string>
  */
 export function SelectFiles(): $CancellablePromise<string[]> {
     return $Call.ByID(937743440).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -2863,9 +2956,19 @@ export function SelectLocalLibraryFolder(title: string): $CancellablePromise<str
     return $Call.ByID(3072184487, title);
 }
 
+/**
+ * SelectLocalLibraryImportFiles 打开「导入文件」的原生选择器。
+ * 
+ * 刻意**不设**任何类型过滤器：资源库索引的不只是照片/视频，任何普通文件都会以
+ * `file` 类别入库（文本、代码、表格、PDF 都能被预览插件接住），而以前默认的
+ * 「照片资源」过滤器会把其余类型全挡在选择器外面，用户必须手动切到「所有文件」
+ * 才能导入——看上去就像资源库不支持这些类型。这里既不筛类型，也不筛「已入库的
+ * 类型」，真正的准入判断只在 ImportFiles 里（拒绝隐藏/系统垃圾文件），且失败会
+ * 逐条回给界面，不在选择器里静默过滤。
+ */
 export function SelectLocalLibraryImportFiles(): $CancellablePromise<string[]> {
     return $Call.ByID(1142896861).then(($result: any) => {
-        return $$createType111($result);
+        return $$createType115($result);
     });
 }
 
@@ -2896,7 +2999,7 @@ export function SetAlbumCover(albumID: string, photoID: string): $CancellablePro
  */
 export function SetAllowSystemNode(enabled: boolean): $CancellablePromise<storage_plugins$0.NodeRuntimeStatus> {
     return $Call.ByID(763052797, enabled).then(($result: any) => {
-        return $$createType131($result);
+        return $$createType136($result);
     });
 }
 
@@ -2913,7 +3016,7 @@ export function SetArticleWorkspaceDir(dir: string): $CancellablePromise<void> {
 
 export function SetAuth(serverURL: string, token: string): $CancellablePromise<official$0.UserInfo | null> {
     return $Call.ByID(3174822949, serverURL, token).then(($result: any) => {
-        return $$createType240($result);
+        return $$createType251($result);
     });
 }
 
@@ -2922,7 +3025,7 @@ export function SetAuth(serverURL: string, token: string): $CancellablePromise<o
  */
 export function SetBrowserBridgeEnabled(enabled: boolean): $CancellablePromise<$models.BrowserBridgeStatus> {
     return $Call.ByID(3159500085, enabled).then(($result: any) => {
-        return $$createType72($result);
+        return $$createType74($result);
     });
 }
 
@@ -2947,7 +3050,7 @@ export function SetCloudService(service: string): $CancellablePromise<string> {
 
 export function SetDesktopStorageSourceEnabled(id: string, enabled: boolean): $CancellablePromise<storage_plugins$0.SourceDTO> {
     return $Call.ByID(1597136132, id, enabled).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType31($result);
     });
 }
 
@@ -2998,7 +3101,7 @@ export function SetLocalAssetTags(id: string, tagIDs: string[]): $CancellablePro
  */
 export function SetLocalLibraryAskEveryTime(askEveryTime: boolean): $CancellablePromise<local_library$0.LocalLibraryPreferences> {
     return $Call.ByID(543511984, askEveryTime).then(($result: any) => {
-        return $$createType123($result);
+        return $$createType128($result);
     });
 }
 
@@ -3008,13 +3111,13 @@ export function SetLocalLibraryAskEveryTime(askEveryTime: boolean): $Cancellable
  */
 export function SetLocalLibraryAutoAnalyzePeople(enabled: boolean): $CancellablePromise<local_library$0.LocalLibraryPreferences> {
     return $Call.ByID(2595436125, enabled).then(($result: any) => {
-        return $$createType123($result);
+        return $$createType128($result);
     });
 }
 
 export function SetLocalLibraryFolderExcluded(relative: string, excluded: boolean): $CancellablePromise<local_library$0.FolderDTO> {
     return $Call.ByID(466405271, relative, excluded).then(($result: any) => {
-        return $$createType37($result);
+        return $$createType39($result);
     });
 }
 
@@ -3025,7 +3128,7 @@ export function SetLocalLibraryFolderExcluded(relative: string, excluded: boolea
  */
 export function SetLocalLibraryImportChoice(mode: string, askEveryTime: boolean): $CancellablePromise<local_library$0.LocalLibraryPreferences> {
     return $Call.ByID(3895821639, mode, askEveryTime).then(($result: any) => {
-        return $$createType123($result);
+        return $$createType128($result);
     });
 }
 
@@ -3043,6 +3146,14 @@ export function SetLocalPersonGroupState(personID: string, state: string): $Canc
 
 export function SetPlatformCaptureEnabled(enabled: boolean, language: string): $CancellablePromise<void> {
     return $Call.ByID(2686061811, enabled, language);
+}
+
+/**
+ * SetPlatformPageTitle 更新页签标题：Electron 下由前端读取 <webview> 的 page-title-updated 回写，
+ * 让「已打开网页」列表显示网页真实标题而不是 URL。
+ */
+export function SetPlatformPageTitle(key: string, title: string): $CancellablePromise<void> {
+    return $Call.ByID(59508887, key, title);
 }
 
 /**
@@ -3072,7 +3183,19 @@ export function SetUiLanguage(language: string): $CancellablePromise<void> {
 
 export function StartLibraryExtensionTask(pluginId: string, commandId: string, parameters: { [_ in string]?: any }): $CancellablePromise<local_library$0.LibraryExtensionTask> {
     return $Call.ByID(1694696410, pluginId, commandId, parameters).then(($result: any) => {
-        return $$createType106($result);
+        return $$createType108($result);
+    });
+}
+
+export function StartLibraryLocationBackfill(root: string, appLanguage: string): $CancellablePromise<local_library$0.LocationBackfillStatus> {
+    return $Call.ByID(1142460587, root, appLanguage).then(($result: any) => {
+        return $$createType109($result);
+    });
+}
+
+export function StartLocalAnimalIndex(): $CancellablePromise<local_library$0.FaceIndexStatus> {
+    return $Call.ByID(675174470).then(($result: any) => {
+        return $$createType131($result);
     });
 }
 
@@ -3084,7 +3207,7 @@ export function StartLibraryExtensionTask(pluginId: string, commandId: string, p
  */
 export function StartLocalEmbeddingIndex(scope: local_library$0.EmbeddingIndexScope): $CancellablePromise<local_library$0.EmbeddingIndexStatus> {
     return $Call.ByID(3587930121, scope).then(($result: any) => {
-        return $$createType112($result);
+        return $$createType116($result);
     });
 }
 
@@ -3097,7 +3220,7 @@ export function StartLocalLibraryScan(): $CancellablePromise<void> {
  */
 export function StartLocalPeopleIndex(scope: local_library$0.PeopleIndexScope): $CancellablePromise<local_library$0.FaceIndexStatus> {
     return $Call.ByID(3976801387, scope).then(($result: any) => {
-        return $$createType126($result);
+        return $$createType131($result);
     });
 }
 
@@ -3109,23 +3232,13 @@ export function StartLocalPeopleIndex(scope: local_library$0.PeopleIndexScope): 
  */
 export function StartPlatformLogin(platform: string): $CancellablePromise<$models.platformLoginSnapshot> {
     return $Call.ByID(1853472869, platform).then(($result: any) => {
-        return $$createType141($result);
+        return $$createType146($result);
     });
 }
 
 export function StartPlatformMediaCapture(input: $models.PlatformCaptureInput): $CancellablePromise<$models.PlatformCaptureTask> {
     return $Call.ByID(2014637902, input).then(($result: any) => {
-        return $$createType142($result);
-    });
-}
-
-/**
- * SavePlatformCapturedFile 把一个已下载到本机的媒体文件导入本地资源库「采集箱」（Electron 网页采集用）。
- * 由主进程调用：右键媒体 → session 带 cookie 下载 → 这里复用 Go 的哈希/去重/入库。
- */
-export function SavePlatformCapturedFile(input: any): $CancellablePromise<$models.PlatformCaptureTask> {
-    return $Call.ByID(4106869635, input).then(($result: any) => {
-        return $$createType142($result);
+        return $$createType147($result);
     });
 }
 
@@ -3135,28 +3248,23 @@ export function SavePlatformCapturedFile(input: any): $CancellablePromise<$model
  */
 export function StartWeChatPublish(accountId: string, input: $models.wechatWebPublishInput): $CancellablePromise<$models.wechatPublishSnapshot> {
     return $Call.ByID(3022958668, accountId, input).then(($result: any) => {
-        return $$createType154($result);
+        return $$createType159($result);
     });
 }
 
 export function SubscribeInspirationFeed(feedURL: string): $CancellablePromise<content$0.InspirationSubscription | null> {
     return $Call.ByID(2590713185, feedURL).then(($result: any) => {
-        return $$createType241($result);
+        return $$createType252($result);
     });
-}
-
-/**
- * SearchWechatAccounts 按名称搜索公众号（用已登录公众号账号做查询通道）。
- */
-export function SearchWechatAccounts(query: string): $CancellablePromise<any[]> {
-    return $Call.ByID(2154811127, query);
 }
 
 /**
  * SubscribeWechatAccount 保存一个公众号订阅。
  */
-export function SubscribeWechatAccount(fakeID: string, nickname: string, avatarURL: string): $CancellablePromise<any> {
-    return $Call.ByID(424646436, fakeID, nickname, avatarURL);
+export function SubscribeWechatAccount(fakeID: string, nickname: string, avatarURL: string): $CancellablePromise<content$0.InspirationSubscription | null> {
+    return $Call.ByID(424646436, fakeID, nickname, avatarURL).then(($result: any) => {
+        return $$createType252($result);
+    });
 }
 
 /**
@@ -3166,19 +3274,19 @@ export function SubscribeWechatAccount(fakeID: string, nickname: string, avatarU
  */
 export function SyncLocalLibraryCloud(): $CancellablePromise<local_library$0.CloudSyncStatus> {
     return $Call.ByID(283430349).then(($result: any) => {
-        return $$createType242($result);
+        return $$createType253($result);
     });
 }
 
 export function TestAgentMCPServer(id: string): $CancellablePromise<agent_extensions$0.MCPServer> {
     return $Call.ByID(2374110253, id).then(($result: any) => {
-        return $$createType46($result);
+        return $$createType48($result);
     });
 }
 
 export function TestDesktopStorageSource(sourceID: string): $CancellablePromise<storage_plugins$0.HealthResult> {
     return $Call.ByID(83657261, sourceID).then(($result: any) => {
-        return $$createType243($result);
+        return $$createType254($result);
     });
 }
 
@@ -3190,7 +3298,7 @@ export function TestDesktopStorageSource(sourceID: string): $CancellablePromise<
  */
 export function TestDesktopStorageSourceConfig(pluginID: string, sourceID: string, config: { [_ in string]?: string }, credentials: { [_ in string]?: string }): $CancellablePromise<storage_plugins$0.HealthResult> {
     return $Call.ByID(1739517823, pluginID, sourceID, config, credentials).then(($result: any) => {
-        return $$createType243($result);
+        return $$createType254($result);
     });
 }
 
@@ -3200,31 +3308,37 @@ export function TestDesktopStorageSourceConfig(pluginID: string, sourceID: strin
  */
 export function TestEmbeddingRemote(remote: config$0.EmbeddingRemoteConfig): $CancellablePromise<$models.EmbeddingRemoteProbe> {
     return $Call.ByID(1301527664, remote).then(($result: any) => {
-        return $$createType244($result);
+        return $$createType255($result);
+    });
+}
+
+export function TestLibraryLocation(apiKey: string, language: string): $CancellablePromise<local_library$0.GeocodedLocation | null> {
+    return $Call.ByID(703026031, apiKey, language).then(($result: any) => {
+        return $$createType257($result);
     });
 }
 
 export function ToggleFeatured(id: string): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(2988553219, id).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
 export function ToggleShowFlag(id: string): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(842358846, id).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
 export function TrashLibraryExtensionAssets(taskId: string, ids: string[]): $CancellablePromise<local_library$0.TrashResult[]> {
     return $Call.ByID(3888105880, taskId, ids).then(($result: any) => {
-        return $$createType213($result);
+        return $$createType220($result);
     });
 }
 
 export function TrashLocalAssets(ids: string[]): $CancellablePromise<local_library$0.TrashResult[]> {
     return $Call.ByID(1222987017, ids).then(($result: any) => {
-        return $$createType213($result);
+        return $$createType220($result);
     });
 }
 
@@ -3234,7 +3348,7 @@ export function UnbindLinuxDoAccount(): $CancellablePromise<void> {
 
 export function UnbindWeChatAccount(): $CancellablePromise<official$0.WeChatBindingDTO | null> {
     return $Call.ByID(518273774).then(($result: any) => {
-        return $$createType149($result);
+        return $$createType154($result);
     });
 }
 
@@ -3262,7 +3376,7 @@ export function UpdateAlbum(id: string, params: media$0.UpdateAlbumParams): $Can
 
 export function UpdateBlog(id: string, params: content$0.UpdateBlogParams): $CancellablePromise<content$0.BlogDTO | null> {
     return $Call.ByID(3357755280, id, params).then(($result: any) => {
-        return $$createType28($result);
+        return $$createType30($result);
     });
 }
 
@@ -3272,13 +3386,13 @@ export function UpdateCommentStatus(id: string, status: string): $CancellablePro
 
 export function UpdateDesktopStorageSource(input: storage_plugins$0.SourceInput): $CancellablePromise<storage_plugins$0.SourceDTO> {
     return $Call.ByID(3518798504, input).then(($result: any) => {
-        return $$createType29($result);
+        return $$createType31($result);
     });
 }
 
 export function UpdateEditorAiConversation(conversationId: string, input: editorai$0.EditorAiConversationUpdateInput): $CancellablePromise<editorai$0.EditorAiConversationDTO | null> {
     return $Call.ByID(3386645792, conversationId, input).then(($result: any) => {
-        return $$createType24($result);
+        return $$createType26($result);
     });
 }
 
@@ -3296,7 +3410,7 @@ export function UpdateFilmRoll(id: string, params: content$0.UpdateFilmRollParam
 
 export function UpdateFriend(id: string, params: content$0.UpdateFriendParams): $CancellablePromise<content$0.FriendDTO | null> {
     return $Call.ByID(2208556596, id, params).then(($result: any) => {
-        return $$createType31($result);
+        return $$createType33($result);
     });
 }
 
@@ -3306,25 +3420,25 @@ export function UpdateLocalAsset(id: string, title: string, notes: string, ratin
 
 export function UpdateLocalAssetClip(id: string, patch: local_library$0.UpdateAssetClipPatch): $CancellablePromise<local_library$0.AssetClipDTO> {
     return $Call.ByID(3544894543, id, patch).then(($result: any) => {
-        return $$createType32($result);
+        return $$createType34($result);
     });
 }
 
 export function UpdateLocalLibraryCollection(id: string, groupID: string | null, name: string, notes: string, position: number): $CancellablePromise<local_library$0.CollectionDTO> {
     return $Call.ByID(222826010, id, groupID, name, notes, position).then(($result: any) => {
-        return $$createType36($result);
+        return $$createType38($result);
     });
 }
 
 export function UpdateLocalLibraryCollectionGroup(id: string, parentID: string | null, name: string, position: number): $CancellablePromise<local_library$0.CollectionGroupDTO> {
     return $Call.ByID(3990847917, id, parentID, name, position).then(($result: any) => {
-        return $$createType182($result);
+        return $$createType188($result);
     });
 }
 
 export function UpdateLocalLibraryTag(id: string, name: string, color: string): $CancellablePromise<local_library$0.TagDTO> {
     return $Call.ByID(3046262674, id, name, color).then(($result: any) => {
-        return $$createType38($result);
+        return $$createType40($result);
     });
 }
 
@@ -3334,7 +3448,7 @@ export function UpdateLogConfig(data: { [_ in string]?: any }): $CancellableProm
 
 export function UpdatePhoto(id: string, params: media$0.UpdatePhotoParams): $CancellablePromise<media$0.PhotoDTO | null> {
     return $Call.ByID(1806823632, id, params).then(($result: any) => {
-        return $$createType137($result);
+        return $$createType142($result);
     });
 }
 
@@ -3344,13 +3458,13 @@ export function UpdatePlatformWebViewBounds(platform: string, x: number, y: numb
 
 export function UpdateSettings(data: { [_ in string]?: string }): $CancellablePromise<{ [_ in string]?: string }> {
     return $Call.ByID(2894041249, data).then(($result: any) => {
-        return $$createType83($result);
+        return $$createType85($result);
     });
 }
 
 export function UpdateStory(id: string, params: content$0.UpdateStoryParams): $CancellablePromise<content$0.StoryDTO | null> {
     return $Call.ByID(632831769, id, params).then(($result: any) => {
-        return $$createType40($result);
+        return $$createType42($result);
     });
 }
 
@@ -3362,7 +3476,7 @@ export function UpgradeLocalLibrary(root: string): $CancellablePromise<{ [_ in s
 
 export function UploadFile(filePath: string, settings: media$0.UploadSettings, hash: string, exifData: image$0.ExifData | null): $CancellablePromise<media$0.UploadResult | null> {
     return $Call.ByID(3284072274, filePath, settings, hash, exifData).then(($result: any) => {
-        return $$createType246($result);
+        return $$createType259($result);
     });
 }
 
@@ -3375,7 +3489,7 @@ export function UploadFile(filePath: string, settings: media$0.UploadSettings, h
  */
 export function UploadLocalAsset(id: string, originalPath: string, settings: media$0.UploadSettings, hash: string, exifData: image$0.ExifData | null): $CancellablePromise<media$0.UploadResult | null> {
     return $Call.ByID(416851977, id, originalPath, settings, hash, exifData).then(($result: any) => {
-        return $$createType246($result);
+        return $$createType259($result);
     });
 }
 
@@ -3384,19 +3498,25 @@ export function UploadLocalAsset(id: string, originalPath: string, settings: med
  */
 export function UploadWeChatMaterial(kind: string, materialType: string): $CancellablePromise<official$0.WeChatMaterialItem | null> {
     return $Call.ByID(4239998359, kind, materialType).then(($result: any) => {
-        return $$createType248($result);
+        return $$createType261($result);
+    });
+}
+
+export function VerifyLocalAnimalModels(): $CancellablePromise<local_library$0.FaceInferenceModels> {
+    return $Call.ByID(497663113).then(($result: any) => {
+        return $$createType262($result);
     });
 }
 
 export function VerifyLocalEmbeddingModels(): $CancellablePromise<local_library$0.EmbeddingInferenceModels> {
     return $Call.ByID(4227524014).then(($result: any) => {
-        return $$createType249($result);
+        return $$createType263($result);
     });
 }
 
 export function VerifyLocalFaceModels(): $CancellablePromise<local_library$0.FaceInferenceModels> {
     return $Call.ByID(319629432).then(($result: any) => {
-        return $$createType250($result);
+        return $$createType262($result);
     });
 }
 
@@ -3405,7 +3525,7 @@ export function VerifyLocalFaceModels(): $CancellablePromise<local_library$0.Fac
  */
 export function VerifyOpsAccountProfile(profileURL: string): $CancellablePromise<ops$0.OpsProfileProbe> {
     return $Call.ByID(1387777800, profileURL).then(($result: any) => {
-        return $$createType251($result);
+        return $$createType264($result);
     });
 }
 
@@ -3431,237 +3551,270 @@ const $$createType17 = $Create.Nullable($$createType16);
 const $$createType18 = core$0.UpdateInfo.createFrom;
 const $$createType19 = $Create.Nullable($$createType18);
 const $$createType20 = $Create.Map($Create.Any, $Create.Any);
-const $$createType21 = media$0.StorageCleanupResult.createFrom;
-const $$createType22 = $Create.Nullable($$createType21);
-const $$createType23 = editorai$0.EditorAiConversationDTO.createFrom;
+const $$createType21 = ops$0.OpsAccountLoginStatus.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = media$0.StorageCleanupResult.createFrom;
 const $$createType24 = $Create.Nullable($$createType23);
-const $$createType25 = ops$0.SignalResult.createFrom;
+const $$createType25 = editorai$0.EditorAiConversationDTO.createFrom;
 const $$createType26 = $Create.Nullable($$createType25);
-const $$createType27 = content$0.BlogDTO.createFrom;
+const $$createType27 = ops$0.SignalResult.createFrom;
 const $$createType28 = $Create.Nullable($$createType27);
-const $$createType29 = storage_plugins$0.SourceDTO.createFrom;
-const $$createType30 = content$0.FriendDTO.createFrom;
-const $$createType31 = $Create.Nullable($$createType30);
-const $$createType32 = local_library$0.AssetClipDTO.createFrom;
-const $$createType33 = local_library$0.AssetQueryToken.createFrom;
-const $$createType34 = local_library$0.LibrarySnapshot.createFrom;
-const $$createType35 = local_library$0.BackupInfo.createFrom;
-const $$createType36 = local_library$0.CollectionDTO.createFrom;
-const $$createType37 = local_library$0.FolderDTO.createFrom;
-const $$createType38 = local_library$0.TagDTO.createFrom;
-const $$createType39 = content$0.StoryDTO.createFrom;
-const $$createType40 = $Create.Nullable($$createType39);
-const $$createType41 = aitools$0.DecisionResult.createFrom;
+const $$createType29 = content$0.BlogDTO.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);
+const $$createType31 = storage_plugins$0.SourceDTO.createFrom;
+const $$createType32 = content$0.FriendDTO.createFrom;
+const $$createType33 = $Create.Nullable($$createType32);
+const $$createType34 = local_library$0.AssetClipDTO.createFrom;
+const $$createType35 = local_library$0.AssetQueryToken.createFrom;
+const $$createType36 = local_library$0.LibrarySnapshot.createFrom;
+const $$createType37 = local_library$0.BackupInfo.createFrom;
+const $$createType38 = local_library$0.CollectionDTO.createFrom;
+const $$createType39 = local_library$0.FolderDTO.createFrom;
+const $$createType40 = local_library$0.TagDTO.createFrom;
+const $$createType41 = content$0.StoryDTO.createFrom;
 const $$createType42 = $Create.Nullable($$createType41);
-const $$createType43 = local_library$0.PersonDeleteResult.createFrom;
-const $$createType44 = agent_runtime$0.ExternalAgentCandidate.createFrom;
-const $$createType45 = $Create.Array($$createType44);
-const $$createType46 = agent_extensions$0.MCPServer.createFrom;
-const $$createType47 = local_library$0.ImportResult.createFrom;
-const $$createType48 = $Create.Array($$createType47);
-const $$createType49 = core$0.UpdateDownloadResult.createFrom;
-const $$createType50 = $Create.Nullable($$createType49);
-const $$createType51 = local_library$0.EmbeddingModelsStatus.createFrom;
-const $$createType52 = local_library$0.FaceModelsStatus.createFrom;
-const $$createType53 = local_library$0.AssetFileOperationExecution.createFrom;
-const $$createType54 = local_library$0.FolderFileOperationExecution.createFrom;
-const $$createType55 = local_library$0.ClipExportProgress.createFrom;
-const $$createType56 = $models.FetchURLContentResult.createFrom;
-const $$createType57 = $Create.Nullable($$createType56);
-const $$createType58 = $models.FetchURLMetadataResult.createFrom;
+const $$createType43 = aitools$0.DecisionResult.createFrom;
+const $$createType44 = $Create.Nullable($$createType43);
+const $$createType45 = local_library$0.PersonDeleteResult.createFrom;
+const $$createType46 = agent_runtime$0.ExternalAgentCandidate.createFrom;
+const $$createType47 = $Create.Array($$createType46);
+const $$createType48 = agent_extensions$0.MCPServer.createFrom;
+const $$createType49 = local_library$0.ImportResult.createFrom;
+const $$createType50 = $Create.Array($$createType49);
+const $$createType51 = core$0.UpdateDownloadResult.createFrom;
+const $$createType52 = $Create.Nullable($$createType51);
+const $$createType53 = local_library$0.FaceModelsStatus.createFrom;
+const $$createType54 = local_library$0.EmbeddingModelsStatus.createFrom;
+const $$createType55 = local_library$0.AssetFileOperationExecution.createFrom;
+const $$createType56 = local_library$0.FolderFileOperationExecution.createFrom;
+const $$createType57 = local_library$0.ClipExportProgress.createFrom;
+const $$createType58 = $models.FetchURLContentResult.createFrom;
 const $$createType59 = $Create.Nullable($$createType58);
-const $$createType60 = local_library$0.LibraryAssetSearchResult.createFrom;
-const $$createType61 = local_library$0.NearDuplicateReport.createFrom;
-const $$createType62 = media$0.FixMissingPhotosResult.createFrom;
-const $$createType63 = $Create.Nullable($$createType62);
-const $$createType64 = agent_extensions$0.AgentExtensionSnapshot.createFrom;
-const $$createType65 = config$0.AIConfig.createFrom;
-const $$createType66 = editorai$0.AiUsageOverview.createFrom;
-const $$createType67 = $Create.Nullable($$createType66);
-const $$createType68 = $Create.Array($$createType2);
-const $$createType69 = media$0.PhotoDTO.createFrom;
-const $$createType70 = $Create.Array($$createType69);
-const $$createType71 = $Create.Array($$createType27);
-const $$createType72 = $models.BrowserBridgeStatus.createFrom;
-const $$createType73 = agent_extensions$0.BuiltinSkillDescriptor.createFrom;
-const $$createType74 = $Create.Array($$createType73);
-const $$createType75 = media$0.CameraDTO.createFrom;
+const $$createType60 = $models.FetchURLMetadataResult.createFrom;
+const $$createType61 = $Create.Nullable($$createType60);
+const $$createType62 = local_library$0.LibraryAssetSearchResult.createFrom;
+const $$createType63 = local_library$0.NearDuplicateReport.createFrom;
+const $$createType64 = media$0.FixMissingPhotosResult.createFrom;
+const $$createType65 = $Create.Nullable($$createType64);
+const $$createType66 = agent_extensions$0.AgentExtensionSnapshot.createFrom;
+const $$createType67 = config$0.AIConfig.createFrom;
+const $$createType68 = editorai$0.AiUsageOverview.createFrom;
+const $$createType69 = $Create.Nullable($$createType68);
+const $$createType70 = $Create.Array($$createType2);
+const $$createType71 = media$0.PhotoDTO.createFrom;
+const $$createType72 = $Create.Array($$createType71);
+const $$createType73 = $Create.Array($$createType29);
+const $$createType74 = $models.BrowserBridgeStatus.createFrom;
+const $$createType75 = agent_extensions$0.BuiltinSkillDescriptor.createFrom;
 const $$createType76 = $Create.Array($$createType75);
-const $$createType77 = content$0.CommentDTO.createFrom;
-const $$createType78 = core$0.PaginatedResponse.createFrom($$createType77);
-const $$createType79 = $Create.Nullable($$createType78);
-const $$createType80 = storage_plugins$0.MarketplaceCatalog.createFrom;
-const $$createType81 = storage_plugins$0.PluginDescriptor.createFrom;
-const $$createType82 = $Create.Array($$createType81);
-const $$createType83 = $Create.Map($Create.Any, $Create.Any);
-const $$createType84 = $Create.Array($$createType29);
-const $$createType85 = editorai$0.EditorAiConversationWithMessagesDTO.createFrom;
-const $$createType86 = $Create.Nullable($$createType85);
-const $$createType87 = editorai$0.EditorAiConversationForkSourceDTO.createFrom;
+const $$createType77 = media$0.CameraDTO.createFrom;
+const $$createType78 = $Create.Array($$createType77);
+const $$createType79 = content$0.CommentDTO.createFrom;
+const $$createType80 = core$0.PaginatedResponse.createFrom($$createType79);
+const $$createType81 = $Create.Nullable($$createType80);
+const $$createType82 = storage_plugins$0.MarketplaceCatalog.createFrom;
+const $$createType83 = storage_plugins$0.PluginDescriptor.createFrom;
+const $$createType84 = $Create.Array($$createType83);
+const $$createType85 = $Create.Map($Create.Any, $Create.Any);
+const $$createType86 = $Create.Array($$createType31);
+const $$createType87 = editorai$0.EditorAiConversationWithMessagesDTO.createFrom;
 const $$createType88 = $Create.Nullable($$createType87);
-const $$createType89 = editorai$0.EditorAiConversationForksDTO.createFrom;
-const $$createType90 = $Create.Array($$createType89);
-const $$createType91 = editorai$0.EditorAiConversationPageDTO.createFrom;
-const $$createType92 = $Create.Nullable($$createType91);
-const $$createType93 = $Create.Array($$createType23);
-const $$createType94 = $Create.Array($$createType0);
-const $$createType95 = editorai$0.EditorAiWorkspaceSummaryDTO.createFrom;
-const $$createType96 = $Create.Nullable($$createType95);
-const $$createType97 = $models.EmbeddingBackendConfig.createFrom;
-const $$createType98 = storage_plugins$0.EmbeddingRuntimeStatus.createFrom;
-const $$createType99 = local_library$0.EmbeddingVectorAssetDetail.createFrom;
-const $$createType100 = local_library$0.EmbeddingVectorOverview.createFrom;
-const $$createType101 = storage_plugins$0.FacesPluginStatus.createFrom;
-const $$createType102 = $Create.Array($$createType4);
-const $$createType103 = $Create.Array($$createType30);
-const $$createType104 = media$0.LensDTO.createFrom;
-const $$createType105 = $Create.Array($$createType104);
-const $$createType106 = local_library$0.LibraryExtensionTask.createFrom;
-const $$createType107 = official$0.LinuxDoAuthUrlDTO.createFrom;
-const $$createType108 = $Create.Nullable($$createType107);
-const $$createType109 = official$0.LinuxDoBindingDTO.createFrom;
-const $$createType110 = $Create.Nullable($$createType109);
-const $$createType111 = $Create.Array($Create.Any);
-const $$createType112 = local_library$0.EmbeddingIndexStatus.createFrom;
-const $$createType113 = local_library$0.EmbeddingInferenceHealth.createFrom;
-const $$createType114 = local_library$0.EmbeddingInferenceModel.createFrom;
-const $$createType115 = $Create.Array($$createType114);
-const $$createType116 = $models.EmbeddingLocalVariantMenu.createFrom;
-const $$createType117 = local_library$0.FaceInferenceHealth.createFrom;
-const $$createType118 = local_library$0.FaceInferenceModel.createFrom;
+const $$createType89 = editorai$0.EditorAiConversationForkSourceDTO.createFrom;
+const $$createType90 = $Create.Nullable($$createType89);
+const $$createType91 = editorai$0.EditorAiConversationForksDTO.createFrom;
+const $$createType92 = $Create.Array($$createType91);
+const $$createType93 = editorai$0.EditorAiConversationPageDTO.createFrom;
+const $$createType94 = $Create.Nullable($$createType93);
+const $$createType95 = $Create.Array($$createType25);
+const $$createType96 = $Create.Array($$createType0);
+const $$createType97 = editorai$0.EditorAiWorkspaceSummaryDTO.createFrom;
+const $$createType98 = $Create.Nullable($$createType97);
+const $$createType99 = $models.EmbeddingBackendConfig.createFrom;
+const $$createType100 = storage_plugins$0.EmbeddingRuntimeStatus.createFrom;
+const $$createType101 = local_library$0.EmbeddingVectorAssetDetail.createFrom;
+const $$createType102 = local_library$0.EmbeddingVectorOverview.createFrom;
+const $$createType103 = storage_plugins$0.FacesPluginStatus.createFrom;
+const $$createType104 = $Create.Array($$createType4);
+const $$createType105 = $Create.Array($$createType32);
+const $$createType106 = media$0.LensDTO.createFrom;
+const $$createType107 = $Create.Array($$createType106);
+const $$createType108 = local_library$0.LibraryExtensionTask.createFrom;
+const $$createType109 = local_library$0.LocationBackfillStatus.createFrom;
+const $$createType110 = local_library$0.GeocodingSettings.createFrom;
+const $$createType111 = official$0.LinuxDoAuthUrlDTO.createFrom;
+const $$createType112 = $Create.Nullable($$createType111);
+const $$createType113 = official$0.LinuxDoBindingDTO.createFrom;
+const $$createType114 = $Create.Nullable($$createType113);
+const $$createType115 = $Create.Array($Create.Any);
+const $$createType116 = local_library$0.EmbeddingIndexStatus.createFrom;
+const $$createType117 = local_library$0.EmbeddingInferenceHealth.createFrom;
+const $$createType118 = local_library$0.EmbeddingInferenceModel.createFrom;
 const $$createType119 = $Create.Array($$createType118);
-const $$createType120 = local_library$0.BackupOverview.createFrom;
-const $$createType121 = local_library$0.LocalLibraryCacheStats.createFrom;
-const $$createType122 = local_library$0.FolderProperties.createFrom;
-const $$createType123 = local_library$0.LocalLibraryPreferences.createFrom;
-const $$createType124 = local_library$0.RecentLibrary.createFrom;
-const $$createType125 = $Create.Array($$createType124);
-const $$createType126 = local_library$0.FaceIndexStatus.createFrom;
-const $$createType127 = local_library$0.PersonGroupDetailDTO.createFrom;
-const $$createType128 = core$0.LogEntry.createFrom;
-const $$createType129 = $Create.Array($$createType128);
-const $$createType130 = editorai$0.ModelCatalogDTO.createFrom;
-const $$createType131 = storage_plugins$0.NodeRuntimeStatus.createFrom;
-const $$createType132 = ops$0.OpsAuthStatus.createFrom;
-const $$createType133 = ops$0.OpsRunDTO.createFrom;
-const $$createType134 = core$0.OverviewDTO.createFrom;
-const $$createType135 = $Create.Nullable($$createType134);
-const $$createType136 = ops$0.PersonalProfileDTO.createFrom;
-const $$createType137 = $Create.Nullable($$createType69);
-const $$createType138 = core$0.PaginatedResponse.createFrom($$createType69);
-const $$createType139 = $Create.Nullable($$createType138);
-const $$createType140 = $models.PlatformCaptureState.createFrom;
-const $$createType141 = $models.platformLoginSnapshot.createFrom;
-const $$createType142 = $models.PlatformCaptureTask.createFrom;
-const $$createType143 = types$0.StorageSourceDTO.createFrom;
-const $$createType144 = $Create.Array($$createType143);
-const $$createType145 = $Create.Array($$createType39);
-const $$createType146 = editorai$0.StoryAiModelsResponseDTO.createFrom;
-const $$createType147 = $Create.Nullable($$createType146);
-const $$createType148 = official$0.WeChatBindingDTO.createFrom;
-const $$createType149 = $Create.Nullable($$createType148);
-const $$createType150 = official$0.WeChatMaterialCapability.createFrom;
-const $$createType151 = $Create.Nullable($$createType150);
-const $$createType152 = official$0.WeChatMaterialPage.createFrom;
-const $$createType153 = $Create.Nullable($$createType152);
-const $$createType154 = $models.wechatPublishSnapshot.createFrom;
-const $$createType155 = assets$0.ZineCJKFontInfo.createFrom;
-const $$createType156 = $Create.Array($$createType46);
-const $$createType157 = agent_extensions$0.Skill.createFrom;
-const $$createType158 = $Create.Array($$createType157);
-const $$createType159 = $models.AiArticleSummaryDTO.createFrom;
-const $$createType160 = $Create.Array($$createType159);
-const $$createType161 = storage_plugins$0.ListResult.createFrom;
-const $$createType162 = storage_plugins$0.PluginVersionDescriptor.createFrom;
+const $$createType120 = $models.EmbeddingLocalVariantMenu.createFrom;
+const $$createType121 = local_library$0.FaceInferenceHealth.createFrom;
+const $$createType122 = local_library$0.FaceInferenceModel.createFrom;
+const $$createType123 = $Create.Array($$createType122);
+const $$createType124 = local_library$0.BackupOverview.createFrom;
+const $$createType125 = local_library$0.LocalLibraryCacheStats.createFrom;
+const $$createType126 = local_library$0.FFmpegStatus.createFrom;
+const $$createType127 = local_library$0.FolderProperties.createFrom;
+const $$createType128 = local_library$0.LocalLibraryPreferences.createFrom;
+const $$createType129 = local_library$0.RecentLibrary.createFrom;
+const $$createType130 = $Create.Array($$createType129);
+const $$createType131 = local_library$0.FaceIndexStatus.createFrom;
+const $$createType132 = local_library$0.PersonGroupDetailDTO.createFrom;
+const $$createType133 = core$0.LogEntry.createFrom;
+const $$createType134 = $Create.Array($$createType133);
+const $$createType135 = editorai$0.ModelCatalogDTO.createFrom;
+const $$createType136 = storage_plugins$0.NodeRuntimeStatus.createFrom;
+const $$createType137 = ops$0.OpsAuthStatus.createFrom;
+const $$createType138 = ops$0.OpsRunDTO.createFrom;
+const $$createType139 = core$0.OverviewDTO.createFrom;
+const $$createType140 = $Create.Nullable($$createType139);
+const $$createType141 = ops$0.PersonalProfileDTO.createFrom;
+const $$createType142 = $Create.Nullable($$createType71);
+const $$createType143 = core$0.PaginatedResponse.createFrom($$createType71);
+const $$createType144 = $Create.Nullable($$createType143);
+const $$createType145 = $models.PlatformCaptureState.createFrom;
+const $$createType146 = $models.platformLoginSnapshot.createFrom;
+const $$createType147 = $models.PlatformCaptureTask.createFrom;
+const $$createType148 = types$0.StorageSourceDTO.createFrom;
+const $$createType149 = $Create.Array($$createType148);
+const $$createType150 = $Create.Array($$createType41);
+const $$createType151 = editorai$0.StoryAiModelsResponseDTO.createFrom;
+const $$createType152 = $Create.Nullable($$createType151);
+const $$createType153 = official$0.WeChatBindingDTO.createFrom;
+const $$createType154 = $Create.Nullable($$createType153);
+const $$createType155 = official$0.WeChatMaterialCapability.createFrom;
+const $$createType156 = $Create.Nullable($$createType155);
+const $$createType157 = official$0.WeChatMaterialPage.createFrom;
+const $$createType158 = $Create.Nullable($$createType157);
+const $$createType159 = $models.wechatPublishSnapshot.createFrom;
+const $$createType160 = assets$0.ZineCJKFontInfo.createFrom;
+const $$createType161 = $Create.Array($$createType48);
+const $$createType162 = agent_extensions$0.Skill.createFrom;
 const $$createType163 = $Create.Array($$createType162);
-const $$createType164 = db$0.DraftLink.createFrom;
+const $$createType164 = $models.AiArticleSummaryDTO.createFrom;
 const $$createType165 = $Create.Array($$createType164);
-const $$createType166 = agent_runtime$0.ExternalAgentModelList.createFrom;
-const $$createType167 = content$0.InspirationFeedItem.createFrom;
+const $$createType166 = storage_plugins$0.ListResult.createFrom;
+const $$createType167 = storage_plugins$0.PluginVersionDescriptor.createFrom;
 const $$createType168 = $Create.Array($$createType167);
-const $$createType169 = content$0.InspirationSubscription.createFrom;
+const $$createType169 = db$0.DraftLink.createFrom;
 const $$createType170 = $Create.Array($$createType169);
-const $$createType171 = local_library$0.LibraryExtensionResults.createFrom;
-const $$createType172 = $Create.Array($$createType106);
-const $$createType173 = storage_plugins$0.LibraryExtension.createFrom;
-const $$createType174 = $Create.Array($$createType173);
-const $$createType175 = $Create.Array($$createType32);
-const $$createType176 = local_library$0.AssetDerivationsDTO.createFrom;
-const $$createType177 = local_library$0.AssetPersonDTO.createFrom;
-const $$createType178 = $Create.Array($$createType177);
-const $$createType179 = local_library$0.AssetPage.createFrom;
-const $$createType180 = $Create.Array($$createType37);
-const $$createType181 = local_library$0.ClipPage.createFrom;
-const $$createType182 = local_library$0.CollectionGroupDTO.createFrom;
-const $$createType183 = $Create.Array($$createType182);
-const $$createType184 = $Create.Array($$createType36);
-const $$createType185 = local_library$0.LibrarySearchScope.createFrom;
-const $$createType186 = $Create.Array($$createType185);
-const $$createType187 = $Create.Array($$createType38);
-const $$createType188 = local_library$0.FolderTrashEntry.createFrom;
+const $$createType171 = agent_runtime$0.ExternalAgentModelList.createFrom;
+const $$createType172 = content$0.InspirationFeedItem.createFrom;
+const $$createType173 = $Create.Array($$createType172);
+const $$createType174 = content$0.InspirationSubscription.createFrom;
+const $$createType175 = $Create.Array($$createType174);
+const $$createType176 = local_library$0.LibraryExtensionResults.createFrom;
+const $$createType177 = $Create.Array($$createType108);
+const $$createType178 = storage_plugins$0.LibraryExtension.createFrom;
+const $$createType179 = $Create.Array($$createType178);
+const $$createType180 = $Create.Array($$createType9);
+const $$createType181 = $Create.Array($$createType34);
+const $$createType182 = local_library$0.AssetDerivationsDTO.createFrom;
+const $$createType183 = local_library$0.AssetPersonDTO.createFrom;
+const $$createType184 = $Create.Array($$createType183);
+const $$createType185 = local_library$0.AssetPage.createFrom;
+const $$createType186 = $Create.Array($$createType39);
+const $$createType187 = local_library$0.ClipPage.createFrom;
+const $$createType188 = local_library$0.CollectionGroupDTO.createFrom;
 const $$createType189 = $Create.Array($$createType188);
-const $$createType190 = $Create.Array($$createType9);
-const $$createType191 = ops$0.OpsPlatformAccount.createFrom;
+const $$createType190 = $Create.Array($$createType38);
+const $$createType191 = local_library$0.LibrarySearchScope.createFrom;
 const $$createType192 = $Create.Array($$createType191);
-const $$createType193 = ops$0.OpsPlanDTO.createFrom;
-const $$createType194 = $Create.Array($$createType193);
-const $$createType195 = ops$0.OpsPlatformDescriptor.createFrom;
-const $$createType196 = $Create.Array($$createType195);
-const $$createType197 = ops$0.OpsRunSummary.createFrom;
-const $$createType198 = $Create.Array($$createType197);
-const $$createType199 = platformweb$0.Page.createFrom;
-const $$createType200 = $Create.Array($$createType199);
-const $$createType201 = $models.wechatWebStatus.createFrom;
-const $$createType202 = $Create.Array($$createType201);
-const $$createType203 = ops$0.OpsDraftDTO.createFrom;
-const $$createType204 = $Create.Nullable($$createType203);
-const $$createType205 = official$0.LoginResult.createFrom;
-const $$createType206 = $Create.Nullable($$createType205);
-const $$createType207 = editorai$0.ModelCatalogBatchLookupResult.createFrom;
-const $$createType208 = local_library$0.AssetMoveResult.createFrom;
+const $$createType193 = $Create.Array($$createType40);
+const $$createType194 = local_library$0.FolderTrashEntry.createFrom;
+const $$createType195 = $Create.Array($$createType194);
+const $$createType196 = ops$0.OpsPlatformAccount.createFrom;
+const $$createType197 = $Create.Array($$createType196);
+const $$createType198 = ops$0.OpsPlanDTO.createFrom;
+const $$createType199 = $Create.Array($$createType198);
+const $$createType200 = ops$0.OpsPlatformDescriptor.createFrom;
+const $$createType201 = $Create.Array($$createType200);
+const $$createType202 = ops$0.OpsRunSummary.createFrom;
+const $$createType203 = $Create.Array($$createType202);
+const $$createType204 = platformweb$0.Page.createFrom;
+const $$createType205 = $Create.Array($$createType204);
+const $$createType206 = $models.wechatWebStatus.createFrom;
+const $$createType207 = $Create.Array($$createType206);
+const $$createType208 = official$0.WeChatPublishedArticle.createFrom;
 const $$createType209 = $Create.Array($$createType208);
-const $$createType210 = official$0.OfficialAuthResult.createFrom;
+const $$createType210 = ops$0.OpsDraftDTO.createFrom;
 const $$createType211 = $Create.Nullable($$createType210);
-const $$createType212 = local_library$0.TrashResult.createFrom;
-const $$createType213 = $Create.Array($$createType212);
-const $$createType214 = local_library$0.AssetFileOperationPlan.createFrom;
-const $$createType215 = local_library$0.FolderFileOperationPlan.createFrom;
-const $$createType216 = $models.PlatformWebState.createFrom;
-const $$createType217 = $Create.Nullable($$createType216);
-const $$createType218 = media$0.PreparedFile.createFrom;
-const $$createType219 = $Create.Array($$createType218);
-const $$createType220 = local_library$0.FolderDeletionPreview.createFrom;
-const $$createType221 = $models.xhsApiProbe.createFrom;
-const $$createType222 = $models.wechatWebPublishResult.createFrom;
-const $$createType223 = $Create.Nullable($$createType222);
-const $$createType224 = $models.xhsDraftResult.createFrom;
-const $$createType225 = $Create.Nullable($$createType224);
-const $$createType226 = agent_extensions$0.SkillContent.createFrom;
-const $$createType227 = agent_extensions$0.SkillResource.createFrom;
-const $$createType228 = $models.AiArticleDetailDTO.createFrom;
-const $$createType229 = $Create.Nullable($$createType228);
-const $$createType230 = local_library$0.AssetMaintenanceResult.createFrom;
-const $$createType231 = $Create.Array($$createType230);
-const $$createType232 = $Create.Nullable($$createType191);
-const $$createType233 = local_library$0.RepaintResultDTO.createFrom;
-const $$createType234 = $models.AiAgentCommandResult.createFrom;
-const $$createType235 = $Create.Nullable($$createType234);
-const $$createType236 = media$0.StorageScanResult.createFrom;
+const $$createType212 = official$0.LoginResult.createFrom;
+const $$createType213 = $Create.Nullable($$createType212);
+const $$createType214 = editorai$0.ModelCatalogBatchLookupResult.createFrom;
+const $$createType215 = local_library$0.AssetMoveResult.createFrom;
+const $$createType216 = $Create.Array($$createType215);
+const $$createType217 = official$0.OfficialAuthResult.createFrom;
+const $$createType218 = $Create.Nullable($$createType217);
+const $$createType219 = local_library$0.TrashResult.createFrom;
+const $$createType220 = $Create.Array($$createType219);
+const $$createType221 = local_library$0.AssetFileOperationPlan.createFrom;
+const $$createType222 = local_library$0.FolderFileOperationPlan.createFrom;
+const $$createType223 = $models.PlatformWebState.createFrom;
+const $$createType224 = $Create.Nullable($$createType223);
+const $$createType225 = agent_extensions$0.SkillResource.createFrom;
+const $$createType226 = $Create.Array($$createType225);
+const $$createType227 = media$0.PreparedFile.createFrom;
+const $$createType228 = $Create.Array($$createType227);
+const $$createType229 = local_library$0.FolderDeletionPreview.createFrom;
+const $$createType230 = $models.xhsApiProbe.createFrom;
+const $$createType231 = $models.wechatWebPublishResult.createFrom;
+const $$createType232 = $Create.Nullable($$createType231);
+const $$createType233 = $models.xhsDraftResult.createFrom;
+const $$createType234 = $Create.Nullable($$createType233);
+const $$createType235 = agent_extensions$0.SkillContent.createFrom;
+const $$createType236 = $models.AiArticleDetailDTO.createFrom;
 const $$createType237 = $Create.Nullable($$createType236);
-const $$createType238 = aitools$0.WebSearchResult.createFrom;
-const $$createType239 = official$0.UserInfo.createFrom;
-const $$createType240 = $Create.Nullable($$createType239);
-const $$createType241 = $Create.Nullable($$createType169);
-const $$createType242 = local_library$0.CloudSyncStatus.createFrom;
-const $$createType243 = storage_plugins$0.HealthResult.createFrom;
-const $$createType244 = $models.EmbeddingRemoteProbe.createFrom;
-const $$createType245 = media$0.UploadResult.createFrom;
+const $$createType238 = local_library$0.AssetMaintenanceResult.createFrom;
+const $$createType239 = $Create.Array($$createType238);
+const $$createType240 = $Create.Nullable($$createType196);
+const $$createType241 = local_library$0.RepaintResultDTO.createFrom;
+const $$createType242 = local_library$0.GeocodingResult.createFrom;
+const $$createType243 = $models.AiAgentCommandResult.createFrom;
+const $$createType244 = $Create.Nullable($$createType243);
+const $$createType245 = media$0.StorageScanResult.createFrom;
 const $$createType246 = $Create.Nullable($$createType245);
-const $$createType247 = official$0.WeChatMaterialItem.createFrom;
-const $$createType248 = $Create.Nullable($$createType247);
-const $$createType249 = local_library$0.EmbeddingInferenceModels.createFrom;
-const $$createType250 = local_library$0.FaceInferenceModels.createFrom;
-const $$createType251 = ops$0.OpsProfileProbe.createFrom;
-const $$createType252 = local_library$0.FFmpegStatus.createFrom;
+const $$createType247 = aitools$0.WebSearchResult.createFrom;
+const $$createType248 = official$0.WeChatOfficialAccount.createFrom;
+const $$createType249 = $Create.Array($$createType248);
+const $$createType250 = official$0.UserInfo.createFrom;
+const $$createType251 = $Create.Nullable($$createType250);
+const $$createType252 = $Create.Nullable($$createType174);
+const $$createType253 = local_library$0.CloudSyncStatus.createFrom;
+const $$createType254 = storage_plugins$0.HealthResult.createFrom;
+const $$createType255 = $models.EmbeddingRemoteProbe.createFrom;
+const $$createType256 = local_library$0.GeocodedLocation.createFrom;
+const $$createType257 = $Create.Nullable($$createType256);
+const $$createType258 = media$0.UploadResult.createFrom;
+const $$createType259 = $Create.Nullable($$createType258);
+const $$createType260 = official$0.WeChatMaterialItem.createFrom;
+const $$createType261 = $Create.Nullable($$createType260);
+const $$createType262 = local_library$0.FaceInferenceModels.createFrom;
+const $$createType263 = local_library$0.EmbeddingInferenceModels.createFrom;
+const $$createType264 = ops$0.OpsProfileProbe.createFrom;
 
-const $$createType253 = $Create.Array($$createType227);
+// ── 局域网传图（手写补充，Wails bindings 生成器不在本仓库运行）────────────
+// ID = FNV-1a32("main.App.<MethodName>")，与 backend-src/electron_rpc.go 的索引一致。
+
+/** 打开局域网接收页，返回二维码里要用的地址；重复调用返回当前会话。 */
+export function StartMobileTransfer(): $CancellablePromise<any> {
+    return $Call.ByID(747340042);
+}
+
+/** 关闭局域网接收页（面板关闭时调用）。 */
+export function StopMobileTransfer(): $CancellablePromise<any> {
+    return $Call.ByID(4122973332);
+}
+
+/** 读取当前会话（含已接收列表），用于面板重开后恢复现场。 */
+export function GetMobileTransferState(): $CancellablePromise<any> {
+    return $Call.ByID(3676870071);
+}
+
+/** 切换接收落点文件夹（相对资源库根，必须已存在；「采集箱」由导入流程按需创建）。 */
+export function SetMobileTransferDestination(destination: string): $CancellablePromise<void> {
+    return $Call.ByID(3298403426, destination);
+}

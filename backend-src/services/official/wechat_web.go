@@ -857,7 +857,7 @@ func NewWeChatWebSessionStoreAt(path string) *WeChatWebSessionStore {
 }
 
 func configFile(name string) string {
-	return filepath.Join(config.ConfigDir(), name)
+	return filepath.Join(config.SettingsDir(), name)
 }
 
 // Save 加密写入。空会话等价于清空。

@@ -1,7 +1,6 @@
 import { memo } from "react";
 import { EyeOff, Film, Loader2, Star } from "lucide-react";
 import { photoAssetSrc } from "@/lib/photo/asset-src";
-import { t } from "@/lib/i18n";
 import {
   formatLibraryCardSize,
   libraryJustifiedTileStyle,
@@ -9,7 +8,6 @@ import {
   LibraryCardBadge,
   LibraryCardCaption,
   LibraryCardCaptionBelow,
-  LibraryCardCheckbox,
   LibraryCardFavorite,
   LibraryCardFilmFrame,
   LibraryCardFocusRing,
@@ -33,7 +31,7 @@ const COLOR_SWATCH_DOTS: Record<string, string> = {
   purple: "#A855F7",
 };
 
-// memo 化的网格卡片：勾选/搜索输入/加载更多等页面状态变化时，
+// memo 化的网格卡片：选择/搜索输入/加载更多等页面状态变化时，
 // 只有 props 变化的卡片重渲染，而不是全部已加载的几百张。
 // 卡片外观为设计稿（desktop/.ui/desktop-library-ui.html）的方形瓦片：
 // 全出血图片 + 悬停底部文件名浮层 + 右上角状态角标。
@@ -93,13 +91,19 @@ export const PhotoGridCard = memo(function PhotoGridCard({
       onDownloadToLocal={onDownloadToLocal}
       onDownloadToFolder={onDownloadToFolder}
     >
-      <div
-        tabIndex={0}
+      <button
+        type="button"
+        aria-label={photo.title || (language === "zh" ? "未命名照片" : "Untitled photo")}
+        aria-pressed={isSelected}
+        aria-disabled={isDeleting || undefined}
+        data-library-photo-id={photo.id}
+        data-library-item-id={photo.id}
         // 与本地库瓦片同步去掉投影（理由见 LocalAssetGrid 的 AssetCard）：云图库这里是同一套网格。
         className={libraryCardShellClassName(`${shellClass} ${isDeleting ? "cursor-wait opacity-75" : "cursor-pointer"}`, corners)}
         draggable={dragIds !== undefined && !isDeleting}
         onDragStart={(event) => {
           if (dragIds === undefined || isDeleting) return;
+          if (!isSelected) onContextOpen(photo);
           // 侧栏相册目标使用 dropEffect='link'，与本地库组织目标一致；
           // 源必须同时允许 link 与 move，否则引擎会因 effectAllowed 不匹配取消投放。
           event.dataTransfer.effectAllowed = "linkMove";
@@ -116,15 +120,21 @@ export const PhotoGridCard = memo(function PhotoGridCard({
           breakInside: masonry ? "avoid" : undefined,
         }}
         onClick={(event) => {
+          if (event.ctrlKey || event.metaKey || event.shiftKey) event.preventDefault();
           if (!isDeleting) onCardClick(event, photo);
         }}
         onKeyDown={(event) => {
-          if (event.key !== " " || event.target !== event.currentTarget || isDeleting) return;
-          event.preventDefault();
-          onToggleSelect(photo.id);
+          if (event.target !== event.currentTarget || isDeleting) return;
+          if (event.key === "Enter") {
+            event.preventDefault();
+            onCardDoubleClick(photo);
+          } else if (event.key === " ") {
+            event.preventDefault();
+            onCardClick(event, photo);
+          }
         }}
-        onDoubleClick={() => {
-          if (!isDeleting) onCardDoubleClick(photo);
+        onDoubleClick={(event) => {
+          if (!isDeleting && !event.ctrlKey && !event.metaKey && !event.shiftKey) onCardDoubleClick(photo);
         }}
       >
         <LibraryCardMediaStack
@@ -150,19 +160,7 @@ export const PhotoGridCard = memo(function PhotoGridCard({
             </>
           }
         />
-        <LibraryCardFocusRing active={isSelected || isFocused} />
-        <LibraryCardCheckbox
-          selected={isSelected}
-          onToggle={() => onToggleSelect(photo.id)}
-          label={
-            isSelected
-              ? language === "zh"
-                ? "取消选择"
-                : "Deselect"
-              : t("admin.select_photos", language)
-          }
-          disabled={isDeleting}
-        />
+        <LibraryCardFocusRing active={isSelected} focused={isFocused} />
         {(photo.photoType === "film" || !photo.showFlag || (photo.rating ?? 0) > 0) && (
           <div className="absolute right-2 top-2 z-20 flex items-center gap-1">
             {(photo.rating ?? 0) > 0 && (
@@ -204,7 +202,7 @@ export const PhotoGridCard = memo(function PhotoGridCard({
             <span className="text-xs">{language === "zh" ? "删除中..." : "Deleting..."}</span>
           </div>
         )}
-      </div>
+      </button>
     </PhotoContextTarget>
   );
 });

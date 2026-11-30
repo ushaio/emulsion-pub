@@ -45,7 +45,7 @@ export function MoveFolderDialog({ mode, relativePath, currentName, folders, cop
 
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose() }}>
-      <DialogContent className="z-[130] sm:max-w-md">
+      <DialogContent layerZ={130} className="sm:max-w-md">
         <DialogHeader>
           <div className="flex items-start gap-3">
             <DialogMedia className="bg-secondary"><FolderInput size={17} /></DialogMedia>

@@ -761,7 +761,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                       return (
                         <article key={plugin.id} className="flex min-w-0 flex-col rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
                           <div className="flex items-start gap-3">
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-md" style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
+                            <span className="flex size-10 shrink-0 items-center justify-center" style={{ color: 'var(--muted-foreground)' }}>
                               {pluginIcon(plugin.id)}
                             </span>
                             <div className="min-w-0 flex-1">
@@ -881,7 +881,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                   color: resolvedPluginTab === plugin.id ? 'var(--foreground)' : 'var(--muted-foreground)',
                 }}
               >
-                {pluginIcon(plugin.id, 13)}
+                {pluginIcon(plugin.id, 16)}
                 <span className="max-w-48 truncate" title={installedPluginName(plugin)}>{installedPluginName(plugin)}</span>
                 {!plugin.enabled && (
                   <span className="shrink-0 rounded border px-1 py-0.5 text-[10px]"

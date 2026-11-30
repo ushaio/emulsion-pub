@@ -1,6 +1,6 @@
 import {
   AtSign, BookMarked, Bot, HardDrive, Home, LayoutTemplate, LibraryBig,
-  Sparkles, TrendingUp, Upload, Users, type LucideIcon,
+  Sparkles, TrendingUp, Users, type LucideIcon,
 } from 'lucide-react'
 import type { DesktopMenuKey } from '@/store/preferences'
 
@@ -24,6 +24,7 @@ export const DESKTOP_NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/home', icon: Home, key: 'admin.home', menu: 'home' },
       { path: '/ai-assistant', icon: Bot, key: 'admin.ai_assistant', menu: 'ai-assistant' },
+      { path: '/library', icon: LibraryBig, key: 'admin.resource_library', menu: 'library' },
     ],
   },
   {
@@ -32,13 +33,6 @@ export const DESKTOP_NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/ops', icon: TrendingUp, key: 'admin.ops', menu: 'ops' },
       { path: '/accounts', icon: AtSign, key: 'admin.ops_account', menu: 'accounts' },
-    ],
-  },
-  {
-    titleKey: 'admin.nav_group_content',
-    items: [
-      { path: '/library', icon: LibraryBig, key: 'admin.resource_library', menu: 'library' },
-      { path: '/upload', icon: Upload, key: 'admin.upload', menu: 'upload' },
     ],
   },
   {

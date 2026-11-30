@@ -3,7 +3,6 @@ import { persist } from 'zustand/middleware'
 
 import { detectSystemLocale } from '@/lib/i18n'
 import { DEFAULT_ZINE_VIEW_OPTIONS, type ZineViewOptionKey, type ZineViewOptions } from '@/lib/zine/editor/view-options'
-import type { ZineAiMode } from '@/lib/zine/ai/permission'
 import type { LibraryPhotoViewMode, LibraryTileCaptionPlacement, LibraryTileCorner } from '@/lib/library/view-modes'
 
 /** 深色模式配色族：neutral = 黑白（默认）；gold = 金色（对齐 web 端夜间配色）。 */
@@ -72,6 +71,11 @@ interface AdminPreferences {
    */
   libraryDetailsFooterHeight: number
   /**
+   * 本地资源库右侧信息栏是否显示。工具栏最右侧的开关控制，
+   * 隐藏后浏览区独占整行，给网格腾出宽度。
+   */
+  libraryDetailsVisible: boolean
+  /**
    * 大图浏览的占位范围：整个应用窗口，还是只占浏览区域那一列。
    * 取值定义见 `LibraryLightboxScope`，设置入口在「资源库 › 个性化」。
    */
@@ -85,12 +89,8 @@ interface AdminPreferences {
   nightPalette: NightPalette
   sidebarCollapsed: boolean
   zineStripWidth: number
-  /** 右栏「属性」面板宽度：编辑器右栏两个面板各有自己的宽度，互不干扰。 */
   zineInspectorWidth: number
-  /** 右栏「设计助手」宽度：拖宽后成刊卡里的方案会自动多排一列。 */
-  zineAssistantWidth: number
   zineViewOptions: ZineViewOptions
-  zineAiMode: ZineAiMode
   zineFavoriteFonts: string[]
   /**
    * 会话 → 该会话用的 Agent 配置项 id。一个对话只用一位 Agent：第一条消息发出时
@@ -125,6 +125,7 @@ interface AdminPreferences {
   setLibraryTileCorners: (corners: LibraryTileCorner) => void
   setLibraryImageSearchScheme: (scheme: LibraryImageSearchScheme) => void
   setLibraryDetailsFooterHeight: (n: number) => void
+  setLibraryDetailsVisible: (visible: boolean) => void
   setLibraryLightboxScope: (scope: LibraryLightboxScope) => void
   setLanguage: (lang: 'zh' | 'en') => void
   setTheme: (theme: 'light' | 'dark' | 'system') => void
@@ -132,9 +133,7 @@ interface AdminPreferences {
   setSidebarCollapsed: (collapsed: boolean) => void
   setZineStripWidth: (n: number) => void
   setZineInspectorWidth: (n: number) => void
-  setZineAssistantWidth: (n: number) => void
   setZineViewOption: (key: ZineViewOptionKey, enabled: boolean) => void
-  setZineAiMode: (mode: ZineAiMode) => void
   toggleZineFavoriteFont: (fontFamily: string) => void
 }
 
@@ -153,6 +152,8 @@ export const usePreferences = create<AdminPreferences>()(
       libraryImageSearchScheme: 'semantic',
       // 默认高度与拖动前的观感一致（单行描述 + 两行操作按钮）。
       libraryDetailsFooterHeight: 132,
+      // 默认与改动前一致：右侧信息栏显示。
+      libraryDetailsVisible: true,
       // 默认大图浏览仍铺满整个应用窗口（改动前就是这样），「仅浏览区域」由用户显式选择。
       libraryLightboxScope: 'window',
       // 默认语言跟随系统：只有中文系统给中文，其余一律英文（用户手动切换后以存档为准）。
@@ -162,9 +163,7 @@ export const usePreferences = create<AdminPreferences>()(
       sidebarCollapsed: false,
       zineStripWidth: 176,
       zineInspectorWidth: 248,
-      zineAssistantWidth: 400,
       zineViewOptions: DEFAULT_ZINE_VIEW_OPTIONS,
-      zineAiMode: 'ask',
       zineFavoriteFonts: [],
       conversationAgents: {},
       pinConversationAgent: (conversationId, agentId) => set((state) => (
@@ -194,6 +193,7 @@ export const usePreferences = create<AdminPreferences>()(
       setLibraryTileCorners: (libraryTileCorners) => set({ libraryTileCorners }),
       setLibraryImageSearchScheme: (libraryImageSearchScheme) => set({ libraryImageSearchScheme }),
       setLibraryDetailsFooterHeight: (libraryDetailsFooterHeight) => set({ libraryDetailsFooterHeight }),
+      setLibraryDetailsVisible: (libraryDetailsVisible) => set({ libraryDetailsVisible }),
       setLibraryLightboxScope: (libraryLightboxScope) => set({ libraryLightboxScope }),
       setLanguage: (lang) => set({ language: lang }),
       setTheme: (theme) => set({ theme }),
@@ -201,11 +201,9 @@ export const usePreferences = create<AdminPreferences>()(
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
       setZineStripWidth: (n) => set({ zineStripWidth: n }),
       setZineInspectorWidth: (n) => set({ zineInspectorWidth: n }),
-      setZineAssistantWidth: (n) => set({ zineAssistantWidth: n }),
       setZineViewOption: (key, enabled) => set((state) => ({
         zineViewOptions: { ...state.zineViewOptions, [key]: enabled },
       })),
-      setZineAiMode: (mode) => set({ zineAiMode: mode }),
       toggleZineFavoriteFont: (fontFamily) => set((state) => ({
         zineFavoriteFonts: state.zineFavoriteFonts.includes(fontFamily)
           ? state.zineFavoriteFonts.filter((font) => font !== fontFamily)
@@ -232,8 +230,38 @@ export const usePreferences = create<AdminPreferences>()(
   ),
 )
 
+/**
+ * 普通文件预览插件的「上次手动选择」：键是带点的后缀（`.csv`），值是插件 id。
+ *
+ * 只记用户在预览外壳的下拉里**主动换过**的插件，不记自动选中结果 ——
+ * 自动默认每次按「声明该格式的插件里匹配格式组最窄的那个」实时计算
+ * （见 `features/library/local/file-preview-selection.ts`），这样新装一个更专门
+ * 的查看器时不用改存档就能接管；用户显式指定的才需要跨次保留。
+ * 记下的插件被卸载/禁用/不再声明该格式时，调用方回落到自动默认。
+ */
+interface FilePreviewPluginPreferences {
+  providerByExtension: Record<string, string>
+  rememberProvider: (extension: string, providerId: string) => void
+}
+
+export const useFilePreviewPluginPreferences = create<FilePreviewPluginPreferences>()(
+  persist(
+    (set) => ({
+      providerByExtension: {},
+      rememberProvider: (extension, providerId) => set((state) => (
+        state.providerByExtension[extension] === providerId
+          ? state
+          : { providerByExtension: { ...state.providerByExtension, [extension]: providerId } }
+      )),
+    }),
+    { name: 'mo-gallery-file-preview-plugins' },
+  ),
+)
+
 // 照片筛选（会话级，不持久化）
 interface PhotoFilters {
+  palette?: import('@mo-gallery/image-pipeline/colors').PaletteFilter
+  setPalette: (palette: import('@mo-gallery/image-pipeline/colors').PaletteFilter | undefined) => void
   search: string
   /** 已选标签名，多枚之间取交集（AND）。与左侧栏的标签共用这一份状态。 */
   tags: string[]
@@ -269,6 +297,7 @@ interface PhotoFilters {
 }
 
 const defaultFilters = {
+  palette: undefined as import('@mo-gallery/image-pipeline/colors').PaletteFilter | undefined,
   search: '',
   tags: [] as string[],
   photoType: null as string | null,
@@ -287,6 +316,7 @@ const defaultFilters = {
 }
 
 export const usePhotoFilters = create<PhotoFilters>()((set) => ({
+  setPalette: (palette) => set({ palette }),
   ...defaultFilters,
   setSearch: (s) => set({ search: s }),
   setTags: (tags) => set({ tags }),
@@ -509,7 +539,6 @@ export type DesktopMenuKey =
   | 'ops'
   | 'accounts'
   | 'library'
-  | 'upload'
   | 'photo-journal'
   | 'design'
   | 'inspiration'
@@ -522,7 +551,6 @@ export const DESKTOP_MENU_KEYS: readonly DesktopMenuKey[] = [
   'ops',
   'accounts',
   'library',
-  'upload',
   'photo-journal',
   'design',
   'inspiration',
@@ -533,20 +561,25 @@ export const DESKTOP_MENU_KEYS: readonly DesktopMenuKey[] = [
 interface DesktopMenuState {
   /** 不在侧栏显示的菜单。默认值见 DESKTOP_MENU_DEFAULT_HIDDEN；固定入口不在其中。 */
   hidden: DesktopMenuKey[]
+  /**
+   * 打开应用默认进入的菜单。`''` = 跟随侧栏从上到下的第一个可见入口（旧行为）。
+   * 选中的菜单一旦被隐藏就清回 `''`，免得设置里显示着一个永远不会被采用的落点。
+   */
+  defaultMenu: DesktopMenuKey | ''
   setMenuHidden: (key: DesktopMenuKey, hidden: boolean) => void
-  /** 恢复默认显隐（「设置 · 菜单栏」的「恢复默认」按钮）。 */
+  setDefaultMenu: (key: DesktopMenuKey | '') => void
+  /** 恢复默认显隐（「设置 · 菜单栏」的「恢复默认」按钮），同时清掉默认落点。 */
   resetMenus: () => void
 }
 
 /**
  * 始终显示的菜单：**出现在「设置 · 菜单栏」列表里，但开关置灰**（不是从列表里消失）。
- * 资源库 / 上传 / AI 助手 / 灵感不依赖站点会话，是任何登录态下都该给出的入口；
+ * 资源库 / AI 助手 / 灵感不依赖站点会话，是任何登录态下都该给出的入口；
  * 它们从未真正支持过隐藏，所以这里显式声明，而不是靠"漏登记"来达成。
  */
 export const FIXED_DESKTOP_MENUS: readonly DesktopMenuKey[] = [
   'ai-assistant',
   'library',
-  'upload',
   'inspiration',
 ]
 
@@ -564,6 +597,7 @@ export const useDesktopMenu = create<DesktopMenuState>()(
   persist(
     (set) => ({
       hidden: [...DESKTOP_MENU_DEFAULT_HIDDEN],
+      defaultMenu: '',
       setMenuHidden: (key, hidden) => {
         // 固定入口不接受隐藏（界面上的开关本来就是置灰的，这里再挡一次，
         // 免得别的调用方绕过界面写进一个永远无效的 hidden 项）。
@@ -572,9 +606,13 @@ export const useDesktopMenu = create<DesktopMenuState>()(
           hidden: hidden
             ? (state.hidden.includes(key) ? state.hidden : [...state.hidden, key])
             : state.hidden.filter((item) => item !== key),
+          // 把当成落点的菜单藏起来，落点就没有意义了：一并清回「跟随侧栏」。
+          defaultMenu: hidden && state.defaultMenu === key ? '' : state.defaultMenu,
         }))
       },
-      resetMenus: () => set({ hidden: [...DESKTOP_MENU_DEFAULT_HIDDEN] }),
+      setDefaultMenu: (key) =>
+        set({ defaultMenu: key === '' || DESKTOP_MENU_KEYS.includes(key) ? key : '' }),
+      resetMenus: () => set({ hidden: [...DESKTOP_MENU_DEFAULT_HIDDEN], defaultMenu: '' }),
     }),
     {
       name: 'mo-gallery-desktop-menu',
@@ -582,15 +620,22 @@ export const useDesktopMenu = create<DesktopMenuState>()(
       //  v2：首页默认收进 hidden。
       //  v3：运营 / 运营账号默认收进 hidden，同时把固定入口从 hidden 里摘掉
       //      （此前它们压根没有开关，hidden 里不该有它们）。
-      version: 3,
+      //  v4：新增「打开应用默认进入的菜单」，老数据没有就取「跟随侧栏」。
+      version: 4,
       migrate: (persisted, version) => {
         const value = (persisted ?? {}) as Partial<DesktopMenuState>
-        if (version >= 3) return value as DesktopMenuState
+        // v4 起多了「默认落点」：老数据没有这个键的一律按「跟随侧栏」处理。
+        if (version >= 4) {
+          return {
+            ...value,
+            defaultMenu: isDesktopMenuKey(value.defaultMenu) ? value.defaultMenu : '',
+          } as DesktopMenuState
+        }
         const hidden = Array.isArray(value.hidden) ? [...value.hidden] : []
         if (version < 2 && !hidden.includes('home')) hidden.push('home')
         if (!hidden.includes('ops')) hidden.push('ops')
         if (!hidden.includes('accounts')) hidden.push('accounts')
-        return { ...value, hidden } as DesktopMenuState
+        return { ...value, hidden, defaultMenu: '' } as DesktopMenuState
       },
       // 本地存储里可能残留旧版本或手改的键：丢弃未知项，免得菜单改名后
       // 那个键一直留在 hidden 里、对应的新菜单永远不显示；固定入口一并摘掉。
@@ -601,6 +646,11 @@ export const useDesktopMenu = create<DesktopMenuState>()(
           hidden: (Array.isArray(value.hidden) ? value.hidden : [...DESKTOP_MENU_DEFAULT_HIDDEN])
             .filter(isDesktopMenuKey)
             .filter((key) => !FIXED_DESKTOP_MENUS.includes(key)),
+          // 落点不能指向隐藏项：老数据里两者可能已经自相矛盾，这里直接对齐。
+          defaultMenu: isDesktopMenuKey(value.defaultMenu)
+            && !(Array.isArray(value.hidden) ? value.hidden : []).includes(value.defaultMenu)
+            ? value.defaultMenu
+            : '',
         }
       },
     },
@@ -618,11 +668,13 @@ export type SettingsTabKey =
   | 'local-library'
   | 'library-personalization'
   | 'image-search'
+  | 'library-location'
   | 'local-people'
   | 'local-semantic'
   | 'local-articles'
   | 'cache'
   | 'ai'
+  | 'ai-scenes'
   | 'ai-usage'
   | 'agent-extensions'
   | 'appearance'
@@ -654,6 +706,7 @@ export const useSettingsNav = create<SettingsNavState>()(
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key === 'mo-gallery-preferences') usePreferences.persist.rehydrate()
+    if (event.key === 'mo-gallery-file-preview-plugins') useFilePreviewPluginPreferences.persist.rehydrate()
     if (event.key === 'mo-gallery-settings-nav') useSettingsNav.persist.rehydrate()
     if (event.key === 'mo-gallery-local-library-sidebar') useLocalLibrarySidebar.persist.rehydrate()
     if (event.key === 'mo-gallery-cloud-library-sidebar') useCloudLibrarySidebar.persist.rehydrate()

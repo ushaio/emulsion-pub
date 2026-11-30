@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"sort"
@@ -33,7 +34,7 @@ func newSourceRegistry(configDir string, credentials CredentialStore) (*sourceRe
 		return nil, errors.New("storage plugin credential store is required")
 	}
 	r := &sourceRegistry{
-		path:        filepath.Join(configDir, "config", registryFileName),
+		path:        filepath.Join(appdata.New(configDir).Config, registryFileName),
 		sources:     make(map[string]Source),
 		credentials: credentials,
 	}

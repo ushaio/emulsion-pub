@@ -12,6 +12,7 @@ import {
   type CloudQuotaSummary,
 } from '@/lib/official/cloud'
 import { t } from '@/lib/i18n'
+import { sidebarPopoverZClass } from '@/lib/ui/overlay-layers'
 import { useCloudService } from '@/store/cloud-service'
 import { usePreferences } from '@/store/preferences'
 
@@ -140,7 +141,7 @@ export function MoCloudQuotaWidget({ collapsed, open, onOpenChange }: MoCloudQuo
     <div
       role="dialog"
       aria-label={t('admin.mo_quota_aria', language)}
-      className={`desktop-dialog-surface absolute z-30 rounded-xl border p-3 shadow-2xl ${
+      className={`desktop-dialog-surface absolute ${sidebarPopoverZClass} rounded-xl border p-3 shadow-2xl ${
         collapsed ? 'bottom-0 left-full ml-2 w-[268px]' : 'bottom-full left-2 mb-2 w-[268px]'
       }`}
       style={{ backgroundColor: 'var(--popover)', borderColor: 'var(--border)' }}

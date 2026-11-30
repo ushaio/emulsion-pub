@@ -526,6 +526,7 @@ func (a *App) electronSaveFile(opts *application.SaveFileDialogOptions) (string,
 func buildAssetHandler(app *App, webRoot string) http.Handler {
 	pluginMedia := assetsvc.NewPluginMediaHandler(app.StoragePlugins, config.CacheDir())
 	pluginUI := assetsvc.NewPluginUIHandler(app.StoragePlugins)
+	pluginIcon := assetsvc.NewPluginIconHandler(app.StoragePlugins)
 	zine := assetsvc.NewZineAssetHandler(app.Proxy)
 	var local http.Handler
 	if app.LocalLibrary != nil {
@@ -533,7 +534,7 @@ func buildAssetHandler(app *App, webRoot string) http.Handler {
 	}
 	officialCloud := official.NewOfficialCloudAssetHandler(app.officialCloudSession)
 	articleAssets := assetsvc.NewArticleAssetHandler(db.ArticleAssets{})
-	mw := assetsvc.NewDesktopAssetMiddleware(pluginMedia, pluginUI, zine, local, officialCloud, articleAssets)
+	mw := assetsvc.NewDesktopAssetMiddleware(pluginMedia, pluginUI, pluginIcon, zine, local, officialCloud, articleAssets)
 	return mw(spaHandler(webRoot))
 }
 

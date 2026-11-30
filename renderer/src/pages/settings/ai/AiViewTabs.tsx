@@ -1,7 +1,4 @@
-// 系统设置 · AI：左栏的视图切换（模型源 / Agent / 提示词 / 搜索）。
-//
-// 为什么单独收成一个组件：这排分段控件原先在模型源、Agent、提示词、网络搜索四处
-// 各抄了一份 options，改标签要改四处。收成唯一来源后，加/减视图只动这里。
+// 系统设置 · AI：左栏的视图切换（模型源 / Agent / 搜索）。
 //
 // 标签一律压到 2–3 字（「模型源」在这里降级成「模型」，完整说法放 title）：
 // 这排控件的职责是切换视图，不是解释视图；232px 宽的左栏也放不下全称。
@@ -15,7 +12,6 @@ import type { AiSettingsView } from './config'
 export const AI_VIEW_OPTIONS: { value: AiSettingsView; label: string; title: string }[] = [
   { value: 'providers', label: '模型', title: '模型源' },
   { value: 'agents', label: 'Agent', title: 'Agent 配置' },
-  { value: 'prompts', label: '提示词', title: '提示词管理' },
   { value: 'search', label: '搜索', title: '网络搜索' },
 ]
 

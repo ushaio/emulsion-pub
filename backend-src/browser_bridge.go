@@ -193,7 +193,7 @@ func randomToken(bytes int) (string, error) {
 // ── 持久化 ────────────────────────────────────────────
 
 func (b *browserBridgeServer) storePath() string {
-	return filepath.Join(config.SettingsDir(), browserBridgeTokenFile)
+	return filepath.Join(config.StateDir(), browserBridgeTokenFile)
 }
 
 func (b *browserBridgeServer) loadPairings() {
@@ -209,7 +209,7 @@ func (b *browserBridgeServer) loadPairings() {
 }
 
 func (b *browserBridgeServer) savePairings() error {
-	if err := os.MkdirAll(config.SettingsDir(), 0o700); err != nil {
+	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(browserBridgeStore{Pairings: b.pairings}, "", "  ")

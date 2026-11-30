@@ -22,7 +22,7 @@ export {
   LibraryStatusPill,
 } from './LibraryDetailsPanel'
 export type { LibraryStatusTone } from './LibraryDetailsPanel'
-export { LibraryEmptyState } from './LibraryEmptyState'
+export { LibraryEmptyState, LibraryEmptyStateBlock } from './LibraryEmptyState'
 export {
   formatLibraryCardSize,
   LibraryJustifiedFiller,
@@ -32,7 +32,6 @@ export {
   LibraryCardBadge,
   LibraryCardCaption,
   LibraryCardCaptionBelow,
-  LibraryCardCheckbox,
   LibraryCardFavorite,
   LibraryCardFilmFrame,
   LibraryCardFocusRing,
@@ -74,6 +73,8 @@ export { LibraryMasonryColumns } from './LibraryMasonryColumns'
 export type { LibraryMasonryColumnsProps } from './LibraryMasonryColumns'
 export { LibraryNavItem } from './LibraryNavItem'
 export { LibrarySearchInput } from './LibrarySearchInput'
+export { LibraryScrollArea } from './LibraryScrollArea'
+export { LibraryGridContent, useLibraryGridWidth } from './LibraryGridContent'
 export { LibraryTagSearchInput } from './LibraryTagSearchInput'
 export type { LibraryTagSearchOption } from './LibraryTagSearchInput'
 export { LibrarySelectionBar } from './LibrarySelectionBar'

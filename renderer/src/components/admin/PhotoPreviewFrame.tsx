@@ -134,6 +134,7 @@ export function PhotoPreviewFrame({
   /** 指针落在左右哪一侧的翻页提示区里（null = 都没落）。 */
   const [navHint, setNavHint] = useState<'left' | 'right' | null>(null)
   const [showLiveVideo, setShowLiveVideo] = useState(false)
+  const liveVideoVisible = Boolean(livePhotoVideoSrc && showLiveVideo)
   const [livePhotoSoundEnabled, setLivePhotoSoundEnabled] = useState(getLivePhotoSoundPreference)
   const liveVideoRef = useRef<HTMLVideoElement>(null)
   const dialogRef = useRef<HTMLDivElement>(null)
@@ -174,7 +175,7 @@ export function PhotoPreviewFrame({
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     closeButtonRef.current?.focus()
-    return () => previousFocus?.focus()
+    return () => previousFocus?.focus({ preventScroll: true })
   }, [])
 
   useEffect(() => {
@@ -495,7 +496,7 @@ export function PhotoPreviewFrame({
                   key={index}
                   src={slotSrc}
                   alt={index === activeSlot ? alt : ''}
-                  aria-hidden={index !== activeSlot}
+                  aria-hidden={index !== activeSlot || liveVideoVisible}
                   draggable={false}
                   // 登记这张已经解码完的元素：编辑器（裁剪）要立刻把同一张图画进
                   // canvas，拿它同步 drawImage 才不会在切视图时闪一帧空白。
@@ -509,23 +510,24 @@ export function PhotoPreviewFrame({
                   // 不做淡入淡出：两层叠加时半透明度会把两张照片混成一片发白的画面，
                   // 观感反而像一次闪屏。当前这张压在上面（z-10），翻牌是一次同帧的显隐
                   // 互换 —— 即使新层慢了一帧，下面那张旧的还盖着，露不出底色。
-                  className={`col-start-1 row-start-1 select-none object-contain ${index === activeSlot ? 'relative z-10 pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'}`}
+                  className={`col-start-1 row-start-1 select-none object-contain ${index === activeSlot && !liveVideoVisible ? 'relative z-10 pointer-events-auto opacity-100' : 'pointer-events-none opacity-0'}`}
                   style={{ width: 'auto', height: '100%', maxWidth: '100%', maxHeight: '100%', transform: `translate(${offset.x}px, ${offset.y}px) rotate(${exifRotation + rotation}deg) scale(${zoom})`, transformOrigin: 'center center', cursor: zoom > 1 ? 'grab' : 'default' }}
                 />
               ) : null))}
+              {livePhotoVideoSrc && (
+                <video
+                  ref={liveVideoRef}
+                  key={livePhotoVideoSrc}
+                  src={livePhotoVideoSrc}
+                  muted={!livePhotoSoundEnabled}
+                  playsInline
+                  preload="auto"
+                  onEnded={() => setShowLiveVideo(false)}
+                  aria-hidden={!liveVideoVisible}
+                  className={`pointer-events-none col-start-1 row-start-1 h-full w-auto max-h-full max-w-full object-contain ${liveVideoVisible ? 'opacity-100' : 'opacity-0'}`}
+                />
+              )}
             </div>
-            {livePhotoVideoSrc && (
-              <video
-                ref={liveVideoRef}
-                key={livePhotoVideoSrc}
-                src={livePhotoVideoSrc}
-                muted={!livePhotoSoundEnabled}
-                playsInline
-                preload="auto"
-                onEnded={() => setShowLiveVideo(false)}
-                className={`pointer-events-none absolute inset-0 m-auto h-full max-h-full max-w-full object-contain transition-opacity duration-200 ${showLiveVideo ? 'opacity-100' : 'opacity-0'}`}
-              />
-            )}
           </>
         )}
         {slowLoading && hasImage && !imageFailed && <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground"><div className="flex items-center gap-2 rounded-md border border-border bg-popover px-3 py-2 text-popover-foreground shadow-sm"><Loader2 size={15} className="animate-spin" />{copy.loading}</div></div>}

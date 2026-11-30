@@ -8,10 +8,9 @@
  *    收起时球落回浮窗刚占的位置；拖动顶栏移动的是整扇窗，拖完把新位置写回同一个锚点 ——
  *    于是「球在哪、浮窗就从哪展开」永远成立，持久化也只需要一个位置（localStorage）。
  * 3. 位置持久化到 localStorage 并按视口夹取：拔掉显示器或缩小窗口后球不会跑到屏幕外。
- * 4. 球和浮窗都 portal 到 document.body 并且 z-index 低于 AppCloseGuard（135）与模态框，
- *    免得盖住「退出确认」和「上传/下载进度」。
+ * 4. 对话使用固定的 portal 容器，在 body 与页面右栏之间移动，切换呈现方式不重挂会话。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useLocation } from 'react-router-dom'
 import { Sparkles } from 'lucide-react'
@@ -22,7 +21,9 @@ import { ConversationPanel } from './ConversationPanel'
 import { EASE_OUT_EXPO } from '@/lib/ui/motion-presets'
 import { OverlayLayerZContext } from '@/lib/ui/overlay-layers'
 import { useFloatingChatCapability } from '@/lib/ai-assistant/chat/floating-chat'
+import { FLOATING_ASSISTANT_REQUEST, type FloatingAssistantRequest } from '@/lib/ai-assistant/chat/floating-request'
 import { resolveAiScene, type AiSceneId } from '@/lib/ai-assistant/scene'
+import { useAssistantDock } from '@/lib/ai-assistant/chat/dock'
 import './floating-assistant.css'
 
 /** 球的直径，也是浮窗收起后占的那块地方。 */
@@ -119,6 +120,17 @@ export function FloatingAiBall() {
   /** 球被点开过没有：宿主一经挂载就不再卸载（见文件头第 1 条）。 */
   const [mounted, setMounted] = useState(false)
   const [open, setOpen] = useState(false)
+  const [docked, setDocked] = useState(false)
+  const dockTarget = useAssistantDock(state => state.target)
+  const setDockOccupied = useAssistantDock(state => state.setOccupied)
+  const [panelHost] = useState(() => {
+    const host = document.createElement('div')
+    host.style.display = 'contents'
+    return host
+  })
+  const previousDocked = useRef(docked)
+  const presentationChanged = previousDocked.current !== docked
+  const [initialCommand, setInitialCommand] = useState<FloatingAssistantRequest>()
   /** 浮窗是否还留在 DOM 里：收起时先播完退场动画再置 false（display:none），否则瞬间消失看不到动画。 */
   const [panelRendered, setPanelRendered] = useState(false)
   /** 放大态：收起再打开也保持 —— 用户挑过一次的尺寸就该记住。 */
@@ -130,6 +142,44 @@ export function FloatingAiBall() {
   const ballRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const panelDragRef = useRef<PanelDrag | null>(null)
+
+  useLayoutEffect(() => {
+    const parent = docked && dockTarget ? dockTarget : document.body
+    const focused = document.activeElement instanceof HTMLElement && panelHost.contains(document.activeElement)
+      ? document.activeElement : null
+    const selection = window.getSelection()
+    const range = selection?.rangeCount && panelHost.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null
+    if (panelHost.parentElement !== parent) parent.appendChild(panelHost)
+    const frame = requestAnimationFrame(() => {
+      focused?.focus({ preventScroll: true })
+      if (range && selection) {
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    })
+    previousDocked.current = docked
+    return () => cancelAnimationFrame(frame)
+  }, [docked, dockTarget, panelHost])
+
+  useLayoutEffect(() => {
+    setDockOccupied(docked && open && inScene && Boolean(dockTarget))
+  }, [docked, open, inScene, dockTarget, setDockOccupied])
+
+  useLayoutEffect(() => () => {
+    panelHost.remove()
+    setDockOccupied(false)
+  }, [panelHost, setDockOccupied])
+
+  useEffect(() => {
+    const onRequest = (event: Event) => {
+      if (scene?.id !== 'zine') return
+      setInitialCommand((event as CustomEvent<FloatingAssistantRequest>).detail)
+      setMounted(true)
+      setOpen(true)
+    }
+    window.addEventListener(FLOATING_ASSISTANT_REQUEST, onRequest)
+    return () => window.removeEventListener(FLOATING_ASSISTANT_REQUEST, onRequest)
+  }, [scene])
 
   const moveTo = useCallback((next: Position) => {
     positionRef.current = next
@@ -236,6 +286,11 @@ export function FloatingAiBall() {
 
   const minimizePanel = useCallback(() => setOpen(false), [])
   const toggleExpanded = useCallback(() => setExpanded(value => !value), [])
+  const toggleDocked = useCallback(() => {
+    panelDragRef.current = null
+    setPanelDragging(false)
+    setDocked(value => !value)
+  }, [])
 
   /** 顶栏按下 = 开始搬整扇窗；顶栏里的按钮/输入框保留自己的点击，只从空白处起拖。 */
   const onPanelHeaderPointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
@@ -292,15 +347,16 @@ export function FloatingAiBall() {
   }, [moveTo, panelDragging])
 
   const ariaLabel = t('admin.ai_ball_open')
-  const panelVisible = open && inScene
+  const panelVisible = open && inScene && (!docked || Boolean(dockTarget))
 
   // 打开时立刻让浮窗进入 DOM；收起时保持 DOM 不变，等退场动画播完再隐藏（见 onAnimationComplete）。
   useEffect(() => {
     if (panelVisible) setPanelRendered(true)
   }, [panelVisible])
 
-  return createPortal(
+  return (
     <>
+      {createPortal(
       <Button
         ref={ballRef}
         type="button"
@@ -336,17 +392,19 @@ export function FloatingAiBall() {
         }}
       >
         <Sparkles className="size-5" strokeWidth={1.8} aria-hidden="true" />
-      </Button>
-      {mounted && (
+      </Button>, document.body)}
+      {mounted && createPortal(
         <motion.div
           ref={panelRef}
-          data-ai-surface="floating"
+          data-ai-surface={docked ? 'docked' : 'floating'}
           tabIndex={-1}
           initial={reduceMotion ? false : { opacity: 0, scale: 0.9, left: panelGeometry.left, top: panelGeometry.top, width: panelGeometry.width, height: panelGeometry.height }}
           // 尺寸（left/top/width/height）也交给 motion 过渡：点「放大/还原」时面板是平滑长开/收拢，
           // 而不是瞬间跳到新尺寸（WebView2 里瞬跳会闪一下白）。透明度/缩放只在开合时变，
           // 打开时从球的原点（右下角）放大长出来，收起时缩回一点再淡出，形成「球 ↔ 浮窗」的变形。
-          animate={{
+          animate={docked ? {
+            opacity: 1, scale: 1, left: 0, top: 0, width: '100%', height: '100%',
+          } : {
             opacity: panelVisible ? 1 : 0,
             scale: panelVisible ? 1 : 0.9,
             left: panelGeometry.left,
@@ -354,7 +412,7 @@ export function FloatingAiBall() {
             width: panelGeometry.width,
             height: panelGeometry.height,
           }}
-          transition={reduceMotion ? { duration: 0 } : {
+          transition={reduceMotion || docked || presentationChanged ? { duration: 0 } : {
             type: 'tween',
             duration: 0.28,
             ease: EASE_OUT_EXPO,
@@ -365,34 +423,39 @@ export function FloatingAiBall() {
           onAnimationComplete={() => {
             if (!panelVisible) setPanelRendered(false)
           }}
-          className="fixed flex flex-col overflow-hidden rounded-xl border shadow-2xl outline-none"
+          className={docked
+            ? 'relative flex min-h-0 min-w-0 flex-col overflow-hidden outline-none'
+            : 'fixed flex flex-col overflow-hidden rounded-xl border shadow-2xl outline-none'}
           style={{
-            zIndex: PANEL_LAYER_Z,
+            zIndex: docked ? undefined : PANEL_LAYER_Z,
             // 缩放的原点就是浮窗的位置锚点：从小长到大，也是从球那里长出来。
             transformOrigin: '100% 100%',
-            display: panelRendered ? 'flex' : 'none',
+            display: (docked ? panelVisible : panelRendered) ? 'flex' : 'none',
             pointerEvents: panelVisible ? 'auto' : 'none',
             backgroundColor: 'var(--background)',
             borderColor: 'var(--border)',
-            willChange: 'left, top, width, height',
+            willChange: docked ? undefined : 'left, top, width, height',
           }}
         >
           {/* ConversationPanel 的根节点是 flex-1 min-h-0 flex，父容器必须是定高的 flex 列。 */}
-          <OverlayLayerZContext.Provider value={PANEL_LAYER_Z}>
+          <OverlayLayerZContext.Provider value={docked ? null : PANEL_LAYER_Z}>
             <FloatingChatPanel
               open={open}
               expanded={expanded}
+              docked={docked}
+              onToggleDocked={dockTarget ? toggleDocked : undefined}
               onMinimize={minimizePanel}
-              onToggleExpanded={toggleExpanded}
-              onHeaderPointerDown={onPanelHeaderPointerDown}
+              onToggleExpanded={docked ? undefined : toggleExpanded}
+              onHeaderPointerDown={docked ? undefined : onPanelHeaderPointerDown}
               headerDragging={panelDragging}
               scene={scene?.id ?? null}
+              zineProjectId={scene?.id === 'zine' ? pathname.split('/').at(-1) : undefined}
+              initialCommand={initialCommand}
             />
           </OverlayLayerZContext.Provider>
-        </motion.div>
+        </motion.div>, panelHost,
       )}
-    </>,
-    document.body,
+    </>
   )
 }
 
@@ -401,24 +464,32 @@ type FloatingChatPanelProps = {
   open: boolean
   /** 面板是否处于放大态。 */
   expanded: boolean
+  docked: boolean
+  onToggleDocked?: () => void
   /** 顶栏「最小化」：收起浮窗、露出球。 */
   onMinimize: () => void
   /** 顶栏「放大 / 还原」。 */
-  onToggleExpanded: () => void
+  onToggleExpanded?: () => void
   /** 顶栏拖动整窗。 */
-  onHeaderPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
+  onHeaderPointerDown?: (event: ReactPointerEvent<HTMLDivElement>) => void
   headerDragging: boolean
   /** 当前场景：整扇浮窗共用一份运行时会话，场景按路由实时换（不重开会话）。 */
   scene: AiSceneId | null
+  zineProjectId?: string
+  initialCommand?: FloatingAssistantRequest
 }
 
-function FloatingChatPanel({ open, expanded, onMinimize, onToggleExpanded, onHeaderPointerDown, headerDragging, scene }: FloatingChatPanelProps) {
+function FloatingChatPanel({ open, expanded, docked, onToggleDocked, onMinimize, onToggleExpanded, onHeaderPointerDown, headerDragging, scene, zineProjectId, initialCommand }: FloatingChatPanelProps) {
   const { runtime, capability } = useFloatingChatCapability({
     scopeId: 'floating-ai',
     scene,
+    zineProjectId,
+    initialCommand,
     open,
     onClose: onMinimize,
     expanded,
+    docked,
+    onToggleDocked,
     onToggleExpanded,
   })
   return (

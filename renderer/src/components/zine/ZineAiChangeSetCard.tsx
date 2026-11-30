@@ -57,10 +57,10 @@ export function ZineAiChangeSetCard({
       ) : null}
 
       <div className="zine-assistant-change flex gap-2 pb-0">
-        <Button type="button" variant="outline" size="xs" disabled={!history?.canUndo} onClick={onUndo} className="w-full">
+        <Button type="button" variant="outline" size="xs" disabled={!history?.canUndo} onClick={onUndo} className="min-w-0 flex-1">
           {t('admin.zine_ai_undo', language)}
         </Button>
-        <Button type="button" variant="outline" size="xs" disabled={!history?.canRedo} onClick={onRedo} className="w-full">
+        <Button type="button" variant="outline" size="xs" disabled={!history?.canRedo} onClick={onRedo} className="min-w-0 flex-1">
           {t('admin.zine_ai_redo', language)}
         </Button>
       </div>

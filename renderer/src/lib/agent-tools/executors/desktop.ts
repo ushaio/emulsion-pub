@@ -27,6 +27,7 @@ import {
   executeOpsReadRadar,
 } from '@/lib/ai-assistant/tools/ops'
 import { PHOTOS_CONTEXT_TOOL, executePhotosContext } from '@/lib/ai-assistant/tools/photos'
+import { LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL, executeLibraryReadView, executeLibraryUpdateView } from '@/lib/ai-assistant/tools/library-view'
 import { ARTICLE_PROPOSE_DRAFT_TOOL, executeArticleProposeDraft } from '@/lib/ai-assistant/tools/article-draft'
 import {
   LIST_ARTICLES_TOOL,
@@ -72,6 +73,8 @@ function missingSurfaceEnvelope(tool: string): string {
 }
 
 registerAgentTools('desktop', {
+  [LIBRARY_READ_VIEW_TOOL]: async invocation => JSON.stringify(executeLibraryReadView(invocation.arguments ?? {})),
+  [LIBRARY_UPDATE_VIEW_TOOL]: async invocation => JSON.stringify(await executeLibraryUpdateView(invocation.arguments ?? {})),
   [PAGE_READ_CONTEXT_TOOL]: async invocation => {
     if (!hasArticlePageContext()) {
       return errorEnvelope('当前应用里没有打开可读的页面（用户可能不在文章编辑页）。')

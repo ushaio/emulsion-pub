@@ -5,6 +5,8 @@ interface LibraryCountBarProps extends Omit<HTMLAttributes<HTMLDivElement>, 'tit
   icon: LucideIcon
   title: ReactNode
   count: ReactNode
+  /** 计数右侧的附加控件（本地资源库的「不显示子文件夹」开关放在这里）。 */
+  action?: ReactNode
 }
 
 /**
@@ -17,6 +19,7 @@ export function LibraryCountBar({
   icon: Icon,
   title,
   count,
+  action,
   className,
   style,
   ...rest
@@ -34,11 +37,14 @@ export function LibraryCountBar({
         >
           <Icon size={11} />
         </span>
-        <span className="min-w-0 flex-1 truncate whitespace-nowrap">{title}</span>
+        <div className="min-w-0 flex-1 truncate whitespace-nowrap">{title}</div>
       </div>
-      <span className="shrink-0 rounded-full bg-secondary px-2.5 py-0.5 tabular-nums">
-        {count}
-      </span>
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="rounded-full bg-secondary px-2.5 py-0.5 tabular-nums">
+          {count}
+        </span>
+        {action}
+      </div>
     </div>
   )
 }

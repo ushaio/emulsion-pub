@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mo-gallery-desktop/appdata"
 	"net/http"
 	"net/url"
 	"os"
@@ -258,8 +259,8 @@ func NewMarketplace(configDir string, manager *Manager) *Marketplace {
 		manager:             manager,
 		indexURL:            BuiltInPluginRepositoryURL,
 		categoriesURL:       BuiltInPluginCategoriesURL,
-		cachePath:           filepath.Join(configDir, "plugin-marketplace", marketplaceCacheFileName),
-		categoriesCachePath: filepath.Join(configDir, "plugin-marketplace", marketplaceCategoriesCacheFileName),
+		cachePath:           filepath.Join(appdata.New(configDir).Marketplace, marketplaceCacheFileName),
+		categoriesCachePath: filepath.Join(appdata.New(configDir).Marketplace, marketplaceCategoriesCacheFileName),
 		client:              &http.Client{Timeout: 20 * time.Second, CheckRedirect: validateMarketplaceIndexRedirect},
 		downloadClient: &http.Client{
 			Transport:     &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: 30 * time.Second},

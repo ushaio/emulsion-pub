@@ -1,5 +1,7 @@
 'use client'
 
+import { ArticleOpeningState } from '@/pages/admin-logs/shared/ArticleOpeningState'
+
 import type { ReactNode } from 'react'
 import { hasEditorContent } from '@mo-gallery/api-client'
 import { EditorContentPrompt } from '@mo-gallery/milkdown/editor-content'
@@ -34,8 +36,6 @@ interface StoryEditorViewProps {
   draftSaved: boolean
   lastSavedAt: number | null
   editorRef: React.RefObject<NarrativeMilkdownEditorHandle | null>
-  isImmersiveMode: boolean
-  setIsImmersiveMode: Dispatch<SetStateAction<boolean>>
   listPaneCollapsed?: boolean
   onToggleListPane?: () => void
   useCustomDate: boolean
@@ -114,8 +114,6 @@ export function StoryEditorView({
   draftSaved,
   lastSavedAt,
   editorRef,
-  isImmersiveMode,
-  setIsImmersiveMode,
   listPaneCollapsed,
   onToggleListPane,
   useCustomDate,
@@ -254,8 +252,6 @@ export function StoryEditorView({
         onPreview={showPreview}
         onWechatPreview={showWechatPreview}
         previewLabel={t('admin.preview')}
-        isImmersiveMode={isImmersiveMode}
-        onToggleImmersive={() => setIsImmersiveMode((prev) => !prev)}
         immersiveLabel={t('ui.immersive')}
         listPaneCollapsed={listPaneCollapsed}
         onToggleListPane={onToggleListPane}
@@ -308,19 +304,17 @@ export function StoryEditorView({
 <div className="relative flex min-h-0 flex-1 gap-0 overflow-hidden">
           <div
             className={cn(
-              'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]',
-              isImmersiveMode && 'shadow-none',
+              'article-editor-surface relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border/80 bg-card/50 shadow-[0_16px_40px_-28px_rgba(0,0,0,0.25)]',
             )}
             onDragOverCapture={handleMaterialDragOver}
             onDropCapture={handleMaterialDrop}
           >
-            <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+            <div className="article-editor-boundary relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
               {editorReady ? <NarrativeMilkdownEditor
                 contentVersion={`${editorSessionId}-${editorRevision ?? 0}`}
                 ref={editorRef}
                 target={{ documentId: currentStory.id, documentKind: 'story' }}
                 value={currentStory.milkContent ?? ''}
-                placeholder={t('editor.placeholder')}
                 readOnly={readOnly}
                 onChange={(milkContent) => setCurrentStory((prev) => (prev?.id === currentStory.id && isMilkdownStoryReady(prev) ? { ...prev, milkContent } : prev))}
                 token={token}
@@ -352,6 +346,7 @@ export function StoryEditorView({
                 scenario={hasEditorContent(currentStory, 'milkdown') ? 'use-existing' : hasEditorContent(currentStory, 'tiptap') ? 'convert' : 'unavailable'}
                 onAction={onConvertToMilkdown}
               />}
+              <ArticleOpeningState phase="editor" t={t} className="article-editor-opening" />
             </div>
           </div>
           {sidePanel}

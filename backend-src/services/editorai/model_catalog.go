@@ -685,7 +685,7 @@ type ModelCatalogService struct {
 // NewModelCatalogService 创建目录服务。configDir 为空时回退到应用配置目录。
 func NewModelCatalogService(configDir string) *ModelCatalogService {
 	if strings.TrimSpace(configDir) == "" {
-		configDir = config.ConfigDir()
+		configDir = config.CacheDir()
 	}
 	return &ModelCatalogService{
 		cachePath: filepath.Join(configDir, modelCatalogCacheFileName),

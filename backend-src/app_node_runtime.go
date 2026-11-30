@@ -32,16 +32,22 @@ func (a *App) applyNodeRuntimeSettings() {
 		a.StoragePlugins.SetAllowSystemNode(a.cfg.Node.AllowSystemNode)
 	}
 	nodePath := ""
+	var nodeEnv []string
 	if a.StoragePlugins != nil {
-		resolved, err := a.StoragePlugins.NodeExecutable(context.Background())
+		resolved, err := a.StoragePlugins.NodeRuntime(context.Background())
 		if err == nil {
-			nodePath = resolved
+			nodePath = resolved.Path
+			nodeEnv = resolved.Env
 			a.Logger.Info(core.LogCategorySystem, "node_runtime_resolved", "Node 运行时已就绪", nodePath)
 		} else {
 			a.Logger.Warn(core.LogCategorySystem, "node_runtime_unavailable", "Node 运行时不可用，插件与人脸推理需要先下载运行时", err.Error())
 		}
 	}
 	a.nodeExecutablePath = nodePath
+	a.nodeRuntimeEnv = nodeEnv
+	if a.AgentRuntime != nil {
+		a.AgentRuntime.SetNodeRuntimeEnv(nodeEnv)
+	}
 	a.applyFaceInferenceSettings()
 	a.applyEmbeddingInferenceSettings()
 }
@@ -59,7 +65,7 @@ func (a *App) applyFaceInferenceSettings() {
 	if a.LocalLibrary == nil {
 		return
 	}
-	modelsDir := filepath.Join(config.ConfigDir(), "models", "face")
+	modelsDir := filepath.Join(config.Paths().Models, "face")
 	if a.StoragePlugins == nil {
 		// 插件宿主还没起来（理论上只发生在极早的启动阶段）：把目录交出去，让
 		// 「插件尚未配置」从流水线这边报出来，而不是留一个 nil 目录。
@@ -97,7 +103,7 @@ func (a *App) applyEmbeddingInferenceSettings() {
 	if a.LocalLibrary == nil {
 		return
 	}
-	modelsDir := filepath.Join(config.ConfigDir(), "models", "embedding")
+	modelsDir := filepath.Join(config.Paths().Models, "embedding")
 	if a.StoragePlugins != nil {
 		modelsDir = a.StoragePlugins.EmbeddingModelsDir()
 	}

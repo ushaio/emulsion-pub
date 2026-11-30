@@ -1104,7 +1104,7 @@ export function getCloudOverview(year?: number): Promise<CloudOverview> {
  * tags 多枚取交集、featured 精选、search 文件名/标题包含。
  * 官网版本较旧（无 /api/site）时返回 404，调用方回退 listCloudImages。
  */
-export function listCloudSitePhotos(params: { page?: number; pageSize?: number; tags?: string[]; featured?: boolean; search?: string; colorLabels?: string[]; ratingMin?: number; ratingMax?: number } = {}): Promise<CloudSitePhotoPage> {
+export function listCloudSitePhotos(params: { palette?: import('@mo-gallery/image-pipeline/colors').PaletteFilter; page?: number; pageSize?: number; tags?: string[]; featured?: boolean; search?: string; colorLabels?: string[]; ratingMin?: number; ratingMax?: number } = {}): Promise<CloudSitePhotoPage> {
   const page = Math.max(1, Math.floor(params.page ?? 1))
   const pageSize = Math.min(50, Math.max(1, Math.floor(params.pageSize ?? 24)))
   const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
@@ -1112,6 +1112,10 @@ export function listCloudSitePhotos(params: { page?: number; pageSize?: number; 
   if (params.featured === true) query.set('featured', 'true')
   if (params.search?.trim()) query.set('search', params.search.trim())
   if (params.colorLabels?.length) query.set('colorLabels', params.colorLabels.join(','))
+  if (params.palette) {
+    query.set('paletteColor', params.palette.color)
+    query.set('paletteTolerance', String(params.palette.tolerance))
+  }
   if (params.ratingMin != null) query.set('ratingMin', String(params.ratingMin))
   if (params.ratingMax != null) query.set('ratingMax', String(params.ratingMax))
   return request<CloudSitePhotoPage>('/api/site/photos?' + query.toString(), {}, (data, scope) => ({

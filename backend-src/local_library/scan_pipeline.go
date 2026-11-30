@@ -39,6 +39,9 @@ const (
 type thumbnailWarmItem struct {
 	ID     AssetID
 	Source derivativeSource
+	// RefreshColors asks the worker to re-derive the colour card even though the
+	// thumbnail file itself is still cached.
+	RefreshColors bool
 }
 
 type scanFileEntry struct {
@@ -162,6 +165,10 @@ func classifyScanEntries(entries []scanFileEntry, snapshot map[string]assetIndex
 			format, _ := formatForExtension(filepath.Ext(entry.Absolute))
 			classification.Thumbnails = append(classification.Thumbnails, thumbnailCandidate{
 				ID: existing.ID, Format: format, Extension: strings.ToLower(filepath.Ext(entry.Absolute)),
+				// A card written by an older palette algorithm is re-derived once.
+				// The request has to bypass the cached-thumbnail shortcut, otherwise
+				// the old card would be served again and re-queued on every open.
+				RefreshColors: existing.needsPaletteRefresh(),
 			})
 		}
 		if !existing.LivePhotoProbed && isLivePhotoCandidate(entry.Absolute) {
@@ -182,13 +189,14 @@ func classifyScanEntries(entries []scanFileEntry, snapshot map[string]assetIndex
 // needsThumbnail reports whether an unchanged asset still needs a grid
 // thumbnail. Assets recorded as permanently unavailable are skipped so a corrupt
 // file cannot stall every later initialization; RetryAssetPreviews handles them
-// on demand.
+// on demand. A ready thumbnail whose card predates the current palette algorithm
+// is queued once more, purely to re-derive that card.
 func needsThumbnail(row assetIndexRow) bool {
 	switch row.PreviewStatus {
 	case "pending", "generating":
 		return true
 	case "ready":
-		return !row.HasColors
+		return !row.HasColors || row.needsPaletteRefresh()
 	default:
 		return false
 	}
@@ -699,7 +707,7 @@ func (m *Manager) runThumbnailPhase(ctx context.Context, dbCtx context.Context, 
 				if ctx.Err() != nil || sessionClosed(session.done) {
 					return
 				}
-				m.warmDerivative(ctx, session, item.ID, item.Source)
+				m.warmDerivative(ctx, session, item.ID, item.Source, item.RefreshColors)
 				doneMu.Lock()
 				done++
 				doneMu.Unlock()
@@ -731,7 +739,7 @@ dispatch:
 				continue
 			}
 			select {
-			case queue <- thumbnailWarmItem{ID: candidate.ID, Source: source}:
+			case queue <- thumbnailWarmItem{ID: candidate.ID, Source: source, RefreshColors: candidate.RefreshColors}:
 				remaining = len(pending) - start - index - 1
 			case <-ctx.Done():
 				remaining = len(pending) - start - index

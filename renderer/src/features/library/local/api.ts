@@ -1,4 +1,4 @@
-import {FindLocalLibraryNearDuplicates, BatchUpdateLocalAssetOrganization, BatchUpdateLocalAssetOrganizationByQuery, ApplyLocalAssetImageEdit, CancelLocalLibraryScan, CloseLocalLibrary, CreateLocalLibraryBackup, CreateLocalLibraryCollection, CreateLocalLibraryTag, CopyLocalAssetsToClipboard, DeleteLocalAssetCloud, DeleteLocalAssetCloudAndLocal, DeleteLocalLibraryBackup, CreateLocalLibrary, CreateLocalLibraryFolder, DeleteLocalLibraryFolder, DeleteLocalLibraryCollection, DeleteLocalLibraryCollectionGroup, DeleteLocalLibraryTag, GetLocalAssetOriginalPaths, GetLocalLibraryEntryState, GetLocalLibraryBackups, GetLocalLibraryFFmpegStatus, GetLocalLibraryFolderProperties, GetLocalLibraryPreferences, GetLocalLibrarySnapshot, ImportLocalLibraryFiles, InitializeLocalLibrary, ListLocalAssets, CreateLocalAssetQueryToken, ListLocalFolders, ListLocalLibraryCollectionGroups, ListLocalLibraryCollections, ListLocalLibraryTags, ListLocalLibraryTrashedFolders, MoveLocalLibraryFolder, PlanLocalLibraryFolderMove, ExecuteLocalLibraryFolderMovePlan, MoveLocalAssets, PlanLocalAssetMove, ExecuteLocalAssetMovePlan, OpenLocalAssetInDefaultApp, OpenLocalAssetInFileManager, OpenLocalLibraryFolderInFileManager, OpenLocalLibrary, CheckLocalLibraryUpgrade, UpgradeLocalLibrary, PauseLocalLibraryScan, PermanentDeleteLocalAssets, PermanentDeleteActiveLocalLibraryFolder, PermanentDeleteLocalLibraryFolder, PreviewLocalLibraryFolderDeletion, RecheckMissingLocalAssets, ReanalyzeLocalAssetColors, ReanalyzeLocalAssetFaces, RebuildLocalLibraryThumbnails, BackfillLocalLibraryEXIF, GetLocalLibraryEXIFBackfillStatus, CancelLocalLibraryEXIFBackfill, RemoveMissingLocalAssets, RetryLocalAssetPreviews, RemoveRecentLocalLibrary, RenameLocalAsset, RestoreLocalAsset, RestoreLocalLibraryBackup, RestoreLocalLibraryFolder, ResumeLocalLibraryScan, RegisterLocalAssetRepaintResult, ListLocalAssetDerivations, SelectLocalLibraryFolder, SelectLocalLibraryImportFiles, SetLocalLibraryAskEveryTime, SetLocalLibraryFolderExcluded, SetLocalLibraryImportChoice, SetLocalAssetCollections, SetLocalAssetTags, StartLocalLibraryScan, TrashLocalAssets, UpdateLocalAsset, UpdateLocalLibraryCollection, UpdateLocalLibraryCollectionGroup, UpdateLocalLibraryTag, SyncLocalLibraryCloud, CreateLocalAssetClip, DeleteLocalAssetClip, DetectLocalLibraryFFmpeg, ExportLocalAssetClip, InstallLocalLibraryFFmpeg, ListLocalAssetClips, ListLocalLibraryClips, ReportLocalAssetMediaMetadata, UpdateLocalAssetClip, SearchLocalLibraryAssets, ListLocalLibraryScopes, FindLocalLibraryAssetsByIDs} from '@/../bindings/mo-gallery-desktop/app'
+import {FindLocalLibraryNearDuplicates, BatchUpdateLocalAssetOrganization, BatchUpdateLocalAssetOrganizationByQuery, ApplyLocalAssetImageEdit, CancelLocalLibraryScan, CloseLocalLibrary, CreateLocalLibraryBackup, CreateLocalLibraryCollection, CreateLocalLibraryTag, CopyLocalAssetsToClipboard, DeleteLocalAssetCloud, DeleteLocalAssetCloudAndLocal, DeleteLocalLibraryBackup, CreateLocalLibrary, CreateLocalLibraryFolder, DeleteLocalLibraryFolder, DeleteLocalLibraryCollection, DeleteLocalLibraryCollectionGroup, DeleteLocalLibraryTag, GetLocalAssetOriginalPaths, GetLocalLibraryEntryState, GetLocalLibraryBackups, GetLocalLibraryFFmpegStatus, GetLocalLibraryFolderProperties, GetLocalLibraryPreferences, GetLocalLibrarySnapshot, ImportLocalLibraryFiles, InitializeLocalLibrary, ListLocalAssets, CreateLocalAssetQueryToken, ListLocalFolders, ListLocalLibraryCollectionGroups, ListLocalLibraryCollections, ListLocalLibraryTags, ListLocalLibraryTrashedFolders, MoveLocalLibraryFolder, PlanLocalLibraryFolderMove, ExecuteLocalLibraryFolderMovePlan, MoveLocalAssets, PlanLocalAssetMove, ExecuteLocalAssetMovePlan, OpenLocalAssetInDefaultApp, OpenLocalAssetInFileManager, OpenLocalLibraryFolderInFileManager, OpenLocalLibrary, CheckLocalLibraryUpgrade, UpgradeLocalLibrary, PauseLocalLibraryScan, PermanentDeleteLocalAssets, PermanentDeleteActiveLocalLibraryFolder, PermanentDeleteLocalLibraryFolder, PreviewLocalLibraryFolderDeletion, RecheckMissingLocalAssets, ReanalyzeLocalAssetColors, ReanalyzeLocalAssetFaces, RebuildLocalLibraryThumbnails, BackfillLocalLibraryEXIF, GetLocalLibraryEXIFBackfillStatus, CancelLocalLibraryEXIFBackfill, RemoveMissingLocalAssets, RetryLocalAssetPreviews, RemoveRecentLocalLibrary, RenameLocalAsset, RestoreLocalAsset, RestoreLocalLibraryBackup, RestoreLocalLibraryFolder, ResumeLocalLibraryScan, RegisterLocalAssetRepaintResult, ListLocalAssetDerivations, SelectLocalLibraryFolder, SelectLocalLibraryImportFiles, SetLocalLibraryAskEveryTime, SetLocalLibraryFolderExcluded, SetLocalLibraryImportChoice, SetLocalAssetCollections, SetLocalAssetTags, StartLocalLibraryScan, TrashLocalAssets, UpdateLocalAsset, UpdateLocalLibraryCollection, UpdateLocalLibraryCollectionGroup, UpdateLocalLibraryTag, SyncLocalLibraryCloud, CreateLocalAssetClip, DeleteLocalAssetClip, DetectLocalLibraryFFmpeg, ExportLocalAssetClip, InstallLocalLibraryFFmpeg, ListLocalAssetClips, ListLocalLibraryClips, ReportLocalAssetMediaMetadata, UpdateLocalAssetClip, SearchLocalLibraryAssets, ListLocalLibraryScopes, FindLocalLibraryAssetsByIDs, StartMobileTransfer, StopMobileTransfer, GetMobileTransferState, SetMobileTransferDestination} from '@/../bindings/mo-gallery-desktop/app'
 import * as wailsLocalLibrary from '@/../bindings/mo-gallery-desktop/local_library/models'
 import * as wailsModels from '@/../bindings/mo-gallery-desktop/models'
 import type {
@@ -43,6 +43,7 @@ import type {
   LocalClipPage,
   LocalClipQuery,
   ScanStatus,
+  MobileTransferState,
 } from './types'
 
 type SnapshotSource = Partial<Omit<LibrarySnapshot, 'scan'>> & { scan?: Partial<wailsLocalLibrary.ScanStatus> }
@@ -119,6 +120,36 @@ function normalizePreferences(source: { importMode?: string; askEveryTime?: bool
   return {
     importMode: importMode === 'copy' || importMode === 'move' ? importMode : undefined,
     askEveryTime: typeof source?.askEveryTime === 'boolean' ? source.askEveryTime : undefined,
+  }
+}
+
+/** 局域网传图会话：后端返回的字段逐个收口，缺字段不往界面里传 undefined 之外的东西。 */
+function normalizeMobileTransfer(source: unknown): MobileTransferState {
+  const raw = (source ?? {}) as Record<string, unknown>
+  const rawItems = Array.isArray(raw.items) ? raw.items : []
+  return {
+    active: Boolean(raw.active),
+    url: typeof raw.url === 'string' ? raw.url : '',
+    port: Number(raw.port ?? 0),
+    addresses: Array.isArray(raw.addresses) ? raw.addresses.map(value => String(value)) : [],
+    startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : '',
+    expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : '',
+    maxBytes: Number(raw.maxBytes ?? 0),
+    destination: typeof raw.destination === 'string' && raw.destination ? raw.destination : '采集箱',
+    items: rawItems.map(item => {
+      const row = (item ?? {}) as Record<string, unknown>
+      return {
+        name: String(row.name ?? ''),
+        status: String(row.status ?? 'failed'),
+        assetId: row.assetId ? String(row.assetId) : undefined,
+        destination: row.destination ? String(row.destination) : undefined,
+        error: row.error ? String(row.error) : undefined,
+        bytes: Number(row.bytes ?? 0),
+        receivedAt: String(row.receivedAt ?? ''),
+        device: row.device ? String(row.device) : undefined,
+      }
+    }),
+    warnings: Array.isArray(raw.warnings) ? raw.warnings.map(value => String(value)) : [],
   }
 }
 
@@ -572,6 +603,21 @@ export const localLibraryApi = {
   resumeScan: () => ResumeLocalLibraryScan(),
   cancelScan: () => CancelLocalLibraryScan(),
   importFiles: (paths: string[], destination: string) => ImportLocalLibraryFiles(paths, destination) as Promise<ImportResult[]>,
+  /** 局域网传图：打开手机接收页，返回的 url 就是二维码内容；重复调用复用当前会话。 */
+  async startMobileTransfer(): Promise<MobileTransferState> {
+    return normalizeMobileTransfer(await StartMobileTransfer())
+  },
+  async stopMobileTransfer(): Promise<void> {
+    await StopMobileTransfer()
+  },
+  /** 面板重开时恢复现场（含已接收列表）。 */
+  async mobileTransferState(): Promise<MobileTransferState> {
+    return normalizeMobileTransfer(await GetMobileTransferState())
+  },
+  /** 切换落点文件夹；只接受资源库里已存在的目录，「采集箱」由导入流程按需创建。 */
+  async setMobileTransferDestination(destination: string): Promise<void> {
+    await SetMobileTransferDestination(destination)
+  },
   updateAsset: (id: string, title: string, notes: string, rating: number, color: string, favorite: boolean) =>
     UpdateLocalAsset(id, title, notes, rating, color, favorite),
   /**

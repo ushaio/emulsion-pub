@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"sync"
@@ -23,7 +24,7 @@ type ZineOperationLogger struct {
 
 func NewZineOperationLogger(configDir string) *ZineOperationLogger {
 	name := fmt.Sprintf("zine-%s-%d.jsonl", time.Now().Format("20060102-150405"), os.Getpid())
-	return &ZineOperationLogger{filePath: filepath.Join(configDir, "log-zine", name)}
+	return &ZineOperationLogger{filePath: filepath.Join(appdata.New(configDir).ZineLogs, name)}
 }
 
 func (l *ZineOperationLogger) FilePath() string {

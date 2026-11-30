@@ -28,6 +28,7 @@ import { useState, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { motion } from 'motion/react'
 import { useRiseIn } from '@/lib/ui/motion-presets'
+import { ZineTaskMessage } from '@/components/zine/ZineTaskMessage'
 
 function isAiImageMetadata(value: unknown): value is AiImageMetadata {
   return Boolean(value && typeof value === 'object' && (value as AiImageMetadata).type === 'image')
@@ -448,6 +449,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
             )}
           </div>
         )}
+        <ZineTaskMessage message={message} language={language} />
         {extras}
         {footer}
       </div>

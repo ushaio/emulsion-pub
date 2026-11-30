@@ -15,7 +15,6 @@ import { ProviderDetailHeader } from './ProviderDetailHeader'
 import { ProviderList } from './ProviderList'
 import { useAiConfig } from './useAiConfig'
 import { AgentProfiles } from './AgentProfiles'
-import { PromptProfiles } from './PromptProfiles'
 import { WebSearchSettings } from './WebSearchSettings'
 import type { AiSettingsView } from './config'
 
@@ -51,19 +50,6 @@ export function AiTab() {
             onAdd={ai.addAgent}
             onRemove={ai.removeAgent}
             onUpdate={ai.updateAgent}
-            dirty={ai.dirty}
-            saving={ai.saving}
-            onSave={() => void ai.save()}
-            view={view}
-            onViewChange={setView}
-          />
-        </div>
-      ) : view === 'prompts' ? (
-        <div className="min-h-0 flex-1">
-          <PromptProfiles
-            aiConfig={aiConfig}
-            onUpdatePrompt={ai.updatePrompt}
-            onRestorePrompts={ai.restorePrompts}
             dirty={ai.dirty}
             saving={ai.saving}
             onSave={() => void ai.save()}

@@ -42,6 +42,20 @@
     user-select: none;
   }
 
+  /* 默认不常显：滚动时才出现，停手 2 秒后收起（计时在 scroll-area.tsx）。
+     这里只改透明度与指针事件，滚动条宽度仍占着，内容不会因它出现/消失而横向抖动。
+     资源库浏览区不参与（LibraryScrollArea 传 scrollbarAlwaysVisible）。 */
+  .app-scrollbar[data-autohide='true'] {
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+
+  .app-scrollbar[data-autohide='true'][data-visible='true'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
   .app-scrollbar[data-orientation='vertical'] { width: 6px; }
   .app-scrollbar[data-orientation='horizontal'] { height: 6px; flex-direction: column; }
 

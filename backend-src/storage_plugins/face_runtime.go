@@ -11,7 +11,7 @@ import (
 // That split is deliberate: onnxruntime-node carries per-platform native
 // binaries (287 MB unpacked before pruning) and a host ABI, so one copy per
 // installation is right, while the algorithm is replaceable and lives in
-// <config>/storage-plugins/<plugin>/.
+// <config>/extensions/plugin/<plugin>/.
 //
 // A faces@1 plugin loads the addon through MO_GALLERY_FACE_RUNTIME, and an
 // embedding@1 plugin receives the same directory through

@@ -11,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 
 interface UploadSource {
   id: string
@@ -77,9 +78,13 @@ export function LocalAssetSelectionToolbar({
   const [uploadMenuOpen, setUploadMenuOpen] = useState(false)
   // 「AI 创作」也是同一个下拉模式：入口一颗星，两种成文方式在菜单里选。
   const [essayMenuOpen, setEssayMenuOpen] = useState(false)
+  // 上传到某个存储源是一次批量写操作：选中目标后再确认一次，别让误点菜单就直接排队。
+  const [pendingUploadSource, setPendingUploadSource] = useState<UploadSource | null>(null)
 
+  // 层级压在浏览区大图之下：大图浏览「仅浏览区域」时是 z-20，这里是它下面的内容层。
+  // 工具条只是浮在网格上方，网格自身是 isolate 的层叠上下文，z-10 已经足够。
   return (
-    <div className="pointer-events-none absolute bottom-16 left-1/2 z-30 -translate-x-1/2">
+    <div className="pointer-events-none absolute bottom-16 left-1/2 z-10 -translate-x-1/2">
       <LibrarySelectionBar countLabel={`${copy.selectedCountLabel} ${selectedCount.toLocaleString()}`}>
         {canEdit && <LibrarySelectionButton icon={Pencil} label={copy.batchEdit} title={copy.batchEdit} disabled={busy} onClick={onEdit} />}
         <DropdownMenu open={essayMenuOpen} onOpenChange={setEssayMenuOpen}>
@@ -141,7 +146,7 @@ export function LocalAssetSelectionToolbar({
             {storageSourcesLoading ? (
               <div className="flex min-h-8 items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" />{copy.loadingStorageSources}</div>
             ) : storageSources.length > 0 ? storageSources.map((source) => (
-              <DropdownMenuItem key={source.id} onSelect={() => onUploadToStorage(source.id)}>
+              <DropdownMenuItem key={source.id} onSelect={() => setPendingUploadSource(source)}>
                 <span className="min-w-0 flex-1 truncate">{source.name}</span>
                 {source.type && <span className="ml-3 shrink-0 text-[10px] text-muted-foreground">{source.type}</span>}
               </DropdownMenuItem>
@@ -174,6 +179,28 @@ export function LocalAssetSelectionToolbar({
           onClick={onClear}
         />
       </LibrarySelectionBar>
+
+      <AlertDialog open={pendingUploadSource !== null} onOpenChange={(open) => { if (!open) setPendingUploadSource(null) }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {copy.batchUploadConfirmTitle
+                .replace('{count}', selectedCount.toLocaleString())
+                .replace('{name}', pendingUploadSource?.name ?? '')}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{copy.batchUploadConfirmBody}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{copy.cancelAction}</AlertDialogCancel>
+            <AlertDialogAction onClick={(event) => {
+              event.preventDefault()
+              const source = pendingUploadSource
+              setPendingUploadSource(null)
+              if (source) onUploadToStorage(source.id)
+            }}>{copy.batchUploadConfirm}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

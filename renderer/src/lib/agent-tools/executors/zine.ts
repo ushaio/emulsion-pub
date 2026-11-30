@@ -9,6 +9,7 @@
  * 用户事后能在设计助手面板里撤掉，而不是调用前先弹一次确认。
  */
 import { registerAgentTools } from '../registry'
+import { zineAgentConversationId } from '@/lib/zine/ai/agent-conversation'
 import { ZINE_TOOL_HANDLERS, type ZineMcpEnvelope } from '@/lib/zine/ai/mcp-tools'
 
 function encode(envelope: ZineMcpEnvelope): string {
@@ -20,7 +21,7 @@ registerAgentTools(
   Object.fromEntries(
     Object.entries(ZINE_TOOL_HANDLERS).map(([name, handler]) => [
       name,
-      async invocation => encode(await handler(invocation.arguments)),
+      async invocation => encode(await handler(invocation.arguments, name === 'zine_submit_operations' ? zineAgentConversationId() : undefined)),
     ]),
   ),
   { zine_submit_operations: 'undoable-batch' },

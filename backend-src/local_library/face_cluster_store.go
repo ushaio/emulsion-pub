@@ -263,6 +263,12 @@ func (m *Manager) rebuildPersonGroupsRun(ctx context.Context, session *librarySe
 		}
 		inputs = append(inputs, face)
 	}
-	groups := faceClusterFaces(inputs, faceClusterDefaultParams())
+	params := faceClusterDefaultParams()
+	if recognitionGroupKind(modelID) != "person" {
+		params.Threshold = 0.8
+		params.ChainSlack = 0.05
+		params.MinMembers = 2
+	}
+	groups := faceClusterFaces(inputs, params)
 	return session.store.replaceCandidatePersonGroups(ctx, modelID, modelVersion, groups, faceIndexNow())
 }

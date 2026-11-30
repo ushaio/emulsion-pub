@@ -258,3 +258,71 @@ func BenchmarkExtractDominantColors(b *testing.B) {
 	}
 }
 
+
+// bandedScene paints equal-height flat bands, one per colour. Flat bands keep the
+// bucket count equal to the band count, which is exactly the "how many colours
+// does this image really have" question the adaptive palette size asks.
+func bandedScene(colors []rgbTriplet) *image.RGBA {
+	const size = 196
+	img := image.NewRGBA(image.Rect(0, 0, size, size))
+	bandHeight := size / len(colors)
+	for index, c := range colors {
+		y0 := index * bandHeight
+		y1 := y0 + bandHeight - 1
+		if index == len(colors)-1 {
+			y1 = size - 1
+		}
+		fillRect(img, 0, y0, size-1, y1, c)
+	}
+	return img
+}
+
+func sevenVividBands() []rgbTriplet {
+	return []rgbTriplet{
+		{214, 58, 52},  // 红
+		{226, 148, 46}, // 橙
+		{232, 206, 58}, // 黄
+		{58, 158, 92},  // 绿
+		{52, 132, 208}, // 蓝
+		{126, 82, 196}, // 紫
+		{212, 88, 164}, // 品红
+	}
+}
+
+// The palette size used to be a constant 5. It now follows the image: this guards
+// both ends of the range — a colourful image may ask for more than the old five,
+// a deliberate request is still clamped into [Min, Max], and the count never
+// leaves the range no matter what the caller passes.
+func TestDominantColorCountFollowsImageRichness(t *testing.T) {
+	rich := bandedScene(sevenVividBands())
+
+	auto := extractDominantColors(rich, DominantColorCountAuto)
+	if len(auto) < DominantColorCountMin || len(auto) > DominantColorCountMax {
+		t.Fatalf("adaptive count = %d, want within [%d, %d] (palette %v)",
+			len(auto), DominantColorCountMin, DominantColorCountMax, auto)
+	}
+	if len(auto) <= 5 {
+		t.Errorf("adaptive count = %d, a seven-band image should use the wider range (palette %v)", len(auto), auto)
+	}
+
+	if got := extractDominantColors(rich, 1); len(got) > DominantColorCountMin {
+		t.Errorf("requested 1 -> %d swatches, want at most the minimum %d", len(got), DominantColorCountMin)
+	}
+	if got := extractDominantColors(rich, 99); len(got) > DominantColorCountMax {
+		t.Errorf("requested 99 -> %d swatches, want at most the maximum %d", len(got), DominantColorCountMax)
+	}
+	if got := extractDominantColors(rich, 4); len(got) != 4 {
+		t.Errorf("requested 4 -> %d swatches, want 4", len(got))
+	}
+
+	// 三色图不该被凑到下限以外，也不该冒出色块。
+	few := bandedScene(sevenVividBands()[:3])
+	if got := extractDominantColors(few, DominantColorCountAuto); len(got) > DominantColorCountMin {
+		t.Errorf("three-colour image -> %d swatches, want at most %d (palette %v)", len(got), DominantColorCountMin, got)
+	}
+
+	// 单色图连下限都凑不出来，但必须非空，否则资产会被永久重新入队。
+	if got := extractDominantColors(bandedScene(sevenVividBands()[:1]), DominantColorCountAuto); len(got) == 0 {
+		t.Error("monochrome image produced an empty palette")
+	}
+}

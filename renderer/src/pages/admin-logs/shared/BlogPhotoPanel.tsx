@@ -106,8 +106,8 @@ export function BlogPhotoPanel({
             </Button>
           ))}
         </div>
-        <ScrollArea className="flex-1" contentClassName="p-4">
-          {filteredPhotos.length > 0 ? (
+        {filteredPhotos.length > 0 ? (
+          <ScrollArea className="flex-1" contentClassName="p-4">
             <div className="grid grid-cols-3 gap-2">
               {filteredPhotos.map((photo, index) => {
                 const used = isPhotoUsed(photo)
@@ -139,18 +139,18 @@ export function BlogPhotoPanel({
                 )
               })}
             </div>
-          ) : photos.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center text-muted-foreground">
+          </ScrollArea>
+        ) : photos.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center px-4 text-muted-foreground">
               <Upload className="mb-3 h-12 w-12 opacity-20" />
               <p className="mb-3 text-center text-xs">{t('admin.drag_images_here')}</p>
               <Button type="button" variant="link" size="none" onClick={onAddPhotos} className="text-xs text-primary">{t('admin.select_from_library')}</Button>
-            </div>
-          ) : (
-            <div className="flex h-full items-center justify-center text-center text-xs text-muted-foreground">
-              {filterTab === 'used' ? t('story.material_no_used') : t('story.material_no_unused')}
-            </div>
-          )}
-        </ScrollArea>
+          </div>
+        ) : (
+          <div className="flex flex-1 items-center justify-center px-4 text-center text-xs text-muted-foreground">
+            {filterTab === 'used' ? t('story.material_no_used') : t('story.material_no_unused')}
+          </div>
+        )}
       </fieldset>
       {previewPhoto ? (
         <PhotoPreviewFrame

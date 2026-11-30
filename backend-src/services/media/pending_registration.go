@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"sort"
@@ -36,7 +37,7 @@ func newPendingRegistrationStore(configDir string) (*pendingRegistrationStore, e
 		return nil, errors.New("pending registration config directory is required")
 	}
 	store := &pendingRegistrationStore{
-		path:  filepath.Join(configDir, pendingRegistrationFileName),
+		path:  filepath.Join(appdata.New(configDir).State, pendingRegistrationFileName),
 		items: make(map[string]pendingRegistration),
 	}
 	if err := store.load(); err != nil {

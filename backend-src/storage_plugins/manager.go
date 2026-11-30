@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path"
 	"path/filepath"
@@ -99,7 +100,7 @@ func newManagerState(configDir string, registry *sourceRegistry) *Manager {
 	manager := &Manager{
 		registry:    registry,
 		configDir:   configDir,
-		pluginDir:   filepath.Join(configDir, "storage-plugins"),
+		pluginDir:   appdata.New(configDir).Plugins,
 		runtimeRoot: defaultNodeRuntimeRoot(),
 		trustedKeys: make(map[string]ed25519.PublicKey),
 		runtimes:    make(map[string]*pluginRuntime),
@@ -114,7 +115,7 @@ func (m *Manager) rebuildRuntimeResolver() {
 	allowSystemNode := m.allowSystemNode
 	development := m.developerMode
 	m.nodeMu.RUnlock()
-	m.resolver, m.nodeResolver = buildRuntimeResolvers(m.runtimeRoot, nodeRuntimeBundleRoot(m.configDir), allowSystemNode, development)
+	m.resolver, m.nodeResolver = buildRuntimeResolvers(m.runtimeRoot, electronRuntimePathFromEnv(), nodeRuntimeBundleRoot(m.configDir), allowSystemNode, development)
 }
 
 func (m *Manager) SetDeveloperMode(enabled bool) {
@@ -155,10 +156,20 @@ func (m *Manager) systemNodeAllowed() bool {
 // NodeExecutable returns the Node runtime shared by storage plugins, the faces
 // plugin and the agent runtime.
 func (m *Manager) NodeExecutable(ctx context.Context) (string, error) {
+	runtime, err := m.NodeRuntime(ctx)
+	if err != nil {
+		return "", err
+	}
+	return runtime.Path, nil
+}
+
+// NodeRuntime 与 NodeExecutable 相同，但带上把这份可执行文件当 Node 跑所需的
+// 环境（应用自带的 Electron 需要 ELECTRON_RUN_AS_NODE=1）。
+func (m *Manager) NodeRuntime(ctx context.Context) (NodeRuntime, error) {
 	m.nodeMu.RLock()
 	resolver := m.nodeResolver
 	m.nodeMu.RUnlock()
-	return resolver.ResolveNodeExecutable(ctx)
+	return resolver.ResolveNodeRuntime(ctx)
 }
 
 func (m *Manager) SetTrustedSigningKey(keyID string, key ed25519.PublicKey) error {
@@ -470,11 +481,62 @@ func (m *Manager) PluginUIRoot(pluginID string) (string, error) {
 		if plugin.CompatibilityStatus != "" && plugin.CompatibilityStatus != "compatible" {
 			return "", fmt.Errorf("plugin %s is not compatible: %s", pluginID, plugin.CompatibilityStatus)
 		}
+		if descriptorSupportsContribution(plugin, "file-preview", "1") {
+			if _, err := m.extensionPluginVersion(pluginID, "file-preview"); err != nil {
+				return "", err
+			}
+		}
 		entry, err := resolvePackagePath(filepath.Dir(plugin.ManifestPath), plugin.UI.Entry)
 		if err != nil {
 			return "", fmt.Errorf("resolve plugin %s ui entry: %w", pluginID, err)
 		}
 		return filepath.Dir(entry), nil
+	}
+	return "", fmt.Errorf("storage plugin not found: %s", pluginID)
+}
+
+// PluginIconPath resolves a plugin's declared logo inside its own installed
+// package directory. The manifest declares a package-relative path (for example
+// `assets/logo-white.png`); the host never reads a renderer-supplied path and
+// never keeps a copy of the image in the application tree.
+//
+// Older packages that predate the `icon` field fall back to the conventional
+// `assets/logo-white.png` / `assets/icon.png`, so repackaging a plugin is not a
+// prerequisite for the fallback to work.
+func (m *Manager) PluginIconPath(pluginID string) (string, error) {
+	pluginID = strings.TrimSpace(pluginID)
+	if pluginID == "" {
+		return "", errors.New("storage plugin id is required")
+	}
+	for _, plugin := range m.ListPlugins() {
+		if plugin.ID != pluginID {
+			continue
+		}
+		if !plugin.Installed || plugin.ManifestPath == "" {
+			return "", fmt.Errorf("plugin %s is not installed", pluginID)
+		}
+		manifest, err := readManifest(plugin.ManifestPath)
+		if err != nil {
+			return "", fmt.Errorf("read plugin %s manifest: %w", pluginID, err)
+		}
+		root := filepath.Dir(plugin.ManifestPath)
+		candidates := []string{}
+		if declared := strings.TrimSpace(manifest.Icon); declared != "" {
+			candidates = append(candidates, declared)
+		}
+		candidates = append(candidates, "assets/logo-white.png", "assets/icon.png", "icon.png")
+		for _, candidate := range candidates {
+			resolved, err := resolvePackagePath(root, candidate)
+			if err != nil {
+				continue
+			}
+			info, err := os.Lstat(resolved)
+			if err != nil || !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+				continue
+			}
+			return resolved, nil
+		}
+		return "", fmt.Errorf("plugin %s does not ship a logo", pluginID)
 	}
 	return "", fmt.Errorf("storage plugin not found: %s", pluginID)
 }

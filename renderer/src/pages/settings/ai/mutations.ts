@@ -20,6 +20,15 @@ function withProvider(config: AiConfig, providerId: string, provider: AiProvider
   return { ...config, providers: { ...config.providers, [providerId]: provider } }
 }
 
+export function restoreSceneModelsAfterProviderDiscard(config: AiConfig, saved: AiConfig): Record<string, string> {
+  return Object.fromEntries(Object.entries(config.scene_models).map(([scene, model]) => {
+    const providerId = model.slice(0, model.indexOf(':'))
+    const original = saved.scene_models[scene]
+    const restoredProvider = config.providers[providerId] && saved.providers[providerId]
+    return [scene, restoredProvider && original?.startsWith(`${providerId}:`) ? original : model]
+  }))
+}
+
 /** 重命名模型源：迁移默认模型 id 的前缀 */
 export function renameProvider(config: AiConfig, oldId: string, nextId: string): AiConfig {
   const { [oldId]: provider, ...rest } = config.providers
@@ -30,6 +39,7 @@ export function renameProvider(config: AiConfig, oldId: string, nextId: string):
     ...config,
     default_model: migrate(config.default_model),
     default_image_model: migrate(config.default_image_model),
+    scene_models: Object.fromEntries(Object.entries(config.scene_models).map(([scene, model]) => [scene, migrate(model)])),
     providers: { ...rest, [nextId]: provider },
   }
 }
@@ -84,6 +94,7 @@ export function renameModel(config: AiConfig, providerId: string, index: number,
     ...next,
     default_model: config.default_model === previousId ? nextId : config.default_model,
     default_image_model: config.default_image_model === previousId ? nextId : config.default_image_model,
+    scene_models: Object.fromEntries(Object.entries(config.scene_models).map(([scene, model]) => [scene, nextId && model === previousId ? nextId : model])),
   }
 }
 

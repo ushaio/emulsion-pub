@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { motion } from 'motion/react'
 import { Skeleton } from '@/components/admin/Skeleton'
@@ -6,6 +7,7 @@ import { useRiseIn } from '@/lib/ui/motion-presets'
 import { AboutTab } from './AboutTab'
 import { AccountTab } from './AccountTab'
 import { AiTab } from './AiTab'
+import { AiScenesTab } from './AiScenesTab'
 import { AiUsageTab } from './AiUsageTab'
 import { AppearanceTab } from './AppearanceTab'
 import { ArticleWorkspaceSection } from './ArticleWorkspaceSection'
@@ -18,6 +20,7 @@ import { LocalFaceSettings } from './LocalFaceSettings'
 import { LocalLibraryTab } from './LocalLibraryTab'
 import { ImageSearchTab } from './ImageSearchTab'
 import { LibraryPersonalizationTab } from './LibraryPersonalizationTab'
+import { LibraryLocationTab } from './LibraryLocationTab'
 import { LogTab } from './LogTab'
 import { MenuBarTab } from './MenuBarTab'
 import { NodeRuntimeStatusLink } from './NodeRuntimeCard'
@@ -61,9 +64,16 @@ export function SettingsTabBody({
   configReady = true,
 }: SettingsTabBodyProps) {
   const riseIn = useRiseIn()
+  const bodyScrollRef = useRef<HTMLDivElement>(null)
+
+  // 换标签后正文回到顶部：沿用上一个标签的滚动位置，新面板会先停在半截、
+  // 再被自己的高度夹回去，看起来就是「切换时右面抖一下」。
+  useEffect(() => {
+    bodyScrollRef.current?.scrollTo({ top: 0 })
+  }, [tab])
 
   return (
-    <ScrollArea className="min-h-0 flex-1 overflow-hidden" contentClassName={FULL_HEIGHT_TABS.has(tab) ? undefined : BODY_PADDING} scrollable={!FULL_HEIGHT_TABS.has(tab)}>
+    <ScrollArea viewportRef={bodyScrollRef} className="min-h-0 flex-1 overflow-hidden" contentClassName={FULL_HEIGHT_TABS.has(tab) ? undefined : BODY_PADDING} scrollable={!FULL_HEIGHT_TABS.has(tab)}>
       {/* 骨架只在「当前标签确实要等云端 config」时出现。满高标签（ai / cache 等）
           各自有贴合自身布局的骨架，这里不再用表单骨架覆盖它们。 */}
       {!configReady ? (
@@ -71,6 +81,10 @@ export function SettingsTabBody({
       ) : tab === 'ai' ? (
         <div className="h-full min-h-0">
           <AiTab />
+        </div>
+      ) : tab === 'ai-scenes' ? (
+        <div className="h-full min-h-0">
+          <AiScenesTab onManageModels={() => onSelectTab('ai')} />
         </div>
       ) : tab === 'agent-extensions' ? (
         <div className="h-full min-h-0">
@@ -99,6 +113,7 @@ export function SettingsTabBody({
           {tab === 'library-personalization' && <LibraryPersonalizationTab />}
           {tab === 'local-library' && <LocalLibraryTab onManageCache={() => onSelectTab('cache')} />}
           {tab === 'image-search' && <ImageSearchTab />}
+          {tab === 'library-location' && <LibraryLocationTab />}
           {tab === 'ai-usage' && <AiUsageTab />}
           {tab === 'local-people' && (
             <div className="space-y-6">

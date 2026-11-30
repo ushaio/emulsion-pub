@@ -13,7 +13,7 @@
  * 而缩略图缓存是 immutable 的，那个错误会被固化一年。
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Check, Eye, EyeOff, Loader2, Pencil, Trash2, Users, Images } from 'lucide-react'
+import { Check, Eye, EyeOff, Loader2, Pencil, Trash2, Users, Images, PawPrint } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -38,6 +38,8 @@ import {
 } from './api'
 import { peopleText, type PeopleCopy } from './copy'
 import { formatPersonTimestamp } from '@/features/library/local/workbench/details/format'
+import { useLanguage } from '@/contexts/LanguageContext'
+import { recognitionCopy } from './recognition-copy'
 
 interface Props {
   personId: string
@@ -66,8 +68,12 @@ function stateLabel(copy: PeopleCopy, state: string): string {
   return state
 }
 
-export function PersonDetails({ personId, copy, onChanged, onGone, onOpenGroup, onShowInGallery, reloadKey = 0 }: Props) {
+export function PersonDetails({ personId, copy: baseCopy, onChanged, onGone, onOpenGroup, onShowInGallery, reloadKey = 0 }: Props) {
+  const { lang } = useLanguage()
   const [detail, setDetail] = useState<PersonGroupDetailDTO | null>(null)
+  const animal = detail?.kind === 'cat' || detail?.kind === 'dog'
+  const copy = animal ? recognitionCopy(lang, 'animals') : baseCopy
+  const GroupIcon = animal ? PawPrint : Users
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -149,7 +155,7 @@ export function PersonDetails({ personId, copy, onChanged, onGone, onOpenGroup, 
         <img src={detail.coverUrl} alt="" draggable={false} className="size-full object-cover" />
       ) : (
         <span className="flex size-full items-center justify-center" style={{ backgroundColor: 'var(--muted)' }}>
-          <Users size={26} strokeWidth={1.3} style={{ color: 'var(--muted-foreground)' }} />
+          <GroupIcon size={26} strokeWidth={1.3} style={{ color: 'var(--muted-foreground)' }} />
         </span>
       )}
     </LibraryDetailsPreview>
@@ -262,7 +268,7 @@ export function PersonDetails({ personId, copy, onChanged, onGone, onOpenGroup, 
 
           <LibraryDetailsSection
             label={copy.detailSection}
-            icon={Users}
+            icon={GroupIcon}
             open={infoOpen}
             onToggle={() => setInfoOpen((value) => !value)}
           >
@@ -325,7 +331,7 @@ export function PersonDetails({ personId, copy, onChanged, onGone, onOpenGroup, 
                 <div className="min-w-0 flex-1">
                   <LibraryDetailsAction
                     compact
-                    icon={Users}
+                    icon={GroupIcon}
                     label={copy.showInGallery}
                     onClick={() => onShowInGallery(personId)}
                   />

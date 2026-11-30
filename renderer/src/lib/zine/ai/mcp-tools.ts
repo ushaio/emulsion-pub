@@ -22,9 +22,6 @@ import {
   type ZineDocumentSnapshot,
 } from '@mo-gallery/ai-agent'
 
-import { appendLocalEditorAiMessage } from '@/lib/api/editor-ai-local'
-import { CreateEditorAiConversation, GetEditorAiConversations } from '@/lib/api/editor-ai-bridge'
-import type { EditorAiConversationDto, EditorAiMessageDto } from '@/lib/api/types'
 import { useZineStore } from '@/store/zine'
 
 import { createZineDirectEditHost } from './direct-edit-host'
@@ -166,43 +163,28 @@ function createSubmittedBatchRuntime(input: {
   } as DirectEditAgentRuntime<ZineDocumentSnapshot>
 }
 
-/**
- * 把这次外部改动写成设计助手会话里的一条消息：用户因此能在同一处看到改动集卡片，
- * 也能像内建直改那样整批撤销/重做。写完后把结果播给打开着的设计助手面板（见
- * zine-task-registry 的 publishZineExternalChangeSet），否则用户只能重开面板才看得到
- * ——而改动集卡片正是唯一能整批撤销的入口。
- */
 async function recordChangeSetMessage(
-  projectId: string,
+  conversationId: string,
   metadata: EditorAiMessageMetadata,
   content: string,
 ): Promise<void> {
-  const scopeId = `zine:${projectId}`
-  const conversations = await GetEditorAiConversations(scopeId).catch(() => [])
-  // 设计助手打开项目时就会建好一条会话，所以最近更新的那条通常就是用户眼前那条；
-  // 万一没有（例如面板从未打开），补建一条，改动仍要留下可撤销的记录。
-  let conversation: EditorAiConversationDto | null = conversations?.[0] ?? null
-  if (!conversation) {
-    conversation = await CreateEditorAiConversation({ scopeId, title: '外部 Agent' }).catch(() => null)
-  }
-  if (!conversation?.id) return
-  const parsed = editorAiMessageMetadataSchema.safeParse(metadata)
-  const message: EditorAiMessageDto | null = await appendLocalEditorAiMessage(conversation.id, {
+  const { appendLocalEditorAiMessage } = await import('@/lib/api/editor-ai-local')
+  const message = await appendLocalEditorAiMessage(conversationId, {
     role: 'assistant',
     content,
     status: 'completed',
-    model: 'external-agent',
-    ...(parsed.success ? { metadata: parsed.data } : {}),
-  }).catch(() => null)
-  if (!message) return
+    metadata,
+  })
   publishZineExternalChangeSet({
-    conversationId: conversation.id,
-    conversation,
+    conversationId,
     message,
   })
 }
 
-async function submitOperations(value: Record<string, unknown> | null | undefined): Promise<ZineMcpEnvelope> {
+async function submitOperations(value: Record<string, unknown> | null | undefined, conversationId?: string | null): Promise<ZineMcpEnvelope> {
+  if (!conversationId || conversationId.startsWith('temp-')) {
+    return { ok: false, error: '没有已发送消息的 AI 会话，无法保存改动集；请先在 AI 面板发起请求。' }
+  }
   const parsed = parseSubmission(value)
   if (!parsed.ok) return { ok: false, error: parsed.error }
   const target = currentTarget()
@@ -240,11 +222,17 @@ async function submitOperations(value: Record<string, unknown> | null | undefine
       task: result.metadata,
     })
     const summaryText = result.metadata.summary.join('\n') || '外部 Agent 提交了改动集'
-    void recordChangeSetMessage(target.projectId, metadata, summaryText)
+    let recordError: string | undefined
+    try {
+      await recordChangeSetMessage(conversationId, metadata, summaryText)
+    } catch (error) {
+      recordError = `改动已应用，但保存改动集消息失败：${errorMessage(error, '未知错误')}。请勿重复提交，可用编辑器撤销。`
+    }
     return {
       ok: true,
       result: {
         applied: true,
+        ...(recordError ? { recordError } : {}),
         summary: [...result.metadata.summary],
         resultRevision: result.metadata.resultRevision,
         changeEntries: result.metadata.changeSet.entries.length,
@@ -259,27 +247,28 @@ async function submitOperations(value: Record<string, unknown> | null | undefine
 /** 工具名 → 执行体。注册表按它登记，未知名字落到可读失败。 */
 export const ZINE_TOOL_HANDLERS: Record<
   ZineToolName,
-  (args: Record<string, unknown> | null) => Promise<ZineMcpEnvelope>
+  (args: Record<string, unknown> | null, conversationId?: string | null) => Promise<ZineMcpEnvelope>
 > = {
   [ZINE_TOOL_OPERATIONS_GUIDE]: async () => ({
     ok: true,
     result: { guide: ZINE_MCP_OPERATIONS_GUIDE, operationTypes: [...ZINE_MCP_OPERATION_TYPES] },
   }),
   [ZINE_TOOL_READ_SPREAD]: async () => await readSpread(),
-  [ZINE_TOOL_SUBMIT_OPERATIONS]: async args => await submitOperations(args),
+  [ZINE_TOOL_SUBMIT_OPERATIONS]: async (args, conversationId) => await submitOperations(args, conversationId),
 }
 
 /** 执行一次 zine 工具，返回信封（外部桥再 encode 成字符串）。 */
 export async function executeZineTool(
   tool: string,
   args?: Record<string, unknown> | null,
+  conversationId?: string | null,
 ): Promise<ZineMcpEnvelope> {
   const handler = (ZINE_TOOL_HANDLERS as Record<
     string,
-    ((args: Record<string, unknown> | null) => Promise<ZineMcpEnvelope>) | undefined
+    ((args: Record<string, unknown> | null, conversationId?: string | null) => Promise<ZineMcpEnvelope>) | undefined
   >)[tool]
   if (!handler) return { ok: false, error: `未知的 zine 工具：${tool}` }
-  return await handler(args ?? null)
+  return await handler(args ?? null, conversationId)
 }
 
 /**
@@ -291,8 +280,9 @@ export async function executeZineTool(
 export async function executeZineMcpTool(
   tool: string,
   args?: Record<string, unknown> | null,
+  conversationId?: string | null,
 ): Promise<ZineMcpEnvelope> {
-  return await executeZineTool(tool, args ?? null)
+  return await executeZineTool(tool, args ?? null, conversationId)
 }
 
 /** 当前是否有一个可读写的影集目标（项目 + 跨页）。 */

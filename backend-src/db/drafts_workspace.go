@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mo-gallery-desktop/appdata"
 	"path/filepath"
 	"strings"
 	"time"
@@ -89,7 +90,7 @@ func defaultDraftsWorkspaceDir() string {
 	if strings.TrimSpace(draftsConfigDir) == "" {
 		return ""
 	}
-	return filepath.Join(draftsConfigDir, "articles")
+	return appdata.New(draftsConfigDir).Articles
 }
 
 // SetDraftsWorkspaceDir 设置文章工作区（系统设置项），必要时把已有文章迁过去。

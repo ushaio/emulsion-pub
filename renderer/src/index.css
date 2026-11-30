@@ -529,6 +529,31 @@
   background: var(--secondary);
   color: var(--foreground);
 }
+/* 「撤销」这类行内操作：sonner 默认是黑底实心小按钮，压在通知文字上太重。
+   这里收成右侧的一枚主色文本按钮，悬停只加下划线；高度跟着文字走，
+   不参与通知本身的最小高度。 */
+.desktop-toaster [data-sonner-toast].desktop-toast [data-button] {
+  height: auto;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 500;
+  letter-spacing: normal;
+  line-height: 1.4;
+  align-self: center;
+  white-space: nowrap;
+  text-decoration: none;
+}
+.desktop-toaster [data-sonner-toast].desktop-toast [data-button]:hover,
+.desktop-toaster [data-sonner-toast].desktop-toast [data-button]:focus-visible {
+  background: transparent;
+  color: var(--primary);
+  text-decoration: underline;
+}
 /* ── 编辑器（Milkdown / Crepe）内的选区颜色 ────────────────────────────────
    上面那条全局 ::selection 管不到编辑器：@milkdown/crepe 自带
    `.milkdown .ProseMirror *::selection { background: var(--crepe-color-selected) }`，
@@ -758,11 +783,14 @@ textarea,
   overflow-wrap: anywhere;
 }
 
-/* ── 沉浸模式：编辑器全屏时隐藏一体化窗口标题栏 ──────────────
-   沉浸层 fixed z-[45] 位于 DesktopWindowFrame 的 children 容器
-   （relative z-0 stacking context）内部，无法压过标题栏 z-10；
-   因此进入沉浸时通过 body 标记隐藏标题栏。 */
-body.mo-immersive .desktop-title-bar,
+body.mo-immersive .desktop-window-body {
+  z-index: 20;
+}
+
+body.mo-immersive .article-editor-surface {
+  box-shadow: none;
+}
+
 body.mo-fullscreen-preview .desktop-title-bar {
   display: none;
 }

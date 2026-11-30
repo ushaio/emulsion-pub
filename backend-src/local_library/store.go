@@ -21,7 +21,11 @@ import (
 // 涨号的真正作用是让 needsMigration（version < currentSchemaVersion）为真，从而
 // 走升级前自动备份那条路径（store.go:130 的 createUpgradeBackup）。反过来说，
 // 不涨号就不会备份——所以加了表/列就必须涨。
-const currentSchemaVersion = 25
+//
+// 27：结构没变，但色卡提取算法变了（数量自适应 3–7，见 dominantColorVersion）。
+// 涨号让老库在升级前先备份一次——这次升级会逐条重写全库色卡，属于"值得先备份"
+// 的数据级变更；重算本身由 assets.dominant_colors_version 逐条驱动，不靠这个号。
+const currentSchemaVersion = 27
 
 // sqliteBatchParameters caps how many bound parameters a generated statement
 // uses. SQLITE_MAX_VARIABLE_NUMBER defaults to 32766 in modern SQLite; staying
@@ -478,6 +482,18 @@ func (s *store) migrate() error {
             camera_make TEXT NOT NULL DEFAULT '', camera_model TEXT NOT NULL DEFAULT '', lens_model TEXT NOT NULL DEFAULT '',
             iso INTEGER, aperture REAL, shutter_seconds REAL, focal_length_mm REAL,
             latitude REAL, longitude REAL, raw_json TEXT NOT NULL DEFAULT ''
+        )`,
+		`CREATE TABLE IF NOT EXISTS geocoded_locations (
+            latitude REAL NOT NULL CHECK(latitude BETWEEN -90 AND 90),
+            longitude REAL NOT NULL CHECK(longitude BETWEEN -180 AND 180),
+            language TEXT NOT NULL CHECK(language IN ('zh', 'en')),
+            formatted TEXT NOT NULL CHECK(length(trim(formatted)) > 0),
+            result_type TEXT NOT NULL, distance REAL NOT NULL,
+            country TEXT NOT NULL, country_code TEXT NOT NULL, state TEXT NOT NULL,
+            county TEXT NOT NULL, city TEXT NOT NULL, district TEXT NOT NULL, suburb TEXT NOT NULL,
+            street TEXT NOT NULL, house_number TEXT NOT NULL, postcode TEXT NOT NULL,
+            attribution TEXT NOT NULL, attribution_url TEXT NOT NULL, fetched_at INTEGER NOT NULL,
+            PRIMARY KEY(latitude, longitude, language)
         )`,
 		`CREATE TABLE IF NOT EXISTS jobs (
             id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL, progress_current INTEGER NOT NULL DEFAULT 0,
@@ -1286,6 +1302,15 @@ func buildAssetWhere(query AssetQuery, availability string, excludedFolders []st
 		args = append(args, *query.RatingMax)
 	}
 	appendInFilter(&where, &args, "a.color_label", normalizedFilterValues(query.ColorLabels, false))
+	if query.Palette != nil {
+		threshold, err := query.Palette.threshold()
+		if err != nil {
+			return nil, nil, newError(ErrInvalidPath, "画面颜色筛选无效", nil)
+		}
+		target, _ := paletteColor(query.Palette.Color)
+		where = append(where, "palette_matches(a.dominant_colors, ?, ?, ?, ?) = 1")
+		args = append(args, target.l, target.a, target.b, threshold)
+	}
 	appendInFilter(&where, &args, "LOWER(a.format)", normalizedFilterValues(query.Formats, true))
 	appendInFilter(&where, &args, "LOWER(a.preview_status)", normalizedFilterValues(query.PreviewStatuses, true))
 	if query.CapturedFromMS != nil {

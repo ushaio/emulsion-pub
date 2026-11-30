@@ -1,18 +1,23 @@
+import { useRecognitionSource } from '@/features/library/local/people/use-recognition-source'
+import { LibraryDetailsPanel } from '@/components/ui/library/LibraryDetailsPanel'
+import { selectLibraryItem, type LibrarySelectionIntent } from '@/lib/library/selection'
+import { canMoveFolderTo, folderDropHandlers as createFolderDropHandlers } from '@/lib/library/folder-drop'
+import { LibraryPaletteFilter } from '@/components/ui/library/LibraryPaletteFilter'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { CollapseRegion } from '@/components/ui/CollapseRegion'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent as ReactDragEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import type { CSSProperties } from 'react'
 import {
-  ArchiveRestore, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, CopyCheck, FileQuestion, Film, Folder, FolderOpen, Heart, Layers, Loader2, Star,
-  Pause, Play, RefreshCw, ScanSearch, Settings2, Square, Upload, X,
+  ArchiveRestore, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, CopyCheck, FileQuestion, Film, Folder, FolderOpen, Heart, Layers, Loader2, PanelRightClose, PanelRightOpen, Star,
+  Pause, Play, RefreshCw, ScanSearch, Settings2, Smartphone, Square, Upload, X,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
 import { toast } from 'sonner'
-import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Toggle } from '@/components/ui/toggle'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { LibraryNavItem, LibrarySidebarSection, LibraryStatusBar, LibraryTagSearchInput, LibraryToolbar, LibraryViewToggle, LibraryZoomSlider, libraryPhotoViewOptions } from '@/components/ui/library/index'
@@ -40,6 +45,7 @@ import { DeleteFolderDialog } from '@/features/library/local/dialogs/DeleteFolde
 import { FolderPropertiesDialog } from '@/features/library/local/dialogs/FolderPropertiesDialog'
 import { FolderTrashSection } from './FolderTrashSection'
 import { ImportModeDialog } from '@/features/library/local/dialogs/ImportModeDialog'
+import { MobileTransferDialog } from '@/features/library/local/dialogs/MobileTransferDialog'
 import { LocalAssetBatchDetails } from './LocalAssetBatchDetails'
 import { LocalAssetDetails } from './LocalAssetDetails'
 import { LocalAssetFilters } from './LocalAssetFilters'
@@ -51,11 +57,18 @@ import { NearDuplicatePanel } from './NearDuplicatePanel'
 import { peopleCopy } from '@/features/library/local/people/copy'
 import { facePluginStatus, listPeopleGroups, readCachedFacePluginStatus, type FacesPluginStatus } from '@/features/library/local/people/api'
 import { LocalAssetGrid } from './LocalAssetGrid'
+import { registerLibraryPageHost, visibleLibraryAssetIds, type LibraryPageHost } from '@/lib/ai-assistant/page/library-view'
+import {
+  notifyLocalLibraryViewChanged,
+  registerLocalLibraryViewAdapter,
+  type LocalLibraryViewState,
+} from '@/features/library/navigation-history'
 import { LocalAssetSelectionToolbar } from './LocalAssetSelectionToolbar'
 import { buildWorkbenchHandoffUrl } from '@/lib/ai-assistant/chat/handoff'
 import { MAX_ATTACHED_IMAGES } from '@/lib/ai-assistant/chat/constants'
-import { GetAiConfig } from '@/lib/api/editor-ai-bridge'
-import { AI_PROMPT_ESSAY_INTERVIEW, AI_PROMPT_ESSAY_ONE_CLICK, interpolateAiPrompt, resolveAiPromptText } from '@/lib/ai/prompts'
+import { AI_PROMPT_ESSAY_INTERVIEW, AI_PROMPT_ESSAY_ONE_CLICK, interpolateAiPrompt } from '@/lib/ai/prompts'
+import { loadAiScene } from '@/lib/ai/scene-runtime'
+import { getErrorMessage } from '@/pages/settings/shared'
 import { DeleteAssetsDialog } from '@/features/library/local/dialogs/DeleteAssetsDialog'
 import { LocalAssetRepaint } from './LocalAssetRepaint'
 import { LocalLibraryPreview } from './LocalLibraryPreview'
@@ -82,6 +95,8 @@ import { isPhotoAsset } from '@/features/library/local/types'
 import type { AssetFileOperationPlan, AssetPage, BatchAssetOrganizationUpdate, FolderDeletionPreview, FolderFileOperationPlan, FolderItem, FolderProperties, FolderTrashEntry, LibrarySnapshot, LocalAsset, LocalAssetClip, LocalImageEditResult, LocalLibraryEvent, LocalLibraryImportMode, LocalTag, LocalCollection, CollectionGroup } from '@/features/library/local/types'
 import { DEFAULT_IMPORT_MODE, effectiveImportMode, shouldAskImportMode } from '@/features/library/local/types'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
+
+const EMPTY_EXISTING_ASSET_IDS: string[] = []
 
 interface Props {
   copy: LocalLibraryCopy
@@ -143,31 +158,6 @@ function RevealFlashOverlay() {
 }
 
 /**
- * 工具栏里的复选开关。
- *
- * 勾选方块改用 Nova Checkbox（Radix）：勾选态、焦点环、空格切换与 aria-checked 都由它提供，
- * 于是不必再留「原生 input（sr-only）+ peer-* 派生手绘方块」那一套 —— 原生复选框在 Windows 上
- * 画的是系统那一套颜色，和这套界面撞色。
- * 标签底色仍随勾选变化：混在工具栏里，扫一眼就能看出勾没勾。
- */
-function ToolbarCheckbox({ checked, onChange, children }: { checked: boolean, onChange: (checked: boolean) => void, children: ReactNode }) {
-  return (
-    <label
-      className={cn(
-        'flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs transition-all select-none',
-        'focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
-        checked
-          ? 'border-primary/30 bg-primary/10 font-medium text-primary hover:border-primary/40 hover:bg-primary/15 dark:border-primary/40 dark:bg-primary/15'
-          : 'border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30'
-      )}
-    >
-      <Checkbox checked={checked} onCheckedChange={(next) => onChange(next === true)} className="size-3.5" />
-      <span>{children}</span>
-    </label>
-  )
-}
-
-/**
  * 左栏的「相似图检查」入口。
  *
  * 与 Live Photo / 人物一样是**扩展项**：默认不进侧栏，用户在「所有资源」右键 →「管理侧栏」
@@ -225,7 +215,7 @@ function sameAssetBatch(left: LocalAsset[], right: LocalAsset[]): boolean {
   return true
 }
 
-export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, active = false, selectionMode = false, existingAssetIds = [], onSelectionChange }: Props) {
+export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, active = false, selectionMode = false, existingAssetIds = EMPTY_EXISTING_ASSET_IDS, onSelectionChange }: Props) {
   const navigate = useNavigate()
   const { token, isAuthenticated } = useAuth()
   // lang 与 t 一起取：视图切换的三种模式（取值 / 图标 / 文案）与云端共用同一份定义
@@ -277,8 +267,14 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   // 人物视图是画廊区的一层覆盖面板：侧栏保持可见（入口自己要高亮），
   // 底下的网格继续挂载，关掉面板就回到原来的滚动位置。
   const [peopleOpen, setPeopleOpen] = useState(false)
+  const peopleOpenRef = useRef(peopleOpen)
+  peopleOpenRef.current = peopleOpen
+  const { sourceId: recognitionSourceId, loading: recognitionSourceLoading, selectSource: selectRecognitionSource } = useRecognitionSource(peopleOpen, snapshot.sessionId, peopleCopy[lang].sourceUnavailable)
   // 「相似图检查」和人物一样是画廊区的覆盖层：侧栏入口保持可见，关掉回到原网格。
   const [nearDupOpen, setNearDupOpen] = useState(false)
+  // 面板里选中的资源可能不在当前浏览筛选的结果里，页面重拉时不能因此把它从右栏清掉。
+  const nearDupOpenRef = useRef(nearDupOpen)
+  nearDupOpenRef.current = nearDupOpen
   // 人物视图的「当前」与右栏共用：focusedPersonId 是右栏信息栏显示的那个人；
   // peoplePersonId 是二级详情打开的那个人（一级双击或右栏「打开分组」）。
   // peopleReloadKey 是「别处改了这个分组」的信号：右栏与一级列表都跟着它重拉。
@@ -310,6 +306,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const [assetDropTargetFolder, setAssetDropTargetFolder] = useState<string | null>(null)
   const [draggedFolderPath, setDraggedFolderPath] = useState<string | null>(null)
   const [folderDropTarget, setFolderDropTarget] = useState<string | null>(null)
+  const internalDragSessionRef = useRef<string | null>(null)
+  const dropMoveBusyRef = useRef(false)
   // 「视频」视图：与 Live Photo/收藏同构的网格视图，只显示可播放的音视频。
   const [videoOnly, setVideoOnly] = useState(false)
   // 视频视图内的「仅显示带片段」筛选。
@@ -324,6 +322,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   // 并自行按帧合并、防抖持久化。此处不再持有该状态，本组件也就不必为拖动重渲染。
   const viewMode = usePreferences((state) => state.photoViewMode)
   const setViewMode = usePreferences((state) => state.setPhotoViewMode)
+  // 右侧信息栏的显示开关：隐藏后浏览区独占整行，网格多出 320px 宽度。
+  const detailsVisible = usePreferences((state) => state.libraryDetailsVisible)
+  const setDetailsVisible = usePreferences((state) => state.setLibraryDetailsVisible)
   // 以图搜图默认走哪套方案（设置 · 资源库 · 以图搜图）：语义向量 vs 感知哈希。
   const imageSearchScheme = usePreferences((state) => state.libraryImageSearchScheme)
   // 默认勾选：勾选态是「逐层按文件夹浏览」——网格只放当前层自己的文件、子文件夹以导轨
@@ -337,6 +338,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
    */
   const exitBrowseContexts = () => {
     setPeopleOpen(false)
+    selectRecognitionSource(null)
     // 人物视图的两层「当前」（右栏聚焦 / 二级详情）也一并收回：从别处切回来时
     // 应该从一级列表重新开始，而不是停在上次那个人的右栏信息上。
     setFocusedPersonId(null)
@@ -346,6 +348,45 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     setVideoOnly(false)
     setNearDupOpen(false)
   }
+
+  /**
+   * 浏览历史（资源库顶栏的上一步 / 下一步）要能回到「特征识别 / 相似图检查 / 视频与
+   * Live Photo 范围 / 以图搜图」这些视图：它们只活在组件里，不在 store 里，所以登记
+   * 一个读写适配器（回放时写回），并把每次变化告诉外壳去记一步。
+   */
+  const navigationViewRef = useRef<LocalLibraryViewState>({
+    peopleOpen: false,
+    focusedPersonId: null,
+    peoplePersonId: null,
+    nearDupOpen: false,
+    livePhotoOnly: false,
+    videoOnly: false,
+    clipsOnly: false,
+    imageSearch: null,
+  })
+  navigationViewRef.current = { peopleOpen, focusedPersonId, peoplePersonId, nearDupOpen, livePhotoOnly, videoOnly, clipsOnly, imageSearch }
+
+  useEffect(
+    () =>
+      registerLocalLibraryViewAdapter({
+        get: () => navigationViewRef.current,
+        set: (view) => {
+          setPeopleOpen(view.peopleOpen)
+          setFocusedPersonId(view.focusedPersonId)
+          setPeoplePersonId(view.peoplePersonId)
+          setNearDupOpen(view.nearDupOpen)
+          setLivePhotoOnly(view.livePhotoOnly)
+          setVideoOnly(view.videoOnly)
+          setClipsOnly(view.clipsOnly)
+          setImageSearch(view.imageSearch)
+        },
+      }),
+    [],
+  )
+
+  useEffect(() => {
+    notifyLocalLibraryViewChanged()
+  }, [peopleOpen, focusedPersonId, peoplePersonId, nearDupOpen, livePhotoOnly, videoOnly, clipsOnly, imageSearch])
 
   /**
    * 左侧栏「范围」入口的唯一实现（所有资源 / 收藏 / 视频 / Live Photo / 缺失 / 回收站）。
@@ -390,12 +431,48 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     setNearDupOpen(true)
   }
 
-  /** 人物信息栏的「在画廊中查看照片」：按这个人物筛资源并退出人物视图（与一级面板里的同一动作）。 */
-  const showPeopleInGallery = (personId: string) => {
+  /**
+   * 「在画廊中查看照片」：带人物筛选进画廊，并落到这个人的照片所在文件夹。
+   *
+   * 只设 personId 不够：网格默认「逐层按文件夹浏览」，根目录只列根层文件，而人物
+   * 照片多在子文件夹里 —— 跳过去就是一片空白。这里先问一下这个人的资源，取照片
+   * 最多的那一层再跳（多文件夹时选主要那一处），并复用文件夹入口那套展开逻辑，
+   * 让左侧文件树同步展开、聚焦到那一层。
+   */
+  const showPeopleInGallery = async (personId: string) => {
+    let targetFolder: string | null = null
+    try {
+      const page = await localLibraryApi.listAssets({ availability: 'active', personId, limit: 200 })
+      const counts = new Map<string, number>()
+      for (const asset of page.items) {
+        const path = parentFolderPath(asset.relativePath)
+        counts.set(path, (counts.get(path) ?? 0) + 1)
+      }
+      let best = ''
+      let bestCount = 0
+      for (const [path, count] of counts) {
+        if (count > bestCount) { best = path; bestCount = count }
+      }
+      targetFolder = best
+    } catch (error) {
+      // 查不到就保持当前文件夹：至少人物筛选生效，别把用户甩到一个空目录。
+      toast.error(parseLocalLibraryError(error).message)
+    }
+
     setFilters({ ...filters, personId })
     setPeopleOpen(false)
+    selectRecognitionSource(null)
     setFocusedPersonId(null)
     setPeoplePersonId(null)
+    if (targetFolder === null) return
+
+    const targetFolderItem = folders.find((item) => item.relativePath === targetFolder)
+    if (targetFolderItem) openFolderFromContent(targetFolderItem)
+    else {
+      pendingFolderTreeFocusRef.current = targetFolder
+      clearAssetSelection()
+      setFolder(targetFolder)
+    }
   }
 
   // 「人物分组变了」的信号：左栏数量 tag、一级列表与右栏都跟着它重拉。
@@ -410,6 +487,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const [pendingImportDestination, setPendingImportDestination] = useState<string | null>(null)
   // 弹窗的初始选项：沿用上次确认的方式，从未选择过时用内置默认值。
   const [pendingImportMode, setPendingImportMode] = useState<LocalLibraryImportMode>(DEFAULT_IMPORT_MODE)
+  // 局域网传图面板：打开即起接收服务，关掉即停；状态放在对话框内部，这里只管开关。
+  const [mobileTransferOpen, setMobileTransferOpen] = useState(false)
   const activeAssetRequestsRef = useRef(0)
   const assetQueryRequestIdRef = useRef(0)
   // 上一次写进 page 的会话：换资源库时那份资源属于另一个库，必须丢掉而不是当「上一批」继续显示。
@@ -478,6 +557,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const toolbarSlot = usePortalTarget('[data-library-toolbar-slot]', active)
   const titleBarSlot = usePortalTarget('[data-library-title-bar-slot]', active)
   const [selectedAssetIds, setSelectedAssetIds] = useState<string[]>([])
+  const [marqueeActive, setMarqueeActive] = useState(false)
   const [batchDetailsOpen, setBatchDetailsOpen] = useState(false)
   const existingAssetIdSet = useMemo(() => new Set(existingAssetIds), [existingAssetIds])
   const selectionAnchorRef = useRef<string | null>(null)
@@ -506,6 +586,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     phashSimilar: imageSearch && imageSearch.mode === 'phash' ? { assetId: imageSearch.assetId } : undefined,
   }), [availability, clipsOnly, collectionIds, deferredSearch, directFolderOnly, favoritesOnly, filters, folder, imageSearch, livePhotoOnly, semanticSortActive, sort, sortDirection, tagNames, videoOnly])
   const queryKey = useMemo(() => JSON.stringify(query), [query])
+  // 网格里显示的是不是「当前查询」的结果。是不是、以及该拿它怎么办（降级显示还是铺骨架），
+  // 交给网格自己按这一条判：这里只负责把事实传下去，不再替它算「有没有内容」。
+  const pagePending = pageQueryKey !== queryKey
   const activeQueryKeyRef = useRef(queryKey)
   const selectionQueryKeyRef = useRef(queryKey)
   activeQueryKeyRef.current = queryKey
@@ -686,6 +769,16 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     if (target) openFolderFromContent(target)
   }, [clearAssetSelection, folder, folders, openFolderFromContent, setFolder])
 
+  const openSelectedFileFolder = useCallback((relativePath: string) => {
+    if (relativePath && !folders.some((item) => item.relativePath === relativePath)) return
+    setDirectFolderOnly(true)
+    if (!foldersOpen) toggleSection('localFolders')
+    pendingFolderTreeFocusRef.current = relativePath
+    expandFolderPaths(ancestorFolderPaths(relativePath))
+    clearAssetSelection()
+    openFolderFromBreadcrumb(relativePath)
+  }, [clearAssetSelection, expandFolderPaths, folders, foldersOpen, openFolderFromBreadcrumb, toggleSection])
+
   // 人物面板的退出入口就是侧栏那颗「人物」；面板开着时把「人物」从侧栏隐藏，面板就没有退路了
   // （右键「所有资源」打开管理弹窗并不触发它的点击），所以这里跟着把面板收掉。
   useEffect(() => {
@@ -753,41 +846,26 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     if (revealFlashTimerRef.current !== null) window.clearTimeout(revealFlashTimerRef.current)
   }, [])
 
-  const selectGridAsset = useCallback((asset: LocalAsset, intent?: { toggle?: boolean, range?: boolean }) => {
-    // 只有「不在库里（缺失 / 回收站）」的条目才退化成「只在右栏看详情」：这些行点勾选
-    // 没有可执行的批量动作。视频 / 音频与照片一样可以进多选——先前这里连 !isPhotoAsset
-    // 一起挡掉，导致视频卡片的勾选框永远打不上勾，而工具栏的「全部选中」却把它们算了进去。
-    if (asset.availability !== 'active') {
-      selectAsset(asset)
-      return
-    }
-    const ids = page.items.map((item) => item.id)
-    if (intent?.range && selectionAnchorRef.current) {
-      const anchorIndex = ids.indexOf(selectionAnchorRef.current)
-      const nextIndex = ids.indexOf(asset.id)
-      if (anchorIndex >= 0 && nextIndex >= 0) {
-        const start = Math.min(anchorIndex, nextIndex)
-        const end = Math.max(anchorIndex, nextIndex)
-        setSelectedAssetIds(ids.slice(start, end + 1))
-        selectAsset(asset)
-        return
-      }
-    }
-    if (intent?.toggle) {
-      if (selectionMode && existingAssetIdSet.has(asset.id)) return
-      setSelectedAssetIds((current) => {
-        const removing = current.includes(asset.id)
-        const next = removing ? current.filter((id) => id !== asset.id) : [...current, asset.id]
-        const nextSelectedId = removing ? next.at(-1) : asset.id
-        selectAsset(page.items.find((item) => item.id === nextSelectedId) ?? null)
-        return next
-      })
-      selectionAnchorRef.current = asset.id
-      return
-    }
-    selectionAnchorRef.current = asset.id
-    selectAsset(asset)
-  }, [existingAssetIdSet, page.items, selectAsset, selectionMode])
+  const selectableAssetIds = useMemo(() => page.items
+    .filter((asset) => !selectionMode || (asset.availability === 'active' && isPhotoAsset(asset) && !existingAssetIdSet.has(asset.id)))
+    .map((asset) => asset.id), [existingAssetIdSet, page.items, selectionMode])
+
+  const selectGridAsset = useCallback((asset: LocalAsset, intent?: LibrarySelectionIntent) => {
+    if (pagePending || !selectableAssetIds.includes(asset.id)) return
+    const next = selectLibraryItem(selectableAssetIds, selectedAssetIds, selectionAnchorRef.current, asset.id, intent)
+    setSelectedAssetIds(next.selectedIds)
+    selectionAnchorRef.current = next.anchorId
+    selectAsset(next.selectedIds.includes(asset.id) ? asset : page.items.find((item) => item.id === next.selectedIds.at(-1)) ?? null)
+  }, [pagePending, page.items, selectableAssetIds, selectedAssetIds, selectAsset])
+
+  const selectMarqueeAssets = useCallback((ids: string[]) => {
+    if (pagePending) return
+    const allowed = new Set(selectableAssetIds)
+    const next = ids.filter(id => allowed.has(id))
+    setSelectedAssetIds(next)
+    selectionAnchorRef.current = next.at(-1) ?? null
+    selectAsset(page.items.find(asset => asset.id === next.at(-1)) ?? null)
+  }, [pagePending, page.items, selectableAssetIds, selectAsset])
 
   const reloadTrashedFolders = useCallback(async () => {
     setTrashedFoldersLoading(true)
@@ -843,7 +921,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       }
       const currentStore = useLocalLibraryStore.getState()
       const currentSelection = currentStore.selectedAsset
-      if (currentSelection) {
+      if (currentSelection && !nearDupOpenRef.current && !peopleOpenRef.current) {
         currentStore.selectAsset(items.find((item) => item.id === currentSelection.id) ?? null)
       }
       setLoading(false)
@@ -874,9 +952,17 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   useEffect(() => {
     if (selectionQueryKeyRef.current === queryKey) return
     selectionQueryKeyRef.current = queryKey
-    setSelectedAssetIds([])
-    selectionAnchorRef.current = null
-  }, [queryKey])
+    clearAssetSelection()
+  }, [queryKey, clearAssetSelection])
+
+  useEffect(() => {
+    if (pagePending || loading || loadingRest) return
+    setSelectedAssetIds((current) => {
+      const next = current.filter((id) => selectableAssetIds.includes(id))
+      return next.length === current.length ? current : next
+    })
+    if (selectionAnchorRef.current && !selectableAssetIds.includes(selectionAnchorRef.current)) selectionAnchorRef.current = null
+  }, [loading, loadingRest, pagePending, selectableAssetIds])
 
   const selectedAssets = useMemo(() => {
     const selectedIds = new Set(selectedAssetIds)
@@ -886,7 +972,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     if (selectionMode && onSelectionChange) onSelectionChange(selectedAssets.filter((asset) => asset.availability === 'active' && isPhotoAsset(asset)))
   }, [onSelectionChange, selectedAssets, selectionMode])
   const selectedCount = selectedAssetIds.length
-  const allLoadedSelected = page.items.length > 0 && page.items.every((item) => selectedAssetIds.includes(item.id))
+  const allLoadedSelected = selectableAssetIds.length > 0 && selectableAssetIds.every((id) => selectedAssetIds.includes(id))
   const selectedUploadAssets = selectedAssets.filter((asset) => asset.availability === 'active' && isPhotoAsset(asset))
   const selectedUploadedCount = selectedAssets.filter((asset) => asset.isUploaded).length
 
@@ -916,35 +1002,29 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       return
     }
     const ids = limited.map(asset => asset.id).join(', ')
-    // 提示词走「系统设置 · AI · 提示词管理」，可被用户二次维护；读配置失败时退回内置文案，
-    // 成文流程不因为设置读不到而中断。{n}/{ids} 由 interpolateAiPrompt 在发送前填好。
     void (async () => {
-      let template: string
       try {
-        const config = await GetAiConfig()
-        template = resolveAiPromptText(
-          config?.prompts,
-          mode === 'one' ? AI_PROMPT_ESSAY_ONE_CLICK : AI_PROMPT_ESSAY_INTERVIEW,
-        )
-      } catch {
-        template = mode === 'one' ? copy.aiEssayOnePrompt : copy.aiEssayChatPrompt
+        const scene = await loadAiScene(mode === 'one' ? AI_PROMPT_ESSAY_ONE_CLICK : AI_PROMPT_ESSAY_INTERVIEW)
+        const prompt = interpolateAiPrompt(scene.prompt, { n: images.length, ids }).trim()
+        navigate(buildWorkbenchHandoffUrl({ prompt, images, model: scene.model }))
+      } catch (error) {
+        toast.error(getErrorMessage(error))
       }
-      const prompt = interpolateAiPrompt(template, { n: images.length, ids }).trim()
-      navigate(buildWorkbenchHandoffUrl({ prompt, images }))
     })()
   }, [copy, navigate, selectedUploadAssets])
   const selectedFolderBatchCount = new Set(selectedAssets.filter((asset) => asset.trashEntryKind === 'folder').map((asset) => asset.trashEntryId || asset.id)).size
 
+  const selectAllLoaded = useCallback(() => {
+    if (pagePending) return
+    setSelectedAssetIds(selectableAssetIds)
+    selectionAnchorRef.current = selectableAssetIds[0] ?? null
+    selectAsset(page.items.find((item) => item.id === selectableAssetIds.at(-1)) ?? null)
+  }, [pagePending, page.items, selectableAssetIds, selectAsset])
+
   const toggleSelectAllLoaded = useCallback(() => {
-    if (allLoadedSelected) {
-      clearAssetSelection()
-      return
-    }
-    const ids = page.items.map((item) => item.id)
-    setSelectedAssetIds(ids)
-    selectionAnchorRef.current = ids.at(-1) ?? null
-    selectAsset(page.items.at(-1) ?? null)
-  }, [allLoadedSelected, clearAssetSelection, page.items, selectAsset])
+    if (allLoadedSelected) clearAssetSelection()
+    else selectAllLoaded()
+  }, [allLoadedSelected, clearAssetSelection, selectAllLoaded])
 
   // snapshot.sessionId participates in every cached reload: the workbench stays
   // mounted across a close/reopen (<Activity> keeps menu pages alive) and each
@@ -1330,6 +1410,59 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     })
   }, [selectAsset])
 
+  // 本地组织变动（移动 / 重命名）的成功提示统一带一个「撤销」：这些操作改的是磁盘上的
+  // 真实路径，点错一下就得自己去原目录找回来。撤销复用同一套计划接口搬回去 / 改回来，
+  // 中途失败只提示，不改动已经恢复的部分。
+  const toastUndoable = (message: string, undo: () => Promise<void>) => {
+    toast.success(message, {
+      duration: 8000,
+      action: {
+        label: copy.undoAction,
+        onClick: () => { undo().catch((error) => toast.error(parseLocalLibraryError(error).message)) },
+      },
+    })
+  }
+
+  // 撤销移动：按「原目录」分组搬回去。多选跨目录时一次移动会落到多个来源，
+  // 每组单独出计划，冲突（原目录已有同名文件）的组跳过并计入失败。
+  const undoAssetMove = async (moves: Array<{ assetId: string; parent: string }>) => {
+    const groups = new Map<string, string[]>()
+    for (const move of moves) {
+      const ids = groups.get(move.parent) ?? []
+      ids.push(move.assetId)
+      groups.set(move.parent, ids)
+    }
+    let failed = 0
+    for (const [parent, assetIds] of groups) {
+      try {
+        const plan = await localLibraryApi.planAssetMove(assetIds, parent, 'skip')
+        if (plan.conflictCount > 0) {
+          failed += plan.conflictCount
+          continue
+        }
+        const execution = await localLibraryApi.executeAssetMovePlan(plan.id)
+        failed += execution.results.filter((result) => result.status !== 'moved' && result.status !== 'unchanged').length
+      } catch {
+        failed += assetIds.length
+      }
+    }
+    await Promise.all([reloadFolders(), refreshSnapshot()])
+    refreshAssets()
+    if (failed > 0) toast.error(copy.undoFailed)
+    else toast.success(copy.undoDone)
+  }
+
+  const undoAssetRename = async (assetId: string, previousName: string) => {
+    const result = await localLibraryApi.renameAsset(assetId, previousName)
+    if (result.status === 'failed') {
+      toast.error(result.error || copy.undoFailed)
+      return
+    }
+    await Promise.all([reloadFolders(), refreshSnapshot()])
+    refreshAssets()
+    toast.success(copy.undoDone)
+  }
+
   const createFolder = async (name: string) => {
     if (!createFolderParent) return
     setFolderOperationBusy(true)
@@ -1389,7 +1522,28 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       const suffix = folder.slice(target.relativePath.length)
       setFolder(`${result.folder.relativePath}${suffix}`)
     }
-    toast.success(mode === 'rename' ? copy.folderRenamed : copy.folderMoved)
+    const movedPath = result.folder.relativePath
+    const restore = async () => {
+      const undoPlan = await localLibraryApi.planFolderMove(movedPath, parentFolderPath(target.relativePath), target.name, 'skip')
+      if (undoPlan.conflictCount > 0) {
+        toast.error(copy.folderMoveConflict)
+        return
+      }
+      const undoExecution = await localLibraryApi.executeFolderMovePlan(undoPlan.id)
+      if (undoExecution.status !== 'completed') {
+        toast.error(copy.folderMoveConflict)
+        return
+      }
+      // 当前正停在被移动的文件夹（或它的子目录）里时，视图跟着退回去。
+      const restoredPath = undoExecution.folder.relativePath
+      const currentFolder = useLocalLibraryStore.getState().folder
+      if (currentFolder === movedPath) setFolder(restoredPath)
+      else if (currentFolder.startsWith(`${movedPath}/`)) setFolder(`${restoredPath}${currentFolder.slice(movedPath.length)}`)
+      await Promise.all([reloadFolders(), refreshSnapshot()])
+      refreshAssets()
+      toast.success(copy.undoDone)
+    }
+    toastUndoable(mode === 'rename' ? copy.folderRenamed : copy.folderMoved, restore)
     await Promise.all([reloadFolders(), refreshSnapshot()])
     refreshAssets()
     return true
@@ -1516,7 +1670,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     if (!isAuthenticated || asset.availability !== 'active' || !isPhotoAsset(asset)) return
     useUploadIntentStore.getState().enqueue({ source: 'local-assets', assetIds: [asset.id] })
     toast.success(copy.uploadPrepared)
-    navigate('/upload')
+    navigate('/library?source=cloud&action=upload')
   }, [copy.uploadPrepared, isAuthenticated, navigate])
 
   const queueSelectedAssetUpload = useCallback(async (settings: UploadSettings) => {
@@ -1672,10 +1826,12 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
 
   const renameAsset = async (fileName: string) => {
     if (!assetFileOperation || assetFileOperation.mode !== 'rename') return
+    const asset = assetFileOperation.asset
     setAssetFileOperationBusy(true)
     try {
-      await localLibraryApi.renameAsset(assetFileOperation.asset.id, fileName)
-      toast.success(copy.assetRenamed)
+      const result = await localLibraryApi.renameAsset(asset.id, fileName)
+      if (result.status === 'failed') throw new Error(result.error || copy.undoFailed)
+      toastUndoable(copy.assetRenamed, () => undoAssetRename(asset.id, asset.fileName))
       setAssetFileOperation(null)
       await Promise.all([reloadFolders(), refreshSnapshot()])
       refreshAssets()
@@ -1689,7 +1845,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   // Plan a move and either execute it right away (no conflicts) or surface a
   // conflict dialog so the user decides before anything moves.
   const moveAssetsTo = async (assetIds: string[], destinationFolder: string) => {
-    if (assetIds.length === 0) return
+    const paths = new Map(page.items.map(asset => [asset.id, asset.relativePath]))
+    assetIds = assetIds.filter(id => !paths.has(id) || parentFolderPath(paths.get(id)!) !== destinationFolder)
+    if (assetIds.length === 0 || assetFileOperationBusy || folderOperationBusy || isSuspended || isRepairRequired || selectionMode) return
     setAssetFileOperationBusy(true)
     try {
       const plan = await localLibraryApi.planAssetMove(assetIds, destinationFolder, 'skip')
@@ -1707,7 +1865,20 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
 
   const finishAssetMove = async (plan: AssetFileOperationPlan) => {
     const execution = await localLibraryApi.executeAssetMovePlan(plan.id)
-    runResultsMessage(execution.results, copy.assetsMoved, copy.assetsMovePartial)
+    const failures = execution.results.filter((result) => result.status === 'failed')
+    if (failures.length > 0) {
+      runResultsMessage(execution.results, copy.assetsMoved.replace('{count}', String(execution.results.length)), copy.assetsMovePartial)
+    } else {
+      // 撤销要按「原目录」搬回去：来源路径只存在于计划项里，执行后就被改写掉了。
+      const moved = execution.results
+        .filter((result) => result.status === 'moved')
+        .map((result) => ({
+          assetId: result.assetId,
+          parent: parentFolderPath(plan.items.find((item) => item.assetId === result.assetId)?.source ?? ''),
+        }))
+      if (moved.length > 0) toastUndoable(copy.assetsMoved.replace('{count}', String(moved.length)), () => undoAssetMove(moved))
+      else toast.success(copy.assetsMoved.replace('{count}', String(execution.results.length)))
+    }
     setAssetMoveConflict(null)
     setAssetFileOperation(null)
     const failedIds = execution.results.filter((result) => result.status === 'failed').map((result) => result.assetId)
@@ -1801,72 +1972,44 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     },
   })
 
-  const canMoveFolderTo = (source: string, destinationParent: string) => {
-    const currentParent = source.includes('/') ? source.slice(0, source.lastIndexOf('/')) : ''
-    return destinationParent !== source
-      && !destinationParent.startsWith(`${source}/`)
-      && destinationParent !== currentParent
+  const moveFolderFromDrop = async (source: string, destinationParent: string) => {
+    if (!canMoveFolderTo(source, destinationParent) || folderOperationBusy || assetFileOperationBusy || isSuspended || isRepairRequired || selectionMode) return
+    const sourceFolder = folders.find(item => item.relativePath === source)
+    if (!sourceFolder) return
+    const target = { relativePath: source, name: sourceFolder.name, isRoot: false }
+    setFolderOperationBusy(true)
+    try {
+      const plan = await localLibraryApi.planFolderMove(source, destinationParent, sourceFolder.name, 'skip')
+      if (plan.conflictCount > 0) {
+        setOrganizeFolderTarget({ target, mode: 'move', initialDestinationParent: destinationParent })
+        setFolderMovePlan(plan)
+      } else {
+        await applyFolderMovePlan(plan, target, 'move')
+      }
+    } catch (error) {
+      toast.error(parseLocalLibraryError(error).message)
+    } finally {
+      setFolderOperationBusy(false)
+    }
   }
 
-  const folderDropHandlers = (destinationParent: string) => ({
-    onDragEnter: (event: ReactDragEvent) => {
-      if (event.dataTransfer.types.includes('application/x-mo-gallery-asset-ids')) {
-        setAssetDropTargetFolder(destinationParent)
-        return
-      }
-      if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
-      event.stopPropagation()
-      if (draggedFolderPath && canMoveFolderTo(draggedFolderPath, destinationParent)) setFolderDropTarget(destinationParent)
+  const folderDropHandlers = (destinationParent: string) => createFolderDropHandlers(destinationParent, {
+    folderType: FOLDER_DRAG_TYPE,
+    allowed: () => internalDragSessionRef.current === snapshot.sessionId && !selectionMode && !folderOperationBusy && !assetFileOperationBusy && !isSuspended && !isRepairRequired,
+    sourceFolder: draggedFolderPath,
+    highlight: (kind, path) => kind === 'assets' ? setAssetDropTargetFolder(path) : setFolderDropTarget(path),
+    clear: () => { setAssetDropTargetFolder(null); setFolderDropTarget(null); setDraggedFolderPath(null) },
+    moveAssets: (ids, destination) => {
+      if (dropMoveBusyRef.current) return
+      dropMoveBusyRef.current = true
+      void moveAssetsTo(ids, destination).finally(() => { dropMoveBusyRef.current = false })
     },
-    onDragOver: (event: ReactDragEvent) => {
-      if (event.dataTransfer.types.includes('application/x-mo-gallery-asset-ids')) {
-        event.preventDefault()
-        event.dataTransfer.dropEffect = 'move'
-        return
-      }
-      if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
-      event.preventDefault()
-      event.stopPropagation()
-      const allowed = Boolean(draggedFolderPath && canMoveFolderTo(draggedFolderPath, destinationParent))
-      event.dataTransfer.dropEffect = allowed ? 'move' : 'none'
-      setFolderDropTarget(allowed ? destinationParent : null)
-    },
-    onDragLeave: (event: ReactDragEvent) => {
-      if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
-      if (event.dataTransfer.types.includes('application/x-mo-gallery-asset-ids')) {
-        setAssetDropTargetFolder((current) => current === destinationParent ? null : current)
-        return
-      }
-      if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
-      setFolderDropTarget((current) => current === destinationParent ? null : current)
-    },
-    onDrop: (event: ReactDragEvent) => {
-      const assetPayload = event.dataTransfer.getData('application/x-mo-gallery-asset-ids')
-      if (assetPayload) {
-        event.preventDefault()
-        event.stopPropagation()
-        setAssetDropTargetFolder(null)
-        try {
-          const ids = JSON.parse(assetPayload) as unknown
-          if (Array.isArray(ids) && ids.every((id): id is string => typeof id === 'string')) void moveAssetsTo(ids, destinationParent)
-        } catch { /* ignore malformed drag payload */ }
-        return
-      }
-      if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
-      event.preventDefault()
-      event.stopPropagation()
-      const source = event.dataTransfer.getData(FOLDER_DRAG_TYPE) || draggedFolderPath
-      setDraggedFolderPath(null)
-      setFolderDropTarget(null)
-      if (!source || !canMoveFolderTo(source, destinationParent)) return
-      const sourceFolder = folders.find((item) => item.relativePath === source)
-      if (!sourceFolder) return
-      const target = { relativePath: sourceFolder.relativePath, name: sourceFolder.name, isRoot: false }
-      setOrganizeFolderTarget({ target, mode: 'move', initialDestinationParent: destinationParent })
-      void performFolderMove(target, destinationParent, sourceFolder.name)
+    moveFolder: (source, destination) => {
+      if (dropMoveBusyRef.current) return
+      dropMoveBusyRef.current = true
+      void moveFolderFromDrop(source, destination).finally(() => { dropMoveBusyRef.current = false })
     },
   })
-
   const renderFolderTree = (parentId = '', depth = 0): ReactNode => (
     foldersByParentId.get(parentId)?.map((item) => {
       const target = { relativePath: item.relativePath, name: item.name, isRoot: false, excluded: Boolean(item.excluded) }
@@ -1987,20 +2130,30 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
               </div>
             </FolderContextTarget>
           </div>
-          {!collapsed ? renderFolderTree(item.id, depth + 1) : null}
+          <CollapseRegion open={!collapsed && children.length > 0}>
+            {!collapsed && children.length > 0 ? renderFolderTree(item.id, depth + 1) : null}
+          </CollapseRegion>
         </div>
       )
     }) || null
   )
+
+  /**
+   * 打开或切换大图时，右栏选中在同一个事件里一起更新。
+   * 放到 effect 里再同步会让右栏比大图慢一帧（甚至因为大图解码占住主线程而更久），
+   * 切换时看起来就是两边对不上。
+   */
+  const showPreviewAsset = useCallback((asset: LocalAsset | null) => {
+    setPreviewAsset(asset)
+    selectAsset(asset)
+  }, [selectAsset, setPreviewAsset])
 
   // 大图预览中删除当前图后：优先前进到下一张，没有则退到上一张，都没有才关闭预览。
   // 邻居取的是删除前列表里的项（被删的是当前图，邻居必然仍存在）。
   const advancePreviewAfterDelete = (deletedId: string) => {
     if (previewAsset?.id !== deletedId) return
     setPreviewClip(null)
-    const next = previewNeighbors.next ?? previewNeighbors.previous
-    if (next) setPreviewAsset(next)
-    else setPreviewAsset(null)
+    showPreviewAsset(previewNeighbors.next ?? previewNeighbors.previous ?? null)
   }
 
   const trashSelected = async () => {
@@ -2010,7 +2163,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       const results = await localLibraryApi.trashAssets([deleteAsset.id])
       runResultsMessage(results, copy.trashOption, copy.importPartial)
       advancePreviewAfterDelete(deleteAsset.id)
-      setDeleteAsset(null); selectAsset(null); refreshAssets(); refreshSnapshot()
+      if (previewAsset?.id !== deleteAsset.id) selectAsset(null)
+      setDeleteAsset(null); refreshAssets(); refreshSnapshot()
     } catch (error) { toast.error(parseLocalLibraryError(error).message) }
     finally { setDeleteBusy(false) }
   }
@@ -2049,7 +2203,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       const results = await localLibraryApi.permanentlyDeleteAssets([deleteAsset.id])
       runResultsMessage(results, copy.confirmPermanent, copy.importPartial)
       advancePreviewAfterDelete(deleteAsset.id)
-      setDeleteAsset(null); selectAsset(null); refreshAssets(); refreshSnapshot()
+      if (previewAsset?.id !== deleteAsset.id) selectAsset(null)
+      setDeleteAsset(null); refreshAssets(); refreshSnapshot()
     } catch (error) { toast.error(parseLocalLibraryError(error).message) }
     finally { setDeleteBusy(false) }
   }
@@ -2072,7 +2227,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       await localLibraryApi.deleteAssetCloudAndLocal(deleteAsset.id)
       toast.success(copy.cloudAndLocalDeleted)
       advancePreviewAfterDelete(deleteAsset.id)
-      setDeleteAsset(null); selectAsset(null); refreshAssets(); refreshSnapshot()
+      if (previewAsset?.id !== deleteAsset.id) selectAsset(null)
+      setDeleteAsset(null); refreshAssets(); refreshSnapshot()
     } catch (error) { toast.error(parseLocalLibraryError(error).message || copy.cloudDeleteFailed) }
     finally { setDeleteBusy(false) }
   }
@@ -2254,10 +2410,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   }, [clearAssetSelection, copy.batchUpdated, refreshAssets, reloadOrganization, selectedAssetIds])
 
   useEffect(() => {
-    // 焦点素材（详情面板当前项）也参与快捷键：单击素材只设置焦点、不进多选集合
-    // （见 selectGridAsset 的裸点击分支），此时 1-5 打星（重复按同一档 = 清零）、
-    // 6 切换收藏应直接作用于焦点素材。
-    if (selectedCount === 0 && !selectedAsset) return
+    if (marqueeActive || (selectedCount === 0 && !selectedAsset)) return
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
@@ -2308,7 +2461,6 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       }
 
       if (event.key !== 'Delete' || event.defaultPrevented) return
-      // Delete 只对显式多选生效：焦点素材不参与，避免单击选中后误按直接弹删除。
       if (selectedAssetIds.length === 0) return
       if (selectedAssets.length !== selectedAssetIds.length || selectedAssets.length === 0) return
       event.preventDefault()
@@ -2324,7 +2476,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [assetFileOperation, batchDeleteDialogOpen, batchUpdateOrganization, batchUploadSettingsOpen, clearAssetSelection, createFolderParent, deleteAsset, deleteFolderTarget, guideOpen, organizeFolderTarget, organizationDelete, organizationEditor, pendingImportPaths, pendingCollectionDrop, permanentFolderTarget, previewAsset, propertiesFolder, removeMissingAsset, restoreFolderTarget, saveAsset, selectedAsset, selectedAssetIds, selectedAssets, selectedCount, selectAsset, extensionsDialogOpen, uploadSettingsAsset])
+  }, [marqueeActive, assetFileOperation, batchDeleteDialogOpen, batchUpdateOrganization, batchUploadSettingsOpen, clearAssetSelection, createFolderParent, deleteAsset, deleteFolderTarget, guideOpen, organizeFolderTarget, organizationDelete, organizationEditor, pendingImportPaths, pendingCollectionDrop, permanentFolderTarget, previewAsset, propertiesFolder, removeMissingAsset, restoreFolderTarget, saveAsset, selectedAsset, selectedAssetIds, selectedAssets, selectedCount, selectAsset, extensionsDialogOpen, uploadSettingsAsset])
 
   const setAssetTags = async (assetId: string, ids: string[]) => {
     setOrganizationBusy(true)
@@ -2365,7 +2517,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
 
   const playClipFromDetails = (asset: LocalAsset, clip: LocalAssetClip) => {
     setPreviewClip(clip)
-    setPreviewAsset(asset)
+    showPreviewAsset(asset)
   }
 
   const openFolderInFileManager = async (target: FolderTarget) => {
@@ -2410,8 +2562,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   }, [page.items, previewIndex])
   // 全量加载后，预览的上一张/下一张只在已加载列表内移动，不再触发翻页取数。
   const previewNext = useCallback(() => {
-    if (previewNeighbors.next) setPreviewAsset(previewNeighbors.next)
-  }, [previewNeighbors.next, setPreviewAsset])
+    if (previewNeighbors.next) showPreviewAsset(previewNeighbors.next)
+  }, [previewNeighbors.next, showPreviewAsset])
   // 当前图一上屏就把左右两张的 src 也读进内存：大图里按方向键翻页时，下一张
   // 已经在缓存里解码过，切过去是即时的，不会看到一次等图的过程。
   // 视频邻居只预取海报（一张 jpg）：把 originalUrl 塞进 Image 会把整个视频文件
@@ -2422,15 +2574,24 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       if (!neighbor) continue
       const image = new Image()
       image.src = isPhotoAsset(neighbor) ? neighbor.originalUrl : neighbor.previewUrl
+      // 右栏顶部的预览图走 previewUrl，和上面的大图不是同一个地址。不预热的话，
+      // 切过去时新挂载的 <img> 要从零取图 + 解码，右栏会闪一下空白。
+      if (isPhotoAsset(neighbor)) {
+        const detailsPreview = new Image()
+        detailsPreview.src = neighbor.previewUrl
+      }
     }
   }, [previewAsset, previewNeighbors.previous, previewNeighbors.next])
   const currentPathRootSegments = useMemo(
     () => snapshot.rootPath.split(/[\\/]+/).filter(Boolean).map((segment, index) => index === 0 ? segment.replace(/:$/, '') : segment),
     [snapshot.rootPath],
   )
+  const pathIsSelection = !directFolderOnly && !pagePending && availability === 'active' &&
+    selectedAsset?.availability === 'active' && page.items.some((item) => item.id === selectedAsset.id)
+  const displayedFolder = pathIsSelection ? parentFolderPath(selectedAsset.relativePath) : folder
   const currentPathSegments = useMemo(
-    () => [...currentPathRootSegments, ...folder.split('/').filter(Boolean)],
-    [currentPathRootSegments, folder],
+    () => [...currentPathRootSegments, ...displayedFolder.split('/').filter(Boolean)],
+    [currentPathRootSegments, displayedFolder],
   )
   // 文件夹区第一行就是库根目录本身，它该像别的文件夹那样**显示自己那一级的名字**（磁盘上那个文件夹
   // 的实际名字），而不是「资源库根目录」这句说明 —— 上面小标题已经写着「文件夹」，再说一遍是什么
@@ -2449,9 +2610,68 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     // but fall back to previewStatus so the bottom bar still reflects background work.
     return page.items.some((item) => item.availability === 'active' && item.previewStatus === 'generating')
   }, [isRepairRequired, isSuspended, page.items])
-  // 网格里显示的是不是「当前查询」的结果。是不是、以及该拿它怎么办（降级显示还是铺骨架），
-  // 交给网格自己按这一条判：这里只负责把事实传下去，不再替它算「有没有内容」。
-  const pagePending = pageQueryKey !== queryKey
+  const libraryBrowseRef = useRef<HTMLElement>(null)
+  const libraryPageHostRef = useRef<LibraryPageHost | null>(null)
+  const libraryPanel = peopleOpen ? 'people' : nearDupOpen ? 'nearDuplicates' : 'assets'
+  const libraryViewId = useMemo(() => crypto.randomUUID(), [snapshot.sessionId, queryKey, libraryPanel])
+  useLayoutEffect(() => {
+    libraryPageHostRef.current = {
+      read: () => {
+        const root = libraryBrowseRef.current
+        if (!active || selectionMode || !root || root.getClientRects().length === 0) return null
+        return {
+          viewId: libraryViewId,
+          library: { sessionId: snapshot.sessionId, libraryId: snapshot.libraryId, name: snapshot.name, rootPath: snapshot.rootPath },
+          panel: libraryPanel, query, pending: pagePending, loading: loading || loadingRest,
+          total: page.total, assets: page.items,
+          visibleIds: libraryPanel === 'assets' && !pagePending && !previewAsset ? visibleLibraryAssetIds(root) : [],
+          selectedIds: selectedAssetIds, focusedAsset: selectedAsset, previewAsset,
+          collections: collections.map(item => ({ id: item.id, name: item.name })),
+        }
+      },
+      apply: action => {
+        if ('assetIds' in action) {
+          if (action.action === 'preview') {
+            showPreviewAsset(page.items.find(item => item.id === action.assetIds[0])!)
+          } else {
+            setSelectedAssetIds(action.assetIds)
+            selectionAnchorRef.current = action.assetIds.at(-1) ?? null
+            selectAsset(action.assetIds.length === 1 ? page.items.find(item => item.id === action.assetIds[0])! : null)
+            setBatchDetailsOpen(action.action === 'organize')
+          }
+        } else if (action.action === 'scope') {
+          clearAssetSelection()
+          setPreviewAsset(null)
+          enterBrowseScope(action.scope)
+        } else if (action.action === 'folder') {
+          if (action.folder && !folders.some(item => item.relativePath === action.folder)) throw new Error('当前资源库中不存在该文件夹。')
+          exitBrowseContexts()
+          setAvailability('active')
+          setPreviewAsset(null)
+          clearAssetSelection()
+          openFolderFromBreadcrumb(action.folder)
+          setFolder(action.folder)
+        } else {
+          exitBrowseContexts()
+          clearAssetSelection()
+          setPreviewAsset(null)
+          setAvailability('active')
+          setCollectionIds([action.collectionId])
+        }
+      },
+    }
+  })
+  useEffect(() => {
+    if (!active || selectionMode) return
+    return registerLibraryPageHost({
+      read: () => libraryPageHostRef.current?.read() ?? null,
+      apply: action => {
+        const current = libraryPageHostRef.current
+        if (!current) throw new Error('资源库页面已关闭。')
+        current.apply(action)
+      },
+    })
+  }, [active, selectionMode])
   const hasStructuredFilters = Object.values(filters).some((value) => Array.isArray(value) ? value.length > 0 : value !== undefined && value !== '')
   // 标签不参与这个判断：它与文件夹叠加，进了文件夹就被筛掉了，没有理由再把文件夹导轨收起来。
   const canBrowsePhysicalFolders = availability === 'active' && !favoritesOnly && collectionIds.length === 0 && !deferredSearch && !hasStructuredFilters
@@ -2483,8 +2703,33 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
 
   // 顶栏 / 标题栏里的入口。图标与内边距按 48px 顶栏和 36px 标题栏分别调过：顶栏用原来的
   // 尺寸，标题栏那一颗是纯图标按钮（与右侧通知入口同一套 hover / focus 表现）。
+  // 「导入」是一个下拉：磁盘文件是原来的主路径，局域网传图给手机用。
   const importAction = (
-    <Button type="button" variant="default" data-local-library-guide="import" disabled={importBusy || isSuspended || isRepairRequired} onClick={chooseFiles} className="h-auto gap-2 px-3.5 py-2 text-xs font-medium shadow-sm">{importBusy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}{importBusy ? copy.importing : copy.import}</Button>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="default" data-local-library-guide="import" disabled={importBusy || isSuspended || isRepairRequired} className="h-auto gap-2 px-3.5 py-2 text-xs font-medium shadow-sm">
+          {importBusy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
+          {importBusy ? copy.importing : copy.import}
+          {!importBusy && <ChevronDown size={12} className="opacity-70" />}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-60">
+        <DropdownMenuItem className="items-start gap-2.5 py-2" disabled={importBusy} onSelect={() => void chooseFiles()}>
+          <FolderOpen size={14} className="mt-0.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0">
+            <span className="block text-xs">{copy.import}</span>
+            <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">{copy.mobileTransferPickFiles}</span>
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem className="items-start gap-2.5 py-2" disabled={importBusy} onSelect={() => setMobileTransferOpen(true)}>
+          <Smartphone size={14} className="mt-0.5 shrink-0 text-muted-foreground" />
+          <span className="min-w-0">
+            <span className="block text-xs">{copy.mobileTransfer}</span>
+            <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">{copy.mobileTransferHint}</span>
+          </span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
   const closeAction = (
     <Button type="button" variant="outline" onClick={closeLibrary} className="h-auto bg-background/50 px-3 py-2 text-xs">{copy.close}</Button>
@@ -2507,7 +2752,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
         gridTemplateColumns: '236px minmax(0, 1fr) auto',
         gridTemplateRows: 'auto minmax(0, 1fr)',
       }}
-      onDragEnd={() => { setAssetDropTargetFolder(null); setDraggedFolderPath(null); setFolderDropTarget(null) }}
+      onDragStartCapture={() => { internalDragSessionRef.current = snapshot.sessionId }}
+      onDragEnd={() => { internalDragSessionRef.current = null; setAssetDropTargetFolder(null); setDraggedFolderPath(null); setFolderDropTarget(null) }}
     >
       {/* 动作入口投放到宿主顶栏 / 标题栏之后，这一行只剩「库名 + 状态点」，与宿主标题重复，
           因此不再渲染；只有拿不到槽位的宿主（选择模式对话框等）才就地渲染头部。 */}
@@ -2650,7 +2896,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                   })()}
                 </FolderContextTarget>
               </div>
-              {foldersOpen && renderFolderTree()}
+              <CollapseRegion open={foldersOpen}>
+                {foldersOpen ? renderFolderTree() : null}
+              </CollapseRegion>
             </div>
 
             {/* 标签是「在当前浏览上下文里再收窄」的条件，不是切换上下文：只动 tagNames，保留所在文件夹与分栏
@@ -2732,11 +2980,12 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             </div>
           </div>
         </aside>
-        <main data-library-browse-region="" data-local-library-import-folder={canImportIntoCurrentView ? folder : undefined} data-file-drop-target={canImportIntoCurrentView ? 'drop' : undefined} className="relative col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">
+        <main ref={libraryBrowseRef} data-library-browse-region="" data-local-library-import-folder={canImportIntoCurrentView ? folder : undefined} data-file-drop-target={canImportIntoCurrentView ? 'drop' : undefined} className="relative col-start-2 row-start-2 flex min-h-0 min-w-0 flex-col overflow-hidden bg-[color-mix(in_srgb,var(--background)_94%,var(--secondary))]">
           {/* 与云端照片页同一档留白：工具栏下边距收到 4px（原来 py-2 的 8px），
               第一行瓦片紧贴工具栏，不再空出一段底色。inline style 保证结果确定。 */}
           <LibraryToolbar data-local-library-guide="toolbar" style={{ paddingBottom: 4 }}>
             <LibraryTagSearchInput
+              className="w-60 max-w-full flex-none"
               value={search}
               onChange={setSearch}
               tagNames={tagNames}
@@ -2754,49 +3003,68 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             />
             {/* 「仅显示带片段」挪进了筛选面板（见 LocalAssetFilters 的 clipsOnly）：它以前只在视频视图
                 渲染，会挤掉搜索框（flex-1）的宽度，切视图时整排控件横向抖动。 */}
+            <LibraryPaletteFilter
+              language={lang}
+              value={filters.palette}
+              onChange={(palette) => setFilters({ ...filters, palette })}
+            />
             <LocalAssetFilters
               copy={copy}
               filters={filters}
               assets={page.items}
               onChange={setFilters}
-              onClear={clearFilters}
+              onClear={() => setFilters(filters.palette ? { palette: filters.palette } : {})}
               clipsOnly={clipsOnly}
               onClipsOnlyChange={setClipsOnly}
               showClipsOnly={videoOnly}
             />
-            <ToolbarCheckbox checked={directFolderOnly} onChange={setDirectFolderOnly}>{copy.hideSubfolderPhotos}</ToolbarCheckbox>
-            <LibraryViewToggle
-              value={viewMode}
-              onChange={(value) => setViewMode(value as typeof viewMode)}
-              options={libraryPhotoViewOptions(lang)}
-            />
-            <SelectDropdown
-              value={sort}
-              options={[
-                { value: 'captured', label: copy.captured },
-                { value: 'discovered', label: copy.discovered },
-                { value: 'name', label: copy.name },
-                { value: 'modified', label: copy.modified },
-                { value: 'size', label: copy.size },
-                { value: 'rating', label: copy.rating },
-              ]}
-              onChange={(value) => setSort(value as typeof sort)}
-              className="w-28 shrink-0"
-              // 只在这一处把触发器调成与相邻搜索框/筛选同高同底色；SelectDropdown 自身的
-              // 默认外观不动，其余三十多处调用照旧（见 triggerClassName 的注释）。
-              triggerClassName="h-8 rounded-lg border-input bg-input/40 text-xs hover:bg-muted aria-expanded:bg-muted dark:bg-input/30"
-            />
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              onClick={() => setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')}
-              title={sortDirection === 'asc' ? copy.ascending : copy.descending}
-              aria-label={sortDirection === 'asc' ? copy.ascending : copy.descending}
-              className="size-8 shrink-0 rounded-lg border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30"
-            >
-              {sortDirection === 'asc' ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
-            </Button>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <LibraryViewToggle
+                value={viewMode}
+                onChange={(value) => setViewMode(value as typeof viewMode)}
+                options={libraryPhotoViewOptions(lang)}
+              />
+              <SelectDropdown
+                value={sort}
+                options={[
+                  { value: 'captured', label: copy.captured },
+                  { value: 'discovered', label: copy.discovered },
+                  { value: 'name', label: copy.name },
+                  { value: 'modified', label: copy.modified },
+                  { value: 'size', label: copy.size },
+                  { value: 'rating', label: copy.rating },
+                ]}
+                onChange={(value) => setSort(value as typeof sort)}
+                className="w-28 shrink-0"
+                // 只在这一处把触发器调成与相邻搜索框/筛选同高同底色；SelectDropdown 自身的
+                // 默认外观不动，其余三十多处调用照旧（见 triggerClassName 的注释）。
+                triggerClassName="h-8 rounded-lg border-input bg-input/40 text-xs hover:bg-muted aria-expanded:bg-muted dark:bg-input/30"
+              />
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')}
+                title={sortDirection === 'asc' ? copy.ascending : copy.descending}
+                aria-label={sortDirection === 'asc' ? copy.ascending : copy.descending}
+                className="size-8 shrink-0 rounded-lg border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30"
+              >
+                {sortDirection === 'asc' ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
+              </Button>
+              {/* 右侧信息栏的显示/隐藏：隐藏后浏览区独占整行，给网格腾出宽度。 */}
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                onClick={() => setDetailsVisible(!detailsVisible)}
+                title={detailsVisible ? copy.hideDetails : copy.showDetails}
+                aria-label={detailsVisible ? copy.hideDetails : copy.showDetails}
+                aria-pressed={detailsVisible}
+                className="size-8 shrink-0 rounded-lg border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30"
+              >
+                {detailsVisible ? <PanelRightClose className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}
+              </Button>
+            </div>
           </LibraryToolbar>
           {(isSuspended || isRepairRequired) && <div className="border-b px-4 py-2 text-[11px]" style={{ borderColor: 'var(--border)', color: '#b45309', backgroundColor: 'color-mix(in srgb, #f59e0b 10%, var(--card))' }}>{scanLabel(snapshot, copy)}</div>}
           {availability === 'trashed' && <FolderTrashSection entries={trashedFolders} copy={copy} loading={trashedFoldersLoading} busyId={trashFolderBusyId} onRestore={setRestoreFolderTarget} onPermanentDelete={setPermanentFolderTarget} />}
@@ -2812,13 +3080,26 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             </div>
           )}
           <LocalAssetGrid assets={page.items} folders={currentChildFolders} loading={loading} pending={pagePending} total={page.total} copy={copy}
+            onMarqueeSelection={selectMarqueeAssets} onMarqueeActiveChange={setMarqueeActive} marqueeSelectableIds={selectableAssetIds}
+            folderDropTarget={assetDropTargetFolder ?? folderDropTarget}
+            folderInteractions={item => ({
+              ...folderDropHandlers(item.relativePath),
+              draggable: !selectionMode && !folderOperationBusy && !assetFileOperationBusy && !isSuspended && !isRepairRequired,
+              onDragStart: event => {
+                event.stopPropagation()
+                event.dataTransfer.setData(FOLDER_DRAG_TYPE, item.relativePath)
+                event.dataTransfer.effectAllowed = 'move'
+                setDraggedFolderPath(item.relativePath)
+              },
+              onDragEnd: () => { setDraggedFolderPath(null); setFolderDropTarget(null); setAssetDropTargetFolder(null) },
+            })}
             emptyTitle={availability === 'missing' ? copy.missingEmpty : undefined} emptyHint={availability === 'missing' ? copy.missingEmptyHint : undefined}
-            canUpload={isAuthenticated} storageSources={storageSources} storageSourcesLoading={storageSourcesLoading} viewMode={viewMode} pathSegments={currentPathSegments} pathRootCount={currentPathRootSegments.length} resetKey={queryKey}
-            selectedIds={selectionMode ? [...new Set([...selectedAssetIds, ...existingAssetIds])] : selectedAssetIds} focusedId={selectedAsset?.id} onSelect={selectGridAsset} onOpen={(asset) => { if (asset.availability === 'active') setPreviewAsset(asset) }} onOpenFolder={openFolderFromContent} onOpenFolderPath={openFolderFromBreadcrumb}
+            canUpload={isAuthenticated} storageSources={storageSources} storageSourcesLoading={storageSourcesLoading} viewMode={viewMode} pathSegments={currentPathSegments} pathRootCount={currentPathRootSegments.length} pathIsSelection={pathIsSelection} resetKey={`${snapshot.sessionId}:${queryKey}`}
+            selectedIds={selectionMode ? [...new Set([...selectedAssetIds, ...existingAssetIds])] : selectedAssetIds} focusedId={selectedAsset?.id} previewId={!peopleOpen && !nearDupOpen ? previewAsset?.id : undefined} directFolderOnly={directFolderOnly} onDirectFolderOnlyChange={setDirectFolderOnly} onSelect={selectGridAsset} onSelectAll={selectAllLoaded} onClearSelection={clearAssetSelection} onOpen={(asset) => { if (asset.availability === 'active') showPreviewAsset(asset) }} onOpenFolder={openFolderFromContent} onOpenFolderPath={pathIsSelection ? openSelectedFileFolder : openFolderFromBreadcrumb}
             onOpenInFileManager={(asset) => void openAssetInFileManager(asset)} onRevealInSidebar={revealAssetFolder} onSearchByImage={searchByImage} imageSearchReason={imageSearchScheme === 'phash' ? undefined : semanticSortReadiness.reason}
             onClipboard={copyAssetToClipboard} onUpload={uploadAsset} onUploadSettings={openUploadSettings} onUploadToStorage={uploadAssetToStorage} onRefreshStorageSources={() => void reloadStorageSources()} onDelete={(asset) => { selectAsset(asset); setDeleteAsset(asset) }} onRename={openRenameAsset} onMove={openMoveAsset} onRestore={restoreAsset}
             onRetryPreview={retryPreview} onRecheckMissing={recheckMissing} onRemoveMissing={(asset) => { selectAsset(asset); setRemoveMissingAsset(asset) }} />
-          {selectedCount > 0 && !selectionMode && (
+          {selectedCount > 0 && !selectionMode && !marqueeActive && (
             <LocalAssetSelectionToolbar
               copy={copy}
               selectedCount={selectedCount}
@@ -2843,7 +3124,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
               canAiEssay={selectedUploadAssets.length > 0}
             />
            )}
-          {selectedCount > 1 && batchDetailsOpen && !selectionMode && (
+          {selectedCount > 1 && batchDetailsOpen && !selectionMode && !marqueeActive && (
             <LocalAssetBatchDetails selectedCount={selectedCount} tags={tags} collections={collections} copy={copy} busy={organizationBusy || assetFileOperationBusy} canMove={selectedAssetIds.every((id) => page.items.find((item) => item.id === id)?.availability === 'active')} onClear={clearAssetSelection} onMove={openMoveSelectedAssets} onUpdate={(update) => void batchUpdateOrganization(update)} floating />
           )}
           <LibraryStatusBar data-local-library-guide="statusbar">
@@ -2867,25 +3148,58 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             />
           </LibraryStatusBar>
           {peopleOpen && (
-            <div className="absolute inset-0 z-40 flex flex-col bg-background">
+            <div className={previewAsset ? 'hidden' : 'absolute inset-0 z-40 flex flex-col bg-background'}>
               <PeoplePanel
                 onClose={() => {
                   setPeopleOpen(false)
+                  selectRecognitionSource(null)
                   // 关掉人物视图连它的右栏聚焦与二级详情一起收回，下次进来从一级列表开始。
                   setFocusedPersonId(null)
                   setPeoplePersonId(null)
                 }}
                 onFocusPersonChange={setFocusedPersonId}
+                onSelectSource={selectRecognitionSource}
                 openPersonId={peoplePersonId}
                 onOpenPersonChange={setPeoplePersonId}
                 reloadKey={peopleReloadKey}
                 onPersonChanged={bumpPeopleReload}
+                onShowInGallery={(personId) => void showPeopleInGallery(personId)}
               />
             </div>
           )}
           {nearDupOpen && (
-            <div className="absolute inset-0 z-40 flex flex-col bg-background">
-              <NearDuplicatePanel onClose={() => setNearDupOpen(false)} />
+            // 大图预览属于更低的固定层级，面板打开时若一直盖在上面会把预览挡住：
+            // 预览一开就整块隐藏（保持挂载，扫描结果与滚动位置都不丢），关掉预览再显出来。
+            <div className={previewAsset ? 'hidden' : 'absolute inset-0 z-40 flex flex-col bg-background'}>
+              <NearDuplicatePanel
+                onClose={() => setNearDupOpen(false)}
+                selectedId={selectedAsset?.id}
+                onSelect={selectAsset}
+                onOpen={(asset) => { if (asset.availability === 'active') showPreviewAsset(asset) }}
+                reloadKey={refreshKey}
+                menuProps={{
+                  copy,
+                  canUpload: isAuthenticated,
+                  storageSources,
+                  storageSourcesLoading,
+                  onOpenInFileManager: (asset) => void openAssetInFileManager(asset),
+                  onRevealInSidebar: revealAssetFolder,
+                  onSearchByImage: searchByImage,
+                  imageSearchReason: imageSearchScheme === 'phash' ? undefined : semanticSortReadiness.reason,
+                  onClipboard: copyAssetToClipboard,
+                  onUpload: uploadAsset,
+                  onUploadSettings: openUploadSettings,
+                  onUploadToStorage: uploadAssetToStorage,
+                  onRefreshStorageSources: () => void reloadStorageSources(),
+                  onDelete: (asset) => { selectAsset(asset); setDeleteAsset(asset) },
+                  onRename: openRenameAsset,
+                  onMove: openMoveAsset,
+                  onRestore: restoreAsset,
+                  onRetryPreview: retryPreview,
+                  onRecheckMissing: recheckMissing,
+                  onRemoveMissing: (asset) => { selectAsset(asset); setRemoveMissingAsset(asset) },
+                }}
+              />
             </div>
           )}
           {/* 大图 / 播放器预览渲染在浏览区这一列里：设置选「仅浏览区域」时它按
@@ -2899,7 +3213,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             onRepaint={setRepaintAsset}
             onDelete={(asset) => { selectAsset(asset); setDeleteAsset(asset) }}
             initialClip={previewClip ? { startMs: previewClip.startMs, endMs: previewClip.endMs, title: previewClip.title } : null}
-            onPrevious={() => { setPreviewClip(null); if (previewNeighbors.previous) setPreviewAsset(previewNeighbors.previous) }} onNext={() => { setPreviewClip(null); void previewNext() }}
+            onPrevious={() => { setPreviewClip(null); if (previewNeighbors.previous) showPreviewAsset(previewNeighbors.previous) }} onNext={() => { setPreviewClip(null); void previewNext() }}
             /* 裁剪是同一块外壳里的另一个视图：不叠新浮层，切过去外壳不动。 */
             overlay={editAsset ? <LocalImageCropView key={editAsset.id} asset={editAsset} copy={copy} placeholderSrc={editAsset.originalUrl} onClose={() => setEditAsset(null)} onSaved={finishImageEdit} /> : undefined} />}
           {/* AI 改图与大图预览同一层级、同一个定位祖先：占位范围跟着「大图浏览」
@@ -2907,10 +3221,19 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
           {repaintAsset && <LocalAssetRepaint key={repaintAsset.id} asset={repaintAsset} copy={copy} t={t} onClose={() => setRepaintAsset(null)} onDerived={finishRepaint} />}
         </main>
 
-        <div className="col-start-3 row-start-2 min-h-0 overflow-hidden">
+        {/* 信息栏：收起时只把这一列的宽度收到 0（内容右对齐、溢出裁掉），而不是卸载 ——
+            宽度过渡因此不会丢面板里的状态，收起过程也不会先跳一下再消失。 */}
+        <div
+          className="col-start-3 row-start-2 hidden min-h-0 items-stretch justify-end overflow-hidden transition-[width] duration-200 ease-out xl:flex"
+          style={{ width: detailsVisible ? 320 : 0 }}
+          aria-hidden={!detailsVisible}
+          inert={!detailsVisible}
+        >
           {/* 人物视图开着且有聚焦人物时，右栏换成人物信息栏：与资源信息栏同一套壳，
               所以「点开一个东西、右栏出信息」这套手感两块里是同一个；聚焦清掉就退回资源信息。 */}
-          {peopleOpen && focusedPersonId ? (
+          {peopleOpen && recognitionSourceId && recognitionSourceLoading ? (
+            <LibraryDetailsPanel><div className="flex min-h-40 items-center justify-center gap-2 text-xs text-muted-foreground"><Loader2 className="size-4 animate-spin" />{copy.loading}</div></LibraryDetailsPanel>
+          ) : peopleOpen && focusedPersonId && !recognitionSourceId ? (
             <PersonDetails
               personId={focusedPersonId}
               copy={peopleCopy[lang]}
@@ -2921,12 +3244,12 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                 if (peoplePersonId === focusedPersonId) setPeoplePersonId(null)
                 bumpPeopleReload()
               }}
-              onOpenGroup={setPeoplePersonId}
+              onOpenGroup={(id) => { selectRecognitionSource(null); setPeoplePersonId(id) }}
               onShowInGallery={showPeopleInGallery}
             />
           ) : (
           <LocalAssetDetails asset={selectedAsset} copy={copy} rootPath={snapshot.rootPath} saving={saving} maintenanceBusy={missingMaintenanceBusy || previewMaintenanceBusy} tags={tags} collections={collections} organizationBusy={organizationBusy} onSave={saveAsset}
-            onPreview={(asset) => { if (asset.availability !== 'missing') setPreviewAsset(asset) }} onOpenSystem={openSystem} onMove={openMoveAsset} onDelete={setDeleteAsset} onRestore={restoreAsset}
+            onPreview={(asset) => { if (asset.availability !== 'missing') showPreviewAsset(asset) }} onOpenSystem={openSystem} onMove={openMoveAsset} onDelete={setDeleteAsset} onRestore={restoreAsset}
             onPlayClip={playClipFromDetails}
             onColorsUpdated={applyReanalyzedColors}
             onRetryPreview={retryPreview} onRecheckMissing={recheckMissing} onRemoveMissing={(asset) => setRemoveMissingAsset(asset)} onSetTags={setAssetTags} onCreateTag={createTagFromDetails} onSetCollections={setAssetCollections} onUpload={openUploadSettings} />
@@ -2939,6 +3262,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       {organizationDelete && <DeleteOrganizationDialog copy={copy} busy={organizationBusy} title={organizationDelete.kind === 'tag' ? copy.deleteTagTitle : organizationDelete.kind === 'collection' ? copy.deleteCollectionTitle : copy.deleteCollectionGroupTitle} body={organizationDelete.kind === 'tag' ? copy.deleteTagBody : organizationDelete.kind === 'collection' ? copy.deleteCollectionBody : organizationDelete.nonEmpty ? copy.deleteCollectionGroupBody : copy.deleteEmptyCollectionGroupBody} dangerousLabel={organizationDelete.kind === 'group' && organizationDelete.nonEmpty ? copy.deleteGroupContents : copy.confirmPermanent} onClose={() => setOrganizationDelete(null)} onConfirm={() => void deleteOrganization(Boolean(organizationDelete.nonEmpty))} />}
       {pendingCollectionDrop && <AddToCollectionConfirmDialog assetCount={pendingCollectionDrop.assetIds.length} collectionName={collections.find((item) => item.id === pendingCollectionDrop.collectionId)?.name ?? ''} copy={copy} busy={organizationBusy} onConfirm={() => void confirmCollectionDrop()} onClose={() => { if (!organizationBusy) setPendingCollectionDrop(null) }} />}
       {pendingImportPaths && <ImportModeDialog copy={copy} initialMode={pendingImportMode} busy={importBusy} onClose={closeImportModeDialog} onConfirm={confirmImportMode} />}
+      {mobileTransferOpen && <MobileTransferDialog open copy={copy} folders={folders} onClose={() => setMobileTransferOpen(false)} onReceived={() => { refreshAssets(); void refreshSnapshot() }} />}
       {removeMissingAsset && <RemoveMissingAssetDialog asset={removeMissingAsset} copy={copy} busy={missingMaintenanceBusy} onClose={() => setRemoveMissingAsset(null)} onConfirm={removeMissingRecord} />}
       <LocalLibraryExtensionsDialog key={`${snapshot.libraryId}:${snapshot.sessionId}`} libraryId={snapshot.libraryId} sessionId={snapshot.sessionId} open={extensionsDialogOpen} copy={copy} onClose={() => setExtensionsDialogOpen(false)} onChanged={() => { refreshAssets(); void refreshSnapshot() }} />
       {sidebarDialogOpen && <LocalLibrarySidebarDialog copy={copy} facePlugin={facePlugin} onClose={() => setSidebarDialogOpen(false)} />}

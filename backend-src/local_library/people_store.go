@@ -68,12 +68,16 @@ type peopleGroupFilter struct {
 // 计数走 asset_faces 的 JOIN：某张脸的分析结果被重算替换掉之后，指向旧 face_id
 // 的分组行就成了孤儿，它们不该再被算成成员（也不能把整个分组撑在界面上）。
 func (s *store) listPeopleGroups(ctx context.Context, modelID, modelVersion string, filter peopleGroupFilter) ([]PersonGroupDTO, error) {
+	return s.listRecognitionGroups(ctx, []faceIndexTarget{{ModelID: modelID, ModelVersion: modelVersion}}, filter)
+}
+
+func (s *store) listRecognitionGroups(ctx context.Context, targets []faceIndexTarget, filter peopleGroupFilter) ([]PersonGroupDTO, error) {
 
 	// 计数是「这个人物出现在多少张**照片**里」，不是「有多少张脸」：同一张照片里检出两张同人的脸
 	// （镜子、合影里的分身、重复框）只算一次，否则卡片上的「N 张照片」会比实际张数大。
 	// 详情页的人脸网格仍按脸分页（FaceTotal），那里「共 N 张脸」是对的。
 	statement := `
-		SELECT person_groups.person_id, person_groups.name, person_groups.state,
+		SELECT person_groups.person_id, person_groups.name, person_groups.state, person_groups.model_id,
 		       person_groups.created_at, person_groups.updated_at, person_groups.cover_face_id,
 		       COUNT(DISTINCT asset_faces.asset_id) AS face_count,
 		       COALESCE((SELECT a.asset_id FROM asset_faces a WHERE a.face_id = person_groups.cover_face_id), '') AS cover_asset_id,
@@ -83,8 +87,16 @@ func (s *store) listPeopleGroups(ctx context.Context, modelID, modelVersion stri
 		LEFT JOIN person_group_faces
 		       ON person_group_faces.person_id = person_groups.person_id AND person_group_faces.source <> ?
 		LEFT JOIN asset_faces ON asset_faces.face_id = person_group_faces.face_id
-		WHERE person_groups.model_id = ? AND person_groups.model_version = ?`
-	args := []any{personGroupSourceExcluded, modelID, modelVersion}
+		WHERE (`
+	args := []any{personGroupSourceExcluded}
+	for i, target := range targets {
+		if i > 0 {
+			statement += ` OR `
+		}
+		statement += `(person_groups.model_id = ? AND person_groups.model_version = ?)`
+		args = append(args, target.ModelID, target.ModelVersion)
+	}
+	statement += `)`
 	if filter.state == "" {
 		// 默认只看用户能操作的分组；rejected 是删除后的墓碑，hidden 要显式查询。
 		statement += ` AND person_groups.state IN (?, ?)`
@@ -112,11 +124,12 @@ func (s *store) listPeopleGroups(ctx context.Context, modelID, modelVersion stri
 	groups := []PersonGroupDTO{}
 	for rows.Next() {
 		var group PersonGroupDTO
-		var coverAssetID string
-		if err := rows.Scan(&group.PersonID, &group.Name, &group.State, &group.CreatedAt, &group.UpdatedAt,
+		var coverAssetID, modelID string
+		if err := rows.Scan(&group.PersonID, &group.Name, &group.State, &modelID, &group.CreatedAt, &group.UpdatedAt,
 			&group.CoverFaceID, &group.FaceCount, &coverAssetID, &group.coverModifiedAtNS, &group.coverByteSize); err != nil {
 			return nil, err
 		}
+		group.Kind = recognitionGroupKind(modelID)
 		group.CoverAssetID = AssetID(coverAssetID)
 		groups = append(groups, group)
 	}

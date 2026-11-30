@@ -489,6 +489,7 @@ export class UpdateAsset {
     "platform": string;
     "arch": string;
     "installMode": string;
+    "version"?: string;
 
     /** Creates a new UpdateAsset instance. */
     constructor($$source: Partial<UpdateAsset> = {}) {

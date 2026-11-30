@@ -31,9 +31,20 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AdminLoading } from '@/components/admin/AdminLoading'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { CollapseRegion } from '@/components/ui/CollapseRegion'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -53,6 +64,8 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuLabel,
+  ContextMenuRadioGroup,
+  ContextMenuRadioItem,
   ContextMenuSeparator,
   ContextMenuSub,
   ContextMenuSubContent,
@@ -83,7 +96,7 @@ export interface LocalStoryDraft extends Omit<StoryDraftData, 'files'> {
   files: { id: string; file?: File; preview: string }[]
 }
 
-type LocalDraftSortKey = 'savedAt' | 'createdAt' | 'storyDate' | 'title'
+type LocalDraftSortKey = 'savedAt' | 'createdAt' | 'storyDate' | 'title' | 'custom'
 type LocalDraftSortDir = 'asc' | 'desc'
 
 interface LocalDraftSortPref {
@@ -92,7 +105,23 @@ interface LocalDraftSortPref {
 }
 
 const SORT_PREF_KEY = 'mo-gallery:journal:local-sort'
+/**
+ * 自定义顺序：`{ 父节点: [token…] }`。父节点是文件夹 id，根目录用空串；
+ * token 是文章 key 或 `folder:<id>`（文件夹也参与同一层的先后）。只存在本机，
+ * 与逻辑文件夹（localStorage）同属「渲染层自己的组织方式」，不动磁盘草稿。
+ */
+const ORDER_KEY = 'mo-gallery:journal:local-order'
+type LocalDraftOrderMap = Record<string, string[]>
+
+/**
+ * 单个文件夹自己的排序（`{ 文件夹 id: 排序字段 }`）。没登记的层级跟随工具栏里的全局排序，
+ * 所以右键某个文件夹把它单独切成「自定义顺序」时，其他文件夹不受影响。
+ */
+const FOLDER_SORT_KEY = 'mo-gallery:journal:local-folder-sort'
+type LocalFolderSortMap = Record<string, LocalDraftSortKey>
+
 const ARTICLE_DRAG_TYPE = 'application/x-emulsion-article'
+const FOLDER_DRAG_TYPE = 'application/x-emulsion-article-folder'
 const ROOT_DROP_TARGET = 'article-root'
 
 function readSortPref(): LocalDraftSortPref {
@@ -100,21 +129,62 @@ function readSortPref(): LocalDraftSortPref {
     const raw = window.localStorage.getItem(SORT_PREF_KEY)
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LocalDraftSortPref>
-      return {
-        key: parsed.key === 'title'
-          ? 'title'
-          : parsed.key === 'createdAt'
-            ? 'createdAt'
-            : parsed.key === 'storyDate'
-              ? 'storyDate'
-              : 'savedAt',
-        dir: parsed.dir === 'asc' ? 'asc' : 'desc',
-      }
+      const key: LocalDraftSortKey = parsed.key === 'title'
+        ? 'title'
+        : parsed.key === 'createdAt'
+          ? 'createdAt'
+          : parsed.key === 'storyDate'
+            ? 'storyDate'
+            : parsed.key === 'custom'
+              ? 'custom'
+              : 'savedAt'
+      return { key, dir: parsed.dir === 'asc' ? 'asc' : 'desc' }
     }
   } catch {
     // ignore quota / privacy mode errors
   }
   return { key: 'savedAt', dir: 'desc' }
+}
+
+function readOrderMap(): LocalDraftOrderMap {
+  try {
+    const raw = window.localStorage.getItem(ORDER_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const result: LocalDraftOrderMap = {}
+    for (const [parent, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(value)) result[parent] = value.filter((item): item is string => typeof item === 'string')
+    }
+    return result
+  } catch {
+    // ignore quota / privacy mode errors
+  }
+  return {}
+}
+
+/** 文件夹在自定义顺序里也占一格，用前缀和文章 key 区分开。 */
+const folderOrderToken = (id: string) => `folder:${id}`
+/** 根目录没有 id，用空串当父节点键。 */
+const orderParentKey = (parentId?: string) => parentId ?? ''
+
+function readFolderSortMap(): LocalFolderSortMap {
+  try {
+    const raw = window.localStorage.getItem(FOLDER_SORT_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    const result: LocalFolderSortMap = {}
+    for (const [folderId, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (value === 'savedAt' || value === 'createdAt' || value === 'storyDate' || value === 'title' || value === 'custom') {
+        result[folderId] = value
+      }
+    }
+    return result
+  } catch {
+    // ignore quota / privacy mode errors
+  }
+  return {}
 }
 
 /**
@@ -280,18 +350,20 @@ export function DraftListView({
   const rootRef = useRef<HTMLDivElement | null>(null)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
   const sectionId = useId()
-  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set())
+  // 文件夹默认收起：这里记的是「被用户展开过的」，不是反过来的收起列表。
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set())
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  // 自定义顺序下拖到某篇文章的上/下半边：只影响一条插入指示线，不改变鼠标形状。
+  const [dropPosition, setDropPosition] = useState<{ key: string; edge: 'before' | 'after' } | null>(null)
+  const [orderMap, setOrderMap] = useState<LocalDraftOrderMap>(readOrderMap)
+  // 单个文件夹的排序覆盖（右键菜单里设置）；没登记的层级跟随工具栏里的全局排序。
+  const [folderSortMap, setFolderSortMap] = useState<LocalFolderSortMap>(readFolderSortMap)
   const previewRef = useRef<DraftArticleHoverPreviewHandle | null>(null)
   const draggedArticle = useRef<string | null>(null)
-  const expandTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const hoveredFolder = useRef<string | null>(null)
+  const draggedFolder = useRef<string | null>(null)
+  const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null)
   const suppressOpen = useRef(false)
-
-  useEffect(() => () => {
-    if (expandTimer.current) clearTimeout(expandTimer.current)
-  }, [])
 
   // ── 逻辑文件夹（只存在于 localStorage，不映射磁盘目录）────────────────────
   const folders = useLocalArticleFolders((state) => state.folders)
@@ -304,6 +376,8 @@ export function DraftListView({
 
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null)
   const [creating, setCreating] = useState<{ parentId?: string } | null>(null)
+  // 删除文件夹先确认：它会把子文件夹和文章移到上一级，误点一次就会改变整棵树的层级。
+  const [folderToDelete, setFolderToDelete] = useState<LocalArticleFolder | null>(null)
   const [newFolderName, setNewFolderName] = useState('')
   const folderNameInputRef = useRef<HTMLInputElement | null>(null)
 
@@ -321,16 +395,47 @@ export function DraftListView({
       parents.add(parentId)
       parentId = folders.find(folder => folder.id === parentId)?.parentId
     }
-    setCollapsedFolders(current => new Set([...current].filter(id => !parents.has(id))))
+    setExpandedFolders(current => new Set([...current, ...parents]))
   }, [selectedDraftId, assignments, folders])
 
   const changeSort = (pref: LocalDraftSortPref) => {
+    // 从其他排序切到自定义：先把此刻看到的一屏顺序落成初始顺序，
+    // 否则列表会因为它还没有顺序而整体跳到后面。
+    if (pref.key === 'custom' && sort.key !== 'custom') saveOrder(snapshotOrders())
     setSort(pref)
     try {
       window.localStorage.setItem(SORT_PREF_KEY, JSON.stringify(pref))
     } catch {
       // ignore quota / privacy mode errors
     }
+  }
+
+  const saveOrder = (next: LocalDraftOrderMap) => {
+    setOrderMap(next)
+    try {
+      window.localStorage.setItem(ORDER_KEY, JSON.stringify(next))
+    } catch {
+      // ignore quota / privacy mode errors
+    }
+  }
+
+  const saveFolderSort = (next: LocalFolderSortMap) => {
+    setFolderSortMap(next)
+    try {
+      window.localStorage.setItem(FOLDER_SORT_KEY, JSON.stringify(next))
+    } catch {
+      // ignore quota / privacy mode errors
+    }
+  }
+
+  /** 空串 = 取消这一层的覆盖、跟随工具栏里的全局排序。 */
+  const updateFolderSort = (folderId: string, key: LocalDraftSortKey | '') => {
+    const next = { ...folderSortMap }
+    if (key === '') delete next[folderId]
+    else next[folderId] = key
+    // 切成自定义之前先记下这一层现在看到的顺序，否则会整体跳到末尾。
+    if (key === 'custom') snapshotLevel(folderId)
+    saveFolderSort(next)
   }
 
   // Ctrl+F / Cmd+F 聚焦常驻搜索框（列表不可见或焦点在列表外可编辑控件时不劫持）
@@ -361,6 +466,7 @@ export function DraftListView({
     { value: 'createdAt', label: t('admin.story_sort_created') },
     { value: 'storyDate', label: t('admin.story_sort_story_date') },
     { value: 'title', label: t('admin.sort_title') },
+    { value: 'custom', label: t('admin.story_sort_custom') },
   ]
 
   const rows = useMemo<LocalDraftRow[]>(() => {
@@ -461,6 +567,59 @@ export function DraftListView({
     typeFilter,
   ])
 
+  // ── 自定义顺序 ───────────────────────────────────────────────────────────
+  // 每一层（根目录 / 某个文件夹）各自按 `orderMap[父节点]` 里的 token 先后排列，
+  // 没排过的条目（新建的文章 / 文件夹、外面导入的草稿）落到该层末尾，再按标题兜底。
+
+  type TreeEntry = { kind: 'folder'; folder: LocalArticleFolder; children: TreeEntry[] } | { kind: 'article'; row: LocalDraftRow }
+  const entryToken = (entry: TreeEntry): string =>
+    entry.kind === 'folder' ? folderOrderToken(entry.folder.id) : entry.row.key
+
+  const entriesAt = (parentId?: string): TreeEntry[] => [
+    ...rows.filter(row => assignments[row.key] === parentId).map(row => ({ kind: 'article' as const, row })),
+    ...folders.filter(folder => folder.parentId === parentId).map(folder => ({ kind: 'folder' as const, folder, children: [] as TreeEntry[] })),
+  ]
+
+  const sortEntriesForLevel = (entries: TreeEntry[], parentId?: string): TreeEntry[] => {
+    const levelKey: LocalDraftSortKey = parentId ? (folderSortMap[parentId] ?? sort.key) : sort.key
+    const title = (entry: TreeEntry) => entry.kind === 'folder' ? entry.folder.name : entry.row.title
+    const time = (entry: TreeEntry) => entry.kind === 'folder'
+      ? entry.folder.createdAt
+      : levelKey === 'createdAt' ? entry.row.createdAt : levelKey === 'storyDate' ? entry.row.storyDate : entry.row.time
+    // 自定义顺序不分升/降：升序降序按钮在这档里不显示，免得按了一次看不出任何变化。
+    if (levelKey === 'custom') {
+      const order = orderMap[orderParentKey(parentId)] ?? []
+      const index = (entry: TreeEntry) => {
+        const at = order.indexOf(entryToken(entry))
+        return at < 0 ? Number.MAX_SAFE_INTEGER : at
+      }
+      return [...entries].sort((a, b) => index(a) - index(b) || title(a).localeCompare(title(b)))
+    }
+    return [...entries].sort((a, b) => (sort.dir === 'asc' ? 1 : -1) * (levelKey === 'title' ? title(a).localeCompare(title(b)) : time(a) - time(b)))
+  }
+
+  /** 某一层当前是否按自定义顺序渲染——拖动插入位只在这一层允许。 */
+  const isCustomLevel = (parentId?: string) =>
+    (parentId ? (folderSortMap[parentId] ?? sort.key) : sort.key) === 'custom'
+
+  /** 把某一层此刻渲染出来的先后存成它的自定义顺序（切到自定义之前先做，列表才不会跳）。 */
+  const snapshotLevel = (parentId?: string) => {
+    const entries = sortEntriesForLevel(entriesAt(parentId), parentId)
+    saveOrder({ ...orderMap, [orderParentKey(parentId)]: entries.map(entryToken) })
+  }
+
+  /** 把「此刻每一层渲染出来的先后」整体存成自定义顺序，用于切换到自定义时做初始顺序。 */
+  const snapshotOrders = (): LocalDraftOrderMap => {
+    const result: LocalDraftOrderMap = { ...orderMap }
+    const visit = (parentId?: string) => {
+      const entries = sortEntriesForLevel(entriesAt(parentId), parentId)
+      result[orderParentKey(parentId)] = entries.map(entryToken)
+      for (const entry of entries) if (entry.kind === 'folder') visit(entry.folder.id)
+    }
+    visit()
+    return result
+  }
+
   const folderPaths = useMemo(() => {
     const result = new Map<string, { label: string; ancestors: string[] }>()
     const visit = (parentId: string | undefined, names: string[], ancestors: string[]) => {
@@ -476,9 +635,8 @@ export function DraftListView({
 
   useEffect(() => {
     previewRef.current?.close()
-  }, [rows, collapsedFolders, boardActive, timelineActive])
+  }, [rows, expandedFolders, boardActive, timelineActive])
 
-  type TreeEntry = { kind: 'folder'; folder: LocalArticleFolder; children: TreeEntry[] } | { kind: 'article'; row: LocalDraftRow }
   const tree = useMemo(() => {
     const query = searchQuery.trim().toLowerCase()
     const build = (parentId?: string): TreeEntry[] => {
@@ -489,22 +647,21 @@ export function DraftListView({
           entries.push({ kind: 'folder', folder, children })
         }
       }
-      const title = (entry: TreeEntry) => entry.kind === 'folder' ? entry.folder.name : entry.row.title
-      const time = (entry: TreeEntry) => entry.kind === 'folder' ? entry.folder.createdAt : sort.key === 'createdAt' ? entry.row.createdAt : sort.key === 'storyDate' ? entry.row.storyDate : entry.row.time
-      return entries.sort((a, b) => (sort.dir === 'asc' ? 1 : -1) * (sort.key === 'title' ? title(a).localeCompare(title(b)) : time(a) - time(b)))
+      return sortEntriesForLevel(entries, parentId)
     }
     return build()
-  }, [rows, folders, assignments, searchQuery, sort])
+  }, [rows, folders, assignments, searchQuery, sort, orderMap])
 
   const sortLabel = sortOptions.find(option => option.value === sort.key)?.label
   const sortDirLabel = sort.dir === 'desc' ? t('admin.articleSync.sort_desc') : t('admin.articleSync.sort_asc')
+  const customSort = sort.key === 'custom'
   const searching = searchQuery.trim() !== ''
   const filtered = searching || typeFilter !== ''
   const hasDocuments = !!storyDraft || storyEditorDrafts.length > 0 || blogDrafts.length > 0
 
   const expandAncestors = (id?: string) => {
     const expanded = id ? [...folderPaths.get(id)!.ancestors, id] : []
-    setCollapsedFolders(current => new Set([...current].filter(key => !expanded.includes(key))))
+    setExpandedFolders(current => new Set([...current, ...expanded]))
   }
 
   const startFolderCreation = (parentId?: string) => {
@@ -518,39 +675,187 @@ export function DraftListView({
     if (assignDraft(key, folderId)) expandAncestors(folderId ?? undefined)
   }
 
+  /**
+   * 在文件夹里新建文章：新稿要等编辑器第一次落盘才有 key，没法当场归档。
+   * 先记下目标文件夹和此刻已知的草稿 key，等新 key 出现时再把它归进去（超时则作废）。
+   */
+  const pendingCreateRef = useRef<{ folderId: string; known: Set<string>; expiresAt: number } | null>(null)
+  const createArticleInFolder = (folderId: string, kind: 'story' | 'blog') => {
+    pendingCreateRef.current = {
+      folderId,
+      known: new Set([
+        ...(storyDraft ? [storyDraft.id] : []),
+        ...storyEditorDrafts.map(draft => draft.id),
+        ...blogDrafts.map(draft => draft.id),
+      ]),
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    }
+    if (kind === 'story') onCreateStory()
+    else onCreateBlog()
+  }
+
+  useEffect(() => {
+    const pending = pendingCreateRef.current
+    if (!pending) return
+    if (Date.now() > pending.expiresAt) {
+      pendingCreateRef.current = null
+      return
+    }
+    const fresh = [
+      ...(storyDraft ? [{ key: storyDraft.id, savedAt: storyDraft.savedAt }] : []),
+      ...storyEditorDrafts.map(draft => ({ key: draft.id, savedAt: draft.savedAt })),
+      ...blogDrafts.map(draft => ({ key: draft.id, savedAt: draft.savedAt })),
+    ].filter(item => !pending.known.has(item.key))
+    if (fresh.length === 0) return
+    const newest = fresh.reduce((left, right) => (right.savedAt > left.savedAt ? right : left))
+    pendingCreateRef.current = null
+    moveArticle(newest.key, pending.folderId)
+  }, [storyDraft, storyEditorDrafts, blogDrafts, assignDraft, expandAncestors])
+
+  /** 把某个 token（文章 key 或 `folder:<id>`）插到同层另一个 token 的前/后。 */
+  const insertInOrder = (parentId: string | undefined, token: string, targetToken: string, edge: 'before' | 'after') => {
+    const parentKey = orderParentKey(parentId)
+    const tokens = orderMap[parentKey]
+      ?? sortEntriesForLevel(entriesAt(parentId), parentId).map(entryToken)
+    const remaining = tokens.filter(item => item !== token)
+    const at = remaining.indexOf(targetToken)
+    if (at < 0) remaining.push(token)
+    else remaining.splice(edge === 'before' ? at : at + 1, 0, token)
+    saveOrder({ ...orderMap, [parentKey]: remaining })
+  }
+
+  /**
+   * 自定义顺序下把文章放到另一篇文章的前/后：同一层只调顺序，跨层顺便移进目标那层。
+   * 顺序表里没有这一层时，先按当前渲染顺序铺一遍再插，避免只存了半层。
+   */
+  const reorderArticle = (key: string, targetKey: string, edge: 'before' | 'after') => {
+    if (key === targetKey) return
+    const targetParent = assignments[targetKey]
+    if (assignments[key] !== targetParent) {
+      if (!assignDraft(key, targetParent ?? null)) {
+        toast.error(t('admin.local_article_move_failed'))
+        return
+      }
+      expandAncestors(targetParent)
+    }
+    insertInOrder(targetParent, key, targetKey, edge)
+  }
+
   const clearDropTarget = () => {
-    if (expandTimer.current) clearTimeout(expandTimer.current)
-    expandTimer.current = null
-    hoveredFolder.current = null
     setDropTarget(null)
+    setDropPosition(null)
   }
 
   const finishDrag = () => {
     clearDropTarget()
     draggedArticle.current = null
+    draggedFolder.current = null
     setDraggingKey(null)
+    setDraggingFolderId(null)
+  }
+
+  /** 拖文件夹：只允许在同一层里换位置，跨层不替用户搬家（那是「移动到文件夹」菜单的事）。 */
+  const folderDragParent = (folderId: string) => folders.find(folder => folder.id === folderId)?.parentId
+
+  /** 插入位判定：鼠标落在行的上半边算前、下半边算后。 */
+  const dropEdgeAt = (event: DragEvent<HTMLElement>): 'before' | 'after' => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  }
+
+  /** 拖到某篇文章上方 / 下方：只有目标那一层是「自定义顺序」时才当插入位，其他排序里顺序由字段决定。 */
+  const dragOverArticle = (event: DragEvent<HTMLElement>, row: LocalDraftRow) => {
+    const folderKey = draggedFolder.current
+    if (folderKey) {
+      // 文件夹只在同一层的兄弟之间排序（文章行也算这一层的插入位）。
+      if (!isCustomLevel(assignments[row.key]) || folderDragParent(folderKey) !== assignments[row.key]) return
+      if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
+    } else {
+      if (!isCustomLevel(assignments[row.key])) return
+      const key = draggedArticle.current
+      if (!key || key === row.key || !event.dataTransfer.types.includes(ARTICLE_DRAG_TYPE)) return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    // 拖到行上时把文件夹高亮收掉，避免两套插入反馈同时出现。
+    if (dropTarget !== null) clearDropTarget()
+    const edge = dropEdgeAt(event)
+    setDropPosition(prev => (prev && prev.key === row.key && prev.edge === edge ? prev : { key: row.key, edge }))
+  }
+
+  const leaveArticle = (event: DragEvent<HTMLElement>, rowKey: string) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+    setDropPosition(prev => (prev && prev.key === rowKey ? null : prev))
+  }
+
+  const dropOnArticle = (event: DragEvent<HTMLElement>, row: LocalDraftRow) => {
+    const folderKey = draggedFolder.current
+    const key = draggedArticle.current
+    if (!isCustomLevel(assignments[row.key]) || !dropPosition || dropPosition.key !== row.key) return
+    if (folderKey) {
+      if (folderDragParent(folderKey) !== assignments[row.key]) return
+      if (event.dataTransfer.getData(FOLDER_DRAG_TYPE) !== folderKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      const edge = dropPosition.edge
+      finishDrag()
+      insertInOrder(assignments[row.key], folderOrderToken(folderKey), row.key, edge)
+      return
+    }
+    if (!key) return
+    if (event.dataTransfer.getData(ARTICLE_DRAG_TYPE) !== key) return
+    event.preventDefault()
+    event.stopPropagation()
+    const edge = dropPosition.edge
+    finishDrag()
+    reorderArticle(key, row.key, edge)
   }
 
   const dragOverFolder = (event: DragEvent<HTMLElement>, folderId: string | null) => {
+    // 拖文件夹时不走「拖进文件夹」：那条路径只服务于文章。
+    if (draggedFolder.current) return
     if (!draggedArticle.current || !event.dataTransfer.types.includes(ARTICLE_DRAG_TYPE)) return
     event.preventDefault()
     event.stopPropagation()
     event.dataTransfer.dropEffect = 'move'
-    const target = folderId ?? ROOT_DROP_TARGET
-    setDropTarget(target)
-    if (hoveredFolder.current === target) return
-    if (expandTimer.current) clearTimeout(expandTimer.current)
-    hoveredFolder.current = target
-    if (folderId && collapsedFolders.has(folderId)) {
-      expandTimer.current = setTimeout(() => {
-        setCollapsedFolders(current => {
-          const next = new Set(current)
-          next.delete(folderId)
-          return next
-        })
-        expandTimer.current = null
-      }, 600)
+    // 只高亮目标，不替用户展开文件夹：拖过收起的分组时列表突然铺开既打断判断，
+    // 也让后面要落的位置一直在变。展开留到放下之后（`dropArticle` 里再收拢到该层）。
+    setDropTarget(folderId ?? ROOT_DROP_TARGET)
+  }
+
+  /** 文件夹行同时接受两种拖动：拖文章进来 = 归入该文件夹；拖文件夹过来 = 同层换位置。 */
+  const dragOverFolderRow = (event: DragEvent<HTMLElement>, folder: LocalArticleFolder) => {
+    const folderKey = draggedFolder.current
+    if (!folderKey) {
+      dragOverFolder(event, folder.id)
+      return
     }
+    if (folderKey === folder.id) return
+    if (!isCustomLevel(folder.parentId) || folderDragParent(folderKey) !== folder.parentId) return
+    if (!event.dataTransfer.types.includes(FOLDER_DRAG_TYPE)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'move'
+    if (dropTarget !== null) clearDropTarget()
+    const edge = dropEdgeAt(event)
+    const token = folderOrderToken(folder.id)
+    setDropPosition(prev => (prev && prev.key === token && prev.edge === edge ? prev : { key: token, edge }))
+  }
+
+  const dropOnFolderRow = (event: DragEvent<HTMLElement>, folder: LocalArticleFolder) => {
+    const folderKey = draggedFolder.current
+    if (!folderKey) {
+      dropArticle(event, folder.id)
+      return
+    }
+    if (!dropPosition || dropPosition.key !== folderOrderToken(folder.id)) return
+    if (event.dataTransfer.getData(FOLDER_DRAG_TYPE) !== folderKey) return
+    event.preventDefault()
+    event.stopPropagation()
+    const edge = dropPosition.edge
+    finishDrag()
+    insertInOrder(folder.parentId, folderOrderToken(folderKey), folderOrderToken(folder.id), edge)
   }
 
   const leaveDropTarget = (event: DragEvent<HTMLElement>) => {
@@ -559,6 +864,7 @@ export function DraftListView({
   }
 
   const dropArticle = (event: DragEvent<HTMLElement>, folderId: string | null) => {
+    if (draggedFolder.current) return
     const key = draggedArticle.current
     if (!key || event.dataTransfer.getData(ARTICLE_DRAG_TYPE) !== key) return
     event.preventDefault()
@@ -569,7 +875,6 @@ export function DraftListView({
       toast.error(t('admin.local_article_move_failed'))
       return
     }
-    expandAncestors(folderId ?? undefined)
     toast.success(t('admin.local_article_moved').replace('{folder}', folderId ? folderPaths.get(folderId)!.label : t('admin.local_root')))
   }
 
@@ -637,16 +942,28 @@ export function DraftListView({
     return <li key={row.key} data-article-key={row.key}>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <div className="draft-sidebar-row group/draft pr-1" data-active={selected} data-dragging={draggingKey === row.key}>
+          <div
+            className="draft-sidebar-row group/draft pr-1"
+            data-active={selected}
+            data-dragging={draggingKey === row.key}
+            data-drop-position={isCustomLevel(assignments[row.key]) && dropPosition?.key === row.key ? dropPosition.edge : undefined}
+            onDragOver={event => dragOverArticle(event, row)}
+            onDragLeave={event => leaveArticle(event, row.key)}
+            onDrop={event => dropOnArticle(event, row)}
+          >
             <button
               type="button"
               onPointerEnter={event => {
                 if (event.pointerType === 'touch' || draggedArticle.current) return
-                previewRef.current?.enter({ ...row, savedAt: row.time, status: row.status?.label }, event.currentTarget)
+                previewRef.current?.enter({ ...row, savedAt: row.time, status: row.status?.label, onOpen: row.openable ? row.onOpen : undefined }, event.currentTarget)
               }}
+              onPointerMove={event => previewRef.current?.move(event.currentTarget)}
               onPointerLeave={() => previewRef.current?.leave()}
               onFocus={event => {
-                if (event.currentTarget.matches(':focus-visible')) previewRef.current?.enter({ ...row, savedAt: row.time, status: row.status?.label }, event.currentTarget, true)
+                if (event.currentTarget.matches(':focus-visible')) previewRef.current?.enter({ ...row, savedAt: row.time, status: row.status?.label, onOpen: row.openable ? row.onOpen : undefined }, event.currentTarget, true)
+              }}
+              onKeyDown={event => {
+                if (event.key === 'Tab' && !event.shiftKey && previewRef.current?.focusTitle(event.currentTarget)) event.preventDefault()
               }}
               onBlur={() => previewRef.current?.leave()}
               aria-current={selected ? 'page' : undefined}
@@ -695,6 +1012,8 @@ export function DraftListView({
     const Sub = dropdown ? DropdownMenuSub : ContextMenuSub
     const SubTrigger = dropdown ? DropdownMenuSubTrigger : ContextMenuSubTrigger
     const SubContent = dropdown ? DropdownMenuSubContent : ContextMenuSubContent
+    const RadioGroup = dropdown ? DropdownMenuRadioGroup : ContextMenuRadioGroup
+    const RadioItem = dropdown ? DropdownMenuRadioItem : ContextMenuRadioItem
     const moveTo = (parentId?: string) => {
       if (!moveFolder(folder.id, parentId)) {
         toast.error(t('admin.local_folder_move_failed'))
@@ -704,10 +1023,31 @@ export function DraftListView({
     }
     return <>
       <Item onSelect={() => startFolderCreation(folder.id)}><FolderPlus />{t('admin.local_subfolder_new')}</Item>
+      {/* 新建文章按体裁收进二级菜单：文件夹菜单本来就长，两个入口平铺会挤掉排序/移动 */}
+      <Sub>
+        <SubTrigger><Plus />{t('admin.articleSync.new_article')}</SubTrigger>
+        <SubContent className="w-44">
+          <Item onSelect={() => createArticleInFolder(folder.id, 'story')}><Edit3 />{t('ui.create_story')}</Item>
+          <Item onSelect={() => createArticleInFolder(folder.id, 'blog')}><BookText />{t('ui.create_blog')}</Item>
+        </SubContent>
+      </Sub>
       <Item onSelect={() => {
         setCreating(null)
         setRenaming({ id: folder.id, name: folder.name })
       }}><Pencil />{t('admin.local_folder_rename')}</Item>
+      {/* 只作用于这个文件夹这一层：选「自定义顺序」后就能在它内部拖动排位置，其他层级不受影响 */}
+      <Sub>
+        <SubTrigger><ArrowDownUp />{t('admin.local_folder_sort')}</SubTrigger>
+        <SubContent className="w-48">
+          <RadioGroup
+            value={folderSortMap[folder.id] ?? 'inherit'}
+            onValueChange={value => updateFolderSort(folder.id, value === 'inherit' ? '' : value as LocalDraftSortKey)}
+          >
+            <RadioItem value="inherit">{t('admin.local_folder_sort_inherit')}</RadioItem>
+            {sortOptions.map(option => <RadioItem key={option.value} value={option.value}>{option.label}</RadioItem>)}
+          </RadioGroup>
+        </SubContent>
+      </Sub>
       <Sub>
         <SubTrigger><Folder />{t('admin.local_folder_move')}</SubTrigger>
         <SubContent className="w-64">
@@ -721,9 +1061,7 @@ export function DraftListView({
         </SubContent>
       </Sub>
       <Separator />
-      <Item variant="destructive" onSelect={() => {
-        if (!deleteFolder(folder.id)) toast.error(t('admin.local_folder_delete_conflict'))
-      }}><Trash2 />{t('admin.local_folder_delete_keep')}</Item>
+      <Item variant="destructive" onSelect={() => setFolderToDelete(folder)}><Trash2 />{t('admin.local_folder_delete_keep')}</Item>
     </>
   }
 
@@ -755,8 +1093,8 @@ export function DraftListView({
     {entries.map(entry => {
       if (entry.kind === 'article') return renderRow(entry.row, depth)
       const { folder, children } = entry
-      const expanded = searching || !collapsedFolders.has(folder.id)
-      const toggle = () => setCollapsedFolders(current => {
+      const expanded = searching || expandedFolders.has(folder.id)
+      const toggle = () => setExpandedFolders(current => {
         const next = new Set(current)
         if (next.has(folder.id)) next.delete(folder.id)
         else next.add(folder.id)
@@ -784,9 +1122,11 @@ export function DraftListView({
               className="draft-sidebar-row gap-1 pr-1"
               data-drop-folder={folder.id}
               data-drop-active={dropTarget === folder.id}
-              onDragOver={event => dragOverFolder(event, folder.id)}
+              data-dragging={draggingFolderId === folder.id}
+              data-drop-position={dropPosition?.key === folderOrderToken(folder.id) ? dropPosition.edge : undefined}
+              onDragOver={event => dragOverFolderRow(event, folder)}
               onDragLeave={leaveDropTarget}
-              onDrop={event => dropArticle(event, folder.id)}
+              onDrop={event => dropOnFolderRow(event, folder)}
             >
               <button
                 type="button"
@@ -796,7 +1136,22 @@ export function DraftListView({
                 aria-controls={`${sectionId}-${folder.id}`}
                 className="flex min-h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[5px] py-1 text-left"
                 style={{ paddingInlineStart: 8 + depth * 14 }}
-                onClick={toggle}
+                // 只有这一层已经是「自定义顺序」时才让文件夹可拖：其他排序里拖动改的顺序看不见效果。
+                draggable={isCustomLevel(folder.parentId)}
+                onDragStart={event => {
+                  event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id)
+                  event.dataTransfer.effectAllowed = 'move'
+                  draggedFolder.current = folder.id
+                  suppressOpen.current = true
+                  previewRef.current?.close()
+                  setDraggingFolderId(folder.id)
+                }}
+                onDragEnd={finishDrag}
+                onPointerDown={() => { suppressOpen.current = false }}
+                onClick={event => {
+                  if (suppressOpen.current && event.detail > 0) return
+                  toggle()
+                }}
                 onKeyDown={event => {
                   if (event.key === 'ArrowRight') {
                     event.preventDefault()
@@ -834,10 +1189,14 @@ export function DraftListView({
             }
           }}>{renderFolderActions(folder, false)}</ContextMenuContent>
         </ContextMenu>}
-        <ul id={`${sectionId}-${folder.id}`} hidden={!expanded} className="space-y-0.5">
-          {renderTree(children, folder.id, depth + 1)}
-          {children.length === 0 && creating?.parentId !== folder.id && <li className="py-1.5 text-xs text-muted-foreground" style={{ paddingInlineStart: 28 + (depth + 1) * 14 }}>{t('admin.local_folder_empty')}</li>}
-        </ul>
+        <CollapseRegion open={expanded} animate={!searching}>
+          {expanded ? (
+            <ul id={`${sectionId}-${folder.id}`} className="space-y-0.5">
+              {renderTree(children, folder.id, depth + 1)}
+              {children.length === 0 && creating?.parentId !== folder.id && <li className="py-1.5 text-xs text-muted-foreground" style={{ paddingInlineStart: 28 + (depth + 1) * 14 }}>{t('admin.local_folder_empty')}</li>}
+            </ul>
+          ) : null}
+        </CollapseRegion>
       </li>
     })}
   </>
@@ -852,7 +1211,9 @@ export function DraftListView({
       onContextMenuCapture={event => {
         if (event.currentTarget.contains(event.target as Node)) previewRef.current?.close()
       }}
-      onKeyDownCapture={event => { if (event.key === 'Escape') previewRef.current?.close() }}
+      onKeyDownCapture={event => {
+        if (event.key === 'Escape' && event.currentTarget.contains(event.target as Node)) previewRef.current?.close()
+      }}
     >
       <div className="shrink-0 px-2 pb-2 pt-3">
         <div className="flex items-center gap-0.5">
@@ -865,9 +1226,9 @@ export function DraftListView({
           </div>
           <Button variant="ghost" size="icon-sm" onClick={onCreateStory} aria-label={t('ui.create_story')} title={t('ui.create_story')}><Edit3 /></Button>
           <Button variant="ghost" size="icon-sm" onClick={() => startFolderCreation()} aria-label={t('admin.local_folder_new')} title={t('admin.local_folder_new')}><FolderPlus /></Button>
-          <DropdownMenu>
+              <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className={cn('shrink-0 text-muted-foreground', typeFilter && 'bg-accent text-accent-foreground')} aria-label={`${t('admin.local_view_options')}: ${sortLabel} · ${sortDirLabel}`}><ArrowDownUp /></Button>
+              <Button variant="ghost" size="icon-sm" className={cn('shrink-0 text-muted-foreground', typeFilter && 'bg-accent text-accent-foreground')} aria-label={`${t('admin.local_view_options')}: ${sortLabel}${customSort ? '' : ` · ${sortDirLabel}`}`}><ArrowDownUp /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" side="right" className="w-48">
               <DropdownMenuLabel>{t('admin.local_all_types')}</DropdownMenuLabel>
@@ -879,11 +1240,14 @@ export function DraftListView({
               <DropdownMenuRadioGroup value={sort.key} onValueChange={value => changeSort({ key: value as LocalDraftSortKey, dir: sort.dir })}>
                 {sortOptions.map(option => <DropdownMenuRadioItem key={option.value} value={option.value}>{option.label}</DropdownMenuRadioItem>)}
               </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuRadioGroup value={sort.dir} onValueChange={value => changeSort({ key: sort.key, dir: value === 'asc' ? 'asc' : 'desc' })}>
-                <DropdownMenuRadioItem value="desc">{t('admin.articleSync.sort_desc')}</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="asc">{t('admin.articleSync.sort_asc')}</DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
+              {/* 自定义顺序由拖动决定，升降序对它没有意义：这一档不显示方向 */}
+              {!customSort && <>
+                <DropdownMenuSeparator />
+                <DropdownMenuRadioGroup value={sort.dir} onValueChange={value => changeSort({ key: sort.key, dir: value === 'asc' ? 'asc' : 'desc' })}>
+                  <DropdownMenuRadioItem value="desc">{t('admin.articleSync.sort_desc')}</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="asc">{t('admin.articleSync.sort_asc')}</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </>}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -918,6 +1282,39 @@ export function DraftListView({
         ><FolderOpen size={14} aria-hidden="true" />{t('admin.local_drop_root')}</div>}
       </div>
       <DraftArticleHoverPreview ref={previewRef} sidebarRef={rootRef} t={t} />
+      <AlertDialog open={!!folderToDelete} onOpenChange={open => { if (!open) setFolderToDelete(null) }}>
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader icon={Trash2} tone="destructive">
+            <AlertDialogTitle>
+              {t('admin.local_folder_delete_confirm_title').replace('{name}', folderToDelete?.name ?? '')}
+            </AlertDialogTitle>
+            <AlertDialogDescription>{t('admin.local_folder_delete_confirm_body')}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => {
+              const target = folderToDelete
+              setFolderToDelete(null)
+              if (!target) return
+              if (!deleteFolder(target.id)) {
+                toast.error(t('admin.local_folder_delete_conflict'))
+                return
+              }
+              // 这个文件夹自己的排序偏好与自定义顺序一起清掉，别给以后同 id 的文件夹留下旧设置。
+              if (folderSortMap[target.id]) {
+                const next = { ...folderSortMap }
+                delete next[target.id]
+                saveFolderSort(next)
+              }
+              if (orderMap[target.id]) {
+                const next = { ...orderMap }
+                delete next[target.id]
+                saveOrder(next)
+              }
+            }}>{t('common.delete')}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   </TooltipProvider>
 }

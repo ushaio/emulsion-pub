@@ -1,3 +1,4 @@
+import { useSetImmersive } from './shared/immersive-context'
 /**
  * 故事管理标签页 - 图文故事的创建、编辑、照片关联及发布管理
  */
@@ -8,7 +9,6 @@ import { convertToMilkdown } from '@mo-gallery/milkdown/migration'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { BookOpen } from 'lucide-react'
 import {
   type PhotoDto,
   type StoryDto,
@@ -30,7 +30,6 @@ import { normalizeCompressionFormat, normalizeCompressionMode } from '@/lib/uplo
 import { cn } from '@/lib/utils'
 import { useDataRevision } from '@/hooks/useDataRevision'
 import { useAdmin } from './layout'
-import { useImmersiveMode } from '@/pages/admin-logs/shared/useImmersiveMode'
 import {
   STORY_PHOTO_PANEL_COLLAPSED_KEY,
   STORY_UPLOAD_SETTINGS_KEY,
@@ -44,7 +43,7 @@ import { useStoryPhotoAdoption } from '@/pages/admin-logs/stories/useStoryPhotoA
 import { useStoryEditorActions } from '@/pages/admin-logs/stories/useStoryEditorActions'
 import { useStoryPhotoDnD } from '@/pages/admin-logs/stories/useStoryPhotoDnD'
 import { applySavedOrder, isMilkdownStoryReady } from '@/pages/admin-logs/stories/utils'
-import { EditorEmptyState } from '@/pages/admin-logs/shared/EditorEmptyState'
+import { ArticleOpeningState } from '@/pages/admin-logs/shared/ArticleOpeningState'
 import { CollapsibleListPane } from '@/pages/admin-logs/shared/CollapsibleListPane'
 import { CollapsibleSidePane } from '@/pages/admin-logs/shared/CollapsibleSidePane'
 import { useDirtyLeaveGuard, useSaveShortcut } from '@/pages/admin-logs/shared/useDirtyLeaveGuard'
@@ -79,16 +78,14 @@ const DEFAULT_PASTE_UPLOAD_SETTINGS: UploadSettings = {
   stripGps: false,
 }
 
-export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt', editFromDraft, onDraftConsumed, onDraftSaved, onEditorClosed, refreshKey, createRequestKey = 0, newStoryPhotoIds, listPaneCollapsed = false, onToggleListPane, hideListPane = false, active = true, isImmersiveMode, setIsImmersiveMode, readOnly = false, onPublish }: StoriesTabProps) {
+export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt', editFromDraft, onDraftConsumed, onDraftSaved, onEditorClosed, refreshKey, createRequestKey = 0, newStoryPhotoIds, listPaneCollapsed = false, onToggleListPane, hideListPane = false, active = true, readOnly = false, onPublish }: StoriesTabProps) {
+  const setIsImmersiveMode = useSetImmersive()
   const navigate = useNavigate()
   const location = useLocation()
   const { settings, tags } = useAdmin()
   // 云身份变化信号：云服务切换 / MO 会话 scope 轮换后驱动叙事列表重拉。
   const cloudScopeRevision = useDataRevision('cloud-scope')
 
-  // 沉浸全屏/Esc 放在稳定的页签层持有：切换文章时编辑器不再重挂载
-  // （内容经 contentVersion 原地重置），若放在编辑器内会反复退/进全屏，表现为页面刷新。
-  useImmersiveMode(isImmersiveMode, () => setIsImmersiveMode(false))
 
   const [stories, setStories] = useState<StoryDto[]>([])
   const [loading, setLoading] = useState(true)
@@ -180,8 +177,6 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
     storyEditMode,
     editFromDraft,
     onDraftConsumed,
-    notify,
-    t,
     loadAllPhotos,
     setCurrentStory,
     setPendingImages,
@@ -203,7 +198,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
     library: allPhotos,
     stories,
     loadLibrary: loadAllPhotos,
-    onAdopted: (photos) => notify(`已从图库载入 ${photos.length} 张正文引用的素材`, 'info'),
+    onAdopted: (photos) => notify(`已把正文引用的 ${photos.length} 张素材补进素材库`, 'info'),
     enabled: !readOnly,
   })
 
@@ -864,8 +859,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   const listPaneEffectiveCollapsed = listPaneCollapsed && storyEditMode === 'editor' && !!currentStory
 
   return (
-    // 沉浸模式是整屏布局（无遮罩、无开关语义），不是弹窗外壳，故保留 fixed inset-0 而不作 Dialog 处理
-    <div className={cn('flex h-full min-h-0 overflow-hidden', isImmersiveMode ? 'fixed inset-0 z-[45] h-dvh w-screen gap-3 bg-background p-3 sm:p-4' : storyEditMode === 'editor' ? 'gap-0' : 'gap-4')}>
+    <div className={cn('flex h-full min-h-0 overflow-hidden', storyEditMode === 'editor' ? 'gap-0' : 'gap-4')}>
       {/* 左栏：叙事列表（可折叠；从草稿进入编辑时隐藏，左栏由草稿列表提供） */}
       {hideListPane ? null : (
       <CollapsibleListPane
@@ -895,7 +889,8 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
 
       {/* 右栏：编辑器 + 素材库（无间隙） */}
       <div className="flex min-w-0 flex-1 overflow-hidden">
-        <main className={cn('min-w-0 flex-1 overflow-hidden', storyEditMode === 'editor' && '-ml-px')}>
+        <main className={cn('relative min-w-0 flex-1 overflow-hidden', storyEditMode === 'editor' && '-ml-px')}>
+          <div className="h-full" inert={Boolean(editFromDraft)}>
           {storyEditMode === 'editor' && currentStory ? (
           <StoryEditorView
            sidePanel={
@@ -907,7 +902,6 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
            {storyEditMode === 'editor' && currentStory ? (
           <StoryPhotoPanel
             disabled={isAiTaskLocked || !isMilkdownStoryReady(currentStory)}
-            isImmersiveMode={isImmersiveMode}
             currentStory={currentStory}
             editorContent={getEditorContent(currentStory)}
             pendingImages={pendingImages}
@@ -962,8 +956,6 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
           saveTitle={token ? undefined : t('admin.save_offline_hint')}
           draftSaved={draftSaved}
           lastSavedAt={lastSavedAt}
-          isImmersiveMode={isImmersiveMode}
-          setIsImmersiveMode={setIsImmersiveMode}
           listPaneCollapsed={listPaneCollapsed}
           onToggleListPane={() => onToggleListPane?.()}
           useCustomDate={useCustomDate}
@@ -1021,14 +1013,10 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
           setCurrentStory={setCurrentStory}
         />
       ) : (
-        <EditorEmptyState
-          icon={BookOpen}
-          title={t('ui.no_story')}
-          hint={t('admin.select_story_hint')}
-          actionLabel={t('ui.create_story')}
-          onAction={() => void handleCreateStory()}
-        />
+        hideListPane || loading ? <ArticleOpeningState phase={hideListPane ? 'preparing' : 'reading'} t={t} /> : null
       )}
+          </div>
+          {editFromDraft && <ArticleOpeningState phase="preparing" title={editFromDraft.title} t={t} className="absolute inset-0 z-20" />}
       </main>
       </div>
 

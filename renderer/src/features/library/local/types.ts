@@ -310,6 +310,7 @@ export interface LibraryAssetSearchResult {
 }
 
 export interface AssetStructuredFilters {
+  palette?: import('@mo-gallery/image-pipeline/colors').PaletteFilter
   uploadStatus?: 'all' | 'uploaded' | 'not-uploaded'
   photosOnly?: boolean
   ratingMin?: number
@@ -743,4 +744,36 @@ export interface NearDuplicateReport {
   threshold: number
   /** 还有多少张已就绪的缩略图等待补算指纹；非 0 表示再跑一次能覆盖更多。 */
   pending: number
+}
+
+/**
+ * 局域网传图的单条接收记录：手机上传一张（或一个视频）就对应一条。
+ * status 与 Go 侧 ImportResult 同一口径：imported / duplicate / failed。
+ */
+export interface MobileTransferItem {
+  name: string
+  status: string
+  assetId?: string
+  destination?: string
+  error?: string
+  bytes: number
+  /** RFC3339，收到这张的时间。 */
+  receivedAt: string
+  device?: string
+}
+
+/** 局域网传图会话：url 就是二维码里编的地址，面板关掉即失效。 */
+export interface MobileTransferState {
+  active: boolean
+  url: string
+  port: number
+  addresses: string[]
+  startedAt: string
+  expiresAt: string
+  maxBytes: number
+  items: MobileTransferItem[]
+  /** 当前落点文件夹（相对资源库根），默认「采集箱」。 */
+  destination: string
+  /** 后端跳过了哪些地址（例如代理虚拟网卡），原样展示给用户。 */
+  warnings: string[]
 }

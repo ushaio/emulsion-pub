@@ -2,19 +2,12 @@ export interface FilePreviewProvider {
   id: string
   name: string
   version: string
-  formats: { extensions: string[]; kind: 'text' | 'markdown' }[]
-}
-
-export interface FilePreviewResult {
-  kind: 'text' | 'markdown'
-  content: string
-  encoding: string
+  entry: string
+  formats: { extensions: string[] }[]
 }
 
 export interface FilePreviewProviders {
   providers: FilePreviewProvider[]
-  maxInputBytes: number
-  maxContentBytes: number
 }
 
 function previewURL(originalUrl: string, kind: string) {
@@ -24,8 +17,8 @@ function previewURL(originalUrl: string, kind: string) {
   return url
 }
 
-async function readResponse<T>(url: URL, signal: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal, cache: 'no-store' })
+async function readResponse<T>(url: URL, signal: AbortSignal, body?: unknown): Promise<T> {
+  const response = await fetch(url, { signal, cache: 'no-store', method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) })
   if (!response.ok) throw new Error(await response.text())
   return response.json() as Promise<T>
 }
@@ -34,10 +27,9 @@ export const filePreviewApi = {
   providers(originalUrl: string, signal: AbortSignal): Promise<FilePreviewProviders> {
     return readResponse(previewURL(originalUrl, 'file-preview-formats'), signal)
   },
-  preview(originalUrl: string, plugin: string, encoding: string, signal: AbortSignal): Promise<FilePreviewResult> {
+  invoke(originalUrl: string, provider: FilePreviewProvider, method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     const url = previewURL(originalUrl, 'file-preview')
-    url.searchParams.set('plugin', plugin)
-    url.searchParams.set('encoding', encoding)
-    return readResponse(url, signal)
+    url.searchParams.set('plugin', provider.id)
+    return readResponse(url, signal, { pluginVersion: provider.version, method, params })
   },
 }

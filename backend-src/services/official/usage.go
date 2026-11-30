@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mo-gallery-desktop/appdata"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -119,6 +120,7 @@ func addDatabaseVersion(versions map[string]int, name string, database *gorm.DB)
 }
 
 func loadOrCreateInstallationID(configDir string) (string, error) {
+	configDir = appdata.New(configDir).State
 	if err := os.MkdirAll(configDir, 0o700); err != nil {
 		return "", fmt.Errorf("create installation ID directory: %w", err)
 	}

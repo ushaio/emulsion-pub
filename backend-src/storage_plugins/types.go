@@ -174,6 +174,9 @@ type Manifest struct {
 	CoreAPIVersion   string                     `json:"coreApiVersion,omitempty"`
 	Name             string                     `json:"name,omitempty"`
 	Description      string                     `json:"description,omitempty"`
+	// Icon is a package-relative path to the plugin's own monochrome logo.
+	// The host resolves and serves it; it is never copied into the app tree.
+	Icon             string                     `json:"icon,omitempty"`
 	Type             string                     `json:"type,omitempty"`
 	Runtime          string                     `json:"runtime,omitempty"`
 	Entry            string                     `json:"entry,omitempty"`
@@ -202,6 +205,7 @@ func (m *Manifest) UnmarshalJSON(data []byte) error {
 		CoreAPIVersion   string                     `json:"coreApiVersion"`
 		Name             string                     `json:"name"`
 		Description      string                     `json:"description"`
+		Icon             string                     `json:"icon"`
 		Type             string                     `json:"type"`
 		Runtime          json.RawMessage            `json:"runtime"`
 		Entry            string                     `json:"entry"`
@@ -224,6 +228,7 @@ func (m *Manifest) UnmarshalJSON(data []byte) error {
 	*m = Manifest{
 		ID: value.ID, Version: value.Version, APIVersion: value.APIVersion,
 		CoreAPIVersion: value.CoreAPIVersion, Name: value.Name, Description: value.Description,
+		Icon: value.Icon,
 		Type: value.Type, Entry: value.Entry, Args: value.Args, Platforms: value.Platforms,
 		Binaries: value.Binaries, SigningKeyID: value.SigningKeyID, Capabilities: value.Capabilities,
 		Contributions: value.Contributions, Permissions: value.Permissions,

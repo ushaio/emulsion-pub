@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { CollapseRegion } from '@/components/ui/CollapseRegion'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
@@ -742,7 +743,9 @@ function StorageCleanupPage() {
               </span>
             </Button>
           </div>
-          {!collapsed && renderFolderTree(node.children, depth + 1)}
+          <CollapseRegion open={!collapsed && hasChildren}>
+            {!collapsed && hasChildren ? renderFolderTree(node.children, depth + 1) : null}
+          </CollapseRegion>
         </div>
       )
     })

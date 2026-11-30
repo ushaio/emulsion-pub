@@ -10,6 +10,7 @@ import {
   Folder,
   FolderOpen,
   Images,
+  Layers,
   Loader2,
   MapPin,
   Pencil,
@@ -617,7 +618,7 @@ export function CloudLibrary({
                   selectedTags.length === 0 &&
                   !photoType
                 }
-                icon={Images}
+                icon={Layers}
                 label={t("admin.resource_library_all_photos", language)}
                 onClick={showAllPhotos}
               />

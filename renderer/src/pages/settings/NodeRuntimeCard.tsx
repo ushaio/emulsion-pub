@@ -29,6 +29,7 @@ import { Switch } from '@/components/ui/switch'
 
 const SOURCE_LABELS: Record<string, string> = {
   bundled: '应用内置运行时',
+  electron: '应用自带的 Electron（内置 Node）',
   downloaded: '已下载的官方运行时',
   system: '系统已安装的 Node',
 }
@@ -126,7 +127,7 @@ export function useNodeRuntime(): NodeRuntimeState {
       setSaving(true)
       try {
         setStatus(await SetAllowSystemNode(enabled))
-        toast.success(enabled ? '已允许使用系统 Node' : '已改用官方下载的 Node')
+        toast.success(enabled ? '已允许使用系统 Node 兜底' : '已关闭系统 Node 兜底')
       } catch (error) {
         toast.error('保存失败', { description: getErrorMessage(error) })
       } finally {
@@ -157,7 +158,10 @@ export function NodeRuntimeStatusLink({ onOpenPlugins }: { onOpenPlugins: () => 
     ? '正在检查 Node 运行环境…'
     : available
       ? `已就绪 · ${sourceLabel}${status?.version ? ` · Node ${status.version}` : ''}`
-      : '未就绪 · 人脸识别无法启动'
+      : status?.embeddedVersion && !status.embeddedAcceptable
+        // 内置 Node 版本不够时给出具体差距：不写这句，用户只会看到「未就绪」而不知道该等应用更新。
+        ? `未就绪 · 内置 Node v${status.embeddedVersion} 低于要求 v${status.minimumVersion || '22.19.0'}`
+        : '未就绪 · 人脸识别无法启动'
   // 下载正在跑（可能在插件页发起的）时，这里显示进度而不是「未就绪」。
   const progressLabel = progress
     ? `${PHASE_LABELS[progress.phase] || progress.phase}${progress.percent > 0 ? ` ${progress.percent}%` : ''}`
@@ -205,15 +209,35 @@ export function NodeRuntimePanel({ runtime }: { runtime: NodeRuntimeState }) {
     ? '正在检查可用的 Node 运行时…'
     : available
       ? `已就绪 · ${sourceLabel}${status?.version ? ` (v${status.version})` : ''}`
-      : '未就绪 · 缺少 Node 运行环境，部分插件及人脸识别暂不可用'
+      : '未就绪 · 缺少可用的 Node 运行环境，部分插件及人脸识别暂不可用'
 
-  const facts = [
-    `官方推荐 v${recommended}（最低要求 v${minimum}）`,
-    status?.downloaded ? `本地已安装 v${status.downloadedVersion || '—'}` : '尚未下载内置运行时',
-    status?.systemNodeVersion
-      ? (status.systemNodeAcceptable ? `系统环境 Node v${status.systemNodeVersion} 可用` : `系统环境 Node v${status.systemNodeVersion} 低于版本要求`)
-      : '系统环境未检测到 Node',
-  ].join(' · ')
+  // 三份候选运行时各自现在的状态。「内置」那一份随应用版本走，正常情况下就是它；
+  // 版本不够时（例如 Electron 33 自带 20.18.1）在这里写清差距，别让人以为功能坏了。
+  const sources = [
+    {
+      label: '内置 Node',
+      detail: status?.embeddedVersion
+        ? `应用自带的 Electron · v${status.embeddedVersion}${status.embeddedAcceptable ? '' : `（低于要求 v${minimum}）`}`
+        : '应用自带的 Electron 未能报告版本',
+      active: status?.source === 'electron',
+    },
+    {
+      label: '官方下载',
+      detail: status?.downloaded
+        ? `v${status.downloadedVersion || '—'}${status?.source === 'downloaded' ? '' : ' · 备用'}`
+        : '未安装 · 内置 Node 不可用时可下载',
+      active: status?.source === 'downloaded',
+    },
+    {
+      label: '系统 Node',
+      detail: status?.systemNodeVersion
+        ? (status.systemNodeAcceptable
+            ? `v${status.systemNodeVersion}${status?.source === 'system' ? '' : ' · 默认关闭'}`
+            : `v${status.systemNodeVersion} 低于要求 v${minimum}`)
+        : '未检测到',
+      active: status?.source === 'system',
+    },
+  ]
 
   return (
     <Section
@@ -268,13 +292,24 @@ export function NodeRuntimePanel({ runtime }: { runtime: NodeRuntimeState }) {
 
       {expanded && (
         <div id={detailsID} className="space-y-3 pt-1">
-          <p className="text-[11px] leading-relaxed text-muted-foreground">{facts}</p>
+          <div className="space-y-1.5">
+            {sources.map(source => (
+              <div key={source.label} className="flex items-baseline gap-3 text-[11px] leading-relaxed">
+                <span className="w-16 shrink-0 text-muted-foreground">{source.label}</span>
+                <span className="min-w-0 flex-1">{source.detail}</span>
+                {source.active && <span className="shrink-0" style={{ color: READY_COLOR }}>当前使用</span>}
+              </div>
+            ))}
+            <p className="pt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+              按「内置 → 官方下载 → 系统 Node」的顺序回退；版本要求：推荐 v{recommended}，最低 v{minimum}。
+            </p>
+          </div>
           <label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border px-3.5 py-2.5 transition-colors hover:bg-secondary/40"
             style={{ borderColor: 'var(--border)' }}>
             <span className="min-w-0">
               <span className="block text-xs font-medium">允许使用系统 Node 作为兜底</span>
               <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                若本机已安装符合版本的 Node，可直接调用作为运行环境
+                仅在内置 Node 与官方下载都不可用时，才使用本机 PATH 上的 Node
               </span>
             </span>
             <Switch aria-label="使用系统已安装的 Node"
@@ -284,7 +319,7 @@ export function NodeRuntimePanel({ runtime }: { runtime: NodeRuntimeState }) {
           {available && (
             <div className="pt-1">
               <Button type="button" variant="outline" size="sm" className={btnOutline} disabled={busy} onClick={runtime.install}>
-                <Download size={13} />重新下载官方运行时
+                <Download size={13} />{status?.downloaded ? '重新下载官方运行时（备用）' : '下载官方运行时（备用）'}
               </Button>
             </div>
           )}

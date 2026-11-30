@@ -37,6 +37,8 @@ import (
 	"time"
 	"unsafe"
 
+	"mo-gallery-desktop/config"
+
 	"github.com/wailsapp/go-webview2/pkg/combridge"
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"github.com/wailsapp/go-webview2/webviewloader"
@@ -126,7 +128,7 @@ type pane struct {
 var logMu sync.Mutex
 
 func logf(format string, args ...any) {
-	dir := filepath.Join(os.Getenv("AppData"), "Emulsion")
+	dir := config.LogDir()
 	_ = os.MkdirAll(dir, 0o755)
 	f, err := os.OpenFile(filepath.Join(dir, "platformweb.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
@@ -300,7 +302,7 @@ func (p *pane) createChildWindow(visible bool) error {
 }
 
 func (p *pane) start() {
-	dataPath := filepath.Join(os.Getenv("AppData"), "Emulsion", "platform-web", instanceKey(p.platform))
+	dataPath := filepath.Join(config.AppDataDir(), "platform-web", instanceKey(p.platform))
 	logf("creating environment %s dataPath=%s top=%v port=%d", p.platform, dataPath, p.top, p.debugPort)
 	if p.debugPort > 0 {
 		if err := webviewloader.CreateCoreWebView2EnvironmentWithOptions(
@@ -680,7 +682,7 @@ func Close(platform string) {
 // 必须在 UI 线程调用（Close 要销毁窗口）；Windows 上目录可能被占用，删除做几次重试。
 func ClearSession(key string) error {
 	Close(key)
-	dir := filepath.Join(os.Getenv("AppData"), "Emulsion", "platform-web", instanceKey(key))
+	dir := filepath.Join(config.AppDataDir(), "platform-web", instanceKey(key))
 	var err error
 	for i := 0; i < 8; i++ {
 		err = os.RemoveAll(dir)

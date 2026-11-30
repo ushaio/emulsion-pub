@@ -10,7 +10,7 @@ import {
   type LucideIcon,
   Info, HardDrive, MessageSquare, User, Server, ScanFace,
   Sparkles, FileText, Database, Puzzle, FolderOpen, Palette, Search, NotebookText, PanelLeft,
-  Paintbrush, FlaskConical, Fingerprint, ChartColumn, ScanSearch, Chrome,
+  Paintbrush, FlaskConical, Fingerprint, ChartColumn, ScanSearch, Chrome, MapPin, SlidersHorizontal,
 } from 'lucide-react'
 import type { SettingsTabKey } from '@/store/preferences'
 
@@ -65,6 +65,7 @@ export const TAB_GROUPS: TabGroup[] = [
       // 还是感知哈希 pHash（近乎同一张的副本）。与个性化 / 本地资源库同组：都是资源库自身
       // 的浏览/检索偏好，且完全本地、不需要站点会话。
       { key: 'image-search', label: '以图搜图', icon: ScanSearch, save: 'instant' },
+      { key: 'library-location', label: '拍摄位置', icon: MapPin, save: 'self' },
       // 「浏览器扩展」管的是**图片从哪进来**：网页图片经本地桥直接落进资源库，
       // 与「本地资源库」的导入偏好是同一件事的两个入口（一个是手动导入，
       // 一个是浏览器里拖一下就进来），所以归到本组。
@@ -83,6 +84,7 @@ export const TAB_GROUPS: TabGroup[] = [
     title: 'AI',
     tabs: [
       { key: 'ai', label: '模型配置', icon: Sparkles, save: 'self' },
+      { key: 'ai-scenes', label: '场景配置', icon: SlidersHorizontal, save: 'self' },
       // 「用量统计」紧挨模型配置，但**单独一栏**：模型配置讲的是「接哪个站、用哪个模型」，
       // 是要保存的一份设置；用量讲的是「过去这些调用花了多少」，是只读的账。塞进模型配置
       // 里会让人以为它也要保存，混在配置视图的 tab 里也容易被当成又一项配置。
@@ -119,7 +121,7 @@ export function settingsGroup(title: string): TabGroup | undefined {
   return TAB_GROUPS.find(group => group.title === title)
 }
 
-export const OFFLINE_SETTINGS_TABS = new Set<Tab>(['personal-profile', 'appearance', 'plugins', 'local-library', 'library-personalization', 'image-search', 'local-people', 'local-semantic', 'local-articles', 'ai', 'ai-usage', 'agent-extensions', 'experimental', 'log', 'cache', 'about', 'menu-bar', 'browser-extension'])
+export const OFFLINE_SETTINGS_TABS = new Set<Tab>(['personal-profile', 'appearance', 'plugins', 'local-library', 'library-personalization', 'image-search', 'library-location', 'local-people', 'local-semantic', 'local-articles', 'ai', 'ai-scenes', 'ai-usage', 'agent-extensions', 'experimental', 'log', 'cache', 'about', 'menu-bar', 'browser-extension'])
 
 // MO云 模式下没有自部署站点的后端：评论（站点评论契约）与存储源（`StorageTab` 的 sources 模式，
 // 只有自部署的上传与存储整理用得上）都是自部署专有入口，与侧栏 MO_CLOUD_HIDDEN_PATHS 同口径 ——
@@ -129,7 +131,7 @@ export const OFFLINE_SETTINGS_TABS = new Set<Tab>(['personal-profile', 'appearan
 export const SELF_HOSTED_ONLY_TABS = new Set<Tab>(['storage', 'comments'])
 
 // 满高、无内边距的标签（内部自行处理滚动）
-export const FULL_HEIGHT_TABS = new Set<Tab>(['ai', 'agent-extensions', 'plugins', 'cache'])
+export const FULL_HEIGHT_TABS = new Set<Tab>(['ai', 'ai-scenes', 'agent-extensions', 'plugins', 'cache'])
 
 // 读取云端 settings 的标签。GetSettings 是一次云端往返（proxy GET /admin/settings/），
 // 只有这两个标签用到它，因此按需拉取：其余标签不必为用不到的请求等待。

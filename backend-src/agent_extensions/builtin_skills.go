@@ -12,7 +12,7 @@ import (
 )
 
 // 内置 Skill 套件：以 go:embed 打进二进制，用户点一下「安装内置套件」即可全部落地到
-// configDir/agent-extensions/skills 下。走的是与手动导入完全相同的落盘与校验路径
+// configDir/extensions/agent/skills 下。走的是与手动导入完全相同的落盘与校验路径
 // （importSkillRoot），因此内置与手工导入的 Skill 在数据上没有区别，唯一的标记是
 // SourceType = SourceTypeBuiltin，便于界面区分和「批量卸载」。
 //

@@ -10,6 +10,18 @@
 
 ## 改动清单
 
+- **AI 场景配置**：`config/config.go` 持久化 `scene_models`，按内置场景保存模型引用并在读取时深拷贝；提示词继续使用 `prompts`。绑定自动生成，无迁移或启动清理。
+
+- **画面颜色筛选**：`local_library/palette_filter.go` 注册只读 SQLite 色卡匹配函数，AssetQuery 新增 palette，列表／计数复用查询条件；`services/media/photo.go` 转发云端颜色与范围参数。无 schema 变更；绑定自动生成。
+
+- **文件查看插件与识别状态**：非媒体查看器由插件 HTML 页面完整实现，宿主提供通用 JSON 调用、当前文件 transfer 和沙箱能力；FaceModelsStatus 增加 errorCode，让人物/动物识别准备页区分插件能力与模型安装问题。
+
+- **`app_animals.go`、`storage_plugins/animals.go` 与 `local_library/animal*.go`**：本地特征识别加入猫狗个体索引，复用 Faces 插件、模型安装器、特征/分组表和任务取消；物种独立特征空间、严格校验 512 维向量、重跑按特征和位置唯一匹配保留人工标记。无 schema 迁移；绑定由 Wails 生成。
+
+- **业务数据分类**：新增 `appdata/layout.go`，配置、状态、数据库、持久资产、扩展、运行时、缓存、日志、工作区和临时目录由统一布局派生。所有 MCP/浏览器桥读写 state，插件安装在 `extensions/plugin`、设置在 config；AI 图片进入 `assets/ai-images`。现有数据仅通过本机离线操作整理，不加入启动迁移或兼容路径。
+
+- **统一应用数据根目录**：`config/app_data.go` 接收 Electron 导出的 `EMULSION_DATA_DIR`，独立启动时默认使用系统应用配置目录下的 `Emulsion`。`main.go` 在日志、数据库和 MCP 分支前验证并导出根目录；`ConfigDir()` 指向其 `data/`。Wails 主窗口、平台 WebView2 和平台日志也从同一根派生。旧 `mo-gallery-desktop` 数据不自动搬移或回退读取；启用前按根 README 完成离线数据搬移。
+
 - **`local_library/asset_reference.go`、`local_library/operations.go`**：文章本地素材按资源库与资产身份请求当前预览，通过不可缓存的重定向进入既有版本化资产通道。
 
 - **`articles/writing_history.go`、`articles/store.go`、`articles/article.go`**：文章落盘时维护写作历程；现有草稿 RPC 接受一次性 `writingAction`，读取返回 `writingHistory`，客户端回传的历史不会覆盖磁盘记录，无新增 RPC 或数据库迁移。
@@ -23,7 +35,7 @@
 1. **新增 `electron_rpc.go`**（Electron sidecar 入口，唯一新增文件）
    - 反射索引 `App` 全部导出方法，`id = FNV-1a-32("main.App."+Method)`（与 Wails 生成 bindings 一致）。
    - HTTP `POST /rpc` 分发；`/health`；同端口用 `NewDesktopAssetMiddleware` 提供
-     `/__local-library/*`、`/__zine/*`、`/__articles/*`、`/__plugin-ui/*` 等资产路由；
+     `/__local-library/*`、`/__zine/*`、`/__articles/*`、`/__plugin-ui/*`、`/__plugin-icon/*` 等资产路由；
      `-electron-web-root` 提供 SPA 静态资源；`-electron-callback` 回推事件、原生对话框与开窗请求；
      `POST /window-closed` 接收次级窗口关闭通知并触发 Go 侧槽位清理。
 

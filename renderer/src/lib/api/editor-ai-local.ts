@@ -64,6 +64,8 @@ import { DECIDE_TOOL_HINT, buildDecisionTools } from '@/lib/ai-assistant/tools/d
 import { ARTICLE_TOOLS_HINT, buildArticleTools } from '@/lib/ai-assistant/tools/article'
 import { PHOTOS_CONTEXT_TOOL_HINT, buildPhotosTools } from '@/lib/ai-assistant/tools/photos'
 import { buildLibrarySearchToolHint, buildLibrarySearchTools } from '@/lib/ai-assistant/tools/library'
+import { buildLibraryViewTools, LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL } from '@/lib/ai-assistant/tools/library-view'
+import { AGENT_TOOL_CATALOG } from '@/lib/agent-tools/catalog.generated'
 import { CURRENT_DATETIME_TOOL_HINT, buildCurrentDateTimeTools } from '@/lib/ai-assistant/tools/datetime'
 import { buildRunCommandTools } from '@/lib/ai-assistant/tools/run-command'
 import { buildImageToolHint, buildImageGenerationTools, detectUserSlots } from '@/lib/ai-assistant/tools/image-generation'
@@ -81,6 +83,7 @@ import {
   filterPersistableEditorAiImageReferences,
 } from './editor-ai-metadata'
 import { beginAgentTurn } from '@/lib/ai-assistant/chat/current-turn'
+import { registerZineAgentConversation } from '@/lib/zine/ai/agent-conversation'
 import { assertSkillRuntime, buildImageSkillContext, buildRequiredSkillContext, normalizeExpertSkillIds, requiredSkillIds } from '@/lib/agent/required-skills'
 import { resolveAssistantRoute, visionModelId } from '@/lib/ai-assistant/chat/routing'
 import { consumeAgentStream } from './agent-stream'
@@ -940,6 +943,7 @@ async function streamStoryAiGenerate(
   const action: EditorAiAction = input.action ?? 'custom'
   /** 悬浮球声明的场景：只影响提示，不控制装什么工具（见 `lib/ai-assistant/scene.ts`）。 */
   const sceneId = input.scene ?? null
+  const libraryViewHint = sceneId === 'library' ? buildLibraryViewHint() : ''
   const [endpoint, selectedAgent, selectedExpert] = await Promise.all([
     getLocalEndpoint(),
     getLocalAgent(input.agentId),
@@ -978,6 +982,8 @@ async function streamStoryAiGenerate(
   handlers.signal?.throwIfAborted()
   const requiredSkillContext = buildRequiredSkillContext(requiredSkills)
   const requiredTools = [...new Set([
+    ...(sceneId === 'library' ? [LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL] : []),
+    ...(sceneId === 'zine' ? ['zine_read_spread', 'zine_operations_guide', 'zine_submit_operations'] : []),
     ...requiredSkills.flatMap(skill => skill.manifest?.requiredTools ?? []),
     ...(requiredSkills.some(skill => skill.references.length > 0) ? ['read_agent_skill'] : []),
   ])]
@@ -1095,6 +1101,7 @@ async function streamStoryAiGenerate(
       return undefined
     }
   }
+  const releaseZineConversation = useAgentRuntime ? registerZineAgentConversation(input.conversationId) : undefined
   try {
     if (useAgentRuntime) {
       // 外部 CLI 自带 agent persona（Claude Code / Codex / opencode 用各自的
@@ -1108,6 +1115,9 @@ async function streamStoryAiGenerate(
         systemPrompt: identity || undefined,
         historyMessages,
       }).filter(message => message.role !== 'system' || Boolean(identity))
+      const sceneContext = sceneId ? buildBuiltinSkillContext(input.prompt || action, Object.values(AGENT_TOOL_CATALOG).flatMap(tools => tools.map(tool => tool.name)), sceneId) : ''
+      const lastMessage = messages[messages.length - 1]
+      messages[messages.length - 1] = { ...lastMessage, text: [sceneContext, libraryViewHint, lastMessage.text].filter(Boolean).join('\n\n') }
       const task = [intentHint, oneShotEssayTaskHint, requiredSkillContext, attachmentHint, messages.map(message => `## ${message.role}\n${message.text}`).join('\n\n')].filter(Boolean).join('\n\n')
       const token = await GetAgentToken()
       if (!token) throw new Error('本地 Agent 服务未就绪')
@@ -1196,17 +1206,11 @@ async function streamStoryAiGenerate(
     // 网格，模型只需写一两句概括。三个工具都只读，误调一次只是白查一次。
     let photosToolsHint = ''
     if (supportsTools) {
-      runtimeTools = { ...(runtimeTools || {}), ...buildPhotosTools(), ...buildLibrarySearchTools() }
+      runtimeTools = { ...(runtimeTools || {}), ...buildPhotosTools(), ...buildLibrarySearchTools(), ...buildLibraryViewTools() }
       // hint 第一句是运行时生成的「今天几号 + 星期」：模型看不见系统时钟，不给它日期就
       // 只能猜（2026-10-29 实测里它因此没法构造 addedAfter/addedBefore）。
       photosToolsHint = [PHOTOS_CONTEXT_TOOL_HINT, buildLibrarySearchToolHint()].join(' ')
     }
-
-    // 本地资源库：悬浮球站在这一页时，把「这一屏」交给模型（库名、当前文件夹、筛选、
-    // 选中项）。这只是一句方位说明，查库仍然走 library_search_assets —— 它搜的是所有
-    // 已登记的库，而文件夹 / 评分 / 颜色标签这些筛选项它接不了，提示里已经写明别假装
-    // 能按它们筛。主 AI 对话不声明场景，因此这条永远不出现。
-    const libraryViewHint = sceneId === 'library' ? buildLibraryViewHint() : ''
 
     // 当前日期时间（get_current_datetime）：模型看不见时钟，「今天几号 / 现在几点 / 距离某天
     // 还有几天 / 文章里落今天的日期」都要从这里取，而不是猜训练数据里的年份或反问用户。
@@ -1248,7 +1252,7 @@ async function streamStoryAiGenerate(
     // 写走宿主既有的校验 → 模拟 → 可撤销改动集管线，和内建设计助手是同一条路。
     let zineToolsHint = ''
     if (supportsTools && !intentHint) {
-      runtimeTools = { ...(runtimeTools || {}), ...buildZineTools() }
+      runtimeTools = { ...(runtimeTools || {}), ...buildZineTools(input.conversationId) }
       zineToolsHint = buildZineToolsHint()
     }
 
@@ -1424,6 +1428,8 @@ async function streamStoryAiGenerate(
       ...(traceMetadata === undefined ? {} : { metadata: traceMetadata }),
     }).catch(() => {})
     throw error
+  } finally {
+    releaseZineConversation?.()
   }
 }
 
@@ -1440,14 +1446,14 @@ export async function streamDesktopAgentGenerate(
 
 
 /**
- * 设计助手（zine 编辑器右栏）走桌面 Agent runtime：与 AI 助手同一条链路。
+ * 悬浮助手的 zine 场景走桌面 Agent runtime：与 AI 助手同一条链路。
  *
  * `workspace: 'zine'` 现在只声明这一轮的工作目录（配置目录下的 zine 沙箱）；能力面
  * 与其它入口相同 —— 后端会把 desktop / zine / editor 三份 MCP 都交给 Agent，做什么
  * 由用户和模型自己决定。
  */
 export async function streamDesktopZineAgentGenerate(
-  input: EditorAiGenerateInput,
+  input: DesktopAgentGenerateInput,
   handlers: StoryAiStreamHandlers & { onContent?: (content: string) => void } & DesktopAgentHandlers,
 ): Promise<void> {
   await streamStoryAiGenerate('', input, handlers, { workspace: 'zine' })

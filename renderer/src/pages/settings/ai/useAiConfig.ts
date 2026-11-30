@@ -152,12 +152,11 @@ export function useAiConfig() {
    * - `providers`：模型源（连接、模型清单）
    * - `agents`：Agent 的档案字段（名称/后端/模型/提示词/步数/温度）；`default_agent_id`
    *   是列表级设置（「设为默认」），不属于某一项的档案，切换时不回退
-   * - `prompts`：各条提示词的覆盖文案
    *
    * 只还原「已落盘过」的项，本次新建、还没保存过的条目保留，否则「添加模型源 / 添加 Agent」
    * 之后切一下就不见了。重命名与新建走各自的入口，不经过这里。
    */
-  const restoreFromSaved = (section: 'providers' | 'agents' | 'prompts') => {
+  const restoreFromSaved = (section: 'providers' | 'agents') => {
     const saved = savedConfigRef.current
     if (!saved) return
     setAiConfig(prev => {
@@ -167,7 +166,7 @@ export function useAiConfig() {
           const persisted = saved.providers[id]
           if (persisted) providers[id] = JSON.parse(JSON.stringify(persisted)) as AiProviderConfig
         }
-        return { ...prev, providers }
+        return { ...prev, providers, scene_models: mutate.restoreSceneModelsAfterProviderDiscard(prev, saved) }
       }
       if (section === 'agents') {
         const agents = prev.agents.map(agent => {
@@ -176,7 +175,7 @@ export function useAiConfig() {
         })
         return { ...prev, agents }
       }
-      return { ...prev, prompts: { ...saved.prompts } }
+      return prev
     })
   }
 
@@ -352,11 +351,6 @@ export function useAiConfig() {
     void autoFillSpecs(providerId, added)
   }
 
-  /** 更新一条提示词的覆盖值。写成默认文案即等于「恢复默认」——保存时 normalizePrompts 会把它丢掉。 */
-  const updatePrompt = (id: string, text: string) => {
-    setAiConfig(previous => ({ ...previous, prompts: { ...previous.prompts, [id]: text } }))
-  }
-
   /** 网络搜索通道：整块替换（字段少，没必要逐个 setter） */
   const setSearch = (patch: Partial<AiSearchConfig>) => {
     setAiConfig(previous => ({ ...previous, search: { ...previous.search, ...patch } }))
@@ -525,10 +519,7 @@ export function useAiConfig() {
     setDefaultImageModel,
     selectedAgentId,
     selectAgent,
-    // 提示词列表的选中项住在 PromptProfiles 里，切换时由它回调这里还原草稿
-    restorePrompts: () => restoreFromSaved('prompts'),
     updateAgent,
-    updatePrompt,
     setSearch,
     setSearchEnabled,
     enablingSearch,

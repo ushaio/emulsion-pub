@@ -41,7 +41,11 @@ func faceModelRecordFor(model FaceInferenceModel, now time.Time) faceModelRecord
 }
 
 func (s *store) upsertFaceModel(ctx context.Context, record faceModelRecord) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO face_models(id,version,kind,file,license,license_url,source,sha256,size_bytes,installed_at)
+	return upsertFaceModelWith(ctx, s.db, record)
+}
+
+func upsertFaceModelWith(ctx context.Context, executor assetDerivationExecer, record faceModelRecord) error {
+	_, err := executor.ExecContext(ctx, `INSERT INTO face_models(id,version,kind,file,license,license_url,source,sha256,size_bytes,installed_at)
 		 VALUES(?,?,?,?,?,?,?,?,?,?)
 		 ON CONFLICT(id) DO UPDATE SET
 		     version=excluded.version, kind=excluded.kind, file=excluded.file,

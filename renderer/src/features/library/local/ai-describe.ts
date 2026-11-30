@@ -2,15 +2,14 @@
 //
 // 走的是桌面端已有的本地 AI 代理（`/v1/chat/completions`，无鉴权、原样透传），
 // 所以不需要新增任何 Go 侧服务：前端把资产图片压成 data URL 后直接发给视觉模型。
-// 提示词本身来自「系统设置 · AI · 提示词管理」，见 `@/lib/ai/prompts`。
+// 模型与提示词来自「系统设置 · AI · 场景配置」。
 
 import { generateEditorAiText } from '@mo-gallery/ai-agent'
-import { GetAiConfig } from '@/lib/api/editor-ai-bridge'
-import { getLocalEndpoint, resolveAgentRoleModel } from '@/lib/api/editor-ai-local'
+import { getLocalEndpoint } from '@/lib/api/editor-ai-local'
+import { resolveAiScene } from '@/lib/ai/scene-runtime'
 import {
   AI_ASSET_DESCRIPTION_MAX_CHARS,
   AI_PROMPT_ASSET_DESCRIPTION,
-  resolveAiPromptText,
 } from '@/lib/ai/prompts'
 import { fetchImageAsDataUrl } from '@/lib/ai-assistant/chat/image-data'
 import type { LocalAsset } from './types'
@@ -29,14 +28,13 @@ export async function generateAssetDescription(
   const imageUrl = asset.previewUrl || asset.originalUrl || asset.thumbnailUrl
   if (!imageUrl) throw new Error('该资源没有可用的图片')
 
-  const [endpoint, model, config, dataUrl] = await Promise.all([
+  const [endpoint, scene, dataUrl] = await Promise.all([
     getLocalEndpoint(),
-    resolveAgentRoleModel(undefined, 'vision'),
-    GetAiConfig(),
+    resolveAiScene(AI_PROMPT_ASSET_DESCRIPTION),
     fetchImageAsDataUrl(imageUrl, signal, DESCRIPTION_IMAGE_MAX_EDGE),
   ])
 
-  const systemPrompt = resolveAiPromptText(config?.prompts, AI_PROMPT_ASSET_DESCRIPTION)
+  const { model, prompt: systemPrompt } = scene
   const text = await generateEditorAiText({
     endpoint,
     model,

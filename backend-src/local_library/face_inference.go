@@ -237,18 +237,19 @@ func (c *faceInferenceClient) run(ctx context.Context, fn func(FaceInferenceEngi
 		return ctx.Err()
 	}
 	defer func() { <-c.slot }()
-
+	c.beginCall()
+	defer c.endCall()
 	engine, err := c.acquire(ctx, provider)
 	if err != nil {
 		return err
 	}
-	c.beginCall()
-	defer c.endCall()
 	if err := fn(engine); err != nil {
 		translated := faceInferenceErrorFromPlugin(err)
 		if translated.Code == FaceInferenceCodeUnavailable {
 			// 引擎不可信了：丢掉它，下一次调用会重新问 provider 要一个。
+			c.mu.Lock()
 			c.stopLocked()
+			c.mu.Unlock()
 		}
 		return translated
 	}
@@ -258,6 +259,10 @@ func (c *faceInferenceClient) run(ctx context.Context, fn func(FaceInferenceEngi
 // acquire 返回可用引擎，必要时向 provider 懒启动。
 func (c *faceInferenceClient) acquire(ctx context.Context, provider FaceInferenceProvider) (FaceInferenceEngine, error) {
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, faceInferenceErrorf(FaceInferenceCodeUnavailable, "识别插件运行时已关闭")
+	}
 	if c.engine != nil {
 		engine := c.engine
 		c.mu.Unlock()
@@ -272,6 +277,15 @@ func (c *faceInferenceClient) acquire(ctx context.Context, provider FaceInferenc
 		return nil, faceInferenceErrorf(FaceInferenceCodeUnavailable, "人脸插件运行时尚未就绪")
 	}
 	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		if stop != nil {
+			stop()
+		} else {
+			_ = engine.Close()
+		}
+		return nil, faceInferenceErrorf(FaceInferenceCodeUnavailable, "识别插件运行时已关闭")
+	}
 	c.engine = engine
 	c.stop = stop
 	c.mu.Unlock()
@@ -548,7 +562,15 @@ func (m *Manager) FaceModelSpecs(ctx context.Context) ([]FaceInferenceModel, err
 // 页读的快照。宿主自己做这件事：插件对模型目录只有读权限，也没必要为了一次哈希再
 // 把推理进程拉起来。
 func (m *Manager) VerifyFaceModels(ctx context.Context) (FaceInferenceModels, error) {
-	specs, err := m.faceModelSpecList(ctx)
+	verified, err := m.verifyRecognitionModels(ctx, "people")
+	if err != nil && !indexErrorIsCancellation(err) {
+		m.publishFaceModelsStatus(FaceModelsStatus{State: FaceModelsStateFailed, Files: m.FaceModels().Files, ErrorCode: FaceInferenceErrorCode(err), ErrorText: err.Error()})
+	}
+	return verified, err
+}
+
+func (m *Manager) verifyRecognitionModels(ctx context.Context, kind string) (FaceInferenceModels, error) {
+	specs, err := m.recognitionModelSpecList(ctx, kind)
 	if err != nil {
 		return FaceInferenceModels{}, err
 	}
@@ -575,7 +597,7 @@ func (m *Manager) VerifyFaceModels(ctx context.Context) (FaceInferenceModels, er
 		defined.Path = target
 		verified.Models = append(verified.Models, defined)
 	}
-	m.publishFaceModelsStatus(faceModelsStatusFromVerified(verified.Models))
+	m.publishRecognitionModelsStatus(kind, faceModelsStatusFromVerified(verified.Models))
 	return verified, nil
 }
 

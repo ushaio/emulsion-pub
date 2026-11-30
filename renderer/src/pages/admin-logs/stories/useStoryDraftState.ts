@@ -20,8 +20,6 @@ interface UseStoryDraftStateParams {
   storyEditMode: 'list' | 'editor'
   editFromDraft?: StoryEditorDraftData | null
   onDraftConsumed?: () => void
-  notify: (message: string, type?: 'success' | 'error' | 'info') => void
-  t: (key: string) => string
   /** 返回拉到的照片列表：调用方要拿它当场反查（见 useStoryPhotoAdoption）。 */
   loadAllPhotos: () => Promise<PhotoDto[]>
   setCurrentStory: Dispatch<SetStateAction<StoryDto | null>>
@@ -103,8 +101,6 @@ export function useStoryDraftState({
   storyEditMode,
   editFromDraft,
   onDraftConsumed,
-  notify,
-  t,
   loadAllPhotos,
   setCurrentStory,
   setPendingImages,
@@ -358,8 +354,7 @@ export function useStoryDraftState({
     setInitialStory({ ...createSnapshot(restoredStory), photoIds: draft.photoIds })
     // 草稿刚载入 ⇒ 磁盘上就是这份内容，基线按 currentStory 的口径取，别把解析不到的 id 算成改动
     takeSavedBaseline(restoredStory, { images: restoredPending, coverId: restoredCoverId })
-    notify(t('admin.restored_from_draft'), 'info')
-  }, [allPhotos, beginEditorSession, notify, restorePendingImages, setCurrentStory, setPendingCoverId, setPendingImages, t, takeSavedBaseline])
+  }, [allPhotos, beginEditorSession, restorePendingImages, setCurrentStory, setPendingCoverId, setPendingImages, takeSavedBaseline])
 
   const createStoryWithDraftCheck = useCallback(async () => {
     beginEditorSession()
@@ -471,7 +466,9 @@ export function useStoryDraftState({
   useEffect(() => {
     if (!editFromDraft || (editFromDraft.photoIds.length > 0 && allPhotos.length === 0 && !photosHydrated)) return
 
+    let cancelled = false
     queueMicrotask(() => {
+      if (cancelled) return
       beginEditorSession()
       const milkContent = editFromDraft.milkContent ?? null
       const restoredPhotos = editFromDraft.photoIds
@@ -520,10 +517,10 @@ export function useStoryDraftState({
         coverCrop: editFromDraft.coverCrop ?? null,
       })
       setStoryEditMode('editor')
-      notify(t('admin.restored_from_draft'), 'info')
       onDraftConsumed?.()
     })
-  }, [allPhotos, beginEditorSession, editFromDraft, notify, onDraftConsumed, photosHydrated, restorePendingImages, setCurrentStory, setPendingCoverId, setPendingImages, setStoryEditMode, t, takeSavedBaseline])
+    return () => { cancelled = true }
+  }, [allPhotos, beginEditorSession, editFromDraft, onDraftConsumed, photosHydrated, restorePendingImages, setCurrentStory, setPendingCoverId, setPendingImages, setStoryEditMode, takeSavedBaseline])
 
   return {
     editorSessionId,

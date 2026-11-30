@@ -1,31 +1,14 @@
-/**
- * 人物面板：左键进入人物视图后占满画廊区。
- *
- * 三层状态：模型（没装就只显示下载入口）→ 分析任务（进度/取消）→ 分组网格。
- * 顶部不另做一套页头，直接用资源库通用工具栏（LibraryToolbar）＋与「所有资源」
- * 筛选栏同款控件，这样切进人物视图不会突然换一种头部样式；模型未就绪时这条筛选栏
- * 也照常在，说明文字落在下载入口下方。分析状态（进行中 / 失败 / 还剩照片 / 已完成）与
- * 那颗操作按钮都放在顶部筛选栏下的浏览区底部，整行直接用资源库通用底栏 LibraryStatusBar
- * ——与「所有资源」底部那条扫描状态条同一个壳、同一套量值（min-h-10、card 底色、
- * 无分隔线）：左侧是状态组（图标 + 一行文案，只在跑着或还剩照片时再跟一条细短进度条），
- * 右侧是幽灵按钮（停止分析 / 继续分析 / 重新分析，与那条底栏里的暂停 / 取消 / 重新扫描同款）。
- * 不占工具栏那一行；首次使用（还没有人物分组、也还没开始分析过）时这一行不出现，
- * 入口在中间空状态上的那个主按钮。
- * 人脸缩略图地址一律用后端给的 url；这里的 <img> 不做任何裁剪，避免前后端
- * 两套几何算法。
- *
- * 一级列表的手感与资源库网格逐项对齐：单击选中（右栏随之显示这个人物的信息）、
- * Ctrl/Cmd 单击切换、Shift 单击选一段、双击进入二级详情；勾选复选框多选后浮出
- * 与资源网格同款的批量工具栏（合并 / 确认 / 隐藏 / 删除）。合并只在一级做批量，
- * 「这张脸移到谁底下」那种带单张脸上下文的操作留在二级详情里。
- */
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
   CheckCircle2,
   Download,
-  EyeOff,
-  Filter,
+  PawPrint,
+  Puzzle,
+  Users,
+  Merge,
+  Trash2,
   Loader2,
   RefreshCw,
   ScanFace,
@@ -38,24 +21,21 @@ import {
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { Toggle } from '@/components/ui/toggle'
-import { LibraryCardCheckbox, LibraryCardFocusRing, LibraryEmptyState, LibraryStatusBar, LibraryToolbar } from '@/components/ui/library/index'
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { AlertDialog, AlertDialogContent, AlertDialogHeader, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from '@/components/ui/alert-dialog'
+import { LibraryEmptyState, LibraryStatusBar, LibraryToolbar } from '@/components/ui/library/index'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { useLocalLibraryStore } from '@/features/library/local/store'
+import { useSettingsNav } from '@/store/preferences'
 import {
   cancelPeopleIndex,
   deletePersonGroups,
-  ensureFaceModels,
-  faceModelsStatus,
-  listPeopleGroups,
   mergePersonGroups,
   peopleErrorMessage,
   peopleIndexStatus,
-  readCachedFaceModelsStatus,
   setPersonGroupState,
-  startPeopleIndex,
-  verifyFaceModels,
   type FaceIndexStatus,
   type FaceModelsStatus,
   type PersonGroupDTO,
@@ -64,6 +44,10 @@ import {
 import { peopleCopy, peopleText } from './copy'
 import { PeopleSelectionToolbar } from './PeopleSelectionToolbar'
 import { PersonDetail } from './PersonDetail'
+import { recognitionApis, type RecognitionKind } from './recognition-api'
+import { recognitionCopy } from './recognition-copy'
+import { RecognitionGroupCard } from './RecognitionGroupCard'
+import { recognitionModelState } from './recognition-model-state'
 
 const STATE_FILTERS: Array<{ value: PersonGroupState; labelKey: 'filterAll' | 'filterConfirmed' | 'filterCandidate' | 'filterHidden' }> = [
   { value: '', labelKey: 'filterAll' },
@@ -79,6 +63,7 @@ function groupLabel(group: PersonGroupDTO, unnamed: string): string {
 
 interface Props {
   onClose: () => void
+  onSelectSource: (assetId: string | null) => void
   /**
    * 一级列表当前聚焦（右栏显示）的人物；null 表示右栏退回资源信息栏。
    * 由外层持有：右栏要在人物面板旁边渲染同一份聚焦状态。
@@ -94,23 +79,61 @@ interface Props {
    * 外层收到后自增 reloadKey：一级列表与右栏信息栏因此各刷新一次，不需要在两边各拉一趟。
    */
   onPersonChanged?: () => void
+  /**
+   * 「在画廊中查看照片」交给外层：只有工作台知道这个人照片在哪个文件夹、怎么展开
+   * 左侧文件树。不传时退回旧行为（只设人物筛选并关闭面板）。
+   */
+  onShowInGallery?: (personId: string) => void
 }
 
-export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpenPersonChange, reloadKey = 0, onPersonChanged }: Props) {
+export function PeoplePanel(props: Props) {
   const { lang } = useLanguage()
   const copy = peopleCopy[lang]
+  const [kind, setKind] = useState<RecognitionKind>('people')
+  return (
+    <Tabs value={kind} activationMode="manual" onValueChange={(value) => {
+      if (value !== 'people' && value !== 'animals') return
+      props.onFocusPersonChange?.(null)
+      props.onSelectSource(null)
+      props.onOpenPersonChange(null)
+      setKind(value)
+    }} className="h-full min-h-0 gap-0 bg-background">
+      <LibraryToolbar className="min-h-11 pb-0">
+        <TabsList aria-label={copy.recognitionType}>
+          <TabsTrigger value="people" className="px-3 aria-selected:border-foreground/25"><Users />{copy.peopleTab}</TabsTrigger>
+          <TabsTrigger value="animals" className="px-3 aria-selected:border-foreground/25"><PawPrint />{copy.animalsTab}</TabsTrigger>
+        </TabsList>
+      </LibraryToolbar>
+      {(['people', 'animals'] as const).map((value) => (
+        <TabsContent key={value} value={value} className="min-h-0 flex-1">
+          <RecognitionGroupsPanel {...props} kind={value} />
+        </TabsContent>
+      ))}
+    </Tabs>
+  )
+}
+
+function RecognitionGroupsPanel({ kind, onClose, onSelectSource, onFocusPersonChange, openPersonId, onOpenPersonChange, reloadKey = 0, onPersonChanged, onShowInGallery }: Props & { kind: RecognitionKind }) {
+  const { lang } = useLanguage()
+  const navigate = useNavigate()
+  const setSettingsTab = useSettingsNav((state) => state.setTab)
+  const copy = recognitionCopy(lang, kind)
+  const api = recognitionApis[kind]
   const filters = useLocalLibraryStore((state) => state.filters)
   const setFilters = useLocalLibraryStore((state) => state.setFilters)
 
   // 面板每次打开都是重新挂载（工作台用 peopleOpen 控制显隐）：首屏先用进程里最近一次
   // 读到的模型状态，否则本进程明明已经装好、却要先闪一下「尚未安装人脸识别模型」。
-  const [models, setModels] = useState<FaceModelsStatus | null>(() => readCachedFaceModelsStatus())
+  const [models, setModels] = useState<FaceModelsStatus | null>(() => api.readModels())
   // 「磁盘上到底有没有模型」还没问完。这段时间状态是未知的，不等于「未安装」。
   const [probing, setProbing] = useState(() => {
-    const cached = readCachedFaceModelsStatus()
+    const cached = api.readModels()
     return cached?.state !== 'ready' && cached?.state !== 'failed'
   })
   const [modelsBusy, setModelsBusy] = useState(false)
+  const [modelError, setModelError] = useState('')
+  const [probeKey, setProbeKey] = useState(0)
+  const [analysisBusy, setAnalysisBusy] = useState(false)
   const [status, setStatus] = useState<FaceIndexStatus | null>(null)
   const [groups, setGroups] = useState<PersonGroupDTO[]>([])
   const [loading, setLoading] = useState(true)
@@ -125,41 +148,49 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
   const [selectionBusy, setSelectionBusy] = useState(false)
   const [mergeOpen, setMergeOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  // 「确认 / 隐藏」也是批量写操作：先问一句再提交，与删除、合并的下拉/弹窗同一套规矩。
+  const [stateConfirm, setStateConfirm] = useState<'confirmed' | 'hidden' | null>(null)
   const selectAnchorRef = useRef<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   // 一级列表的滚动位置（onScroll 一路记着）：进二级时列表容器会被卸载，回来要放回原处。
   const savedScrollRef = useRef(0)
-  const [filterOpen, setFilterOpen] = useState(false)
+  const groupsRequest = useRef(0)
+  const [mergeTarget, setMergeTarget] = useState('')
 
   const refreshModels = useCallback(async () => {
     try {
-      const next = await faceModelsStatus()
+      const next = await api.models()
+      setModelError('')
       setModels(next)
       return next
-    } catch {
-      // 模型状态读失败不该挡住界面：分析按钮会给出更具体的错误。
+    } catch (err) {
+      setModelError(peopleErrorMessage(err))
+      setProbing(false)
       return null
     }
-  }, [])
+  }, [api])
 
   const refreshStatus = useCallback(async () => {
-    try {
-      setStatus(await peopleIndexStatus())
-    } catch {
-      // 同上：状态是装饰性的。
-    }
+    try { setStatus(await peopleIndexStatus()) }
+    catch (err) { toast.error(peopleErrorMessage(err)) }
   }, [])
 
   const refreshGroups = useCallback(async () => {
+    const request = ++groupsRequest.current
+    setLoading(true)
     try {
-      setGroups(await listPeopleGroups({ state: stateFilter, nameContains: nameFilter }))
+      const next = await api.groups({ state: stateFilter, nameContains: nameFilter })
+      if (request !== groupsRequest.current) return
+      setGroups(next)
       setError('')
     } catch (err) {
-      setError(peopleErrorMessage(err))
+      if (request === groupsRequest.current) setError(peopleErrorMessage(err))
     } finally {
-      setLoading(false)
+      if (request === groupsRequest.current) setLoading(false)
     }
-  }, [stateFilter, nameFilter])
+  }, [api, stateFilter, nameFilter])
+
+  useEffect(() => () => { groupsRequest.current++ }, [])
 
   // 首次进来先问后端「磁盘上现在到底有什么」，而不是猜内存快照：
   // 上一次运行留下的状态可能是 idle，但文件其实已经装好了。
@@ -173,15 +204,20 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     void (async () => {
       const known = await refreshModels()
       void refreshStatus()
-      if (known?.state === 'ready' || known?.state === 'failed') {
+      if (cancelled || known === null) return
+      if (known.state === 'ready' || known.state === 'downloading' || known.state === 'checking') {
         setProbing(false)
         return
       }
       setProbing(true)
       try {
-        await verifyFaceModels()
-      } catch {
-        // 校验失败也要能进界面：下面的快照会告诉用户缺什么。
+        await api.verify()
+      } catch (err) {
+        if (cancelled) return
+        const next = await refreshModels()
+        if (next?.state !== 'failed' && !(kind === 'animals' && next?.state === 'idle' && next.files.length > 0)) setModelError(peopleErrorMessage(err))
+        setProbing(false)
+        return
       }
       if (cancelled) return
       await refreshModels()
@@ -190,12 +226,12 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     return () => {
       cancelled = true
     }
-  }, [refreshModels, refreshStatus])
+  }, [api, kind, probeKey, refreshModels, refreshStatus])
 
   useEffect(() => {
-    setLoading(true)
+    if (models?.state !== 'ready') { setLoading(false); return }
     void refreshGroups()
-  }, [refreshGroups])
+  }, [refreshGroups, models?.state])
 
   // 右栏（人物信息栏）改了分组：重拉列表。refreshGroups 随筛选变化，这里用 ref 转一道，
   // 免得「改筛选」也顺手多拉一次。
@@ -230,11 +266,30 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     onPersonChanged?.()
   }, [onPersonChanged, refreshGroups, status?.state])
 
-  // 筛选面板与工作台的「筛选」同一套开合行为：点外部或按 Esc 就关、焦点回到按钮。
-  // 这套行为改由 Nova 的 Popover 提供（原来的 pointerdown / keydown 手写监听已移除）。
-
   const modelReady = models?.state === 'ready'
-  const modelsFailed = models?.state === 'failed'
+  const modelView = recognitionModelState(models, probing, modelsBusy, modelError)
+  const modelTitle = {
+    ready: copy.modelReady,
+    checking: copy.modelChecking,
+    verifying: copy.modelVerifying,
+    downloading: copy.modelDownloading,
+    missing: copy.modelMissing,
+    'plugin-update': copy.modelPluginUpdate,
+    'plugin-unavailable': copy.modelPluginUnavailable,
+    'download-failed': copy.modelDownloadFailed,
+    'check-failed': copy.modelCheckFailed,
+  }[modelView.state]
+  const modelHint = {
+    ready: '',
+    checking: '',
+    verifying: '',
+    downloading: '',
+    missing: copy.modelMissingHint,
+    'plugin-update': copy.modelPluginUpdateHint,
+    'plugin-unavailable': copy.modelPluginUnavailableHint,
+    'download-failed': copy.modelDownloadFailedHint,
+    'check-failed': copy.modelCheckFailedHint,
+  }[modelView.state]
   const downloadBytes = useMemo(() => {
     const files = models?.files ?? []
     return files.reduce(
@@ -244,35 +299,52 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
   }, [models?.files])
 
   const handleInstall = async () => {
+    setModelError('')
     setModelsBusy(true)
     try {
-      setModels(await ensureFaceModels())
-    } catch (err) {
-      toast.error(peopleErrorMessage(err))
+      setModels(await api.install())
+    } catch {
+      toast.error(copy.modelSetupFailed)
       await refreshModels()
     } finally {
       setModelsBusy(false)
     }
   }
 
+  const handleCheckModels = () => {
+    setModelError('')
+    setProbing(true)
+    setProbeKey((key) => key + 1)
+  }
+
+  const handleManagePlugins = () => {
+    setSettingsTab('plugins')
+    navigate('/settings')
+  }
+
   const handleAnalyze = async () => {
-    try {
-      setStatus(await startPeopleIndex({}))
-    } catch (err) {
-      toast.error(peopleErrorMessage(err))
-      await refreshStatus()
-    }
+    if (analysisBusy || running) return
+    setAnalysisBusy(true)
+    try { setStatus(await api.start()) }
+    catch (err) { toast.error(peopleErrorMessage(err)) }
+    finally { setAnalysisBusy(false) }
   }
 
   const handleCancel = async () => {
-    try {
-      await cancelPeopleIndex()
-    } catch (err) {
-      toast.error(peopleErrorMessage(err))
-    }
+    if (analysisBusy) return
+    setAnalysisBusy(true)
+    try { await cancelPeopleIndex(); await refreshStatus() }
+    catch (err) { toast.error(peopleErrorMessage(err)) }
+    finally { setAnalysisBusy(false) }
   }
 
   const showInGallery = (personId: string) => {
+    // 定位到照片所在文件夹只有工作台做得到：有外层回调就交给它，
+    // 没有就退回「只设人物筛选、关掉面板」的老行为。
+    if (onShowInGallery) {
+      onShowInGallery(personId)
+      return
+    }
     setFilters({ ...filters, personId })
     onClose()
   }
@@ -283,8 +355,9 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     (personId: string | null) => {
       setFocusedId(personId)
       onFocusPersonChange?.(personId)
+      onSelectSource(groups.find((group) => group.personId === personId)?.coverAssetId ?? null)
     },
-    [onFocusPersonChange],
+    [groups, onFocusPersonChange, onSelectSource],
   )
 
   const clearSelection = useCallback(() => {
@@ -333,7 +406,7 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
       selectAnchorRef.current = personId
       focusPerson(personId)
     },
-    [focusPerson, groups, selectedIds],
+    [applySelection, focusPerson, groups, selectedIds],
   )
 
   const openPerson = useCallback(
@@ -346,7 +419,10 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     [focusPerson, onOpenPersonChange],
   )
 
-  const closePerson = useCallback(() => onOpenPersonChange(null), [onOpenPersonChange])
+  const closePerson = useCallback(() => {
+    onOpenPersonChange(null)
+    onSelectSource(null)
+  }, [onOpenPersonChange, onSelectSource])
 
   // 聚焦的人物从当前列表里消失（被合并掉 / 删掉 / 被筛选排除）：右栏退回资源信息栏。
   useEffect(() => {
@@ -354,7 +430,8 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     if (groups.some((group) => group.personId === focusedId)) return
     setFocusedId(null)
     onFocusPersonChange?.(null)
-  }, [focusedId, groups, loading, onFocusPersonChange])
+    onSelectSource(null)
+  }, [focusedId, groups, loading, onFocusPersonChange, onSelectSource])
 
   // 选中的这些人从当前列表里消失（改筛选 / 搜名字 / 被别处合并或删除）：把选择收紧到还在的。
   // 否则批量动作会打到已经看不见、甚至已经不存在了的分组上，后端只能一条条报错。
@@ -375,16 +452,16 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
 
   // Esc 清除选择：与资源网格同一套（批量工具栏上也写着 Esc）。
   useEffect(() => {
-    if (selectedIds.length === 0) return
+    if (selectedIds.length === 0 || openPersonId) return
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || selectionBusy || mergeOpen || deleteOpen) return
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
       clearSelection()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [clearSelection, selectedIds.length])
+  }, [clearSelection, selectedIds.length, selectionBusy, mergeOpen, deleteOpen, openPersonId])
 
   /* ─── 批量动作 ─── */
 
@@ -394,11 +471,11 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     () => groups.filter((group) => selectedIds.includes(group.personId)),
     [groups, selectedIds],
   )
-  const canMerge = selectedIds.length > 1
+  const canMerge = mergeTargets.length > 1 && mergeTargets.every((group) => group.kind === mergeTargets[0].kind)
 
   const mergeInto = async (targetId: string) => {
     const sources = selectedIds.filter((id) => id !== targetId)
-    if (sources.length === 0) return
+    if (!canMerge || !selectedIds.includes(targetId) || sources.length === 0 || selectionBusy) return
     setSelectionBusy(true)
     try {
       for (const id of sources) await mergePersonGroups(id, targetId)
@@ -445,23 +522,22 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
     }
   }
 
-  // 状态是面板里唯一的结构化筛选；姓名搜索与工作台的标签搜索一样，不算「筛选条件」。
-  const activeFilterCount = stateFilter === '' ? 0 : 1
-  const activeStateLabel = STATE_FILTERS.find((item) => item.value === stateFilter)?.labelKey
+  const taskCopy = status?.kind === 'animals' ? recognitionCopy(lang, 'animals') : recognitionCopy(lang, 'people')
+  const taskIsHere = status?.kind === kind
   // 分析状态分四态：进行中 / 失败 / 还有照片没分析 / 已完成（没有活儿要干）。
   // 「还有照片没分析」只有这轮状态里带着计数时才知道；进程重开或换库之后状态是 idle、
   // 计数归零，这时不能再摆出一副「还得继续分析」的样子——库里的分组明明就在上面摆着，
   // 那种情况只能说「结果已就绪」，也不去断言「已完成」（中间可能又导入了新照片）。
-  const analyzeFailed = status?.state === 'failed'
-  const analyzedCount = status?.processed ?? 0
-  const analysisTotal = status?.total ?? 0
+  const analyzeFailed = taskIsHere && status?.state === 'failed'
+  const analyzedCount = taskIsHere || running ? (status?.processed ?? 0) : 0
+  const analysisTotal = taskIsHere || running ? (status?.total ?? 0) : 0
   const analysisPercent = analysisTotal > 0 ? Math.min(100, Math.round((analyzedCount / analysisTotal) * 100)) : 0
   const analysisPending = !running && !analyzeFailed && analysisTotal > 0 && analyzedCount < analysisTotal
   // 完成态要么库里有分组（结果就在上面），要么这一轮确实跑过（哪怕一张脸都没识别到——
   // 那时也该给个「分析完成」的说法，而不是留着中间那个「还没有人物分组」的空状态干瞪眼）。
   const analysisFinished = !running && !analyzeFailed && !analysisPending && (groups.length > 0 || analysisTotal > 0)
   const analysisText = running
-    ? peopleText(copy.analyzeProgress, { current: analyzedCount.toLocaleString(), total: analysisTotal.toLocaleString(), faces: (status?.faces ?? 0).toLocaleString() })
+    ? peopleText(taskCopy.analyzeProgress, { current: analyzedCount.toLocaleString(), total: analysisTotal.toLocaleString(), faces: (status?.faces ?? 0).toLocaleString() })
     : analyzeFailed
       ? (status?.errorText || copy.analysisFailed)
       : analysisPending
@@ -478,119 +554,17 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background">
-      <LibraryToolbar>
-        {/* 筛选栏：搜索 + 「筛选」按钮 + 面板，与工作台 LocalAssetFilters 同一套形态，任何时候都留在这条栏里。
-            已选条件（状态）的回显不在这条栏里，它在面板顶部 —— 条件多的时候不至于把搜索框挤扁。 */}
-        <div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-border bg-input px-2.5 focus-within:border-ring">
-          <Search className="size-3.5 text-muted-foreground" />
-          <Input
-            value={nameFilter}
-            onChange={(event) => setNameFilter(event.target.value)}
-            placeholder={copy.searchPlaceholder}
-            className="h-6 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 dark:bg-transparent"
-          />
+      {!openPersonId && modelReady && <LibraryToolbar>
+        <div className="flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring/50">
+          <Search className="size-3.5 shrink-0 text-muted-foreground" />
+          <Input aria-label={copy.searchPlaceholder} value={nameFilter} onChange={(event) => setNameFilter(event.target.value)} placeholder={copy.searchPlaceholder} className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 dark:bg-transparent" />
+          {nameFilter && <Button variant="ghost" size="icon-sm" onClick={() => setNameFilter('')} aria-label={copy.clearSearch} title={copy.clearSearch}><X /></Button>}
         </div>
-        <Popover open={filterOpen} onOpenChange={setFilterOpen}>
-          <PopoverTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              aria-haspopup="dialog"
-              title={copy.filters}
-              className="shrink-0 bg-input"
-            >
-              <Filter />
-              <span>{copy.filters}</span>
-              {activeFilterCount > 0 && (
-                <span className="flex size-4 items-center justify-center rounded-full bg-primary text-[9px] text-primary-foreground">{activeFilterCount}</span>
-              )}
-            </Button>
-          </PopoverTrigger>
-          {/* 开合、点外部关闭、Esc 关闭与焦点回收都交给 Popover；z-30 沿用原浮动面板的层级。 */}
-          <PopoverContent scrollable
-            align="start"
-            aria-label={copy.filters}
-            className="z-30 max-h-[min(60vh,32rem)] w-[min(calc(100vw-3rem),42rem)] rounded-md border-border p-4 shadow-xl" scrollContentClassName="gap-0"
-          >
-            <div className="mb-4 flex items-start justify-between gap-4">
-              <div>
-                <h2 className="text-sm font-semibold">{copy.filters}</h2>
-                <p className="mt-0.5 text-[10px] text-muted-foreground">{copy.filterHint}</p>
-              </div>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                onClick={() => setFilterOpen(false)}
-                title={copy.close}
-                aria-label={copy.close}
-              >
-                <X className="size-3.5" />
-              </Button>
-            </div>
-            {/* 已选条件回显：与工作台 LocalAssetFilters 同款，从工具栏挪进面板顶部，
-                条件不再挤占这一栏；点一下即清掉状态筛选，面板保持打开。 */}
-            {activeStateLabel && (
-              <div className="mb-4 flex flex-wrap gap-1.5" aria-live="polite">
-                <Button
-                  variant="outline"
-                  size="xs"
-                  onClick={() => setStateFilter('')}
-                  className="rounded-full text-[10px]"
-                >
-                  {copy[activeStateLabel]}
-                  <X className="size-2.5" />
-                </Button>
-              </div>
-            )}
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-x-6 gap-y-5">
-              <FilterSection title={copy.filterState}>
-                <div className="flex flex-wrap gap-1">
-                  {STATE_FILTERS.map((item) => (
-                    <Toggle
-                      key={item.labelKey}
-                      size="sm"
-                      pressed={stateFilter === item.value}
-                      onPressedChange={() => setStateFilter(item.value)}
-                      className="h-6 rounded-md px-2 text-[10px]"
-                    >
-                      {copy[item.labelKey]}
-                    </Toggle>
-                  ))}
-                </div>
-              </FilterSection>
-            </div>
-            <div className="mt-5 flex items-center justify-between border-t border-border pt-3">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={activeFilterCount === 0}
-                onClick={() => setStateFilter('')}
-                className="text-[10px]"
-              >
-                <X className="size-3" />
-                {copy.clearFilters}
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => setFilterOpen(false)}
-                className="text-[10px]"
-              >
-                {copy.done}
-              </Button>
-            </div>
-          </PopoverContent>
-        </Popover>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          onClick={() => void refreshGroups()}
-          title={copy.retry}
-          aria-label={copy.retry}
-          className="shrink-0 bg-input"
-        >
-          <RefreshCw className={loading ? 'animate-spin' : undefined} />
-        </Button>
-      </LibraryToolbar>
+        <ToggleGroup type="single" value={stateFilter || 'all'} onValueChange={(value) => { if (value) setStateFilter(value === 'all' ? '' : value as PersonGroupState) }} aria-label={copy.filterState} spacing={0} className="shrink-0 rounded-md bg-muted/50 p-0.5">
+          {STATE_FILTERS.map((item) => <ToggleGroupItem key={item.labelKey} value={item.value || 'all'} className="h-7 px-2 text-xs data-[state=on]:bg-background data-[state=on]:shadow-sm">{copy[item.labelKey]}</ToggleGroupItem>)}
+        </ToggleGroup>
+        <Button variant="ghost" size="icon-sm" disabled={loading || !modelReady} onClick={() => void refreshGroups()} title={copy.refresh} aria-label={copy.refresh}><RefreshCw className={loading ? 'animate-spin' : undefined} /></Button>
+      </LibraryToolbar>}
 
       {!modelReady && (
         // 与资源库其它空状态同款：图标块 + 标题 + 说明 + 主操作，不再是浮在中间的卡片。
@@ -600,33 +574,27 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
               className="flex h-14 w-14 items-center justify-center rounded-2xl bg-secondary/80 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]"
               style={{ color: 'var(--muted-foreground)' }}
             >
-              {probing && !modelsFailed ? <Loader2 size={22} className="animate-spin" /> : <ShieldCheck size={22} />}
+              {probing || installBusy ? <Loader2 size={22} className="animate-spin" aria-hidden="true" /> : modelView.action === 'plugins' ? <Puzzle size={22} aria-hidden="true" /> : <ShieldCheck size={22} aria-hidden="true" />}
             </div>
             <p className="mt-3 text-sm font-medium">
-              {modelsFailed ? copy.modelFailed : probing ? copy.modelChecking : copy.modelMissing}
+              {modelTitle}
             </p>
-            {!probing && (
+            {modelHint && (
               <p className="mt-1.5 max-w-sm text-xs" style={{ color: 'var(--muted-foreground)' }}>
-                {copy.modelMissingHint}
+                {modelHint}
               </p>
             )}
-            {models?.errorText && (
-              <p className="mt-2 max-w-sm text-[11px]" style={{ color: 'var(--destructive)' }}>{models.errorText}</p>
-            )}
-            {/* 校验还没回来时不摆下载按钮：那时并不知道缺不缺模型。 */}
-            {(!probing || modelsFailed) && (
-              <Button
-                size="lg"
-                disabled={installBusy}
-                onClick={() => void handleInstall()}
-                className="mt-5 px-4 text-xs font-medium shadow-sm"
-              >
-                {installBusy ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />}
-                {modelsFailed ? copy.modelRetry : copy.modelDownload}
-              </Button>
+            {modelView.action && (
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                <Button size="lg" onClick={modelView.action === 'plugins' ? handleManagePlugins : modelView.action === 'download' ? () => void handleInstall() : handleCheckModels} className="px-4 text-xs font-medium shadow-sm">
+                  {modelView.action === 'plugins' ? <Puzzle className="size-3.5" aria-hidden="true" /> : modelView.action === 'download' ? <Download className="size-3.5" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
+                  {modelView.action === 'plugins' ? copy.modelManagePlugins : modelView.action === 'download' ? modelView.state === 'download-failed' ? copy.modelRetryDownload : copy.modelDownload : copy.modelRecheck}
+                </Button>
+                {modelView.action === 'plugins' && <Button variant="outline" size="lg" onClick={handleCheckModels} className="px-4 text-xs"><RefreshCw className="size-3.5" aria-hidden="true" />{copy.modelRecheck}</Button>}
+              </div>
             )}
             {installBusy && (
-              <div className="mt-3 w-full max-w-sm text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
+              <div className="mt-3 w-full max-w-sm text-xs" style={{ color: 'var(--muted-foreground)' }}>
                 <p>
                   {models?.state === 'checking' ? copy.modelVerifying : copy.modelDownloading}
                   {downloadBytes.total > 0 && ` · ${peopleText(copy.modelProgress, {
@@ -635,7 +603,7 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
                   })} MB`}
                 </p>
                 {downloadBytes.total > 0 && (
-                  <div className="mt-2 h-1 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--muted)' }}>
+                  <div role="progressbar" aria-label={copy.modelDownloading} aria-valuemin={0} aria-valuemax={downloadBytes.total} aria-valuenow={Math.min(downloadBytes.installed, downloadBytes.total)} className="mt-2 h-1 w-full overflow-hidden rounded-full" style={{ backgroundColor: 'var(--muted)' }}>
                     <div
                       className="h-full rounded-full transition-[width] duration-300"
                       style={{
@@ -648,7 +616,7 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
               </div>
             )}
             {/* 原页头的描述文本：跟下载入口放在一起，说明这一切都只在本机发生。 */}
-            <p className="mt-4 max-w-sm text-[11px]" style={{ color: 'var(--muted-foreground)', opacity: 0.75 }}>
+            <p className="mt-4 max-w-sm text-xs" style={{ color: 'var(--muted-foreground)', opacity: 0.75 }}>
               {copy.subtitle}
             </p>
           </div>
@@ -658,83 +626,69 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
       {modelReady && openPersonId && (
         <PersonDetail
           personId={openPersonId}
+          kind={kind}
           copy={copy}
           onBack={closePerson}
           onChanged={notifyChanged}
           onShowInGallery={showInGallery}
+          onSelectSource={onSelectSource}
         />
       )}
 
       {modelReady && !openPersonId && (
         <>
-          {mergeOpen && (
-            // 合并目标就在「选中的这几个」里：点谁，其余人的人脸并到谁底下。
-            <div className="shrink-0 border-b border-border px-4 py-2 text-[11px]">
-              <p className="text-muted-foreground">
-                {peopleText(copy.mergeSelectedHint, { count: selectedIds.length })}
-              </p>
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <span className="shrink-0 text-muted-foreground">{copy.mergePlaceholder}</span>
-                {mergeTargets.map((group) => (
-                  <Button
-                    key={group.personId}
-                    variant="outline"
-                    size="sm"
-                    disabled={selectionBusy}
-                    onClick={() => void mergeInto(group.personId)}
-                  >
-                    {group.coverUrl ? (
-                      <img src={group.coverUrl} alt="" className="size-5 rounded object-cover" draggable={false} />
-                    ) : null}
-                    <span className="max-w-[160px] truncate">{groupLabel(group, copy.unnamed)}</span>
-                    <span className="text-[10px] text-muted-foreground">
-                      {peopleText(copy.faceCount, { count: group.faceCount })}
-                    </span>
-                  </Button>
-                ))}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setMergeOpen(false)}
-                >
-                  {copy.cancel}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {deleteOpen && (
-            <div className="shrink-0 border-b border-border px-4 py-2 text-[11px]">
-              <p>{peopleText(copy.batchDeleteConfirm, { count: selectedIds.length })}</p>
-              <p className="mt-1 text-muted-foreground">{copy.deleteBody}</p>
-              <div className="mt-2 flex items-center gap-2">
-                <Button
-                  variant="destructive"
-                  size="sm"
+          <AlertDialog open={mergeOpen} onOpenChange={(open) => { if (!selectionBusy) setMergeOpen(open) }}>
+            <AlertDialogContent>
+              <AlertDialogHeader icon={Merge}>
+                <AlertDialogTitle>{copy.mergeSelected}</AlertDialogTitle>
+                <AlertDialogDescription>{peopleText(copy.mergeSelectedHint, { count: selectedIds.length })}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <Select value={mergeTarget} onValueChange={setMergeTarget} disabled={selectionBusy}>
+                <SelectTrigger aria-label={copy.mergePlaceholder} className="w-full"><SelectValue placeholder={copy.mergePlaceholder} /></SelectTrigger>
+                <SelectContent>{mergeTargets.map((group) => <SelectItem key={group.personId} value={group.personId}><span className="flex items-center gap-2">{group.coverUrl && <img src={group.coverUrl} alt="" className="size-7 rounded object-cover" />}<span className="truncate">{groupLabel(group, copy.unnamed)}</span><span className="text-xs text-muted-foreground">{group.faceCount}</span></span></SelectItem>)}</SelectContent>
+              </Select>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={selectionBusy}>{copy.cancel}</AlertDialogCancel>
+                <AlertDialogAction disabled={selectionBusy || !canMerge || !mergeTargets.some((group) => group.personId === mergeTarget)} onClick={(event) => { event.preventDefault(); void mergeInto(mergeTarget) }}>{selectionBusy && <Loader2 className="animate-spin" />}{copy.mergeConfirm}</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          <AlertDialog open={deleteOpen} onOpenChange={(open) => { if (!selectionBusy) setDeleteOpen(open) }}>
+            <AlertDialogContent>
+              <AlertDialogHeader icon={Trash2} tone="destructive"><AlertDialogTitle>{peopleText(copy.batchDeleteConfirm, { count: selectedIds.length })}</AlertDialogTitle><AlertDialogDescription>{copy.deleteBody}</AlertDialogDescription></AlertDialogHeader>
+              <AlertDialogFooter><AlertDialogCancel disabled={selectionBusy}>{copy.cancel}</AlertDialogCancel><AlertDialogAction variant="destructive" disabled={selectionBusy} onClick={(event) => { event.preventDefault(); void deleteSelected() }}>{selectionBusy && <Loader2 className="animate-spin" />}{copy.deleteGroup}</AlertDialogAction></AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+          <AlertDialog open={stateConfirm !== null && selectedIds.length > 0} onOpenChange={(open) => { if (!selectionBusy && !open) setStateConfirm(null) }}>
+            <AlertDialogContent>
+              <AlertDialogHeader tone={stateConfirm === 'hidden' ? 'destructive' : 'default'}>
+                <AlertDialogTitle>
+                  {peopleText(stateConfirm === 'hidden' ? copy.hideGroupsConfirmTitle : copy.confirmGroupsConfirmTitle, { count: selectedIds.length })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>{stateConfirm === 'hidden' ? copy.hideGroupsConfirmBody : copy.confirmGroupsConfirmBody}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel disabled={selectionBusy}>{copy.cancel}</AlertDialogCancel>
+                <AlertDialogAction
+                  variant={stateConfirm === 'hidden' ? 'destructive' : 'default'}
                   disabled={selectionBusy}
-                  onClick={() => void deleteSelected()}
-                  className="px-2.5 font-medium"
-                >
-                  {copy.deleteGroup}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setDeleteOpen(false)}
-                  className="px-2.5"
-                >
-                  {copy.cancel}
-                </Button>
-              </div>
-            </div>
-          )}
+                  onClick={(event) => {
+                    event.preventDefault()
+                    const next = stateConfirm
+                    setStateConfirm(null)
+                    if (next) void applyState(next)
+                  }}
+                >{selectionBusy && <Loader2 className="animate-spin" />}{stateConfirm === 'hidden' ? copy.hideGroup : copy.confirmGroup}</AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
 
           {/* 滚动位置一路记下来：进二级时列表容器会被卸载，回来后要把它放回原处
               （进二级的入口不止双击卡片，还有右栏信息栏的「打开分组」）。 */}
           <ScrollArea
             viewportRef={scrollRef}
             onScroll={(event) => { savedScrollRef.current = event.currentTarget.scrollTop }}
-            className="min-h-0 flex-1" contentClassName="p-4"
+            className="min-h-0 flex-1" contentClassName="px-3 pb-24 pt-2"
           >
             {error ? (
               <LibraryEmptyState
@@ -752,77 +706,16 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
             ) : groups.length === 0 ? (
               <LibraryEmptyState
                 icon={ScanFace}
-                title={nameFilter || stateFilter ? copy.emptySearchTitle : copy.emptyTitle}
+                title={nameFilter || stateFilter ? copy.emptySearchTitle : running ? taskCopy.analyzing : copy.emptyTitle}
                 description={nameFilter || stateFilter ? copy.emptySearchHint : copy.emptyHint}
-                actionLabel={!nameFilter && !stateFilter ? copy.analyze : undefined}
-                onAction={!nameFilter && !stateFilter ? () => void handleAnalyze() : undefined}
+                actionLabel={nameFilter || stateFilter ? copy.clearFilters : !running && !analysisBusy ? copy.analyze : undefined}
+                onAction={nameFilter || stateFilter ? () => { setNameFilter(''); setStateFilter('') } : !running && !analysisBusy ? () => void handleAnalyze() : undefined}
                 className="py-16"
               />
             ) : (
               // 改筛选 / 搜名字时保留上一批人物卡，别把整片内容换成一颗转圈（不做压暗渐变）。
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(132px,1fr))] gap-3" aria-busy={loading}>
-                {groups.map((group) => {
-                  const label = groupLabel(group, copy.unnamed)
-                  const isSelected = selectedIds.includes(group.personId)
-                  const isFocused = focusedId === group.personId
-                  return (
-                    // 网格瓦片需整格铺满并自带键盘/双击语义：ghost 变体 + h-auto/p-0/items-stretch
-                    // 覆写掉 Button 的固定尺寸与居中；hover:bg-card 压掉 ghost 的灰底，保持卡片底色不变。
-                    <Button
-                      key={group.personId}
-                      type="button"
-                      variant="ghost"
-                      onClick={(event) => selectPerson(group.personId, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey })}
-                      onKeyDown={(event) => {
-                        // 与资源网格同款：空格 = 勾选/取消勾选（键盘也要能多选）。
-                        if (event.key !== ' ' || event.target !== event.currentTarget) return
-                        event.preventDefault()
-                        selectPerson(group.personId, { toggle: true })
-                      }}
-                      onDoubleClick={() => openPerson(group.personId)}
-                      title={copy.openPhotosHint}
-                      className="group relative h-auto w-full flex-col items-stretch gap-0 overflow-hidden rounded-xl border border-border bg-card p-0 text-left transition-shadow hover:bg-card hover:shadow-md"
-                    >
-                      <span className="relative block aspect-square w-full overflow-hidden" style={{ backgroundColor: 'var(--muted)' }}>
-                        {group.coverUrl ? (
-                          <img
-                            src={group.coverUrl}
-                            alt={label}
-                            draggable={false}
-                            loading="lazy"
-                            className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-                          />
-                        ) : (
-                          <span className="flex size-full items-center justify-center text-lg font-medium" style={{ color: 'var(--muted-foreground)' }}>
-                            {label.slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
-                        {group.state === 'confirmed' && (
-                          <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full" style={{ backgroundColor: 'var(--primary)' }}>
-                            <CheckCircle2 size={12} style={{ color: 'var(--primary-foreground)' }} />
-                          </span>
-                        )}
-                        {group.state === 'hidden' && (
-                          <span className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full bg-black/50">
-                            <EyeOff size={12} className="text-white" />
-                          </span>
-                        )}
-                      </span>
-                      <LibraryCardCheckbox
-                        selected={isSelected}
-                        onToggle={() => selectPerson(group.personId, { toggle: true })}
-                        label={peopleText(copy.selectPersonLabel, { name: label })}
-                      />
-                      <LibraryCardFocusRing active={isSelected || isFocused} />
-                      <span className="flex min-w-0 flex-col gap-0.5 px-2.5 py-2">
-                        <span className="truncate text-xs font-medium">{label}</span>
-                        <span className="text-[10px]" style={{ color: 'var(--muted-foreground)' }}>
-                          {peopleText(copy.faceCount, { count: group.faceCount })}
-                        </span>
-                      </span>
-                    </Button>
-                  )
-                })}
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(144px,1fr))] gap-3" aria-busy={loading}>
+                {groups.map((group) => <RecognitionGroupCard key={group.personId} group={group} copy={copy} selected={selectedIds.includes(group.personId)} focused={focusedId === group.personId} busy={selectionBusy || loading} onSelect={(intent) => selectPerson(group.personId, intent)} onOpen={() => openPerson(group.personId)} />)}
               </div>
             )}
           </ScrollArea>
@@ -835,9 +728,9 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
           selectedCount={selectedIds.length}
           busy={selectionBusy}
           canMerge={canMerge}
-          onMerge={() => setMergeOpen((open) => !open)}
-          onConfirm={() => void applyState('confirmed')}
-          onHide={() => void applyState('hidden')}
+          onMerge={() => { setMergeTarget(''); setMergeOpen(true) }}
+          onConfirm={() => setStateConfirm('confirmed')}
+          onHide={() => setStateConfirm('hidden')}
           onDelete={() => setDeleteOpen((open) => !open)}
           onClear={clearSelection}
         />
@@ -850,14 +743,14 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
           还白占掉大半行宽度。 */}
       {showAnalysisBar && (
         <LibraryStatusBar>
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap text-[11px]">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap text-xs">
             {running && <Loader2 size={11} className="shrink-0 animate-spin" style={{ color: 'var(--primary)' }} />}
-            {analyzeFailed && <TriangleAlert size={11} className="shrink-0" style={{ color: '#b45309' }} />}
+            {analyzeFailed && <TriangleAlert size={14} className="shrink-0 text-destructive" />}
             {analysisPending && <ScanFace size={11} className="shrink-0" style={{ color: 'var(--muted-foreground)' }} />}
-            {analysisFinished && <CheckCircle2 size={11} className="shrink-0" style={{ color: '#5a8a5f' }} />}
+            {analysisFinished && <CheckCircle2 size={14} className="shrink-0 text-muted-foreground" />}
             <span
               className={`min-w-0 truncate${running ? ' animate-pulse' : ''}`}
-              style={{ color: running ? 'var(--primary)' : analyzeFailed ? '#b45309' : analysisFinished ? '#5a8a5f' : 'var(--muted-foreground)' }}
+              style={{ color: running ? 'var(--primary)' : analyzeFailed ? 'var(--destructive)' : 'var(--muted-foreground)' }}
               title={analysisText}
             >
               {analysisText}
@@ -884,7 +777,8 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
               variant="ghost"
               size="xs"
               onClick={() => void handleCancel()}
-              className="shrink-0 text-[10px]"
+              disabled={analysisBusy}
+              className="shrink-0 text-xs"
             >
               <Square className="size-2.5" />
               {copy.cancelAnalyze}
@@ -894,7 +788,8 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
               variant="ghost"
               size="xs"
               onClick={() => void handleAnalyze()}
-              className="shrink-0 text-[10px]"
+              disabled={analysisBusy}
+              className="shrink-0 text-xs"
             >
               {analysisFinished ? <RefreshCw className="size-3" /> : <ScanFace className="size-3" />}
               {analysisFinished ? copy.restartAnalyze : copy.reanalyze}
@@ -904,9 +799,4 @@ export function PeoplePanel({ onClose, onFocusPersonChange, openPersonId, onOpen
       )}
     </div>
   )
-}
-
-/** 与工作台 LocalAssetFilters 里的同名小组件保持同一套量值（筛选 chip 本身已换成 Nova Toggle）。 */
-function FilterSection({ title, children }: { title: string, children: ReactNode }) {
-  return <section><h3 className="mb-2 text-[11px] font-medium">{title}</h3>{children}</section>
 }

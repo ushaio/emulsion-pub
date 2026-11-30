@@ -104,7 +104,7 @@ function activeCount(filters: AssetStructuredFilters) {
   // 「仅显示照片」是浏览范围开关（决定库里什么算一个条目），与工具栏的
   // 「不显示子文件夹」同类，不是按属性收窄的筛选条件 ⇒ 不计入徽标，也不出现在 chips 里。
   // 只有勾选它时才生效（见下方复选框），未设置即表示不过滤。
-  const { photosOnly: _photosOnly, ...rest } = filters
+  const { photosOnly: _photosOnly, palette: _palette, ...rest } = filters
   return Object.values(rest).filter((value) => Array.isArray(value) ? value.length > 0 : value !== undefined).length
 }
 

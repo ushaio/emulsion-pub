@@ -92,7 +92,7 @@ func (a *App) startEditorMCPServer() {
 	bridge := &editorMCPBridge{
 		app:            a,
 		token:          token,
-		descriptorPath: filepath.Join(config.SettingsDir(), editorMCPDescriptorName),
+		descriptorPath: filepath.Join(config.StateDir(), editorMCPDescriptorName),
 		baseURL:        fmt.Sprintf("http://127.0.0.1:%d", port),
 		listener:       listener,
 		pending:        make(map[string]chan string),
@@ -116,7 +116,7 @@ func (a *App) startEditorMCPServer() {
 		_ = listener.Close()
 		return
 	}
-	if err := os.MkdirAll(config.SettingsDir(), 0o700); err != nil {
+	if err := os.MkdirAll(config.StateDir(), 0o700); err != nil {
 		log.Printf("创建 Editor MCP 描述符目录失败: %v", err)
 		_ = listener.Close()
 		return
@@ -291,7 +291,7 @@ func startEditorMCPStdioBridge() {
 }
 
 func readEditorMCPDescriptor() (string, string, error) {
-	data, err := os.ReadFile(filepath.Join(config.SettingsDir(), editorMCPDescriptorName))
+	data, err := os.ReadFile(filepath.Join(config.StateDir(), editorMCPDescriptorName))
 	if err != nil {
 		return "", "", err
 	}

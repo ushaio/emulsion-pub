@@ -482,33 +482,34 @@ type AssetQuery struct {
 
 	// PersonUnnamed 取所有「还没起名」的分组，是 PersonID 的并按：这些分组在人物视图里
 	// 各自待命名，在筛选面板里是同一个「待命名」。两者同时给时按「并且」收窄，界面上互斥。
-	PersonUnnamed    bool     `json:"personUnnamed,omitempty"`
-	RatingMin        *int     `json:"ratingMin,omitempty"`
-	RatingMax        *int     `json:"ratingMax,omitempty"`
-	ColorLabels      []string `json:"colorLabels,omitempty"`
-	Formats          []string `json:"formats,omitempty"`
-	PreviewStatuses  []string `json:"previewStatuses,omitempty"`
-	CapturedFromMS   *int64   `json:"capturedFromMs,omitempty"`
-	CapturedToMS     *int64   `json:"capturedToMs,omitempty"`
-	DiscoveredFromMS *int64   `json:"discoveredFromMs,omitempty"`
-	DiscoveredToMS   *int64   `json:"discoveredToMs,omitempty"`
-	CameraMakes      []string `json:"cameraMakes,omitempty"`
-	CameraModels     []string `json:"cameraModels,omitempty"`
-	LensModels       []string `json:"lensModels,omitempty"`
-	ISOMin           *int     `json:"isoMin,omitempty"`
-	ISOMax           *int     `json:"isoMax,omitempty"`
-	ApertureMin      *float64 `json:"apertureMin,omitempty"`
-	ApertureMax      *float64 `json:"apertureMax,omitempty"`
-	FocalLengthMin   *float64 `json:"focalLengthMin,omitempty"`
-	FocalLengthMax   *float64 `json:"focalLengthMax,omitempty"`
-	Orientation      string   `json:"orientation,omitempty"`
-	WidthMin         *int     `json:"widthMin,omitempty"`
-	WidthMax         *int     `json:"widthMax,omitempty"`
-	HeightMin        *int     `json:"heightMin,omitempty"`
-	HeightMax        *int     `json:"heightMax,omitempty"`
-	AspectRatios     []string `json:"aspectRatios,omitempty"`
-	Sort             string   `json:"sort,omitempty"`
-	SortDirection    string   `json:"sortDirection,omitempty"`
+	PersonUnnamed    bool           `json:"personUnnamed,omitempty"`
+	RatingMin        *int           `json:"ratingMin,omitempty"`
+	RatingMax        *int           `json:"ratingMax,omitempty"`
+	ColorLabels      []string       `json:"colorLabels,omitempty"`
+	Palette          *PaletteFilter `json:"palette,omitempty"`
+	Formats          []string       `json:"formats,omitempty"`
+	PreviewStatuses  []string       `json:"previewStatuses,omitempty"`
+	CapturedFromMS   *int64         `json:"capturedFromMs,omitempty"`
+	CapturedToMS     *int64         `json:"capturedToMs,omitempty"`
+	DiscoveredFromMS *int64         `json:"discoveredFromMs,omitempty"`
+	DiscoveredToMS   *int64         `json:"discoveredToMs,omitempty"`
+	CameraMakes      []string       `json:"cameraMakes,omitempty"`
+	CameraModels     []string       `json:"cameraModels,omitempty"`
+	LensModels       []string       `json:"lensModels,omitempty"`
+	ISOMin           *int           `json:"isoMin,omitempty"`
+	ISOMax           *int           `json:"isoMax,omitempty"`
+	ApertureMin      *float64       `json:"apertureMin,omitempty"`
+	ApertureMax      *float64       `json:"apertureMax,omitempty"`
+	FocalLengthMin   *float64       `json:"focalLengthMin,omitempty"`
+	FocalLengthMax   *float64       `json:"focalLengthMax,omitempty"`
+	Orientation      string         `json:"orientation,omitempty"`
+	WidthMin         *int           `json:"widthMin,omitempty"`
+	WidthMax         *int           `json:"widthMax,omitempty"`
+	HeightMin        *int           `json:"heightMin,omitempty"`
+	HeightMax        *int           `json:"heightMax,omitempty"`
+	AspectRatios     []string       `json:"aspectRatios,omitempty"`
+	Sort             string         `json:"sort,omitempty"`
+	SortDirection    string         `json:"sortDirection,omitempty"`
 }
 
 type AssetQueryToken struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,9 @@ type AgentRuntimeService struct {
 	configDir             string
 	allowExternalFallback bool
 	nodePath              string
+	// nodeEnv 是让 nodePath 按 Node 运行所需的额外环境（应用自带的 Electron 需要
+	// ELECTRON_RUN_AS_NODE=1；官方 node 为空）。Mastra 常驻服务起子进程时原样带上。
+	nodeEnv               []string
 	configuration         func() config.AIConfig
 	libraryRoot           func() (string, error)
 	// articlesWorkspace 返回文章工作区目录。与 libraryRoot 一样用回调而非直接
@@ -119,6 +123,17 @@ func (s *AgentRuntimeService) SetHTTPPortGetter(getter func() int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.httpPortGetter = getter
+}
+
+// SetNodeRuntimeEnv 登记「让 nodePath 按 Node 运行」所需的环境（例如应用自带
+// Electron 时的 ELECTRON_RUN_AS_NODE=1）。运行时重新解析后由 app 侧刷新。
+func (s *AgentRuntimeService) SetNodeRuntimeEnv(env []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nodeEnv = append([]string(nil), env...)
+	if s.mastraServer != nil {
+		s.mastraServer.SetNodeRuntimeEnv(s.nodeEnv)
+	}
 }
 
 // httpPort 读取本地模型代理端口；未注入或端口尚未就绪时返回 0。
@@ -685,7 +700,7 @@ func (s *AgentRuntimeService) zineWorkspacePath() string {
 	if strings.TrimSpace(s.configDir) == "" {
 		return ""
 	}
-	dir := filepath.Join(s.configDir, "zine-agent-workspace")
+	dir := appdata.New(s.configDir).ZineWorkspace
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return ""
 	}
@@ -714,14 +729,15 @@ func (s *AgentRuntimeService) externalMCPServers(runtimeBackend string) []agent_
 		if strings.TrimSpace(server.Name) == "" || strings.TrimSpace(server.Command) == "" {
 			continue
 		}
-		if server.Name == mcp.ExtensionsMCPServerName {
-			environment := make(map[string]string, len(server.Env)+1)
-			for key, value := range server.Env {
-				environment[key] = value
-			}
-			environment[mcp.ExtensionsMCPRuntimeEnv] = runtimeBackend
-			server.Env = environment
+		environment := make(map[string]string, len(server.Env)+2)
+		for key, value := range server.Env {
+			environment[key] = value
 		}
+		environment["EMULSION_DATA_DIR"] = config.AppDataDir()
+		if server.Name == mcp.ExtensionsMCPServerName {
+			environment[mcp.ExtensionsMCPRuntimeEnv] = runtimeBackend
+		}
+		server.Env = environment
 		usable = append(usable, server)
 	}
 	if len(usable) == 0 {
@@ -820,6 +836,7 @@ func (s *AgentRuntimeService) mastraEndpoint(ctx context.Context, root string) (
 	}
 	if s.mastraServer == nil {
 		s.mastraServer = NewMastraServer(root, s.nodePath, nil)
+		s.mastraServer.SetNodeRuntimeEnv(s.nodeEnv)
 	}
 	server := s.mastraServer
 	s.mu.Unlock()

@@ -49,16 +49,21 @@ IDs, unsupported platforms, and unsupported API versions.
 
 The host supports the pinned `node22` runtime (`22.23.2`) and accepts any Node
 `>= 22.19.0`. Since 0.8.6 the installer no longer embeds it: the runtime is
-resolved at start-up, in this order, by `NodeRuntimeResolver.ResolveNodeExecutable`:
+resolved at start-up, in this order, by `NodeRuntimeResolver.ResolveNodeRuntime`:
 
 1. a bundled tree at `<exeDir>/resources/runtimes/node` (or
    `<exeDir>/runtimes/node`), kept for a future installer that ships Node again;
-2. an official runtime the user downloaded on demand into
-   `<configDir>/runtime-bundles/node-22.23.2/<platform>/node[.exe]`. The archive
+2. the application's own Electron executable (`EMULSION_ELECTRON_BINARY`, injected
+   by the Electron main process). Electron embeds Node in the same binary: started
+   with `ELECTRON_RUN_AS_NODE=1` it is a complete Node, so this tier needs no
+   download. Its version is the one Electron ships, and it must still meet the
+   `22.19.0` minimum — Electron 33 carries Node 20.18.1 and is therefore rejected;
+3. an official runtime the user downloaded on demand into
+   `<configDir>/runtimes/node-22.23.2/<platform>/node[.exe]`. The archive
    name, download URL and SHA-256 for every supported platform are pinned in
    `node_runtime_spec.go`; the installer writes a record next to the executable
    and re-verifies both before use;
-3. the Node on the system `PATH`, only when the user explicitly enables
+4. the Node on the system `PATH`, only when the user explicitly enables
    「使用系统已安装的 Node」 (`config.node.allow_system_node`, off by default).
 
 Nothing is selected from renderer input or a plugin manifest. When none of the
@@ -193,3 +198,7 @@ whether to test first and then notifies `ui.close`.
 
 The browser-side client lives in `packages/plugin-sdk/src/ui.ts` and is imported
 from the `ui` subpath — see `packages/plugin-sdk/README.md` for the full example.
+
+## Plugin-owned file viewers
+
+`file-preview@1` requires empty permissions, the preview capability and a package-local HTML `ui.entry` (without `ui.config`). Discovery describes extensions; `file-preview.invoke` is a generic JSON call with a borrowed, read-only current-file transfer. The host enforces asset/plugin version binding, cancellation, enabled state and request/read/result budgets. Format parsing, text/Markdown display, search, encoding and toolbars live in `mo-gallery-plugin/plugins/text-preview`. The browser bridge is separate from storage settings and never exposes source credentials or arbitrary file paths.

@@ -814,11 +814,10 @@ func (s *UploadService) uploadWithStoragePlugin(sourcePath, uploadPath string, s
 	return result, nil
 }
 
-// dominantColorCount mirrors the palette size the local library stores for its
-// own assets (local_library/derivative.go derives five) and the size the site's
-// server-side extractor returns, so a desktop upload shows the same colour card
-// as a web upload.
-const dominantColorCount = 5
+// The palette size is not fixed: the extractor derives it from the image's own
+// colour richness (clamped to local_library.DominantColorCountMin..Max), and the
+// site's shared extractor follows the same rule, so a desktop upload shows the
+// same colour card as a web upload.
 
 // extractUploadDominantColors samples the palette that gets registered with the
 // site. The site extracts colours from the generated thumbnail for its own
@@ -833,7 +832,7 @@ func extractUploadDominantColors(thumbnailPath, taskID string) []string {
 		log.Printf("[upload] task=%s dominant-colors decode failed: %v", taskID, err)
 		return nil
 	}
-	colors := local_library.ExtractDominantColors(decoded, dominantColorCount)
+	colors := local_library.ExtractDominantColors(decoded, local_library.DominantColorCountAuto)
 	log.Printf("[upload] task=%s dominant-colors took %s colors=%d", taskID, time.Since(start), len(colors))
 	return colors
 }

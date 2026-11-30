@@ -1,4 +1,7 @@
-import { ScrollArea } from '@/components/ui/scroll-area'
+import { LibraryPreviewFocus } from '@/components/ui/library/LibraryPreviewFocus'
+import { selectLibraryItem, type LibrarySelectionIntent } from '@/lib/library/selection'
+import { clearLibrarySelectionOnBackground, handleLibrarySelectionKey } from '@/components/ui/library/selection-events'
+import { LibraryPaletteFilter } from '@/components/ui/library/LibraryPaletteFilter'
 import {
   useState,
   useEffect,
@@ -9,6 +12,16 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { SelectDropdown } from "@/components/ui/SelectDropdown";
 import { PhotoInfoSidebar } from "@/components/admin/PhotoInfoSidebar";
 import { PhotoPreviewOverlay } from "@/components/admin/PhotoPreviewOverlay";
@@ -76,10 +89,15 @@ import {
   X,
   CheckSquare,
   ImageOff,
+  PanelRightClose,
+  PanelRightOpen,
   Pencil,
 } from "lucide-react";
 import {
-  LibraryEmptyState,
+  LibraryEmptyStateBlock,
+  LibraryScrollArea,
+  LibraryGridContent,
+  useLibraryGridWidth,
   LibraryGridRows,
   LibraryJustifiedRows,
   LibraryMasonryColumns,
@@ -143,6 +161,9 @@ function CloudPhotosContent({
   } = usePreferences();
   // 文件名落点是整个资源库共用的偏好（设置 → 资源库 → 个性化），本地库与云端照片库同吃。
   const captionBelow = libraryCaptionPlacement === "below";
+  // 右侧信息栏的显示开关与本地资源库共用同一份偏好：两端工具栏最右侧是同一个按钮。
+  const detailsVisible = usePreferences((state) => state.libraryDetailsVisible);
+  const setDetailsVisible = usePreferences((state) => state.setLibraryDetailsVisible);
   // 瓦片尺寸不再放在本组件的 state 里：它由底部滑杆直接写入共享的 CSS 变量与外部 store
   // （components/ui/library/zoom.ts），本组件只订阅它推导出的列数，拖动时才不会整页重渲染。
   const filters = usePhotoFilters();
@@ -168,6 +189,7 @@ function CloudPhotosContent({
     filters.lensId,
     filters.featured,
     filters.colorLabels,
+    filters.palette,
     filters.ratingMin,
     filters.ratingMax,
     filters.sortBy,
@@ -222,6 +244,8 @@ function CloudPhotosContent({
   const [batchDeleting, setBatchDeleting] = useState(false);
   const [batchDeleteDialogOpen, setBatchDeleteDialogOpen] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
+  // 「设为展示 / 设为隐藏」是批量写操作：先确认再提交，不随点击即刻改库。
+  const [showFlagConfirm, setShowFlagConfirm] = useState<boolean | null>(null);
   // 批量整理浮动面板（多选工具栏的「批量整理」按钮开关）
   const [batchOrganizeOpen, setBatchOrganizeOpen] = useState(false);
   const [detailPhoto, setDetailPhoto] = useState<Photo | null>(null);
@@ -236,8 +260,8 @@ function CloudPhotosContent({
   const [repaintPhoto, setRepaintPhoto] = useState<Photo | null>(null);
   // 搜索输入本地回显，300ms 防抖后才写入筛选（避免每键一次全量请求）
   const [searchInput, setSearchInput] = useState(filters.search);
-  const [photoGridWidth, setPhotoGridWidth] = useState(900);
-  // 滚动视口的可见高度：瀑布流的窗口计算要用（与宽度在同一处测量，见下面的 ResizeObserver）。
+  const { gridRef, gridWidth: photoGridWidth } = useLibraryGridWidth();
+  // 滚动视口的可见高度：瀑布流的窗口计算要用。
   const [photoGridHeight, setPhotoGridHeight] = useState(600);
   // 下载至本地资源库：选择目标库后打开保存位置对话框，选择后关闭弹窗并在下载队列中显示进度
   const [downloadTargetPhoto, setDownloadTargetPhoto] = useState<Photo | null>(null);
@@ -320,8 +344,6 @@ function CloudPhotosContent({
 
   // 与本地资源库（features/library/local/workbench/LocalAssetGrid.tsx）同一套列几何：
   // 列数由共享的瓦片尺寸派生，列宽 = (内容宽 − 列间距) / 列数，行高 = 列宽取整 + 行距。
-  // 注意 photoGridWidth 已是「滚动容器的内容宽」（测量时已减去 px-1.5 的左右内边距），
-  // 这里不能再减一次内边距 —— 那正是云端旧实现与本地库对不齐的原因。
   // 裁切填充分行与瀑布流分列共用这一组列数 / 列宽，两者随缩放同步换列。
   const columns = useLibraryTileDerived(
     useCallback(
@@ -363,20 +385,7 @@ function CloudPhotosContent({
     const element = scrollRef.current;
     if (!element) return;
 
-    const updateGridWidth = () => {
-      const style = window.getComputedStyle(element);
-      const horizontalPadding =
-        Number.parseFloat(style.paddingLeft) +
-        Number.parseFloat(style.paddingRight);
-      // 尺寸为 0（或解析失败得到 NaN）的测量必须丢掉：菜单页被 <Activity> 常驻缓存，
-      // 隐藏时 display:none，容器尺寸量到 0。宽度决定瀑布流的列数，采纳它会让列数
-      // 塌成 1，而卡片宽度来自 CSS（真实容器宽）⇒ 切回来第一帧是「一张铺满整屏的
-      // 巨图」。丢掉即可 —— state 里保留的是上一次可见时的正确值。
-      const width = element.clientWidth - horizontalPadding;
-      if (!(width >= 1)) return;
-      setPhotoGridWidth((current) =>
-        Math.abs(current - width) < 0.5 ? current : width,
-      );
+    const updateGridHeight = () => {
       const height = element.clientHeight;
       if (!(height >= 1)) return;
       setPhotoGridHeight((current) =>
@@ -384,8 +393,8 @@ function CloudPhotosContent({
       );
     };
 
-    updateGridWidth();
-    const observer = new ResizeObserver(updateGridWidth);
+    updateGridHeight();
+    const observer = new ResizeObserver(updateGridHeight);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -445,6 +454,7 @@ function CloudPhotosContent({
                 featured: filters.featured === true ? true : undefined,
                 search: filters.search || undefined,
                 colorLabels: filters.colorLabels.length ? filters.colorLabels : undefined,
+                palette: filters.palette,
                 ratingMin: filters.ratingMin ?? undefined,
                 ratingMax: filters.ratingMax ?? undefined,
               });
@@ -461,6 +471,7 @@ function CloudPhotosContent({
             }
           }
           if (!siteApiAvailableRef.current) {
+            if (filters.palette) throw new Error("云端暂不支持画面颜色筛选，请更新服务端");
             const result = await listCloudImages({
               page: pageNum,
               pageSize: PAGE_SIZE,
@@ -525,6 +536,8 @@ function CloudPhotosContent({
           lensId: filters.lensId ?? "",
           featured: filters.featured ?? undefined,
           colorLabels: filters.colorLabels,
+          paletteColor: filters.palette?.color,
+          paletteTolerance: filters.palette?.tolerance.toString(),
           ratingMin: filters.ratingMin ?? undefined,
           ratingMax: filters.ratingMax ?? undefined,
           showFlag: undefined,
@@ -595,6 +608,7 @@ function CloudPhotosContent({
     autoFillAttemptPageRef.current = null;
     setHasMore(true);
     setPhotos([]);
+    setDetailPhoto(null);
     setSelected(new Set());
     anchorIdRef.current = null;
     scrollRef.current?.scrollTo({ top: 0 });
@@ -772,67 +786,55 @@ function CloudPhotosContent({
     // 而把它列入依赖会在拖动滑杆时每帧重建观察器与哨兵（正是卡顿的来源之一）。
   }, [hasMore, loading, loadingMore, photos.length, viewMode]);
 
-  const toggleSelect = useCallback(
-    (id: string) => {
-      if (existingPhotoIdSet.has(id)) return;
-      anchorIdRef.current = id;
-      setSelected((prev) => {
-        const next = new Set(prev);
-        const removing = next.has(id);
-        if (removing) next.delete(id);
-        else next.add(id);
-        const nextFocusedId = removing ? Array.from(next).at(-1) : id;
-        setDetailPhoto(photos.find((photo) => photo.id === nextFocusedId) ?? null);
-        return next;
-      });
-    },
-    [existingPhotoIdSet, photos],
-  );
+  const selectablePhotoIds = useMemo(() => photos
+    .filter((photo) => !existingPhotoIdSet.has(photo.id) && !deletingIds.has(photo.id))
+    .map((photo) => photo.id), [photos, existingPhotoIdSet, deletingIds]);
+
+  const selectPhoto = useCallback((photo: Photo, intent?: LibrarySelectionIntent) => {
+    if (loading || !selectablePhotoIds.includes(photo.id)) return;
+    const next = selectLibraryItem(selectablePhotoIds, [...selected], anchorIdRef.current, photo.id, intent);
+    setSelected(new Set(next.selectedIds));
+    anchorIdRef.current = next.anchorId;
+    setDetailPhoto(next.selectedIds.includes(photo.id) ? photo : photos.find((item) => item.id === next.selectedIds.at(-1)) ?? null);
+  }, [loading, photos, selectablePhotoIds, selected]);
+
+  const toggleSelect = useCallback((id: string) => {
+    const photo = photos.find((item) => item.id === id);
+    if (photo) selectPhoto(photo, { toggle: true });
+  }, [photos, selectPhoto]);
 
   useEffect(() => {
     if (selectionMode && onSelectionChange)
       onSelectionChange(photos.filter((photo) => selected.has(photo.id)));
   }, [onSelectionChange, photos, selected, selectionMode]);
 
-  // 与 web 端后台一致：普通点击打开详情，Shift+点击 / 复选框负责多选；
-  // 已有锚点时 Shift+点击 选中锚点到当前的整段范围
-  const handlePhotoClick = useCallback(
-    (event: React.MouseEvent, photo: Photo) => {
-      if (event.shiftKey) {
-        event.preventDefault();
-        const list = latestRef.current.photos;
-        const anchorId = anchorIdRef.current;
-        if (anchorId) {
-          const anchorIdx = list.findIndex((p) => p.id === anchorId);
-          const currentIdx = list.findIndex((p) => p.id === photo.id);
-          if (anchorIdx !== -1 && currentIdx !== -1) {
-            const [start, end] =
-              anchorIdx < currentIdx
-                ? [anchorIdx, currentIdx]
-                : [currentIdx, anchorIdx];
-            const rangeIds = list.slice(start, end + 1).map((p) => p.id);
-            setSelected(new Set(rangeIds));
-            setDetailPhoto(photo);
-            return;
-          }
-        }
-        setDetailPhoto(photo);
-        return;
-      }
-      if (event.ctrlKey || event.metaKey) {
-        event.preventDefault();
-        toggleSelect(photo.id);
-        return;
-      }
-      anchorIdRef.current = photo.id;
-      setDetailPhoto(photo);
-    },
-    [toggleSelect],
-  );
+  const handlePhotoClick = useCallback((event: React.MouseEvent | React.KeyboardEvent, photo: Photo) => {
+    selectPhoto(photo, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+  }, [selectPhoto]);
+
+  const handlePhotoContextOpen = useCallback((photo: Photo) => {
+    if (!selected.has(photo.id)) selectPhoto(photo);
+    else setDetailPhoto(photo);
+  }, [selected, selectPhoto]);
+
+  const clearPhotoSelection = useCallback(() => {
+    setSelected(new Set());
+    setDetailPhoto(null);
+    setBatchOrganizeOpen(false);
+    anchorIdRef.current = null;
+  }, []);
+
+  const selectAllLoaded = useCallback(() => {
+    if (loading) return;
+    setSelected(new Set(selectablePhotoIds));
+    anchorIdRef.current = selectablePhotoIds[0] ?? null;
+    setDetailPhoto(photos.find((photo) => photo.id === selectablePhotoIds.at(-1)) ?? null);
+  }, [loading, photos, selectablePhotoIds]);
 
   // 双击卡片：打开全屏大图预览
   const handlePhotoDoubleClick = useCallback((photo: Photo) => {
     setPreviewPhoto(photo);
+    setDetailPhoto(photo);
   }, []);
 
   // 详情面板保存后把更新合并回列表（接口 JSON 不含 undefined 键，直接展开安全）
@@ -893,6 +895,7 @@ function CloudPhotosContent({
       const nextIndex = previewIndex + direction;
       if (nextIndex < 0 || nextIndex >= photos.length) return;
       setPreviewPhoto(photos[nextIndex]);
+      setDetailPhoto(photos[nextIndex]);
       if (
         direction === 1 &&
         nextIndex >= photos.length - 5 &&
@@ -1273,45 +1276,11 @@ function CloudPhotosContent({
       { refresh: filters.featured === true },
     );
 
-  // 全选/取消全选当前已加载的照片
+  const allLoadedSelected = selectablePhotoIds.length > 0 && selectablePhotoIds.every((id) => selected.has(id));
   const toggleSelectAllLoaded = () => {
-    setSelected((prev) =>
-      prev.size === photos.length && photos.length > 0
-        ? new Set()
-        : new Set(photos.map((p) => p.id)),
-    );
+    if (allLoadedSelected) clearPhotoSelection();
+    else selectAllLoaded();
   };
-
-  // Esc 清除多选（批量整理面板打开时先收起面板；输入框聚焦时不拦截）
-  useEffect(() => {
-    if (selected.size === 0) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (
-        e.key === "Escape" &&
-        !detailPhoto &&
-        !previewPhoto &&
-        !batchDeleteDialogOpen &&
-        !deleteTarget
-      ) {
-        const target = e.target as HTMLElement | null;
-        if (target && target.tagName === "INPUT") return;
-        if (batchOrganizeOpen) {
-          setBatchOrganizeOpen(false);
-          return;
-        }
-        setSelected(new Set());
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [
-    selected.size,
-    detailPhoto,
-    previewPhoto,
-    batchDeleteDialogOpen,
-    deleteTarget,
-    batchOrganizeOpen,
-  ]);
 
   // 数字快捷键：6 切换精选（云照片模型没有星级字段，1-5 不适用）。
   // 多选时按「全部已精选 ⇒ 取消，否则全部精选」批量切换（复用批量整理面板的通道），
@@ -1359,6 +1328,15 @@ function CloudPhotosContent({
     toggleFeatured,
   ]);
 
+  useEffect(() => {
+    if (loading) return;
+    setSelected((current) => {
+      const next = new Set([...current].filter((id) => photos.some((photo) => photo.id === id) && !existingPhotoIdSet.has(id)));
+      return next.size === current.size ? current : next;
+    });
+    if (anchorIdRef.current && !photos.some((photo) => photo.id === anchorIdRef.current)) anchorIdRef.current = null;
+  }, [loading, photos, existingPhotoIdSet]);
+
   // 选中被清空（删除/筛选/取消）时同步收起批量整理面板
   useEffect(() => {
     if (selected.size === 0) setBatchOrganizeOpen(false);
@@ -1369,7 +1347,7 @@ function CloudPhotosContent({
   useEffect(() => {
     if (!detailPhoto || previewPhoto) return;
     const onKey = (e: KeyboardEvent) => {
-      if (batchDeleteDialogOpen || deleteTarget) return;
+      if (e.defaultPrevented || batchDeleteDialogOpen || showFlagConfirm !== null || deleteTarget || !scrollRef.current?.getClientRects().length) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1380,7 +1358,7 @@ function CloudPhotosContent({
       )
         return;
       if (e.key === "Escape") {
-        setDetailPhoto(null);
+        clearPhotoSelection();
         return;
       }
       if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -1390,7 +1368,8 @@ function CloudPhotosContent({
       const nextIdx = e.key === "ArrowRight" ? idx + 1 : idx - 1;
       if (nextIdx < 0 || nextIdx >= list.length) return;
       e.preventDefault();
-      setDetailPhoto(list[nextIdx]);
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey) setDetailPhoto(list[nextIdx]);
+      else selectPhoto(list[nextIdx], { range: e.shiftKey, toggle: e.shiftKey && (e.ctrlKey || e.metaKey) });
       if (
         e.key === "ArrowRight" &&
         nextIdx >= list.length - 5 &&
@@ -1406,7 +1385,10 @@ function CloudPhotosContent({
     detailPhoto,
     previewPhoto,
     batchDeleteDialogOpen,
+    showFlagConfirm,
     deleteTarget,
+    clearPhotoSelection,
+    selectPhoto,
   ]);
 
   const handleDownloadToLocal = useCallback(
@@ -1674,7 +1656,7 @@ function CloudPhotosContent({
       corners={libraryTileCorners}
       onCardClick={handlePhotoClick}
       onCardDoubleClick={selectionMode ? noopDoubleClick : handlePhotoDoubleClick}
-      onContextOpen={setDetailPhoto}
+      onContextOpen={handlePhotoContextOpen}
       onShowInfo={setInfoPhoto}
       onToggleSelect={toggleSelect}
       onToggleFeatured={toggleFeatured}
@@ -1697,6 +1679,7 @@ function CloudPhotosContent({
               工具类谁盖谁看生成顺序，这里要的是确定结果。 */}
           <LibraryToolbar style={{ paddingBottom: 4 }}>
             <LibraryTagSearchInput
+              className="w-60 max-w-full flex-none"
               value={searchInput}
               onChange={setSearchInput}
               tagNames={filters.tags}
@@ -1711,6 +1694,7 @@ function CloudPhotosContent({
               tagAlreadyLabel={language === "zh" ? "这个标签已在筛选中" : "This tag is already in the filter"}
               unknownTagLabel={language === "zh" ? "云端没有这个标签，结果会为空" : "No such tag on the server — results will be empty"}
             />
+            <LibraryPaletteFilter language={language} value={filters.palette} onChange={filters.setPalette} />
             <CloudPhotoFilters
               language={language}
               tags={tags}
@@ -1721,72 +1705,97 @@ function CloudPhotosContent({
               onPhotoTypeChange={filters.setPhotoType}
               onFileFormatsChange={filters.setFileFormats}
             />
-            <LibraryViewToggle
-              value={viewMode}
-              onChange={(value) => setViewMode(value as typeof viewMode)}
-              options={libraryPhotoViewOptions(language)}
-            />
-            <SelectDropdown
-              value={filters.sortBy}
-              options={[
-                {
-                  value: "createdAt",
-                  label: language === "zh" ? "上传时间" : "Uploaded",
-                },
-                {
-                  value: "takenAt",
-                  label: language === "zh" ? "拍摄时间" : "Captured",
-                },
-              ]}
-              onChange={(value) =>
-                filters.setSortBy(value as "createdAt" | "takenAt")
-              }
-              ariaLabel={language === "zh" ? "排序" : "Sort"}
-              className="w-28 shrink-0"
-              // 与本地资源库工具栏那一只排序框同高同底色：两端浏览区的筛选区本来就该
-              // 长得一样（见设计文档《Desktop-资源库》「云端和本地视觉显示一致」），
-              // 这里只覆盖触发器外观，SelectDropdown 其余调用不受影响。
-              triggerClassName="h-8 rounded-lg border-input bg-input/40 text-xs hover:bg-muted aria-expanded:bg-muted dark:bg-input/30"
-            />
-            <Button
-              variant="outline"
-              size="icon-sm"
-              onClick={() =>
-                filters.setSortOrder(
-                  filters.sortOrder === "asc" ? "desc" : "asc",
-                )
-              }
-              title={
-                filters.sortOrder === "asc"
-                  ? language === "zh"
-                    ? "升序"
-                    : "Ascending"
-                  : language === "zh"
-                    ? "降序"
-                    : "Descending"
-              }
-              aria-label={
-                filters.sortOrder === "asc"
-                  ? language === "zh"
-                    ? "升序"
-                    : "Ascending"
-                  : language === "zh"
-                    ? "降序"
-                    : "Descending"
-              }
-              className="size-8 shrink-0 rounded-lg border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30"
-            >
-              {filters.sortOrder === "asc" ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
-            </Button>
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <LibraryViewToggle
+                value={viewMode}
+                onChange={(value) => setViewMode(value as typeof viewMode)}
+                options={libraryPhotoViewOptions(language)}
+              />
+              <SelectDropdown
+                value={filters.sortBy}
+                options={[
+                  {
+                    value: "createdAt",
+                    label: language === "zh" ? "上传时间" : "Uploaded",
+                  },
+                  {
+                    value: "takenAt",
+                    label: language === "zh" ? "拍摄时间" : "Captured",
+                  },
+                ]}
+                onChange={(value) =>
+                  filters.setSortBy(value as "createdAt" | "takenAt")
+                }
+                ariaLabel={language === "zh" ? "排序" : "Sort"}
+                className="w-28 shrink-0"
+                // 与本地资源库工具栏那一只排序框同高同底色：两端浏览区的筛选区本来就该
+                // 长得一样（见设计文档《Desktop-资源库》「云端和本地视觉显示一致」），
+                // 这里只覆盖触发器外观，SelectDropdown 其余调用不受影响。
+                triggerClassName="h-8 rounded-lg border-input bg-input/40 text-xs hover:bg-muted aria-expanded:bg-muted dark:bg-input/30"
+              />
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() =>
+                  filters.setSortOrder(
+                    filters.sortOrder === "asc" ? "desc" : "asc",
+                  )
+                }
+                title={
+                  filters.sortOrder === "asc"
+                    ? language === "zh"
+                      ? "升序"
+                      : "Ascending"
+                    : language === "zh"
+                      ? "降序"
+                      : "Descending"
+                }
+                aria-label={
+                  filters.sortOrder === "asc"
+                    ? language === "zh"
+                      ? "升序"
+                      : "Ascending"
+                    : language === "zh"
+                      ? "降序"
+                      : "Descending"
+                }
+                className="size-8 shrink-0 rounded-lg border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30"
+              >
+                {filters.sortOrder === "asc" ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />}
+              </Button>
+              {/* 右侧信息栏的显示/隐藏：与本地资源库同一个偏好、同一个位置（工具栏最右侧）。 */}
+              <Button
+                variant="outline"
+                size="icon-sm"
+                onClick={() => setDetailsVisible(!detailsVisible)}
+                title={detailsVisible
+                  ? (language === "zh" ? "隐藏信息栏" : "Hide info panel")
+                  : (language === "zh" ? "显示信息栏" : "Show info panel")}
+                aria-label={detailsVisible
+                  ? (language === "zh" ? "隐藏信息栏" : "Hide info panel")
+                  : (language === "zh" ? "显示信息栏" : "Show info panel")}
+                aria-pressed={detailsVisible}
+                className="size-8 shrink-0 rounded-lg border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30"
+              >
+                {detailsVisible ? <PanelRightClose className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}
+              </Button>
+            </div>
           </LibraryToolbar>
 
-          {/* 浏览区的四周留白收窄：左右各 6px、底部 6px（原来 12 / 16），上下左右都不再
-              空出一圈底色，瓦片几乎贴着面板边。 */}
-          <ScrollArea
+          <LibraryScrollArea
             viewportRef={scrollRef}
-            className="min-h-0 flex-1" contentClassName="px-1.5 pb-1.5" orientation="both"
+            onClick={(event) => clearLibrarySelectionOnBackground(event, clearPhotoSelection)}
+            onKeyDown={(event) => handleLibrarySelectionKey(event, selectAllLoaded, () => {
+              if (batchOrganizeOpen) setBatchOrganizeOpen(false);
+              else clearPhotoSelection();
+            })}
+            orientation="both"
             onScroll={handleScroll}
           >
+            <LibraryPreviewFocus previewId={previewPhoto?.id} scopeKey={filterKey} enabled={!loading}
+              items={photos} getAspectRatio={photoAspectRatio} viewMode={viewMode} width={photoGridWidth}
+              scrollRef={scrollRef} gridRef={gridRef} />
+            <LibraryGridContent ref={gridRef}>
             {/* 不加骨架屏：首次加载留白，回填/刷新时保留已显示的照片，避免整片网格闪一下。 */}
             {loading && photos.length === 0 ? null : photos.length === 0 && loadError ? (
               <div
@@ -1804,12 +1813,11 @@ function CloudPhotosContent({
                 </Button>
               </div>
             ) : photos.length === 0 ? (
-              <LibraryEmptyState
-                className="h-full"
+              <LibraryEmptyStateBlock
                 icon={ImageOff}
                 title={t("admin.no_photos", language)}
                 actionLabel={t("admin.upload", language)}
-                onAction={() => navigate("/upload")}
+                onAction={() => navigate("/library?source=cloud&action=upload")}
               />
             ) : (
               <>
@@ -1874,7 +1882,7 @@ function CloudPhotosContent({
                   <LibrarySelectionButton
                     icon={CheckSquare}
                     label={
-                      selected.size === photos.length
+                      allLoadedSelected
                         ? language === "zh"
                           ? "取消全选"
                           : "Deselect all"
@@ -1883,7 +1891,7 @@ function CloudPhotosContent({
                           : "Select loaded"
                     }
                     title={
-                      selected.size === photos.length
+                      allLoadedSelected
                         ? language === "zh"
                           ? "取消全选"
                           : "Deselect all"
@@ -1891,7 +1899,7 @@ function CloudPhotosContent({
                           ? "全选已加载"
                           : "Select loaded"
                     }
-                    active={selected.size === photos.length}
+                    active={allLoadedSelected}
                     onClick={toggleSelectAllLoaded}
                   />
                   <LibrarySelectionButton
@@ -1906,14 +1914,14 @@ function CloudPhotosContent({
                     label={language === "zh" ? "设为展示" : "Show in gallery"}
                     title={language === "zh" ? "设为展示" : "Show in gallery"}
                     busy={batchUpdating}
-                    onClick={() => handleBatchShowFlag(true)}
+                    onClick={() => setShowFlagConfirm(true)}
                   />
                   <LibrarySelectionButton
                     icon={EyeOff}
                     label={language === "zh" ? "设为隐藏" : "Hide from gallery"}
                     title={language === "zh" ? "设为隐藏" : "Hide from gallery"}
                     busy={batchUpdating}
-                    onClick={() => handleBatchShowFlag(false)}
+                    onClick={() => setShowFlagConfirm(false)}
                   />
                   {moveablePhotos.length > 0 && (
                     <LibrarySelectionButton
@@ -1948,7 +1956,7 @@ function CloudPhotosContent({
                     icon={X}
                     label={`${t("common.cancel", language)} (Esc)`}
                     title={`${t("common.cancel", language)} (Esc)`}
-                    onClick={() => setSelected(new Set())}
+                    onClick={clearPhotoSelection}
                   />
                 </LibrarySelectionBar>
               </div>
@@ -1959,7 +1967,8 @@ function CloudPhotosContent({
               className="h-px w-full"
               aria-hidden="true"
             />
-          </ScrollArea>
+            </LibraryGridContent>
+          </LibraryScrollArea>
 
             {/* 批量整理浮动面板：与本地资源库一致，悬浮在内容区右下角 */}
             {selected.size > 0 && batchOrganizeOpen && !selectionMode && (
@@ -2035,7 +2044,15 @@ function CloudPhotosContent({
           )}
         </main>
 
-        {/* R13：MO云 与自部署共用完整信息栏；差异经适配器与提供方插槽注入 */}
+        {/* R13：MO云 与自部署共用完整信息栏；差异经适配器与提供方插槽注入。
+            收起时只把这一列宽度收到 0（内容右对齐、溢出裁掉），与本地资源库同款过渡，
+            面板不卸载，收放过程中底部状态栏与网格不会被挤动。 */}
+        <div
+          className="hidden shrink-0 items-stretch justify-end overflow-hidden transition-[width] duration-200 ease-out xl:flex"
+          style={{ width: detailsVisible ? 320 : 0 }}
+          aria-hidden={!detailsVisible}
+          inert={!detailsVisible}
+        >
         <PhotoInfoSidebar
           key={(cloudService === "mo" ? "mo:" : "site:") + (sidebarPhoto?.id ?? "empty")}
           photo={sidebarPhoto}
@@ -2060,6 +2077,7 @@ function CloudPhotosContent({
             ) : undefined
           }
         />
+        </div>
       </div>
 
       <SimpleDeleteDialog
@@ -2072,6 +2090,49 @@ function CloudPhotosContent({
         onCancel={() => setBatchDeleteDialogOpen(false)}
         t={(key) => t(key, language)}
       />
+
+      <AlertDialog
+        open={showFlagConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open && !batchUpdating) setShowFlagConfirm(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {language === "zh"
+                ? `把选中的 ${selected.size} 张照片设为${showFlagConfirm ? "展示" : "隐藏"}？`
+                : `Set ${selected.size} selected photos to ${showFlagConfirm ? "shown" : "hidden"}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {language === "zh"
+                ? showFlagConfirm
+                  ? "确认后这些照片会出现在站点画廊里。"
+                  : "确认后这些照片会从站点画廊收起，之后仍可再设为展示。"
+                : showFlagConfirm
+                  ? "These photos will appear in the site gallery."
+                  : "These photos will be hidden from the site gallery; you can show them again later."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={batchUpdating}>
+              {t("common.cancel", language)}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={batchUpdating}
+              onClick={(event) => {
+                event.preventDefault();
+                const show = showFlagConfirm;
+                setShowFlagConfirm(null);
+                if (show !== null) void handleBatchShowFlag(show);
+              }}
+            >
+              {batchUpdating && <Loader2 className="animate-spin" />}
+              {language === "zh" ? "确认" : "Confirm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* 照片「信息」：列出用到这张照片的文章（本机文章 / 站点叙事），点条目打开对应编辑器 */}
       {infoPhoto && (

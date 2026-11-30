@@ -38,17 +38,10 @@ export type Capability =
   | (string & {})
 
 /**
- * 插件自带的 web 配置界面（`ui@1`）。entry 是包内相对路径，必须是 HTML；宿主
- * 会把该文件所在目录作为静态资源树，在沙箱 iframe 里渲染。声明了 ui 就必须同时
- * 有 `{ domain: 'ui', apiVersion: '1', capabilities: ['ui.config'] }`。
- *
- * 界面本身没有环境权限：它跑在没有 same-origin 的 iframe 里，CSP 封掉全部网络，
- * 只能通过 postMessage 读写当前这一个数据源的配置。`permissions` 描述的是**插件
- * 进程**需要什么（例如 s3 兼容源需要 `network:configured-endpoint`），与界面无关，
- * 因此这里不做限制。
- *
- * 界面代码请用 `@mo-gallery/plugin-sdk/ui` 的 `createPluginUiClient()`，不要
- * 引入本模块之外的 Node API。
+ * Package-local HTML served in a sandboxed iframe. Storage configuration uses
+ * ui@1/ui.config and createPluginUiClient; file-preview@1 uses the separate
+ * createFilePreviewClient bridge and must not declare ui.config. Neither UI
+ * has ambient filesystem, host DOM or network access.
  */
 export interface PluginManifestUI {
   entry: string
@@ -70,7 +63,7 @@ export interface PluginManifest {
   permissions?: string[]
   configSchema?: Record<string, unknown>
   credentialSchema?: Record<string, unknown>
-  /** 声明后宿主改用插件自带的界面渲染，而不是按 configSchema 生成表单。 */
+  /** Package-local HTML for ui.config or a plugin-owned file-preview surface. */
   ui?: PluginManifestUI
 }
 

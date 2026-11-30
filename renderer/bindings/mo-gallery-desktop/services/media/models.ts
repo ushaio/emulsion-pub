@@ -347,6 +347,8 @@ export class ListPhotosParams {
      * （0/0 = 未评分），单边为 nil 即不设该侧。
      */
     "colorLabels": string[];
+    "paletteColor": string;
+    "paletteTolerance": string;
     "ratingMin": number | null;
     "ratingMax": number | null;
     "sortBy": string;
@@ -389,6 +391,12 @@ export class ListPhotosParams {
         }
         if (!("colorLabels" in $$source)) {
             this["colorLabels"] = [];
+        }
+        if (!("paletteColor" in $$source)) {
+            this["paletteColor"] = "";
+        }
+        if (!("paletteTolerance" in $$source)) {
+            this["paletteTolerance"] = "";
         }
         if (!("ratingMin" in $$source)) {
             this["ratingMin"] = null;

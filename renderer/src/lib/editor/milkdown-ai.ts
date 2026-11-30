@@ -4,14 +4,14 @@
 // 谁来消费这些片段由共享包决定 —— 现在是把结果收进「AI 润色」浮窗做左右对照，
 // 用户点「替换原文」才写回正文，所以这里产出的内容不会直接砸进文档。
 // 这里负责把链路接到桌面端：模型走 Go 侧本地代理（`getLocalEndpoint`，密钥留在 Go 里
-// 不进前端），系统提示词每次现读「系统设置 · AI · 提示词」，用户改完设置不必重开编辑器。
+// 不进前端），模型与提示词每次现读「系统设置 · AI · 场景配置」，用户改完设置不必重开编辑器。
 
 import { streamEditorAiText } from '@mo-gallery/ai-agent'
 import type { EditorAiChatMessage } from '@mo-gallery/ai-agent'
 import type { MilkdownAiProvider } from '@mo-gallery/milkdown'
-import { GetAiConfig } from '@/lib/api/editor-ai-bridge'
-import { getLocalEndpoint, resolveAgentRoleModel } from '@/lib/api/editor-ai-local'
-import { AI_PROMPT_EDITOR_POLISH, resolveAiPromptText } from '@/lib/ai/prompts'
+import { getLocalEndpoint } from '@/lib/api/editor-ai-local'
+import { AI_PROMPT_EDITOR_POLISH } from '@/lib/ai/prompts'
+import { resolveAiScene } from '@/lib/ai/scene-runtime'
 
 /**
  * 全文上下文最多带这么多字。润色看的是选中的那一段，全文只用来对齐语气；
@@ -44,15 +44,14 @@ function buildPolishUserPrompt(context: { document: string; selection: string; i
  */
 export function createMilkdownAiProvider(): MilkdownAiProvider {
   return async function* polish(context, signal) {
-    const [endpoint, model, config] = await Promise.all([
+    const [endpoint, scene] = await Promise.all([
       getLocalEndpoint(),
-      resolveAgentRoleModel(undefined, 'text'),
-      GetAiConfig(),
+      resolveAiScene(AI_PROMPT_EDITOR_POLISH),
     ])
     signal.throwIfAborted()
 
     const messages: EditorAiChatMessage[] = [
-      { role: 'system', text: resolveAiPromptText(config?.prompts, AI_PROMPT_EDITOR_POLISH) },
+      { role: 'system', text: scene.prompt },
       { role: 'user', text: buildPolishUserPrompt(context) },
     ]
 
@@ -71,7 +70,7 @@ export function createMilkdownAiProvider(): MilkdownAiProvider {
 
     const run = streamEditorAiText({
       endpoint,
-      model,
+      model: scene.model,
       messages,
       // 润色要贴着原文走，温度压低一点，别让它自作主张地重写风格。
       temperature: 0.4,

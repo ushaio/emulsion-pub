@@ -160,7 +160,7 @@ export function MediaPlayerFrame({
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
     closeButtonRef.current?.focus()
-    return () => previousFocus?.focus()
+    return () => previousFocus?.focus({ preventScroll: true })
   }, [])
 
   useEffect(() => {

@@ -11,7 +11,6 @@ import {
 } from '@mo-gallery/ai-agent'
 
 import { getLocalEndpoint, getLocalStoryAiModels } from '@/lib/api/editor-ai-local'
-import { visionModelId } from '@/lib/ai-assistant/chat/routing'
 
 import { createZineAssetAiThumbnail } from '@/lib/zine/render/spread-raster'
 import type { ZineAsset } from '@/lib/zine/types'
@@ -20,6 +19,7 @@ interface RequestZineComposeInput {
   assets: ZineAsset[]
   brief: string
   language: 'zh' | 'en'
+  modelId: string
   history?: ZineComposeTurn[]
   selectedProposalId?: string
   signal: AbortSignal
@@ -65,13 +65,12 @@ export async function requestZineCompose(input: RequestZineComposeInput): Promis
       input.onProgress?.('context')
       const [models, endpoint] = await Promise.all([getLocalStoryAiModels(), getLocalEndpoint()])
       checkAbort()
-      // 模型只跟随「模型源」：默认对话模型能看图就用它，否则自动挑标记了「视觉理解」的模型。
-      const modelId = visionModelId(models, models.defaultModel) || models.defaultModel
+      const modelId = input.modelId
       const model = models.models.find(option => option.id === modelId)
       if (!model || !model.vision || (model.capabilities?.length && !model.capabilities.includes('chat'))) {
         throw new Error(zh
-          ? '内容初审需要看图模型。请在「模型源」里给模型标记「视觉理解」，或把支持看图的模型设为默认对话模型。'
-          : 'Material review requires a vision chat model. Mark a model as vision-capable in the model source, or set a vision model as the default chat model.')
+          ? '内容初审需要看图模型，请在 AI 面板选择已启用「视觉理解」的对话模型。'
+          : 'Material review requires a vision chat model. Select a vision-capable chat model in the AI panel.')
       }
 
       // Prepare sequentially: decoding many originals simultaneously can exhaust WebView memory.

@@ -1,14 +1,7 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
-import { Window } from '@wailsio/runtime'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 
-/**
- * 沉浸模式 hook（叙事/博客共用）：
- * 进入时调用原生全屏并隐藏 body 滚动，Esc 退出。
- * onExit 经 ref 引用，避免调用方传入内联箭头导致 effect 在每次渲染时重建，
- * 反复触发 WindowUnfullscreen/WindowFullscreen，造成「窗口变小但仍是沉浸样式」的竞态。
- */
 export function useImmersiveMode(isImmersiveMode: boolean, onExit: () => void) {
   const onExitRef = useRef(onExit)
 
@@ -16,19 +9,19 @@ export function useImmersiveMode(isImmersiveMode: boolean, onExit: () => void) {
     onExitRef.current = onExit
   }, [onExit])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isImmersiveMode) return
 
     const previousBodyOverflow = document.body.style.overflow
+    const outsideControls = Array.from(document.querySelectorAll<HTMLElement>('.desktop-sidebar, .desktop-title-bar, [data-article-page-header], [data-ai-dock]'))
+      .map(element => ({ element, inert: element.inert }))
 
     document.body.style.overflow = 'hidden'
-    // 沉浸全屏时隐藏一体化窗口标题栏（DesktopWindowFrame 渲染，
-    // 见 index.css 中 body.mo-immersive .desktop-title-bar 规则）
     document.body.classList.add('mo-immersive')
-    Window.Fullscreen()
+    for (const { element } of outsideControls) element.inert = true
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || event.defaultPrevented) return
 
       event.preventDefault()
       onExitRef.current()
@@ -40,7 +33,7 @@ export function useImmersiveMode(isImmersiveMode: boolean, onExit: () => void) {
       document.removeEventListener('keydown', handleKeyDown)
       document.body.classList.remove('mo-immersive')
       document.body.style.overflow = previousBodyOverflow
-      Window.UnFullscreen()
+      for (const { element, inert } of outsideControls) element.inert = inert
     }
   }, [isImmersiveMode])
 }

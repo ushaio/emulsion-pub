@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { LibraryCardCheckbox } from '@/components/ui/library/index'
+import type { LibrarySelectionIntent } from '@/lib/library/selection'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
 import type { LibraryExtensionCommand, LibraryExtensionGroup, LibraryExtensionParameter, LibraryExtensionTask } from '@/features/library/local/library-extension-types'
 
@@ -78,21 +78,14 @@ export function ExtensionParameters({ command, values, disabled, copy, onChange 
   </div>
 }
 
-/**
- * 结果区。
- *
- * 与主资源库的网格共用同一套瓦片语言：方形裁切、右下角信息条、左上角勾选圈（`LibraryCardCheckbox`）。
- * 原先是 4:3 的 contain 图 + 每张卡三行常驻文字（文件名 / 路径 / 尺寸），在四五列的宽度里图片小、
- * 文字挤，而且原生 16px 复选框和主资源库的圆形勾选圈是两种视觉，同一个应用里像两套设计。
- */
-export function ExtensionResults({ groups, selected, disabled, failedImages, copy, wouldEmptyGroup, onToggle, onImageError, onToggleGroup }: {
+export function ExtensionResults({ groups, selected, disabled, failedImages, copy, wouldEmptyGroup, onSelect, onImageError, onToggleGroup }: {
   groups: LibraryExtensionGroup[]
   selected: Set<string>
   disabled: boolean
   failedImages: Set<string>
   copy: LocalLibraryCopy
   wouldEmptyGroup: (ids: Set<string>) => boolean
-  onToggle: (id: string) => void
+  onSelect: (id: string, intent?: LibrarySelectionIntent) => void
   onImageError: (id: string) => void
   onToggleGroup: (group: LibraryExtensionGroup, select: boolean) => void
 }) {
@@ -123,11 +116,16 @@ export function ExtensionResults({ groups, selected, disabled, failedImages, cop
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
           {group.assets.map((asset) => {
             const isSelected = selected.has(asset.id)
-            // 这一张再选上就会让某组一张不剩，宿主会整批拒绝，所以先在这里禁掉。
-            const keep = !isSelected && wouldEmptyGroup(new Set([...selected, asset.id]))
-            return <div key={asset.id} onClick={() => { if (!disabled && !keep) onToggle(asset.id) }}
+            const keep = wouldEmptyGroup(new Set([asset.id]))
+            return <button key={asset.id} type="button" disabled={disabled || keep} aria-pressed={isSelected} aria-label={asset.fileName}
+              onClick={(event) => onSelect(asset.id, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey })}
+              onKeyDown={(event) => {
+                if (event.key !== ' ' && event.key !== 'Enter') return
+                event.preventDefault()
+                onSelect(asset.id, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey })
+              }}
               title={keep ? copy.extensionKeepOne : asset.relativePath}
-              className={`group relative min-w-0 overflow-hidden rounded-lg border transition-colors ${keep ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'} ${isSelected ? 'border-primary bg-secondary/40' : 'border-border bg-card hover:border-muted-foreground/50'}`}>
+              className={`group relative min-w-0 text-left focus-visible:outline-2 focus-visible:outline-ring overflow-hidden rounded-lg border transition-colors ${keep ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'} ${isSelected ? 'border-primary bg-secondary/40' : 'border-border bg-card hover:border-muted-foreground/50'}`}>
               <div className="relative flex aspect-square items-center justify-center overflow-hidden bg-muted/60">
                 {asset.thumbnailUrl && !failedImages.has(asset.id) ? <img
                   src={asset.thumbnailUrl} alt={asset.fileName} loading="lazy" draggable={false}
@@ -141,15 +139,12 @@ export function ExtensionResults({ groups, selected, disabled, failedImages, cop
                   <p className="truncate text-[10px] font-medium text-white">{asset.fileName}</p>
                   <p className="truncate text-[9px] text-white/70">{asset.relativePath}</p>
                 </div>
-                <LibraryCardCheckbox
-                  selected={isSelected} disabled={disabled || keep} label={asset.fileName}
-                  onToggle={() => onToggle(asset.id)} />
               </div>
               <div className="flex items-center justify-between gap-1 px-1.5 py-1 text-[10px] tabular-nums text-muted-foreground">
                 <span>{formatBytes(asset.byteSize)}</span>
                 <span>{asset.width}×{asset.height}</span>
               </div>
-            </div>
+            </button>
           })}
         </div>
       </section>

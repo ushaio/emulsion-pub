@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mo-gallery-desktop/appdata"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -29,6 +30,7 @@ const (
 // 运行时来源，与 NodeRuntimeStatus.Source 的取值一致。
 const (
 	nodeRuntimeSourceBundled    = "bundled"
+	nodeRuntimeSourceElectron   = "electron"
 	nodeRuntimeSourceDownloaded = "downloaded"
 	nodeRuntimeSourceSystem     = "system"
 )
@@ -44,7 +46,7 @@ const (
 // 不包含下载进度（那由 NodeRuntimeProgress 事件给出）。
 type NodeRuntimeStatus struct {
 	Available          bool   `json:"available"`
-	Source             string `json:"source,omitempty"` // bundled | downloaded | system
+	Source             string `json:"source,omitempty"` // bundled | electron | downloaded | system
 	Version            string `json:"version,omitempty"`
 	Path               string `json:"path,omitempty"`
 	RecommendedVersion string `json:"recommendedVersion"`
@@ -53,6 +55,11 @@ type NodeRuntimeStatus struct {
 	Downloaded         bool   `json:"downloaded"`
 	DownloadedVersion  string `json:"downloadedVersion,omitempty"`
 	AllowSystemNode    bool   `json:"allowSystemNode"`
+	// EmbeddedVersion 是应用自带的 Electron 内置 Node 的版本（不校验门槛）。
+	// 它用来解释「为什么内置这一档没被采用」——例如 Electron 33 只有 20.18.1。
+	EmbeddedVersion string `json:"embeddedVersion,omitempty"`
+	// EmbeddedAcceptable 表示内置 Node 版本达标（不代表它一定是当前采用的那一份）。
+	EmbeddedAcceptable bool   `json:"embeddedAcceptable"`
 	SystemNodeVersion  string `json:"systemNodeVersion,omitempty"`
 	// SystemNodeAcceptable 表示 PATH 上的系统 Node 存在且版本达标（不代表当前已启用）。
 	SystemNodeAcceptable bool `json:"systemNodeAcceptable"`
@@ -77,7 +84,7 @@ type nodeRuntimeInstall struct {
 }
 
 func nodeRuntimeBundleRoot(configDir string) string {
-	return filepath.Join(configDir, "runtime-bundles", "node-"+BundledNodeRuntimeVersion)
+	return filepath.Join(appdata.New(configDir).Runtimes, "node-"+BundledNodeRuntimeVersion)
 }
 
 func nodeRuntimeInstallMarkerPath(bundleRoot string) string {
@@ -157,12 +164,21 @@ func (m *Manager) NodeRuntimeStatus(ctx context.Context) NodeRuntimeStatus {
 		status.DownloadURL = archive.DownloadURL()
 	}
 	bundleRoot := nodeRuntimeBundleRoot(m.configDir)
+	// 内置这一档即使不达标也要报出版本：界面才解释得清「为什么现在用的是别的那份」。
+	if version, ok := electronNodeVersion(); ok {
+		status.EmbeddedVersion = version
+		status.EmbeddedAcceptable = nodeRuntimeVersionAtLeast(version, MinimumNodeRuntimeVersion)
+	}
 	if version, ok := downloadedNodeRuntimeVersion(bundleRoot, platform); ok {
 		status.Downloaded = true
 		status.DownloadedVersion = version
 	}
 	if path, version, err := resolveNodeRuntimeTree(m.runtimeRoot, platform, "随包 Node 运行时", "", true); err == nil {
 		status.Available, status.Source, status.Version, status.Path = true, nodeRuntimeSourceBundled, version, path
+	} else if path, version, err := resolveElectronRuntime(electronRuntimePathFromEnv()); err == nil {
+		// 应用自带的 Electron 里就有一份 Node（ELECTRON_RUN_AS_NODE 模式）；它随应用版本走，
+		// 既不需要用户下载，也不会和插件契约脱节，所以排在官方下载那一档之前。
+		status.Available, status.Source, status.Version, status.Path = true, nodeRuntimeSourceElectron, version, path
 	} else if path, version, err := verifiedDownloadedNodeRuntime(bundleRoot, platform); err == nil {
 		status.Available, status.Source, status.Version, status.Path = true, nodeRuntimeSourceDownloaded, version, path
 	}
@@ -177,7 +193,7 @@ func (m *Manager) NodeRuntimeStatus(ctx context.Context) NodeRuntimeStatus {
 }
 
 // InstallNodeRuntime 下载官方归档、校验 SHA-256、解出 node 可执行文件并装到
-// <configDir>/runtime-bundles/node-<版本>/<平台>/。已经装好且校验通过时是空操作。
+// <configDir>/runtimes/node-<版本>/<平台>/。已经装好且校验通过时是空操作。
 func (m *Manager) InstallNodeRuntime(ctx context.Context, progress func(NodeRuntimeProgress)) (NodeRuntimeStatus, error) {
 	report := func(phase string, received, total int64) {
 		if progress == nil {

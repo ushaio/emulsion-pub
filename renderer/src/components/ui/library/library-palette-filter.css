@@ -1,0 +1,61 @@
+.library-palette-indicator {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--foreground) 12%, transparent);
+  forced-color-adjust: none;
+}
+
+.library-palette-spectrum {
+  background: conic-gradient(#ff4350, #ffca35, #6cdb63, #24c9db, #4678f5, #bc59de, #ff4350);
+}
+
+.library-palette-panel .react-colorful {
+  width: 100%;
+  height: 154px;
+  gap: 10px;
+  forced-color-adjust: none;
+}
+
+.library-palette-panel .react-colorful__saturation {
+  border-radius: 7px;
+  border-bottom: 0;
+}
+
+.library-palette-panel .react-colorful__hue {
+  height: 8px;
+  flex-basis: 8px;
+  margin-inline: 2px;
+  border-radius: 999px;
+}
+
+.library-palette-panel .react-colorful__pointer {
+  width: 16px;
+  height: 16px;
+  border-width: 2px;
+  box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
+}
+
+.library-palette-panel .react-colorful__interactive:focus-visible .react-colorful__pointer {
+  outline: 2px solid var(--foreground);
+  outline-offset: 3px;
+}
+
+.library-palette-panel .react-colorful__hue .react-colorful__interactive::before {
+  content: '';
+  position: absolute;
+  inset: -7px 0;
+}
+
+.library-palette-panel .library-palette-range {
+  min-height: 24px;
+}
+
+.library-palette-panel .library-palette-range [data-slot='slider-track'] {
+  height: 4px;
+}
+
+.library-palette-panel .library-palette-range [data-slot='slider-range'] {
+  height: 100%;
+}

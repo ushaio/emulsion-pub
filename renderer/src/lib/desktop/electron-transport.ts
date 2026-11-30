@@ -18,6 +18,12 @@ type EmulsionBridge = {
   isElectron: true
   platform: string
   arch: string
+  immersive: {
+    enter: () => Promise<void>
+    exit: () => Promise<void>
+    onExit: (callback: () => void) => () => void
+  }
+  getLibraryFileIcon: (request: { sessionId: string; assetId: string; version: string }) => Promise<string>
   call: (object: number, method: number | string, windowName: string, args: unknown) => Promise<unknown>
   onEvent: (cb: (e: { name: string; data: unknown }) => void) => () => void
   /** 原生弹层桥（见 electron/preload.cjs 与 lib/desktop/native-popup.ts）。 */

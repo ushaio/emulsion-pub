@@ -1,4 +1,4 @@
-import type { EditorAiConversationDto, EditorAiMessageDto } from '@/lib/api/types'
+import type { EditorAiMessageDto } from '@/lib/api/types'
 
 import type { ZineDirectEditHost } from './direct-edit-host'
 
@@ -33,16 +33,8 @@ export function getZineTaskHost(taskId: string | undefined): ZineDirectEditHost 
   return hostsByTaskId.get(taskId) ?? null
 }
 
-/**
- * 外部 Agent 提交了改动集的通知。
- *
- * 这条改动不是面板发起的（发起者是那个 CLI），但用户必须在面板里看到它——改动集卡片
- * 是唯一能整批撤销的入口。桥把结果播出来，设计助手订阅后把它显示出来（必要时切到
- * 那条会话）。
- */
 export type ZineExternalChangeSet = {
   conversationId: string
-  conversation: EditorAiConversationDto | null
   message: EditorAiMessageDto
 }
 

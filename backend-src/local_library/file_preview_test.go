@@ -52,7 +52,12 @@ func TestFilePreviewAssetHandler(t *testing.T) {
 	query := "?library=" + string(manifest.LibraryID) + "&v=" + strconv.FormatInt(info.ModTime().UnixNano(), 10)
 	read := func(kind, suffix string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		manager.AssetHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/__local-library/"+kind+"/"+string(id)+suffix, nil))
+		manager.AssetHandler().ServeHTTP(w, httptest.NewRequest(func() string {
+			if kind == "file-preview" {
+				return http.MethodPost
+			}
+			return http.MethodGet
+		}(), "/__local-library/"+kind+"/"+string(id)+suffix, strings.NewReader(`{"pluginVersion":"0.1.0","method":"preview","params":{"encoding":"auto"}}`)))
 		return w
 	}
 	providers := read("file-preview-formats", query)
@@ -63,7 +68,7 @@ func TestFilePreviewAssetHandler(t *testing.T) {
 	if response.Code != 200 {
 		t.Fatalf("preview=%d %s", response.Code, response.Body)
 	}
-	var result storage_plugins.FilePreviewResult
+	var result struct{ Content, Kind string }
 	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Content != content || result.Kind != "markdown" {
 		t.Fatalf("result=%#v error=%v", result, err)
 	}

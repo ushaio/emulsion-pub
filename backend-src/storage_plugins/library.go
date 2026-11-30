@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -248,7 +249,7 @@ func (m *Manager) loadLibrarySettingsLocked() error {
 	if m.libraryDisabled != nil {
 		return nil
 	}
-	file, err := os.Open(filepath.Join(filepath.Dir(m.pluginDir), "library-extensions.json"))
+	file, err := os.Open(filepath.Join(appdata.New(m.configDir).Config, "library-extensions.json"))
 	if os.IsNotExist(err) {
 		m.libraryDisabled = map[string]bool{}
 		return nil
@@ -311,7 +312,10 @@ func (m *Manager) SetLibraryExtensionEnabled(id string, enabled bool) error {
 	if len(data) > 65536 {
 		return errors.New("extension settings limit exceeded")
 	}
-	path := filepath.Join(filepath.Dir(m.pluginDir), "library-extensions.json")
+	path := filepath.Join(appdata.New(m.configDir).Config, "library-extensions.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
 	file, err := os.CreateTemp(filepath.Dir(path), ".library-extensions-*")
 	if err != nil {
 		return err

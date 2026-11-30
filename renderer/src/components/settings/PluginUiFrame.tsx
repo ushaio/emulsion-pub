@@ -1,3 +1,4 @@
+import { readHostTokens } from '@/lib/plugins/theme'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -38,45 +39,6 @@ const TEST_TIMEOUT_MS = 60_000
 const MAX_FIELD_COUNT = 128
 const MAX_FIELD_NAME_LENGTH = 128
 const MAX_FIELD_VALUE_LENGTH = 8_192
-
-/**
- * 下发给插件界面的宿主设计令牌：键名是宿主 `--` 之后的变量名，值是宿主当前主题
- * 下解析好的字面量。插件把它写到自己文档的 `:root` 上，就能直接用
- * `var(--foreground)` 这类与 desktop 同名的变量。往名单里加令牌不需要改任何契约
- * ——插件只认自己用到的键，旧宿主不下发时插件的兜底值照旧生效。字体不在名单里：
- * 它取自根元素实际生效的 font-family（见 readHostTokens）。
- */
-const HOST_TOKEN_NAMES = [
-  'background',
-  'foreground',
-  'card',
-  'popover',
-  'primary',
-  'primary-foreground',
-  'secondary',
-  'muted',
-  'muted-foreground',
-  'accent',
-  'border',
-  'input',
-  'ring',
-  'destructive',
-  'radius',
-] as const
-
-function readHostTokens(): Record<string, string> {
-  const styles = getComputedStyle(document.documentElement)
-  const tokens: Record<string, string> = {}
-  for (const name of HOST_TOKEN_NAMES) {
-    const value = styles.getPropertyValue(`--${name}`).trim()
-    if (value) tokens[name] = value
-  }
-  // Tailwind 的 `@theme inline` 会把字体栈直接内联进 utility，`--font-sans` 不一定
-  // 留在 `:root` 上，所以字体以根元素当下真正生效的 font-family 为准。
-  const fontFamily = styles.fontFamily.trim()
-  if (fontFamily) tokens['font-sans'] = fontFamily
-  return tokens
-}
 
 type UiInitPayload = {
   pluginId: string

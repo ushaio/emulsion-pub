@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mo-gallery-desktop/appdata"
 	"net/http"
 	"net/url"
 	"os"
@@ -143,7 +144,7 @@ func NewUpdateService(configDir string) *UpdateService {
 			},
 			CheckRedirect: validateDownloadRedirect,
 		},
-		downloadDir: filepath.Join(configDir, "updates"),
+		downloadDir: appdata.New(configDir).Updates,
 	}
 }
 

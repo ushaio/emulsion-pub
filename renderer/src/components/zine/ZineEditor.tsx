@@ -1,6 +1,6 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useRef, useState } from 'react'
-import { Eye, Hand, LayoutTemplate, MousePointer2, PanelRight, Sparkles, X } from 'lucide-react'
+import { Eye, Hand, LayoutTemplate, MousePointer2, PanelRight, X } from 'lucide-react'
 
 import { ResizeHandle, usePanelWidth } from '@/components/ui/ResizeHandle'
 import { Button } from '@/components/ui/button'
@@ -10,7 +10,7 @@ import { SlotContextBar } from './SlotContextBar'
 import { SlotInspector } from './SlotInspector'
 import { SlotLayers } from './SlotLayers'
 import { SpreadCanvas } from './SpreadCanvas'
-import { ZineAiAssistant } from './ZineAiAssistant'
+import { openFloatingZineCommand } from '@/lib/ai-assistant/chat/floating-request'
 import { ZineQuickCanvasBar } from './ZineQuickCanvasBar'
 import { ZineQuickRail } from './ZineQuickRail'
 import { ZineQuickSelectionBar } from './ZineQuickSelectionBar'
@@ -39,11 +39,8 @@ export function ZineEditor() {
   const [canvasZoom, setCanvasZoom] = useState(1)
   const [canvasTool, setCanvasTool] = useState<'select' | 'hand'>('select')
   const [preview, setPreview] = useState(false)
-  const [assistantCommand, setAssistantCommand] = useState<{ id: number; text: string }>()
-  const commandSequence = useRef(0)
   const [inspectorOpen, setInspectorOpen] = useState(() => window.innerWidth >= 1200)
   const [railView, setRailView] = useState<ZineRailView>('pages')
-  const [assistantOpen, setAssistantOpen] = useState(false)
   const editorRef = useRef<HTMLDivElement | null>(null)
   const language = usePreferences((state) => state.language)
   const storedInspectorWidth = usePreferences((state) => state.zineInspectorWidth)
@@ -287,10 +284,9 @@ export function ZineEditor() {
             <Button type="button" variant="ghost" size="sm" className={toolActiveClass(canvasTool === 'hand')} title={language === 'zh' ? '平移 (H)，或按住空格' : 'Pan (H), or hold Space'} aria-label={language === 'zh' ? '平移工具' : 'Hand tool'} aria-pressed={canvasTool === 'hand'} onClick={() => { useZineStore.getState().editSlot(null); setCanvasTool('hand') }}><Hand size={14} /><span className="hidden sm:inline">{language === 'zh' ? '平移' : 'Pan'}</span></Button>
             <span className="ml-2 hidden border-l border-border pl-3 text-[11px] tabular-nums text-muted-foreground sm:inline">{pageLabel}</span>
             <div className="flex-1" />
-            <Button type="button" variant="ghost" size="sm" className={toolActiveClass(false)} title={language === 'zh' ? '在设计助手中使用 /快速成刊' : 'Use /quick-compose in the design assistant'} onClick={() => { setAssistantCommand({ id: ++commandSequence.current, text: language === 'zh' ? '/快速成刊 ' : '/quick-compose ' }); setInspectorOpen(false); setAssistantOpen(true) }}><LayoutTemplate size={14} /><span>{language === 'zh' ? '快速成刊' : 'Quick compose'}</span></Button>
+            <Button type="button" variant="ghost" size="sm" className={toolActiveClass(false)} title={language === 'zh' ? '在 AI 面板中使用 /快速成刊' : 'Use /quick-compose in the AI panel'} onClick={() => openFloatingZineCommand(project.id, language === 'zh' ? '/快速成刊 ' : '/quick-compose ')}><LayoutTemplate size={14} /><span>{language === 'zh' ? '快速成刊' : 'Quick compose'}</span></Button>
             <Button type="button" variant="ghost" size="sm" className={toolActiveClass(preview)} title={language === 'zh' ? '预览 (P)' : 'Preview (P)'} aria-pressed={preview} onClick={() => { useZineStore.getState().editSlot(null); setPreview((value) => !value) }}><Eye size={14} /><span>{language === 'zh' ? '预览' : 'Preview'}</span></Button>
-            <Button type="button" variant="ghost" size="sm" className={toolActiveClass(inspectorOpen)} title={language === 'zh' ? '位置、尺寸与图层' : 'Position, size and layers'} aria-label={language === 'zh' ? '属性面板' : 'Properties panel'} aria-expanded={inspectorOpen} onClick={() => { setInspectorOpen((value) => !value); setAssistantOpen(false) }}><PanelRight size={14} /><span className="hidden md:inline">{language === 'zh' ? '属性' : 'Properties'}</span></Button>
-            <Button type="button" variant="ghost" size="sm" className={toolActiveClass(false)} onClick={() => { setAssistantCommand(undefined); setAssistantOpen((value) => !value); setInspectorOpen(false) }} aria-label={language === 'zh' ? '设计助手' : 'Design assistant'} title={language === 'zh' ? '设计助手' : 'Design assistant'} aria-expanded={assistantOpen}><Sparkles size={14} /></Button>
+            <Button type="button" variant="ghost" size="sm" className={toolActiveClass(inspectorOpen)} title={language === 'zh' ? '位置、尺寸与图层' : 'Position, size and layers'} aria-label={language === 'zh' ? '属性面板' : 'Properties panel'} aria-expanded={inspectorOpen} onClick={() => setInspectorOpen((value) => !value)}><PanelRight size={14} /><span className="hidden md:inline">{language === 'zh' ? '属性' : 'Properties'}</span></Button>
           </div>
           )}
           <div className="relative flex min-h-0 flex-1">
@@ -326,7 +322,6 @@ export function ZineEditor() {
             <SlotLayers />
           </div>
         </aside> : null}
-        {!quickMode && assistantOpen ? <ZineAiAssistant key={project.id} initialCommand={assistantCommand} onClose={() => setAssistantOpen(false)} /> : null}
       </div>
     </div>
   )

@@ -70,7 +70,7 @@ export function OrganizationEditorDialog({ target, groups, copy, busy, onClose, 
   }
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose() }}>
-      <DialogContent className="z-[130]">
+      <DialogContent layerZ={130}>
         <DialogHeader>
           <div className="flex items-start gap-3">
             <DialogMedia className="bg-secondary">{icon}</DialogMedia>

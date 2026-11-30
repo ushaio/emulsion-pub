@@ -155,6 +155,11 @@ func validateManifest(manifest Manifest) error {
 			return fmt.Errorf("plugin manifest entry must be a relative path inside the plugin directory: %w", err)
 		}
 	}
+	if strings.TrimSpace(manifest.Icon) != "" {
+		if _, err := resolvePackagePath(".", manifest.Icon); err != nil {
+			return fmt.Errorf("plugin manifest icon must be a relative path inside the plugin directory: %w", err)
+		}
+	}
 	for key, entry := range manifest.Binaries {
 		if !isSupportedPlatformKey(key) {
 			return fmt.Errorf("plugin manifest binary platform %q is invalid", key)
@@ -254,6 +259,9 @@ func normalizeManifest(manifest *Manifest) error {
 	}
 	// ui@1 is validated after the contribution loop because SupportsContribution
 	// reads the normalized contribution list.
+	if manifest.SupportsContribution("file-preview", "1") && (manifest.UI == nil || manifest.SupportsContribution(uiDomain, uiAPIVersion)) {
+		return errors.New("file-preview@1 requires its own ui entry without a ui.config contribution")
+	}
 	if manifest.UI != nil {
 		entry := strings.TrimSpace(manifest.UI.Entry)
 		if entry == "" {
@@ -267,11 +275,11 @@ func normalizeManifest(manifest *Manifest) error {
 		if _, err := resolvePackagePath(".", entry); err != nil {
 			return fmt.Errorf("plugin ui entry must be a relative path inside the plugin directory: %w", err)
 		}
-		if !manifest.SupportsContribution(uiDomain, uiAPIVersion) {
+		if !manifest.SupportsContribution(uiDomain, uiAPIVersion) && !manifest.SupportsContribution("file-preview", "1") {
 			return errors.New("plugin ui entry requires a ui@1 contribution")
 		}
 		uiCapabilities := contributionCapabilities(*manifest, uiDomain, uiAPIVersion)
-		if len(uiCapabilities) != 1 || uiCapabilities[0] != uiCapabilityConfig {
+		if manifest.SupportsContribution(uiDomain, uiAPIVersion) && (len(uiCapabilities) != 1 || uiCapabilities[0] != uiCapabilityConfig) {
 			return fmt.Errorf("ui@1 requires exactly the %s capability", uiCapabilityConfig)
 		}
 		// permissions deliberately stays unconstrained here: it describes what the
@@ -528,6 +536,18 @@ func validateVersionDirectory(version string) error {
 }
 
 func validateInstalledPayload(pluginDir string, manifest Manifest) error {
+	if manifest.SupportsContribution("file-preview", "1") {
+		if manifest.UI == nil {
+			return errors.New("file preview UI entry is required")
+		}
+		entry, err := resolvePackagePath(pluginDir, manifest.UI.Entry)
+		if err != nil {
+			return fmt.Errorf("file preview UI entry is invalid: %w", err)
+		}
+		if err := validateRegularFile(entry, "file preview UI entry"); err != nil {
+			return err
+		}
+	}
 	if manifest.Type == PluginTypeNode {
 		entry, err := resolvePackagePath(pluginDir, manifest.Entry)
 		if err != nil {

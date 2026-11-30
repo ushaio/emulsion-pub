@@ -1,0 +1,27 @@
+@layer components {
+  .library-scroll-area {
+    --library-scrollbar-width: 12px;
+  }
+
+  .library-scroll-area > .app-scrollbar[data-orientation='vertical'] {
+    width: var(--library-scrollbar-width);
+    z-index: 20;
+  }
+
+  /* 内容区撑满视口高度：空状态要在这块空间里居中，而不是贴着顶部。
+     滚动内容本身已由 .app-scroll-content 的 min-height:100% 撑到视口高度，
+     这里把它变成列向 flex，再让网格内容吃满剩余空间。 */
+  .library-scroll-area > .app-scroll-viewport > .app-scroll-content {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .library-grid-content {
+    flex: 1 0 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-inline: 6px var(--library-scrollbar-width);
+    padding-bottom: 8px;
+  }
+}

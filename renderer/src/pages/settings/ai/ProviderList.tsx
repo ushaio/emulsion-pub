@@ -77,7 +77,7 @@ export function ProviderList({ aiConfig, providerIds, selectedId, onSelect, onAd
             />
           </div>
           <p className="text-[10px] leading-4" style={{ color: 'var(--muted-foreground)' }}>
-            生图用这里的默认图片模型；带图片的对话会先挑模型里标记了「视觉理解」的那个。对话模型没有默认值——新开一轮沿用你上一次在输入区选的那个。
+            生图使用默认图片模型，对话沿用输入区的模型选择。资源标签、描述和润色等功能的模型与提示词，在“场景配置”中设置。
           </p>
         </div>
         <Button onClick={onAdd} variant="outline" size="sm" className="w-full justify-center px-3 text-xs">

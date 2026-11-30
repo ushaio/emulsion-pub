@@ -13,10 +13,15 @@
 // -electron-callback /window 回调到这里开「同源的第二个 BrowserWindow」；窗口关闭时
 // 回 POST /window-closed，让 Go 侧的菜单槽位表能更新。
 
-const { app, BrowserWindow, WebContentsView, ipcMain, clipboard, shell, dialog, nativeTheme, Menu, Tray, nativeImage, session, webContents } = require('electron')
+const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, clipboard, shell, dialog, nativeTheme, Menu, Tray, nativeImage, session, webContents } = require('electron')
 const path = require('path')
 const { registerNativePopup } = require('./native-popup.cjs')
 const { PlatformBrowserLibrary } = require('./platform-browser.cjs')
+const { configureAppData } = require('./app-data.cjs')
+const { createFileIconHandler } = require('./file-icons.cjs')
+const { setWindowFullscreen } = require('./window-fullscreen.cjs')
+const { enterImmersiveWindow, exitImmersiveWindow } = require('./immersive-window.cjs')
+const { createDesktopWindow, windowContents, renderWindow } = require('./desktop-window.cjs')
 const net = require('net')
 const http = require('http')
 const { spawn } = require('child_process')
@@ -33,6 +38,7 @@ const RPC_TOKEN = crypto.randomBytes(32).toString('hex')
 // 不显式设置时，运行时可能沿用 Electron 默认名，且窗口标题会被页面 <title> 覆盖，
 // 导致任务栏显示成旧名字。这里统一锁定为产品名 Emulsion。
 app.setName('Emulsion')
+configureAppData(app)
 if (process.platform === 'win32') app.setAppUserModelId('gallery.mo.emulsion')
 
 // 打包后（electron-builder）资源在 resources/ 下；开发时在后端同级目录。
@@ -238,7 +244,7 @@ function allWindows() {
 function broadcastEvent(evt) {
   for (const w of allWindows()) {
     try {
-      w.webContents.send('emulsion:event', evt)
+      windowContents(w).send('emulsion:event', evt)
     } catch {}
   }
 }
@@ -376,7 +382,9 @@ function startCallbackServer() {
           return
         }
         if (req.url.startsWith('/tray-hide')) {
-          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.hide()
+          }
           res.writeHead(200, { 'Content-Type': 'application/json' })
           res.end('{"ok":true}')
           return
@@ -587,7 +595,7 @@ function applyLoginHole(entry) {
 function openLoginView(key, spec) {
   const accountId = loginAccountIdFromKey(key)
   // 优先挂到「发起这次登录的窗口」：从 StartPlatformLogin 的 IPC 调用方记录；未知时退回当前焦点窗口 / 主窗口。
-  const owner = (accountId && loginOwnerByAccount.get(accountId)) || BrowserWindow.getFocusedWindow() || mainWindow
+  const owner = (accountId && loginOwnerByAccount.get(accountId)) || BaseWindow.getFocusedWindow() || mainWindow
   if (!owner || owner.isDestroyed()) return
   const existing = loginViews.get(key)
   if (existing && !existing.view.webContents.isDestroyed()) {
@@ -683,13 +691,13 @@ function openSecondaryWindow(spec) {
   const url = joinPageUrl(spec.url || '/')
   const existing = key ? secondaryWindows.get(key) : null
   if (existing && !existing.isDestroyed()) {
-    existing.loadURL(url)
+    windowContents(existing).loadURL(url)
     if (existing.isMinimized()) existing.restore()
     existing.show()
     existing.focus()
     return
   }
-  const win = new BrowserWindow({
+  const win = createDesktopWindow({
     title: spec.title || 'Emulsion',
     width: spec.width || 1100,
     height: spec.height || 800,
@@ -706,11 +714,11 @@ function openSecondaryWindow(spec) {
       spellcheck: false,
     },
   })
-  win.once('ready-to-show', () => win.show())
-  win.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+  windowContents(win).once('did-finish-load', () => { if (!win.isDestroyed()) win.show() })
+  windowContents(win).on('console-message', (_e, level, message, line, sourceId) => {
     console.log(`[win:${key}:${level}] ${message} (${sourceId}:${line})`)
   })
-  win.loadURL(url)
+  windowContents(win).loadURL(url)
   if (key) secondaryWindows.set(key, win)
   win.on('closed', () => {
     if (key && secondaryWindows.get(key) === win) secondaryWindows.delete(key)
@@ -719,10 +727,10 @@ function openSecondaryWindow(spec) {
   console.log(`[window] opened key=${key} url=${url}`)
 
   if (process.env.EMULSION_CAPTURE_SECONDARY) {
-    win.webContents.once('did-finish-load', () => {
+    windowContents(win).once('did-finish-load', () => {
       setTimeout(async () => {
         try {
-          const img = await win.webContents.capturePage()
+          const img = await windowContents(win).capturePage()
           require('fs').writeFileSync(process.env.EMULSION_CAPTURE_SECONDARY, img.toPNG())
           console.log('[capture] secondary saved', process.env.EMULSION_CAPTURE_SECONDARY)
         } catch (e) {
@@ -751,7 +759,7 @@ function mapFilters(filters) {
 async function handleNativeDialog(body) {
   const kind = body.kind
   const opts = body.options || {}
-  const owner = BrowserWindow.getFocusedWindow() || mainWindow || undefined
+  const owner = BaseWindow.getFocusedWindow() || mainWindow || undefined
   if (kind === 'openFile') {
     const result = await dialog.showOpenDialog(owner, {
       title: opts.title,
@@ -822,7 +830,7 @@ async function handleRuntime(object, method, args, win) {
 }
 
 async function handleDialog(method, args) {
-  const owner = BrowserWindow.getFocusedWindow() || mainWindow || undefined
+  const owner = BaseWindow.getFocusedWindow() || mainWindow || undefined
   const opt = args || {}
   if (method === 0) {
     await dialog.showMessageBox(owner, { type: 'info', message: opt.title || '', detail: opt.message || '', buttons: (opt.buttons || ['OK']).map((b) => b.label || b) })
@@ -862,8 +870,7 @@ function handleWindow(method, args, win) {
       w.focus()
       return null
     case 7: // Fullscreen
-      w.setFullScreen(true)
-      return null
+      return setWindowFullscreen(w, true)
     case 11: // Hide
       w.hide()
       return null
@@ -893,8 +900,7 @@ function handleWindow(method, args, win) {
       else w.maximize()
       return null
     case 41: // UnFullscreen
-      w.setFullScreen(false)
-      return null
+      return setWindowFullscreen(w, false)
     case 42: // UnMaximise
       w.unmaximize()
       return null
@@ -914,7 +920,14 @@ async function spawnSidecarAt(port) {
   if (process.env.EMULSION_CONFIG) args.push('-config', process.env.EMULSION_CONFIG)
   if (process.env.EMULSION_AUTOMATION === '1') args.push('-automation')
 
-  sidecar = spawn(exe, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, EMULSION_CDP_PORT: String(CDP_PORT), EMULSION_RPC_TOKEN: RPC_TOKEN } })
+  sidecar = spawn(exe, args, {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+    // EMULSION_ELECTRON_BINARY：应用自带的那份 Electron 可执行文件。它同时就是一份
+    // Node（带 ELECTRON_RUN_AS_NODE=1 启动），Go 侧解析 Node 运行时优先用它，
+    // 于是插件宿主 / 人脸 / embedding / Mastra 都不再依赖用户机器上另装的 Node。
+    env: { ...process.env, EMULSION_CDP_PORT: String(CDP_PORT), EMULSION_RPC_TOKEN: RPC_TOKEN, EMULSION_ELECTRON_BINARY: process.execPath },
+  })
   sidecar.stdout.on('data', (d) => process.stdout.write(`[sidecar] ${d}`))
   sidecar.stderr.on('data', (d) => process.stderr.write(`[sidecar] ${d}`))
   sidecar.on('exit', (code) => {
@@ -1002,7 +1015,7 @@ function createTray() {
 }
 
 function createMainWindow() {
-  mainWindow = new BrowserWindow({
+  mainWindow = createDesktopWindow({
     title: 'Emulsion',
     icon: assetPath('icon.png'),
     width: 1440,
@@ -1024,7 +1037,7 @@ function createMainWindow() {
   })
 
   // 主窗口只允许在应用自身 origin 内导航；外链交系统浏览器（仅 http/https），避免 preload 桥暴露给外部站点。
-  const mainWc = mainWindow.webContents
+  const mainWc = windowContents(mainWindow)
   mainWc.on('will-navigate', (event, url) => {
     if (isAppOrigin(url)) return
     event.preventDefault()
@@ -1057,14 +1070,14 @@ function createMainWindow() {
 
   // 页面里的 <title> 会覆盖窗口标题（任务栏、Alt-Tab、悬浮提示都读它）。
   // 锁定为应用名，避免 document.title 变化把任务栏名字改回去。
-  mainWindow.on('page-title-updated', (event) => {
+  windowContents(mainWindow).on('page-title-updated', (event) => {
     event.preventDefault()
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('Emulsion')
   })
 
   // <webview> 安全加固：只允许我们自己的持久分区（persist:platform-*）+ http(s) 地址，
   // 并强制关掉 node/preload —— 否则内嵌的第三方页面就能拿到不该有的能力。
-  mainWindow.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+  windowContents(mainWindow).on('will-attach-webview', (event, webPreferences, params) => {
     const partition = String((params && params.partition) || '')
     const src = String((params && params.src) || '')
     let ok = partition.startsWith('persist:platform-')
@@ -1085,33 +1098,33 @@ function createMainWindow() {
     webPreferences.sandbox = true
   })
 
-  mainWindow.once('ready-to-show', () => mainWindow && mainWindow.show())
+  windowContents(mainWindow).once('did-finish-load', () => mainWindow && mainWindow.show())
 
-  mainWindow.webContents.on('console-message', (_e, level, message, line, sourceId) => {
+  windowContents(mainWindow).on('console-message', (_e, level, message, line, sourceId) => {
     console.log(`[renderer:${level}] ${message} (${sourceId}:${line})`)
   })
-  mainWindow.webContents.on('did-fail-load', (_e, code, desc, url) => {
+  windowContents(mainWindow).on('did-fail-load', (_e, code, desc, url) => {
     console.error('[renderer] load failed', code, desc, url)
   })
-  mainWindow.webContents.on('render-process-gone', (_e, details) => {
+  windowContents(mainWindow).on('render-process-gone', (_e, details) => {
     console.error('[renderer] process gone', JSON.stringify(details))
   })
 
   if (isDev) {
-    mainWindow.loadURL(DEV_URL)
-    mainWindow.webContents.openDevTools({ mode: 'detach' })
+    windowContents(mainWindow).loadURL(DEV_URL)
+    windowContents(mainWindow).openDevTools({ mode: 'detach' })
   } else {
-    mainWindow.loadURL(`http://127.0.0.1:${sidecarPort}/`)
+    windowContents(mainWindow).loadURL(`http://127.0.0.1:${sidecarPort}/`)
   }
 
-  mainWindow.webContents.once('did-finish-load', () => {
+  windowContents(mainWindow).once('did-finish-load', () => {
     if (process.env.EMULSION_INITIAL_HASH) {
-      mainWindow.webContents
+      windowContents(mainWindow)
         .executeJavaScript(`location.hash = ${JSON.stringify(process.env.EMULSION_INITIAL_HASH)}`)
         .catch(() => {})
     }
     if (process.env.EMULSION_EVAL) {
-      mainWindow.webContents
+      windowContents(mainWindow)
         .executeJavaScript(process.env.EMULSION_EVAL)
         .then((r) => console.log('[eval]', JSON.stringify(r)))
         .catch((e) => console.error('[eval] err', String(e && e.message ? e.message : e)))
@@ -1124,10 +1137,10 @@ function createMainWindow() {
         await new Promise((r) => setTimeout(r, 4000))
         for (let i = 0; i < routes.length; i++) {
           const route = routes[i]
-          await mainWindow.webContents.executeJavaScript(`location.hash = ${JSON.stringify(route)}`).catch(() => {})
+          await windowContents(mainWindow).executeJavaScript(`location.hash = ${JSON.stringify(route)}`).catch(() => {})
           await new Promise((r) => setTimeout(r, 5000))
           try {
-            const img = await mainWindow.webContents.capturePage()
+            const img = await windowContents(mainWindow).capturePage()
             require('fs').writeFileSync(`${outPrefix}-${i}.png`, img.toPNG())
             console.log(`[qa] saved ${route} -> ${outPrefix}-${i}.png`)
           } catch (e) {
@@ -1140,10 +1153,10 @@ function createMainWindow() {
   })
 
   if (process.env.EMULSION_CAPTURE) {
-    mainWindow.webContents.once('did-finish-load', () => {
+    windowContents(mainWindow).once('did-finish-load', () => {
       setTimeout(async () => {
         try {
-          const img = await mainWindow.webContents.capturePage()
+          const img = await windowContents(mainWindow).capturePage()
           require('fs').writeFileSync(process.env.EMULSION_CAPTURE, img.toPNG())
           console.log('[capture] saved', process.env.EMULSION_CAPTURE)
         } catch (e) {
@@ -1214,7 +1227,7 @@ ipcMain.handle('emulsion:call', async (event, payload) => {
     throw new Error('untrusted sender')
   }
   const { object, method, windowName, args } = payload || {}
-  const callerWindow = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  const callerWindow = renderWindow(event.sender) || mainWindow
   if (object === 0) {
     const opts = args || {}
     const methodId = typeof opts.methodID === 'number' ? opts.methodID : Number(opts.methodID)
@@ -1240,11 +1253,28 @@ ipcMain.handle('emulsion:env', async (event) => {
   return ENV
 })
 
+for (const [action, handler] of Object.entries({ enter: enterImmersiveWindow, exit: exitImmersiveWindow })) {
+  ipcMain.handle(`emulsion:immersive:${action}`, (event) => {
+    if (!isTrustedSender(event) || event.senderFrame !== event.sender.mainFrame) throw new Error('untrusted sender')
+    const window = renderWindow(event.sender)
+    if (!window || window.isDestroyed()) throw new Error('Window is closed')
+    return handler(event.sender)
+  })
+}
+
+ipcMain.handle('emulsion:library:file-icon', createFileIconHandler({
+  isTrusted: (event) => isTrustedSender(event) && event.senderFrame === event.sender.mainFrame,
+  getSnapshot: () => rpcCall(697229633, []),
+  originalPaths: (ids) => rpcCall(1615214315, [ids]),
+  getFileIcon: (filePath, options) => app.getFileIcon(filePath, options),
+}))
+
 // 原生弹层：浮层做成独立原生窗口，压在 contentView 里的平台网页之上（见 native-popup.cjs）。
 // pageOrigin() 延迟读 sidecarPort，注册时机早于 startSidecar 也没问题（真正开窗时端口已就绪）。
 nativePopup = registerNativePopup({
   pageUrlFor: (id) => `${pageOrigin()}/#/__native_popup__?id=${id}`,
   isTrusted: (event) => isTrustedSender(event),
+  ownerFor: renderWindow,
 })
 
 // ── Electron 网页采集 ───────────────────────────────────────────────────────
@@ -1263,8 +1293,8 @@ const webviewPageKeys = new Map()
 function getPlatformBrowserLibrary() {
   if (!platformBrowserLibrary) {
     platformBrowserLibrary = new PlatformBrowserLibrary(path.join(app.getPath('userData'), 'platform-browser.json'), (snapshot) => {
-      for (const window of BrowserWindow.getAllWindows()) {
-        if (isAppOrigin(window.webContents.getURL())) window.webContents.send('emulsion:pane:library-changed', snapshot)
+      for (const contents of webContents.getAllWebContents()) {
+        if (isAppOrigin(contents.getURL())) contents.send('emulsion:pane:library-changed', snapshot)
       }
     })
   }
@@ -1440,7 +1470,7 @@ ipcMain.handle('emulsion:article:read', async (event, payload) => {
 ipcMain.handle('emulsion:article:export-pdf', async (event, payload) => {
   if (!isTrustedSender(event)) throw new Error('untrusted sender')
   const contents = guestContentsOf(payload && payload.webContentsId)
-  const hostWin = BrowserWindow.fromWebContents(event.sender) || mainWindow
+  const hostWin = renderWindow(event.sender) || mainWindow
   const { canceled, filePath } = await dialog.showSaveDialog(hostWin, {
     title: cmText('导出为 PDF', 'Export as PDF'),
     defaultPath: suggestPdfFilename((payload && payload.title) || contents.getTitle()),
@@ -1524,7 +1554,7 @@ async function captureWebMedia(contents, info) {
 
 async function saveWebviewMediaAs(contents, info) {
   try {
-    const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
+    const hostWin = renderWindow(contents.hostWebContents || contents) || mainWindow
     const name = suggestCaptureFilename(info.url, '')
     const { canceled, filePath } = await dialog.showSaveDialog(hostWin, { defaultPath: name })
     if (canceled || !filePath) return
@@ -1555,8 +1585,8 @@ function openInAppTab(contents, url) {
     .then((page) => {
       if (page && page.key) {
         getPlatformBrowserLibrary().track(page)
-        const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
-        if (hostWin && !hostWin.isDestroyed()) hostWin.webContents.send('emulsion:pane:open-tab', { page })
+        const hostWin = renderWindow(contents.hostWebContents || contents) || mainWindow
+        if (hostWin && !hostWin.isDestroyed()) windowContents(hostWin).send('emulsion:pane:open-tab', { page })
       }
     })
     .catch((e) => console.error('[pane] open child page failed', e))
@@ -1567,7 +1597,7 @@ function openInAppTab(contents, url) {
 // 依据点击上下文给出：后退/前进/刷新、链接、图片（复制/另存为/采集）、编辑（剪贴板）、
 // 在浏览器打开当前页、开发期「检查元素」。
 function handleWebviewContextMenu(contents, params) {
-  const hostWin = BrowserWindow.fromWebContents(contents.hostWebContents || contents) || mainWindow
+  const hostWin = renderWindow(contents.hostWebContents || contents) || mainWindow
   if (!hostWin || hostWin.isDestroyed()) return
   const template = []
 
@@ -1643,7 +1673,7 @@ function toggleDevTools(contents) {
 // 而 Wails/WebView2 默认就把 Edge 的菜单（含「检查」）暴露出来，所以这里补上：
 // 只在开发模式注册，正式包不挂处理器 —— 用户侧右键保持无菜单，也不暴露调试入口。
 function handleAppContextMenu(contents, params) {
-  const hostWin = BrowserWindow.fromWebContents(contents) || mainWindow
+  const hostWin = renderWindow(contents) || mainWindow
   if (!hostWin || hostWin.isDestroyed()) return
   const template = []
 
@@ -1688,6 +1718,11 @@ function attachDevWindowTools(contents) {
 }
 
 app.on('web-contents-created', (_event, contents) => {
+  if (contents.getType() === 'window') {
+    const { blockPluginNavigation } = require('./plugin-frame.cjs')
+    contents.on('will-frame-navigate', event => blockPluginNavigation(event, isAppOrigin))
+    contents.on('will-redirect', event => blockPluginNavigation(event, isAppOrigin))
+  }
   try {
     // 应用自己的窗口（不是内嵌网页）只在开发模式下补右键菜单与调试快捷键。
     if (contents.getType() === 'window' && isDev) attachDevWindowTools(contents)
@@ -1716,10 +1751,7 @@ if (!gotLock) {
   app.quit()
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
+    showMainWindow()
   })
 
   app.whenReady().then(async () => {

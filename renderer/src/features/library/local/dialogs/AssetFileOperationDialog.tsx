@@ -46,7 +46,7 @@ export function AssetFileOperationDialog({ mode, asset, selectedCount, folders, 
 
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose() }}>
-      <DialogContent className="z-[130]">
+      <DialogContent layerZ={130}>
         <DialogHeader>
           <div className="flex items-start gap-3">
             <DialogMedia className="bg-secondary">{mode === 'rename' ? <FilePenLine size={17} /> : <FolderInput size={17} />}</DialogMedia>

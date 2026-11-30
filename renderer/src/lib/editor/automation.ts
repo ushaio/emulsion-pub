@@ -52,7 +52,7 @@ const MENU_PATHS = {
   photos: '/library?source=cloud',
   albums: '/library?source=cloud&view=albums',
   'film-rolls': '/library?source=cloud&view=film-rolls',
-  upload: '/upload',
+  upload: '/library?source=cloud&action=upload',
   'photo-journal': '/photo-journal',
   design: '/design',
   'ai-assistant': '/ai-assistant',

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"mo-gallery-desktop/appdata"
 	"os"
 	"path/filepath"
 	"slices"
@@ -285,7 +286,7 @@ func (m *Manager) SetEmbeddingRuntimeDir(dir string) {
 // still owns the download: models are global (one copy for every library) while
 // the plugin declaration only says which files and hashes it needs.
 func (m *Manager) EmbeddingModelsDir() string {
-	return filepath.Join(m.configDir, "models", "embedding")
+	return filepath.Join(appdata.New(m.configDir).Models, "embedding")
 }
 
 // EmbeddingStatus reports the built-in encoder's state without starting

@@ -25,6 +25,7 @@ export {
     PlatformCaptureSelection,
     PlatformCaptureState,
     PlatformCaptureTask,
+    PlatformCapturedFileInput,
     PlatformWebState,
     RegisterLocalAssetRepaintResultParams
 } from "./models.js";

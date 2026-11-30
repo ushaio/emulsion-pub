@@ -15,7 +15,7 @@
 // 也能被 preview 单独渲染出来核对版式。
 
 import type { ReactNode } from 'react'
-import { Cloud, FolderOpen, Github, Puzzle, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { FolderOpen, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react'
 import { t, type Locale } from '@/lib/i18n'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -68,13 +68,31 @@ const RUNTIME_OK = '#4f9d69'
 /** 未签名用警告色提醒，而不是错误色：插件没带签名文件、来源无法校验，但允许安装与使用。 */
 const SIGNATURE_WARN = '#b45309'
 
-/** 插件图标。以前在 StorageTab 的「插件市场」与「已安装」两处各写一份，
-    现在共用这里，免得以后加插件只改一处。 */
-export function pluginIcon(pluginID: string, size = 18): ReactNode {
-  if (pluginID === 'github') return <Github size={size} />
-  if (pluginID === 's3-compatible') return <Cloud size={size} />
-  if (pluginID === 'webdav') return <FolderOpen size={size} />
-  return <Puzzle size={size} />
+/** 插件图标由插件包自己提供：manifest 的 `icon` 指向包内文件（通常是
+    `assets/logo-white.png`），宿主把它解析成 /__plugin-icon/<id>。
+    这里只做 mask 上色，不再维护任何「插件 id → 主仓库图片」的映射；
+    没声明图标的插件由宿主直接回一张拼图占位图，所以不会出现空白格子。 */
+export function pluginIcon(pluginID: string, size = 40): ReactNode {
+  const source = `/__plugin-icon/${encodeURIComponent(pluginID)}`
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: 'block',
+        width: size,
+        height: size,
+        backgroundColor: 'currentColor',
+        WebkitMaskImage: `url(${source})`,
+        maskImage: `url(${source})`,
+        WebkitMaskRepeat: 'no-repeat',
+        maskRepeat: 'no-repeat',
+        WebkitMaskPosition: 'center',
+        maskPosition: 'center',
+        WebkitMaskSize: 'contain',
+        maskSize: 'contain',
+      }}
+    />
+  )
 }
 
 /**
@@ -183,8 +201,8 @@ export function InstalledPluginCard({
   return (
     <article className="flex min-w-0 flex-col rounded-lg border p-4" style={{ borderColor: 'var(--border)' }}>
       <div className="flex items-start gap-3">
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-md"
-          style={{ backgroundColor: 'var(--muted)', color: 'var(--muted-foreground)' }}>
+        <span className="flex size-10 shrink-0 items-center justify-center"
+          style={{ color: 'var(--muted-foreground)' }}>
           {pluginIcon(plugin.id)}
         </span>
         <div className="min-w-0 flex-1">

@@ -1,0 +1,124 @@
+.article-editor-opening {
+  display: none;
+}
+
+.article-editor-boundary:has(> [data-editor='milkdown'][aria-busy='true']) > .article-editor-opening {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+}
+
+.article-editor-boundary > [data-editor='milkdown'][aria-busy='true'] {
+  visibility: hidden;
+}
+
+/* ── 打开文章的过渡态 ─────────────────────────────────────────────────
+ * 入场只做 2px 的上浮 + 淡入：弹层里重复出现时不会晃眼；进度条不用原生
+ * <progress>（indeterminate 在 Chromium 中只是一条几乎不动的细线，
+ * accent-color 也管不到它的动画），改用自己的一条扫光轨道。
+ */
+
+[data-article-opening] {
+  animation: article-opening-enter 200ms ease-out both;
+}
+
+@keyframes article-opening-enter {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 图标外面的一圈呼吸光：让「正在加载」这件事在静止画面上也看得出来。 */
+.article-opening-halo {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+}
+
+.article-opening-halo::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--primary) 22%, transparent) 0%,
+    color-mix(in oklab, var(--primary) 8%, transparent) 45%,
+    transparent 72%
+  );
+  animation: article-opening-breathe 1.8s ease-in-out infinite;
+}
+
+@keyframes article-opening-breathe {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1.06);
+  }
+}
+
+.article-opening-progress {
+  position: relative;
+  width: 11rem;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--muted) 72%, var(--border));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--border) 60%, transparent);
+}
+
+.article-opening-progress-bar {
+  position: absolute;
+  inset-block: 0;
+  width: 42%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklab, var(--primary) 55%, transparent) 18%,
+    var(--primary) 50%,
+    color-mix(in oklab, var(--primary) 55%, transparent) 82%,
+    transparent 100%
+  );
+  animation: article-opening-sweep 1.3s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes article-opening-sweep {
+  from {
+    transform: translateX(-115%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-article-opening] {
+    animation: none;
+  }
+
+  .article-opening-halo::before {
+    animation: none;
+    opacity: 0.6;
+  }
+
+  .article-opening-progress-bar {
+    animation: none;
+    width: 100%;
+    background: var(--primary);
+    opacity: 0.55;
+  }
+}

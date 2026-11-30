@@ -4,8 +4,8 @@ import { isRecord } from '@/pages/settings/shared'
 import { findAiPrompt } from '@/lib/ai/prompts'
 import { normalizeExpertSkillIds } from '@/lib/agent/required-skills'
 
-/** 模型配置页左栏的视图切换：模型源 / Agent / 提示词管理 / 网络搜索 */
-export type AiSettingsView = 'providers' | 'agents' | 'prompts' | 'search'
+/** 模型配置页左栏的视图切换：模型源 / Agent / 网络搜索 */
+export type AiSettingsView = 'providers' | 'agents' | 'search'
 
 /**
  * 供应商类型：既记录协议族，也记录下拉框里选中的是哪家预置供应商。
@@ -174,8 +174,9 @@ export interface AiConfig {
   experts: AiExpertProfile[]
   /** 新建对话默认选中的专家；空表示不指定 */
   default_expert_id: string
-  /** 「提示词管理」里被用户改过的提示词（键=提示词 id）；没改过的项不在这里，默认文案由前端目录提供 */
+  /** 场景配置中被用户改过的提示词（键=提示词 id）；默认文案由前端目录提供 */
   prompts: Record<string, string>
+  scene_models: Record<string, string>
   /** 网络搜索通道：AI 需要查事实时走哪一家；provider 为空即「关闭」（见 Go 侧 config.AISearchConfig） */
   search: AiSearchConfig
 }
@@ -396,7 +397,7 @@ export type AiCapabilityKey = 'vision_models' | 'tool_models' | 'structured_outp
 
 export const emptyAiConfig: AiConfig = {
   default_model: '', default_image_model: '', default_agent_id: '', default_expert_id: '',
-  providers: {}, agents: [], experts: [], prompts: {},
+  providers: {}, agents: [], experts: [], prompts: {}, scene_models: {},
   search: emptyAiSearchConfig(),
 }
 
@@ -607,6 +608,9 @@ export function normalizeAiConfig(value: unknown): AiConfig {
     experts: normalizeExperts(config.experts),
     default_expert_id: getString(config.default_expert_id),
     prompts: normalizePrompts(config.prompts),
+    scene_models: isRecord(config.scene_models)
+      ? Object.fromEntries(Object.entries(config.scene_models).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
+      : {},
     search: normalizeAiSearch(config.search),
   }
 }

@@ -835,6 +835,46 @@ export class PlatformCaptureTask {
 }
 
 /**
+ * PlatformCapturedFileInput 是主进程下载好一个媒体文件后、交给 Go 入库的入参。
+ */
+export class PlatformCapturedFileInput {
+    "sourcePath": string;
+    "title": string;
+    "kind": string;
+    "pageUrl": string;
+    "suggestedName": string;
+
+    /** Creates a new PlatformCapturedFileInput instance. */
+    constructor($$source: Partial<PlatformCapturedFileInput> = {}) {
+        if (!("sourcePath" in $$source)) {
+            this["sourcePath"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("kind" in $$source)) {
+            this["kind"] = "";
+        }
+        if (!("pageUrl" in $$source)) {
+            this["pageUrl"] = "";
+        }
+        if (!("suggestedName" in $$source)) {
+            this["suggestedName"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new PlatformCapturedFileInput instance from a string or object.
+     */
+    static createFrom($$source: any = {}): PlatformCapturedFileInput {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new PlatformCapturedFileInput($$parsedSource as Partial<PlatformCapturedFileInput>);
+    }
+}
+
+/**
  * PlatformWebState 描述内嵌网页当前地址与前进/后退可用性，供右上角浏览器式工具条。
  */
 export class PlatformWebState {
@@ -1085,6 +1125,12 @@ export class wechatWebPublishInput {
  */
 export class wechatWebPublishResult {
     "appMsgId": string;
+
+    /**
+     * CoverWarning 非空表示封面没有自动带上（网页素材票据缺失/上传失败），
+     * 草稿已建好但需到后台手动补封面。
+     */
+    "coverWarning"?: string;
 
     /** Creates a new wechatWebPublishResult instance. */
     constructor($$source: Partial<wechatWebPublishResult> = {}) {

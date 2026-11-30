@@ -132,7 +132,11 @@ func (s *store) faceIndexStatus(ctx context.Context, assetID AssetID, modelID, m
 }
 
 func (s *store) upsertFaceIndexStatus(ctx context.Context, record faceIndexStatusRecord) error {
-	_, err := s.db.ExecContext(ctx, `
+	return upsertFaceIndexStatusWith(ctx, s.db, record)
+}
+
+func upsertFaceIndexStatusWith(ctx context.Context, executor assetDerivationExecer, record faceIndexStatusRecord) error {
+	_, err := executor.ExecContext(ctx, `
 		INSERT INTO face_index_status(asset_id, model_id, model_version, content_hash, status, face_count, error_text, file_size, file_mtime, indexed_at, updated_at)
 		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(asset_id, model_id, model_version) DO UPDATE SET
@@ -159,6 +163,13 @@ func (s *store) replaceAssetFaces(ctx context.Context, assetID AssetID, modelID,
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := replaceAssetFacesInTx(ctx, tx, assetID, modelID, modelVersion, faces); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func replaceAssetFacesInTx(ctx context.Context, tx *sql.Tx, assetID AssetID, modelID, modelVersion string, faces []faceRecord) error {
 	// 先记下旧的 face_id：重新分析后如果某张脸没了，挂在人物分组上的那一行就
 	// 成了孤儿（person_group_faces 没有到 asset_faces 的外键）。face_id 由
 	// (asset, 模型, 位置) 推导，没变的脸会拿到同一个 id，所以人工标注只要还
@@ -198,7 +209,7 @@ func (s *store) replaceAssetFaces(ctx context.Context, assetID AssetID, modelID,
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // assetFaceIDsInTx 读出一张照片在某个模型空间里当前的 face_id（事务内）。

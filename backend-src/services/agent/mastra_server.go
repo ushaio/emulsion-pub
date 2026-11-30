@@ -44,7 +44,10 @@ const (
 type MastraServer struct {
 	root string
 	node string
-	logf func(format string, args ...any)
+	// nodeEnv 是让 node 按 Node 运行所需的额外环境（应用自带 Electron 时是
+	// ELECTRON_RUN_AS_NODE=1）。与 root/node 一样在服务生命周期内固定。
+	nodeEnv []string
+	logf    func(format string, args ...any)
 
 	mu       sync.Mutex
 	cmd      *exec.Cmd
@@ -68,6 +71,14 @@ func NewMastraServer(root, node string, logf func(format string, args ...any)) *
 		logf = func(string, ...any) {}
 	}
 	return &MastraServer{root: root, node: node, logf: logf, logs: newLineRing(mastraLogTailLines)}
+}
+
+// SetNodeRuntimeEnv 登记 node 进入 Node 模式所需的环境。必须在第一次 Endpoint 之前
+// 设置；运行时重新解析后由 AgentRuntimeService 刷新。
+func (s *MastraServer) SetNodeRuntimeEnv(env []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nodeEnv = append([]string(nil), env...)
 }
 
 // Endpoint 返回可用的服务地址与令牌，必要时拉起进程。
@@ -156,7 +167,8 @@ func (s *MastraServer) startLocked(ctx context.Context) (agent_runtime.MastraEnd
 	// 这里给 Background：服务的生死由 Stop 决定，不跟任何一轮的 ctx 走。
 	command := exec.CommandContext(context.Background(), node, entry)
 	command.Dir = root
-	command.Env = append(os.Environ(),
+	command.Env = append(os.Environ(), s.nodeEnv...)
+	command.Env = append(command.Env,
 		fmt.Sprintf("EMULSION_MASTRA_PORT=%d", port),
 		"EMULSION_MASTRA_TOKEN="+token,
 		fmt.Sprintf("EMULSION_MASTRA_PARENT_PID=%d", os.Getpid()),

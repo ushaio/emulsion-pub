@@ -70,6 +70,8 @@ func TestCatalogCoversToolNameConstants(t *testing.T) {
 			DesktopMCPRunCommand,
 			DesktopMCPAskUserQuestion,
 			DesktopMCPGenerateImage,
+			DesktopMCPLibraryReadView,
+			DesktopMCPLibraryUpdateView,
 		}},
 		{catalogSceneZine, []string{
 			ZineMCPReadSpread,
