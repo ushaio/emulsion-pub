@@ -1,7 +1,6 @@
 // 系统设置 · 关于
 
 import { useState, useEffect, useCallback } from 'react'
-import { version } from '../../../package.json'
 import { toast } from 'sonner'
 import { formatBytes } from '@/lib/utils'
 import { MarkdownView } from '@/components/ui/MarkdownView'
@@ -30,6 +29,10 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { getErrorMessage } from './shared'
+
+// 发行版本号由构建注入（来自仓库根 package.json），与安装包、更新清单和
+// `app.getVersion()` 同源；不要再 import 渲染器自己的 package.json。
+const version = __EMULSION_VERSION__
 
 /**
  * 关于页是「产品门牌」，不是能力目录，也不是排障面板。

@@ -66,7 +66,9 @@ export function macosVersionFields(version) {
  * 校验各版本文件与 RELEASE.md 一致，返回不一致项的描述数组（空数组表示一致）。
  *
  * Electron 版：发行版本以根 package.json 的 version 为准（electron-builder 打包直接读它）。
- * renderer/package.json 只是前端 workspace 包的版本，不参与桌面端发行，不强制同步。
+ * renderer/package.json 是前端 workspace 包的版本，本身不参与发行；但渲染器的「关于」页
+ * 曾直接 import 它，0.9.12 漏同步后显示成 0.9.11、更新检查据此误判「有新版」，所以这里一并
+ * 校验，让版本漂移在出包前就失败（渲染器现在改读注入的 __EMULSION_VERSION__）。
  * backend-src/package.json 是 Go 后端的兜底元数据（构建脚本已改用 -ldflags 注入根版本），
  * 但它仍会被 //go:embed 进二进制、在没走构建脚本的本地构建里当版本用，所以一并校验，
  * 避免再一次出现「安装包 0.9.6、后端自报 0.9.3」的错位。
@@ -77,6 +79,7 @@ export function versionMismatches({ version, root = repoRoot }) {
   const readJson = (path) => JSON.parse(readFileSync(join(root, path), 'utf8'))
   const checks = [
     ['package.json', readJson('package.json').version],
+    ['renderer/package.json', readJson('renderer/package.json').version],
     ['backend-src/package.json', readJson('backend-src/package.json').version],
   ]
   return checks

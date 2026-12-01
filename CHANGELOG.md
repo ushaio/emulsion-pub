@@ -77,6 +77,8 @@
 
 ### fix
 
+1. **「关于」页版本号与更新检查改读发行版本**（`renderer/src/pages/settings/AboutTab.tsx`、`renderer/vite.config.ts`、`renderer/src/vite-env.d.ts`、`renderer/package.json`、`build/release-metadata.mjs`）：0.9.12 出包时 `renderer/package.json` 的 `version` 仍停在 `0.9.11`，而关于页 `import { version } from '../../../package.json'` 正是读它，于是「关于」显示 v0.9.11、`checkForUpdates(version)` 把当前版本当 0.9.11 上报——装好的 0.9.12 一直提示「发现新版本 v0.9.12」，点更新等于自己更新自己。现在由 `vite.config.ts` 从**仓库根** `package.json` 注入 `__EMULSION_VERSION__`，关于页与更新检查只消费这个常量，与 electron-builder、更新清单、`app.getVersion()` 同源；`renderer/package.json` 同步到 0.9.12，并把它的版本纳入 `release-metadata.mjs` 的一致性校验，以后漂移会在出包前失败。验证：`node build/release-metadata.mjs` 报「发布元数据一致：v0.9.12」，`pnpm build:renderer` 通过。
+
 1. **文件夹展开/折叠有了过渡动画**（新增 `renderer/src/components/ui/CollapseRegion.tsx`，接入资源库侧栏「文件夹」分组、资源库文件夹树每一层、设置 → 存储的目录树、以及文章创作侧栏的草稿文件夹树）：箭头本来就在转，但子项是 `{open ? ... : null}`（草稿树是 `hidden` 属性）直接挂载/展开，下一帧整块闪现或消失，层级越深越像页面跳了一下。现在子项包进一个量高度的容器，收起时高度先收到 0 再卸载、展开时从 0 长到 auto，配合轻微淡入，180ms、与全站共用同一条 `EASE_OUT_EXPO` 曲线；首次挂载（默认展开的目录、重开面板）不播动画，`prefers-reduced-motion` 下直接跳过。草稿侧栏搜索时所有文件夹会一次性开合，那种场景走 `animate={false}` 退化为即时显示，不播动画。验证：`tsc --noEmit` 与 `node scripts/check-scroll-areas.mjs` 通过。
 
 1. **空行的字体/字号/颜色现在真正落进源文本，重开后逐行一致**（`packages/milkdown/src/text-style-block.ts`、`text-style-plugin.ts`，共享源 `@mo-gallery/milkdown`）：此前只做到会话内继承 + 重开按相邻非空行推断，同一篇里「这几行黑体、那几行宋体」重开后会被邻居的样式盖掉。现在空段没有文本可挂 mark，样式改由块级容器承载：保存时把有样式的空行按各自样式包进 `:::text-style{font="hei" size="32"}`，连续同款合并成一个块、样式不同各占一块；容器里的空行写成带属性的 `<br data-mo-blank />`（裸 `<br />` 会被 preset 的空行插件删掉，空行连同计数一起消失），读取时换回空段落并保留行数，光标落进容器里的空段优先取容器属性。没有样式的空行仍是裸 `<br />`，旧文档照常打开；共享阅读器把容器当无样式 `div` 渲染。已用 remark 实测容器语法往返稳定、空容器兜底补行，`pnpm typecheck` 与 `pnpm sync` 通过。

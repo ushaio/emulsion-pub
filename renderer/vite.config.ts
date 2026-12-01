@@ -2,6 +2,15 @@ import { defineConfig, normalizePath, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
+import { readFileSync } from 'fs'
+
+// 发行版本以仓库根 `package.json` 为准：electron-builder、更新清单与 `app.getVersion()`
+// 读的都是它。渲染器只消费注入的常量 `__EMULSION_VERSION__`，**不再** import 自己的
+// `renderer/package.json` —— 那份是 frontend workspace 包的版本，0.9.12 时漏同步，
+// 导致「关于」页显示 0.9.11、更新检查把已是最新的客户端当成旧版反复提示。
+const appVersion = JSON.parse(
+  readFileSync(resolve(__dirname, '../package.json'), 'utf8'),
+).version as string
 
 // /__zine/*、/__local-library/*、/__articles/* 由 Go 侧资产中间件提供（见 services/asset_mux.go）。
 // wails3 dev 下 Wails 的中间件包在 Vite 代理外层，这些请求到不了 Vite；这里的 404
@@ -39,6 +48,10 @@ const HOST_ASSET_DEV_PORT = 9246
 export default defineConfig({
   // Electron 生产构建走 sidecar 同源 HTTP，资源用相对路径即可
   base: './',
+  // 「关于」页与更新检查用的版本号；值来自根 package.json（见文件开头的 appVersion）
+  define: {
+    __EMULSION_VERSION__: JSON.stringify(appVersion),
+  },
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
