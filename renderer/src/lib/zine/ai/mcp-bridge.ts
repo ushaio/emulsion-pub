@@ -23,6 +23,7 @@ export const ZINE_MCP_REQUEST_EVENT = 'zine:mcp:request'
 /** Go 侧发来的一次工具调用。 */
 export interface ZineMcpCall {
   id: string
+  requestId: string
   tool: string
   arguments?: Record<string, unknown> | null
 }
@@ -40,6 +41,7 @@ export function initializeZineMcpBridge(): () => void {
     if (!call?.id) return
     void runAgentTool({
       id: call.id,
+      requestId: call.requestId,
       tool: call.tool,
       arguments: call.arguments ?? null,
       scene: 'zine',

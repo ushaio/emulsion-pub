@@ -17,11 +17,11 @@ func TestBrowserAssetMoveKeepsIdentityAndHandlesConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := manager.PlanAssetMove([]AssetID{id}, "target", "skip")
+	plan, err := manager.PlanAssetMove(session.sessionID, []AssetID{id}, "target", "skip")
 	if err != nil || plan.ConflictCount != 1 {
 		t.Fatalf("conflict plan: %+v %v", plan, err)
 	}
-	if _, err := manager.ExecuteAssetMovePlan(plan.ID); err != nil {
+	if _, err := manager.ExecuteAssetMovePlan(session.sessionID, plan.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(source); err != nil {
@@ -31,11 +31,11 @@ func TestBrowserAssetMoveKeepsIdentityAndHandlesConflict(t *testing.T) {
 	if err != nil || string(after) != string(before) {
 		t.Fatal("destination overwritten")
 	}
-	plan, err = manager.PlanAssetMove([]AssetID{id}, "target", "rename")
+	plan, err = manager.PlanAssetMove(session.sessionID, []AssetID{id}, "target", "rename")
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := manager.ExecuteAssetMovePlan(plan.ID)
+	result, err := manager.ExecuteAssetMovePlan(session.sessionID, plan.ID)
 	if err != nil || len(result.Results) != 1 || result.Results[0].Status != "moved" {
 		t.Fatalf("move: %+v %v", result, err)
 	}
@@ -66,15 +66,15 @@ func TestBrowserFolderMoveRejectsCyclesAndKeepsChildren(t *testing.T) {
 	}
 	id, _ := seedLibraryImage(t, session, "source/child/photo.jpg", 10, 10)
 	for _, destination := range []string{"source", "source/child"} {
-		if _, err := manager.PlanFolderMove("source", destination, "source", "skip"); err == nil {
+		if _, err := manager.PlanFolderMove(session.sessionID, "source", destination, "source", "skip"); err == nil {
 			t.Fatalf("cycle accepted: %s", destination)
 		}
 	}
-	plan, err := manager.PlanFolderMove("source", "target", "source", "skip")
+	plan, err := manager.PlanFolderMove(session.sessionID, "source", "target", "source", "skip")
 	if err != nil || plan.ConflictCount != 0 {
 		t.Fatalf("plan: %+v %v", plan, err)
 	}
-	result, err := manager.ExecuteFolderMovePlan(plan.ID)
+	result, err := manager.ExecuteFolderMovePlan(session.sessionID, plan.ID)
 	if err != nil || result.Status != "completed" {
 		t.Fatalf("move: %+v %v", result, err)
 	}

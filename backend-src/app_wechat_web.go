@@ -4,13 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"mo-gallery-desktop/db"
-	"mo-gallery-desktop/platformweb"
 	"mo-gallery-desktop/services/official"
 	"mo-gallery-desktop/services/ops"
 )
@@ -39,6 +46,7 @@ type wechatWebStatus struct {
 
 // wechatWebPublishInput 是前端发起"发到公众号草稿箱"的入参。
 type wechatWebPublishInput struct {
+	AppMsgID    string `json:"appMsgId,omitempty"`
 	Title       string `json:"title"`
 	Author      string `json:"author"`
 	ContentHTML string `json:"contentHtml"`
@@ -46,14 +54,15 @@ type wechatWebPublishInput struct {
 	// CoverURL 是封面图地址（http/https）。公众号图文需要封面，
 	// 发布前会把它上传成素材换 thumb_media_id；留空则不带封面（后台仍可手补）。
 	CoverURL string `json:"coverUrl"`
+	// GroupSend 决定发表时是否打开微信的「群发通知」开关；默认关闭，只发表不推送关注者。
+	GroupSend bool `json:"groupSend,omitempty"`
+	// Preview 为 true 时只打开微信预览二维码，不提交发表。
+	Preview bool `json:"preview,omitempty"`
 }
 
 // wechatWebPublishResult 发布结果。
 type wechatWebPublishResult struct {
 	AppMsgID string `json:"appMsgId"`
-	// CoverWarning 非空表示封面没有自动带上（网页素材票据缺失/上传失败），
-	// 草稿已建好但需到后台手动补封面。
-	CoverWarning string `json:"coverWarning,omitempty"`
 }
 
 type wechatWebController struct {
@@ -62,7 +71,6 @@ type wechatWebController struct {
 	vault  *official.WeChatWebSessionVault
 	client *official.WeChatWebClient
 
-	captureMu   sync.Mutex
 	publishMu   sync.Mutex
 	migrateOnce sync.Once
 }
@@ -184,43 +192,6 @@ func (c *wechatWebController) listStatuses() []wechatWebStatus {
 	return out
 }
 
-// ─── 会话捕获（按账号）────────────────────────────────────────────────
-
-// captureFor 从某个账号的网页实例（内嵌 pane 或登录窗口）读会话并落盘。
-// 该账号的网页没打开时会返回错误 —— 调用方按"没有新会话"处理即可。
-func (c *wechatWebController) captureFor(accountID string) (official.WeChatWebSession, error) {
-	accountID = strings.TrimSpace(accountID)
-	if accountID == "" {
-		return official.WeChatWebSession{}, errors.New("缺少公众号账号")
-	}
-	c.captureMu.Lock()
-	defer c.captureMu.Unlock()
-	port, err := platformweb.DebugPort(c.accountKey(accountID))
-	if err != nil {
-		return official.WeChatWebSession{}, errors.New("请先打开该公众号账号的网页，再读取登录态")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	cookies, _, ok, err := captureWeChatCookiesAt(ctx, port)
-	if err != nil {
-		return official.WeChatWebSession{}, err
-	}
-	if !ok || len(cookies) == 0 {
-		return official.WeChatWebSession{}, errors.New("还没读到公众号会话，请先完成登录")
-	}
-	final, err := c.client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
-	if err != nil {
-		return official.WeChatWebSession{}, err
-	}
-	if !final.Valid() {
-		return official.WeChatWebSession{}, errors.New("公众号登录态解析失败")
-	}
-	if err := c.vault.SaveFor(accountID, final); err != nil {
-		return final, err
-	}
-	return final, nil
-}
-
 // forget 清掉某个账号的会话（账号记录与 profile 由调用方处理）。
 func (c *wechatWebController) forget(accountID string) {
 	accountID = strings.TrimSpace(accountID)
@@ -232,57 +203,207 @@ func (c *wechatWebController) forget(accountID string) {
 
 // ─── 发布 ────────────────────────────────────────────────────────────
 
+func validWechatDraftID(id string) bool {
+	n, err := strconv.ParseUint(id, 10, 64)
+	return err == nil && n != 0 && strconv.FormatUint(n, 10) == id
+}
+
+func validateWechatArticle(input wechatWebPublishInput, direct bool) error {
+	if input.AppMsgID != "" && !validWechatDraftID(input.AppMsgID) {
+		return errors.New("公众号草稿编号无效，请核对该账号下的草稿")
+	}
+	if strings.TrimSpace(input.Title) == "" || utf8.RuneCountInString(input.Title) > 32 {
+		return errors.New("公众号标题需要 1 至 32 个字")
+	}
+	if utf8.RuneCountInString(input.Author) > 16 {
+		return errors.New("公众号作者不能超过 16 个字")
+	}
+	if utf8.RuneCountInString(input.Digest) > 120 {
+		return errors.New("公众号摘要不能超过 120 个字")
+	}
+	if strings.TrimSpace(input.ContentHTML) == "" {
+		return errors.New("公众号文章正文不能为空")
+	}
+	if utf8.RuneCountInString(input.ContentHTML) >= 20000 || len(input.ContentHTML) >= 1<<20 {
+		return errors.New("公众号正文 HTML 须少于 2 万字符且小于 1 MB")
+	}
+	cover := strings.TrimSpace(input.CoverURL)
+	if cover == "" && direct {
+		return errors.New("请先为公众号文章选择封面，再确认发布")
+	}
+	if cover != "" {
+		u, err := url.Parse(cover)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Hostname() == "" {
+			return errors.New("公众号封面需要可下载的 HTTP(S) 图片地址")
+		}
+	}
+	return nil
+}
+
+func (c *wechatWebController) expectedWechatUser(accountID string) string {
+	for _, account := range c.listStatuses() {
+		if account.AccountID == accountID {
+			return account.UserName
+		}
+	}
+	return ""
+}
+
+func (c *wechatWebController) publishSession(ctx context.Context, accountID string) (*official.WeChatWebClient, official.WeChatWebSession, error) {
+	expected := c.expectedWechatUser(accountID)
+	if expected == "" {
+		return nil, official.WeChatWebSession{}, errors.New("未找到所选公众号的账号身份")
+	}
+	client := c.client.WithAccountRequest(func(req *http.Request) (*http.Response, error) {
+		return wechatAccountRequest(accountID, req)
+	})
+	current, err := client.CheckAuth(ctx, official.WeChatWebSession{})
+	if err != nil {
+		return nil, official.WeChatWebSession{}, fmt.Errorf("校验公众号登录态失败：%w", err)
+	}
+	if current.UserName != expected {
+		return nil, official.WeChatWebSession{}, errors.New("后台当前账号与所选公众号不一致，请核对账号")
+	}
+	return client, current, nil
+}
+
 func (c *wechatWebController) publish(accountID string, input wechatWebPublishInput) (*wechatWebPublishResult, error) {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return nil, errors.New("请先选择要发布的公众号账号")
 	}
-	if strings.TrimSpace(input.Title) == "" {
-		return nil, errors.New("文章标题不能为空")
+	if err := validateWechatArticle(input, false); err != nil {
+		return nil, err
 	}
 	c.publishMu.Lock()
 	defer c.publishMu.Unlock()
-
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
-
-	session, ok := c.vault.LoadFor(accountID)
-	// 网页还开着就现抓一份（token 会轮换，现抓更新）；抓不到就退回已存的会话。
-	if fresh, err := c.captureFor(accountID); err == nil && fresh.Valid() {
-		session, ok = fresh, true
-	}
-	if !ok || !session.Valid() {
-		return nil, errors.New("该公众号账号还没有可用会话，请先登录")
-	}
-
-	art := official.WeChatWebArticle{
-		Title:       input.Title,
-		Author:      input.Author,
-		ContentHTML: input.ContentHTML,
-		Digest:      input.Digest,
-	}
-	// 封面：网页后台的素材接口要 ticket/票根，拿不到或上传失败时**降级为不带封面建草稿**，
-	// 而不是让整次投递失败（用户可在后台手动补封面）。封面 id 不被接受时同样重试一次。
-	coverWarning := ""
-	if cover := strings.TrimSpace(input.CoverURL); cover != "" {
-		thumb, err := c.client.UploadImageMaterial(ctx, session, cover)
+	if electronCallbackBase != "" {
+		id, err := c.pythonDraftOrPublish(ctx, accountID, input, nil)
 		if err != nil {
-			coverWarning = "封面未自动上传，请在后台手动补封面"
-		} else {
-			art.CoverThumbMediaID = thumb
+			return nil, err
 		}
+		return &wechatWebPublishResult{AppMsgID: id}, nil
 	}
-
-	appMsgID, err := c.client.PublishDraft(ctx, session, art)
-	if err != nil && art.CoverThumbMediaID != "" {
-		art.CoverThumbMediaID = ""
-		coverWarning = "封面未能设置，已先建无封面草稿"
-		appMsgID, err = c.client.PublishDraft(ctx, session, art)
-	}
+	client, session, err := c.publishSession(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
-	return &wechatWebPublishResult{AppMsgID: appMsgID, CoverWarning: coverWarning}, nil
+	id, err := createWechatArticleDraft(ctx, client, session, input, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &wechatWebPublishResult{AppMsgID: id}, nil
+}
+
+func createWechatArticleDraft(ctx context.Context, client *official.WeChatWebClient, session official.WeChatWebSession, input wechatWebPublishInput, progress func(string)) (string, error) {
+	art := official.WeChatWebArticle{
+		AppMsgID: input.AppMsgID,
+		Title:    input.Title,
+		Author:   input.Author,
+
+		Digest: input.Digest,
+	}
+	materials := make(map[string]*official.WeChatImageMaterial)
+	upload := func(src string) (*official.WeChatImageMaterial, error) {
+		if material := materials[src]; material != nil {
+			return material, nil
+		}
+		material, err := client.UploadImageMaterial(ctx, session, src)
+		if err != nil {
+			return nil, err
+		}
+		materials[src] = material
+		return material, nil
+	}
+	if cover := strings.TrimSpace(input.CoverURL); cover != "" {
+		if progress != nil {
+			progress("正在上传公众号封面")
+		}
+		material, err := upload(cover)
+		if err != nil {
+			return "", fmt.Errorf("公众号封面未能保存：%w", err)
+		}
+		art.CoverThumbMediaID = material.FileID
+		art.CoverCDNURL = material.CDNURL
+		if art.CoverCDNURL == "" {
+			return "", errors.New("微信未返回封面素材地址，无法保存封面")
+		}
+	}
+	body, err := wechatBodyImages(input.ContentHTML, func(src string, position int) (*official.WeChatImageMaterial, error) {
+		if progress != nil {
+			progress(fmt.Sprintf("正在处理正文第 %d 张图片", position))
+		}
+		return upload(src)
+	})
+	if err != nil {
+		return "", err
+	}
+	input.ContentHTML = body
+	if err := validateWechatArticle(input, false); err != nil {
+		return "", err
+	}
+	art.ContentHTML = body
+	if progress != nil {
+		progress("正在将图文保存到微信草稿箱")
+	}
+	return client.PublishDraft(ctx, session, art)
+}
+
+func wechatBodyImages(body string, upload func(string, int) (*official.WeChatImageMaterial, error)) (string, error) {
+	var out strings.Builder
+	tokens := html.NewTokenizer(strings.NewReader(body))
+	count := 0
+	for {
+		kind := tokens.Next()
+		if kind == html.ErrorToken {
+			if tokens.Err() != io.EOF {
+				return "", tokens.Err()
+			}
+			return out.String(), nil
+		}
+		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
+			out.Write(tokens.Raw())
+			continue
+		}
+		raw := string(tokens.Raw())
+		tag := tokens.Token()
+		if tag.DataAtom != atom.Img {
+			out.WriteString(raw)
+			continue
+		}
+		count++
+		src := ""
+		for _, attr := range tag.Attr {
+			if attr.Key == "src" {
+				src = strings.TrimSpace(attr.Val)
+			}
+		}
+		u, err := url.Parse(src)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+			return "", fmt.Errorf("正文第 %d 张图片需要可下载的 HTTP(S) 地址", count)
+		}
+		material, err := upload(src, count)
+		if err != nil {
+			return "", fmt.Errorf("正文第 %d 张图片未能保存：%w", count, err)
+		}
+		if material.CDNURL == "" {
+			return "", fmt.Errorf("微信未返回正文第 %d 张图片的素材地址", count)
+		}
+		attrs := tag.Attr[:0]
+		for _, attr := range tag.Attr {
+			switch attr.Key {
+			case "src", "data-src":
+				attr.Val = material.CDNURL
+			case "srcset", "data-srcset":
+				continue
+			}
+			attrs = append(attrs, attr)
+		}
+		tag.Attr = attrs
+		out.WriteString(tag.String())
+	}
 }
 
 // ─── App 绑定（前端调用；改完需 `wails3 generate bindings`）──────────────
@@ -307,21 +428,11 @@ func (a *App) ListWechatPublishedArticles(accountId string, begin int, count int
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	// 用该账号分区里的**实时 cookie** 重新校验一次登录并换新 token（后台 token 会轮换，
-	// 直接用落盘的旧 token 拉列表会被当成未登录返回登录页 HTML）。
-	cookies, err := electronPlatformCookies(ctx, c.accountKey(accountId))
-	if err != nil || len(cookies) == 0 {
-		return nil, errors.New("读不到该公众号的登录 cookie，请先打开公众号后台或重新登录该账号")
-	}
-	session, err := c.client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
+	client, session, err := c.publishSession(ctx, accountId)
 	if err != nil {
-		return nil, fmt.Errorf("校验公众号登录态失败：%w", err)
+		return nil, err
 	}
-	if !session.Valid() {
-		return nil, errors.New("公众号登录态已失效，请重新登录该公众号账号")
-	}
-	_ = c.vault.SaveFor(accountId, session)
-	items, err := c.client.ListPublished(ctx, session, begin, count)
+	items, err := client.ListPublished(ctx, session, begin, count)
 	if err != nil {
 		return nil, err
 	}

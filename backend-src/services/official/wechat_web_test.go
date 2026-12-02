@@ -2,6 +2,9 @@ package official
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -41,6 +44,83 @@ func TestBuildWeChatDraftForm(t *testing.T) {
 	form := BuildWeChatDraftForm("TK", WeChatWebArticle{Title: "标题", ContentHTML: "<p>正文</p>"})
 	if form.Get("title0") != "标题" || form.Get("content0") != "<p>正文</p>" || form.Get("token") != "TK" {
 		t.Fatalf("unexpected form: %v", form)
+	}
+}
+
+func TestWechatPublishedJSONPage(t *testing.T) {
+	page, err := extractWeChatPublishPage(`{"base_resp":{"ret":0},"publish_page":"{\"total_count\":0,\"publish_list\":[]}"}`)
+	if err != nil || page != `{"total_count":0,"publish_list":[]}` {
+		t.Fatalf("page=%s err=%v", page, err)
+	}
+}
+
+func TestListPublishedRecordEncoding(t *testing.T) {
+	plain := `{"appmsgex":[{"appmsgid":7,"title":"标题含 &quot; 和 &","link":"https://example.org/?a=1&b=2"}]}`
+	escaped := `{&quot;appmsgex&quot;:[{&quot;appmsgid&quot;:7,&quot;title&quot;:&quot;标题含 &amp;quot; 和 &amp;&quot;,&quot;link&quot;:&quot;https://example.org/?a=1&amp;b=2&quot;}]}`
+	for _, tc := range []struct {
+		name   string
+		record string
+	}{{"json", plain}, {"html", escaped}, {"malformed", `{&quot;appmsgex&quot;:`}} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := json.Marshal(map[string]any{"total_count": 1, "publish_list": []map[string]string{{"publish_info": tc.record}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.name == "json" {
+					json.NewEncoder(w).Encode(map[string]any{"base_resp": map[string]int{"ret": 0}, "publish_page": string(page)})
+					return
+				}
+				fmt.Fprintf(w, "<script>var publish_page = %s;</script>", page)
+			}))
+			defer server.Close()
+			client := WeChatWebClient{BaseURL: server.URL, HTTP: server.Client()}
+			items, err := client.ListPublished(context.Background(), WeChatWebSession{Token: "fixture", Cookies: map[string]string{"sid": "fixture"}}, 0, 20)
+			if tc.name == "malformed" {
+				if err == nil {
+					t.Fatal("accepted incomplete publication record")
+				}
+				return
+			}
+			if err != nil || len(items) != 1 || items[0].AppMsgID != 7 || items[0].Title != "标题含 &quot; 和 &" || items[0].Link != "https://example.org/?a=1&b=2" {
+				t.Fatalf("items=%+v err=%v", items, err)
+			}
+		})
+	}
+}
+
+func TestUpdateWechatWebDraft(t *testing.T) {
+	for _, test := range []struct {
+		body    string
+		success bool
+	}{
+		{`{"base_resp":{"ret":0}}`, true}, {`{"appMsgId":"987"}`, true},
+		{`{"appMsgId":"111"}`, false}, {`{}`, false}, {`{"ret":-1}`, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("sub") != "update" || r.FormValue("AppMsgId") != "987" ||
+				r.FormValue("fileid0") != "42" || r.FormValue("cdn_url0") != "https://example.org/cover" ||
+				r.FormValue("cdn_url_back0") != r.FormValue("cdn_url0") || r.FormValue("show_cover_pic0") != "0" {
+				t.Error("草稿更新请求的编号或封面不正确")
+			}
+			w.Write([]byte(test.body))
+		}))
+		client := &WeChatWebClient{BaseURL: server.URL, HTTP: server.Client()}
+		id, err := client.PublishDraft(context.Background(), WeChatWebSession{Token: "fixture", Cookies: map[string]string{"session": "fixture"}},
+			WeChatWebArticle{AppMsgID: "987", Title: "更新", CoverThumbMediaID: "42", CoverCDNURL: "https://example.org/cover"})
+		server.Close()
+		if (err == nil) != test.success || (test.success && id != "987") {
+			t.Fatalf("response %s: id=%s err=%v", test.body, id, err)
+		}
+	}
+}
+
+func TestWeChatDraftUsesEnteredDigest(t *testing.T) {
+	for digest, auto := range map[string]string{"": "1", "这家循环商店的故事": "0"} {
+		form := BuildWeChatDraftForm("fixture", WeChatWebArticle{Digest: digest, Author: "作者"})
+		if form.Get("digest0") != digest || form.Get("auto_gen_digest0") != auto || form.Get("author0") != "作者" {
+			t.Fatalf("unexpected author or digest settings: %v", form)
+		}
 	}
 }
 
@@ -105,6 +185,70 @@ func TestCheckAuth(t *testing.T) {
 	}
 	if got.Token != "NEW_TOKEN" || got.UserName != "gh_x" {
 		t.Fatalf("unexpected session: %+v", got)
+	}
+}
+
+func TestWechatHomeDistinguishesLoginFromUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		body    string
+		expired bool
+	}{
+		{"changed layout", 200, "<main>控制台</main>", false},
+		{"upstream unavailable", 503, "temporary error", false},
+		{"access restricted", 403, "verification required", false},
+		{"login required", 401, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			client := &WeChatWebClient{HTTP: server.Client(), BaseURL: server.URL}
+			_, err := client.CheckAuth(context.Background(), WeChatWebSession{})
+			if err == nil || errors.Is(err, ErrWeChatNotLoggedIn) != tc.expired {
+				t.Fatalf("unexpected login verdict: %v", err)
+			}
+		})
+	}
+}
+
+func TestWechatAccountRequestUsesCurrentBrowserSession(t *testing.T) {
+	currentAccount := "first"
+	var drafts int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			if r.Header.Get("Cookie") != "" {
+				t.Error("forwarded stored cookies")
+			}
+			_, _ = fmt.Fprintf(w, `<script>var d={t:"current",user_name:"%s"}</script>`, currentAccount)
+		case "/cgi-bin/operate_appmsg":
+			drafts++
+			if r.URL.Query().Get("token") != "current" {
+				t.Error("draft did not use the verified session")
+			}
+			_, _ = w.Write([]byte(`{"appMsgId":"123"}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	base := &WeChatWebClient{BaseURL: server.URL}
+	calls := 0
+	client := base.WithAccountRequest(func(req *http.Request) (*http.Response, error) {
+		calls++
+		return server.Client().Do(req)
+	})
+	session, err := client.CheckAuth(context.Background(), WeChatWebSession{})
+	if err != nil || session.UserName != currentAccount || len(session.Cookies) != 0 {
+		t.Fatal("could not verify the current partition")
+	}
+	id, err := client.PublishDraft(context.Background(), session, WeChatWebArticle{Title: "fixture", ContentHTML: "<p>fixture</p>"})
+	if err != nil || id != "123" || calls != 2 || drafts != 1 {
+		t.Fatalf("calls=%d drafts=%d err=%v", calls, drafts, err)
 	}
 }
 

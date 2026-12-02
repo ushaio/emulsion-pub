@@ -1,4 +1,5 @@
 import { LibraryPreviewFocus } from '@/components/ui/library/LibraryPreviewFocus'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { selectLibraryItem, type LibrarySelectionIntent } from '@/lib/library/selection'
 import { clearLibrarySelectionOnBackground, handleLibrarySelectionKey } from '@/components/ui/library/selection-events'
 import { LibraryPaletteFilter } from '@/components/ui/library/LibraryPaletteFilter'
@@ -394,9 +395,7 @@ function CloudPhotosContent({
     };
 
     updateGridHeight();
-    const observer = new ResizeObserver(updateGridHeight);
-    observer.observe(element);
-    return () => observer.disconnect();
+    return observeLayoutSize(element, updateGridHeight);
   }, []);
 
   useLayoutEffect(() => {
@@ -2048,7 +2047,8 @@ function CloudPhotosContent({
             收起时只把这一列宽度收到 0（内容右对齐、溢出裁掉），与本地资源库同款过渡，
             面板不卸载，收放过程中底部状态栏与网格不会被挤动。 */}
         <div
-          className="hidden shrink-0 items-stretch justify-end overflow-hidden transition-[width] duration-200 ease-out xl:flex"
+          className="hidden shrink-0 items-stretch justify-end overflow-hidden transition-[width] duration-[220ms] ease-linear xl:flex"
+          data-library-resize-source=""
           style={{ width: detailsVisible ? 320 : 0 }}
           aria-hidden={!detailsVisible}
           inert={!detailsVisible}

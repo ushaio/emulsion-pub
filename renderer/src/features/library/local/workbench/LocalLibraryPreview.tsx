@@ -57,6 +57,7 @@ export function LocalLibraryPreview({ asset, copy, rootPath = '', onClose, onOpe
     return <MediaPlayerFrame
       target={asset}
       copy={copy}
+      rootPath={rootPath}
       initialClip={initialClip}
       onClose={onClose}
       onOpenSystem={() => onOpenSystem(asset)}
@@ -69,7 +70,7 @@ export function LocalLibraryPreview({ asset, copy, rootPath = '', onClose, onOpe
   }
 
   if (!isPhoto) {
-    return <FilePreviewFrame key={asset.originalUrl} asset={asset} copy={copy} onClose={onClose}
+    return <FilePreviewFrame key={asset.originalUrl} asset={asset} copy={copy} rootPath={rootPath} onClose={onClose}
       onOpenSystem={() => onOpenSystem(asset)} onPrevious={onPrevious} onNext={onNext}
       hasPrevious={hasPrevious} hasNext={hasNext} keysEnabled={keysEnabled}
       contextMenu={contextMenu} onDelete={onDelete ? () => onDelete(asset) : undefined} />

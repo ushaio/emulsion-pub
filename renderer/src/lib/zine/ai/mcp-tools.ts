@@ -27,6 +27,7 @@ import { useZineStore } from '@/store/zine'
 import { createZineDirectEditHost } from './direct-edit-host'
 import { publishZineExternalChangeSet, registerZineTaskHost } from './task-registry'
 import { ZINE_MCP_OPERATIONS_GUIDE, ZINE_MCP_OPERATION_TYPES } from './mcp-guide'
+import type { ZineAgentTarget } from './request-target'
 
 export const ZINE_TOOL_READ_SPREAD = 'zine_read_spread'
 export const ZINE_TOOL_OPERATIONS_GUIDE = 'zine_operations_guide'
@@ -93,19 +94,22 @@ function stripImageBinaries(snapshot: DeepReadonly<ZineDocumentSnapshot>) {
   }
 }
 
-function readSpread(): Promise<ZineMcpEnvelope> {
-  const target = currentTarget()
-  if (!target) {
-    return Promise.resolve({ ok: false, error: 'zine 编辑器当前没有打开项目或跨页；请让用户打开项目后再试。' })
+function requestTarget(target?: ZineAgentTarget) {
+  if (!target) throw new Error('没有运行中的影集请求；请在 AI 面板重新发送请求。')
+  target.assertCurrent()
+  return { projectId: target.projectId!, spreadId: target.spreadId!, assertCurrent: target.assertCurrent }
+}
+
+async function readSpread(request?: ZineAgentTarget): Promise<ZineMcpEnvelope> {
+  try {
+    const target = requestTarget(request)
+    const host = createZineDirectEditHost(target.projectId, target.spreadId, target.assertCurrent)
+    const snapshot = await host.captureSnapshot()
+    target.assertCurrent()
+    return { ok: true, result: stripImageBinaries(snapshot) }
+  } catch (error) {
+    return { ok: false, error: errorMessage(error, '读取 zine 跨页失败') }
   }
-  const host = createZineDirectEditHost(target.projectId, target.spreadId)
-  return host.captureSnapshot().then(snapshot => ({
-    ok: true as const,
-    result: stripImageBinaries(snapshot),
-  })).catch(error => ({
-    ok: false as const,
-    error: errorMessage(error, '读取 zine 跨页失败'),
-  }))
 }
 
 /** 提交参数校验：宿主还会再校验一次，这里只是尽早给出人类可读的错误。 */
@@ -181,21 +185,18 @@ async function recordChangeSetMessage(
   })
 }
 
-async function submitOperations(value: Record<string, unknown> | null | undefined, conversationId?: string | null): Promise<ZineMcpEnvelope> {
+async function submitOperations(value: Record<string, unknown> | null | undefined, conversationId?: string | null, request?: ZineAgentTarget): Promise<ZineMcpEnvelope> {
   if (!conversationId || conversationId.startsWith('temp-')) {
     return { ok: false, error: '没有已发送消息的 AI 会话，无法保存改动集；请先在 AI 面板发起请求。' }
   }
   const parsed = parseSubmission(value)
   if (!parsed.ok) return { ok: false, error: parsed.error }
-  const target = currentTarget()
-  if (!target) {
-    return { ok: false, error: 'zine 编辑器当前没有打开项目或跨页；请让用户打开项目后再试。' }
-  }
-
-  const host = createZineDirectEditHost(target.projectId, target.spreadId)
-  const taskId = createEditorAgentTaskId()
-  registerZineTaskHost(taskId, host)
   try {
+    const target = requestTarget(request)
+    const project = useZineStore.getState().project!
+    const host = createZineDirectEditHost(target.projectId, target.spreadId, target.assertCurrent)
+    const taskId = createEditorAgentTaskId()
+    registerZineTaskHost(taskId, host)
     const result = await runDirectEditAgentWithRuntime({
       // 这一轮没有模型调用：批次由外部 Agent 自己产生，endpoint 只是协议占位。
       endpoint: { baseURL: '' },
@@ -209,7 +210,7 @@ async function submitOperations(value: Record<string, unknown> | null | undefine
         allowDelete: false,
         deleteTargetIds: [],
         targetSpreadId: target.spreadId,
-        projectAssetIds: target.project.assets.map(asset => asset.id),
+        projectAssetIds: project.assets.map(asset => asset.id),
       },
       taskId,
     }, createSubmittedBatchRuntime(parsed.value))
@@ -247,14 +248,14 @@ async function submitOperations(value: Record<string, unknown> | null | undefine
 /** 工具名 → 执行体。注册表按它登记，未知名字落到可读失败。 */
 export const ZINE_TOOL_HANDLERS: Record<
   ZineToolName,
-  (args: Record<string, unknown> | null, conversationId?: string | null) => Promise<ZineMcpEnvelope>
+  (args: Record<string, unknown> | null, conversationId?: string | null, target?: ZineAgentTarget) => Promise<ZineMcpEnvelope>
 > = {
   [ZINE_TOOL_OPERATIONS_GUIDE]: async () => ({
     ok: true,
     result: { guide: ZINE_MCP_OPERATIONS_GUIDE, operationTypes: [...ZINE_MCP_OPERATION_TYPES] },
   }),
-  [ZINE_TOOL_READ_SPREAD]: async () => await readSpread(),
-  [ZINE_TOOL_SUBMIT_OPERATIONS]: async (args, conversationId) => await submitOperations(args, conversationId),
+  [ZINE_TOOL_READ_SPREAD]: async (_args, _conversationId, target) => await readSpread(target),
+  [ZINE_TOOL_SUBMIT_OPERATIONS]: async (args, conversationId, target) => await submitOperations(args, conversationId, target),
 }
 
 /** 执行一次 zine 工具，返回信封（外部桥再 encode 成字符串）。 */
@@ -262,13 +263,14 @@ export async function executeZineTool(
   tool: string,
   args?: Record<string, unknown> | null,
   conversationId?: string | null,
+  target?: ZineAgentTarget,
 ): Promise<ZineMcpEnvelope> {
   const handler = (ZINE_TOOL_HANDLERS as Record<
     string,
-    ((args: Record<string, unknown> | null, conversationId?: string | null) => Promise<ZineMcpEnvelope>) | undefined
+    ((args: Record<string, unknown> | null, conversationId?: string | null, target?: ZineAgentTarget) => Promise<ZineMcpEnvelope>) | undefined
   >)[tool]
   if (!handler) return { ok: false, error: `未知的 zine 工具：${tool}` }
-  return await handler(args ?? null, conversationId)
+  return await handler(args ?? null, conversationId, target)
 }
 
 /**
@@ -281,8 +283,9 @@ export async function executeZineMcpTool(
   tool: string,
   args?: Record<string, unknown> | null,
   conversationId?: string | null,
+  target?: ZineAgentTarget,
 ): Promise<ZineMcpEnvelope> {
-  return await executeZineTool(tool, args ?? null, conversationId)
+  return await executeZineTool(tool, args ?? null, conversationId, target)
 }
 
 /** 当前是否有一个可读写的影集目标（项目 + 跨页）。 */

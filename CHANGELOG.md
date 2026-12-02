@@ -14,6 +14,63 @@
 
 ## [Unreleased]
 
+### feat
+
+- 微信公众号接入随桌面端分发的 Python，复用已登录账号核对身份、保存草稿和跟踪扫码发表回执。保留原 Go 实现。
+
+1. 发布助手手动标记「已发布」后，可直接点击提示中的「撤销」，恢复该账号下文章原来的状态和提示。
+
+1. 公众号发布助手支持按文章和账号保存发布资料，可补标题、作者、摘要和正文，选择封面或替换正文图片地址。存微信草稿与扫码发表分别校验必填项，批量保存遇到缺项时打开对应文章。
+
+1. 公众号的「保存草稿」与「发布」各有独立入口。点击「发布」后，二维码下方的四个节点按实际进度依次点亮，当前节点显示具体操作。微信返回确认码后原位扫码，失败或超时的原因留在对应节点下。
+
+1. 桌面普通弹窗和确认弹窗共用 3px 背景高斯模糊，覆盖删除和退出确认。侧边抽屉继续使用压暗遮罩。
+
+1. **局域网传输可在后台接收**：关闭面板后，「导入」左侧的 Wi-Fi 按钮显示传输状态，悬停可查看队列，点击可重新打开。扫码区与接收设置并排展示，窄窗口自动切为单列；长队列可单独滚动，底部关闭与结束接收按钮始终可见。队列完成后面板默认 1 分钟自动关闭，时长可调整。手机扫码后可选择从相册、系统文件或相机添加文件。
+
+1. **采集箱固定钉在文件夹树首位**（`renderer/src/features/library/local/workbench/LocalLibraryWorkbench.tsx`、`workbench-shared.ts`）：采集箱是局域网传输的默认落点、由导入流程按需在库根目录建出，但文件夹树按后端 `relative_path` 排序，它夹在一堆普通文件夹中间，刚传完文件要翻半天才找得到。现在根目录这一层单独排序，采集箱永远排第一行，其余文件夹维持后端顺序；该行图标换成收件箱 `Inbox`，与普通文件夹的 `Folder` 一眼可分（选中 / 投放 / 排除四种行底色保持不变）。路径字面量收进 `INBOX_FOLDER_PATH`，避免各处再散写字面量。验证：`pnpm --filter mo-gallery-desktop-frontend exec tsc --noEmit` 通过。
+
+1. 公众号发布适配微信当前的「群发通知 → 二次确认 → 微信验证」链路，修复二维码不显示与等待超时；发布前确认框可选择群发通知，默认关闭，确认后才提交。
+
+1. 公众号「更多」新增「预览」：打开当前草稿的微信扫码预览二维码，预览弹窗可直接转去发布；发布助手文章行与预览栏收敛按钮，重复动作收进「更多」菜单。
+
+### perf
+
+1. 社媒平台的单平台账号宫格、全部平台的分组宫格与平台分栏接入公共 Muuri 网格。窗口尺寸停稳约 150ms 后重新排列，分栏视图按整个平台移动。
+
+1. 设计台作品、AI 风格和影集／拼图模板使用 Muuri 卡片网格。本地与云端资源库的三种视图通过 Muuri Animator 移动已挂载的瓦片。窗口尺寸停止变化约 150ms 后，网格按当前宽度重排，按住窗口边缘停顿也会触发。
+
+1. **窗口缩放布局同步**：资源库、公众号素材、画布／影集、裁剪／视频、聊天布局、侧面板和贴边浮层共用尺寸观察器，在浏览器绘制前集中提交 React 更新，避免窗口已变宽而内部仍使用上一帧几何；相同尺寸不重复刷新，AI 浮窗随窗口缩放即时贴边，不再每帧重启 280ms 缓出动画。
+
+2. **资源库侧栏与瓦片同步过渡**：主侧栏及详情栏开合采用 220ms 线性过渡，本地与云端照片网格在开合开始时一次计算目标布局，再按实际宽度进度同步插值瓦片的位置与尺寸，覆盖裁切、完整比例和瀑布流；消除逐帧重启动画的抖动及侧栏结束后才换行的拖尾，快速反向操作延续当前位置，减少动态效果时直接更新布局。
+
+### fix
+
+- 修复公众号发布助手在“核对资料与账号”时遇到微信网页转义的发表记录报错，导致无法继续核对已有草稿的问题。
+
+- 微信公众号重试沿用该文章在所选账号的草稿，修改图文后更新同一份草稿。修复封面素材未绑定、正文额外插入标题与空行句点的问题。
+
+1. 修复公众号后台已登录、发布助手却提示重新登录的问题。保存草稿、发表和刷新发表记录使用所选账号当前的浏览器会话；首页无法识别、访问受限和服务异常分别提示。
+
+
+1. **本地资源库统一文件传输语义**：手机局域网页面与桌面面板改用“文件传输”，文件选择器与接收端取消图片/视频类型白名单，文档、压缩包、无扩展名和空文件均可传入并保留原文件名与内容；大小上限、去重和未完成传输关闭确认保持有效。本地库引导、失联、整理、回收站及备份提示改为通用文件文案，图片专用能力与云端图片上传限制保持原有边界。
+
+2. **资源库撤销绑定原会话**：文件夹及文件的移动、重命名和撤销携带发起时的资源库会话，后端在同一操作锁内校验并执行；切库后旧撤销提示失效，避免同名路径落到新资源库。
+
+3. **影集 AI 请求固定操作对象**：发送时绑定作品和跨页，工具读取及提交持续校验；切换作品或跨页后旧请求失效，即使切回也不会恢复，避免把另一作品当成本轮目标。直连与 MCP 贯穿本轮请求身份，取消后迟到的旧工具消息不能归入新对话。
+
+4. **资源库色卡刷新完整执行**：已有缩略图的 RAW 也会按色卡版本刷新；普通缩略图请求与色卡刷新并发时保留刷新要求，已运行的普通请求结束后继续必要刷新，避免缓存命中被误当作重算完成。
+
+5. **局域网传输关闭保护**：修复启动未完成就关闭面板后接收服务仍留在后台的问题；手机整批文件先登记再上传，等待、上传、入库及失败待重试的文件均计入未完成状态。关闭时有未完成文件会弹出确认，选择继续不会中断传输，确认中止后才停止接收。页面缓存隐藏不中断任务，恢复及独立窗口接管可接回后端活动会话；传输绑定原资源库，切库明确显示原目标，旧面板清理不能停止新会话。
+
+6. 修复公众号发布助手在微信通用弹窗结构下误报「未能识别群发通知弹窗」：改为按内容识别群发弹窗，识别不到开关时停在发表前，不误开群发。
+
+6. **关于页更新按钮在下载中左右抖动**（`renderer/src/pages/settings/AboutTab.tsx`）：下载期间按钮文案是「下载中 69%」，百分比每跳一位（9% → 10% → 100% 还会多一位数字）按钮就跟着文案自动收放，而按钮位于页面的居中中轴上，于是左右两边一宽一窄地横跳；点「下载更新 · 137.1 MB」进入下载态时还会整颗缩一次。现在把文案放进一层两格叠放的网格：底格是不可见的宽度锚（最长那句「下载更新 · 137.1 MB」），上格是当前文案，列宽取两者较宽者，因此下载 / 安装 / 重试任何状态、任何百分比下按钮尺寸都恒定；文案再加 `tabular-nums`，数字逐位变化时字宽也不再抖动。验证：`pnpm --filter mo-gallery-desktop-frontend exec tsc --noEmit`、`pnpm build:renderer` 通过。
+
+7. **Windows 已安装应用名称**：NSIS 卸载列表显示名固定为 `Emulsion`，不再在名称后拼接版本号；版本号继续写入独立的版本字段，下次安装更新时生效。
+
+8. **非照片预览顶栏不再只显示文件名**（`renderer/src/features/library/local/workbench/FilePreviewFrame.tsx`、`MediaPlayerFrame.tsx`、`LocalLibraryPreview.tsx`、`workbench-shared.ts`）：PSD、PDF 这类走文件预览外壳的资源，顶栏次行原先直接写 `relativePath`，库根目录下的文件（如 `1b3d100d….psd`）于是退化成与标题相同的文件名，看不出它在盘上的位置。现在文件预览与音频 / 视频播放器都接收 `rootPath`，次行统一改用 `assetDiskPath` 拼出「根目录 + 相对路径」的完整磁盘路径（相对路径缺扩展名时按 `fileName` 补回），与照片预览共用同一份算法；路径过长时截断、悬停显示全文，点击即复制（`copyPath` / `copied` / `copyPathFailed` 沿用现有文案）。`assetDiskPath` 的参数放宽为 `Pick<LocalAsset, 'relativePath' | 'extension' | 'fileName'>`，播放器的 `MediaPlayTarget` 相应补上 `extension`。验证：`pnpm --filter mo-gallery-desktop-frontend exec tsc --noEmit` 通过。
+
 ## [0.9.12] - 2026-11-30
 
 1. **Node 运行时新增「应用自带的 Electron」一档：不再依赖用户机器上另装的 Node**（`electron/main.cjs`、`backend-src/storage_plugins/{node_runtime.go,runtime_resolver.go,manager.go,runtime.go,node_runtime_download.go,README.md,node_runtime_spec.go}`、`backend-src/app_node_runtime.go`、`backend-src/app.go`、`backend-src/services/agent/{mastra_server.go,agent_runtime_service.go}`、`renderer/src/pages/settings/NodeRuntimeCard.tsx`）：Electron 的 Node 就编在应用自己的可执行文件里，所以「插件宿主 / 人脸 / embedding / Mastra」共用同一个运行时时，第一选择不再是下载：主进程拉起 Go sidecar 时注入 `EMULSION_ELECTRON_BINARY: process.execPath`，Go 侧解析器按「随包目录 → **应用自带 Electron**（`ELECTRON_RUN_AS_NODE=1` 进入 Node 模式）→ 官方下载 → 系统 PATH」回退，这一档跟应用版本与代码签名走，用户不必再点下载。配套三处：`NodeRuntimeResolver` 拆出 `NodeRuntime{Path,Env}` 与 `ResolveNodeRuntime`（`ResolveNodeExecutable` 保留为薄封装），`startPluginRuntimeMode` 按「命令就是注入的那份 Electron 可执行文件」自动补 `ELECTRON_RUN_AS_NODE=1`（存储插件、人脸、embedding 三条 spawn 链路因此只需改这一处），Mastra 常驻服务经 `AgentRuntimeService.SetNodeRuntimeEnv` / `MastraServer.SetNodeRuntimeEnv` 带同一份环境起子进程；设置页「Node 运行环境」新增来源 `electron`（「应用自带的 Electron（内置 Node）」）。**界面同步**（`renderer/src/pages/settings/NodeRuntimeCard.tsx`、`NodeRuntimeStatus` 新增 `embeddedVersion` / `embeddedAcceptable`、`renderer/bindings` 重新生成）：卡片不再以「下载」为中心 —— 详情里把三份候选运行时逐行列出（内置 Node / 官方下载 / 系统 Node）并标出「当前使用」，内置那份版本不够时直接写「v20.18.1（低于要求 v22.19.0）」；下载按钮收进详情并注明「备用」，只在全部候选都不可用时才是页头主按钮；兜底开关文案改为「仅在内置与官方下载都不可用时才使用本机 PATH 上的 Node」；人物识别页那一行未就绪提示也会给出内置 Node 的具体版本差距。**仍受版本门槛约束**：这一档要和官方运行时一样过 `MinimumNodeRuntimeVersion`（22.19.0），而当前 `electron@33.2.1` 内置的是 Node **20.18.1** —— 实测 `undici` 在它上面直接加载失败（`webidl.util.markAsUncloneable is not a function`），所以现在解析会正确跳过它、回落到官方下载；Electron 39 起内置 Node 22.20.0，届时无需再改代码即自动接管。验证：`go build ./storage_plugins ./services/agent .`、`go vet ./storage_plugins ./services/agent`、`pnpm --filter mo-gallery-desktop-frontend exec tsc --noEmit` 通过；`node_runtime_test.go` 新增 `TestElectronRunAsNodeEnvironmentOnlyForInjectedBinary`（只对注入的那份可执行文件补环境、相对路径与未注入一律不补）与 `TestResolveElectronRuntimeReportsMissingBinary`（缺文件 / 非可执行文件都归 `runtime_missing`，不误判可用）；用真实 `electron.exe` 走 `probeNodeRuntimeVersionWithEnv` 探到 `20.18.1` 并被门槛拒绝（临时用例，已删）；`scripts/build-backend.mjs` 构建通过。

@@ -8,6 +8,7 @@ import { t } from '@/lib/i18n'
 import { usePreferences } from '@/store/preferences'
 
 import { Button } from '@/components/ui/button'
+import { MuuriGrid } from '@/components/ui/MuuriGrid'
 
 import { CanvasTemplatePreview } from './CanvasTemplatePreview'
 import { BUILTIN_CANVAS_TEMPLATES, createCanvasProject, loadCanvasTemplates, type CanvasTemplateDocument } from './templates'
@@ -72,7 +73,7 @@ export function CanvasTemplateBrowser({ query, showEmptyState = true, onLeave }:
   return (
     <div>
       <h2 className="mb-4 text-sm font-semibold">{t('admin.canvas_collage_templates', language)}</h2>
-      <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]">
+      <MuuriGrid minItemWidth={190}>
         {templates.map((template) => (
           // 模板瓦片要铺满网格单元（内部分段排版 + 绝对定位遮罩），用 block + h-auto/p-0
           // 把 Button 还原成块级流式卡片，避免 Nova 的固定高度与内边距压坏版式。
@@ -98,7 +99,7 @@ export function CanvasTemplateBrowser({ query, showEmptyState = true, onLeave }:
             </span>
           </Button>
         ))}
-      </div>
+      </MuuriGrid>
       {templates.length === 0 && showEmptyState && <p className="py-8 text-center text-sm text-muted-foreground">{t('admin.design_no_templates', language)}</p>}
       {loading && <p role="status" className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" />{language === 'en' ? 'Loading more templates…' : '正在加载更多模板…'}</p>}
       {failed && <div role="status" className="mt-4 flex items-center gap-2 text-xs text-muted-foreground"><TriangleAlert size={14} /><span>{language === 'en' ? 'More templates could not be loaded. Basic layouts are available.' : '更多模板加载失败，基础拼图仍可使用。'}</span><Button variant="link" size="xs" onClick={() => setRetry(value => value + 1)} className="text-xs text-foreground">{language === 'en' ? 'Retry' : '重试'}</Button></div>}

@@ -83,6 +83,7 @@ export interface WechatArticlePreviewProps {
    */
   pendingPhotos?: PendingImage[]
   /** 文章作者名（meta 行灰色文字项；默认取站点标题 site_title） */
+  imageUrls?: Record<string, string>
   authorName?: string
   /**
    * 公众号主体（meta 行的账号名 + 底栏账号条）。发布助手知道「这篇要发到哪个号」，
@@ -124,6 +125,7 @@ export function WechatArticlePreview({
   milkContent,
   photos,
   pendingPhotos,
+  imageUrls,
   authorName,
   accountName,
   accountAvatarUrl,
@@ -225,7 +227,7 @@ export function WechatArticlePreview({
         {/* .rich_media_meta_list → 原创徽章 / 作者 / 账号昵称 / 发布时间 */}
         <div className="wechat-meta-list">
           <span className="wechat-tag">原创</span>
-          <span className="wechat-meta wechat-meta--text">{authorName || settings.site_title}</span>
+          <span className="wechat-meta wechat-meta--text">{authorName ?? settings.site_title}</span>
           <span className="wechat-meta wechat-meta--link">{displayAccountName}</span>
           <span className="wechat-meta wechat-meta--text">
             {dateLabel || (publishedAt ? wechatDateLabel(publishedAt) : tr('admin.preview_wechat_today'))}
@@ -240,6 +242,7 @@ export function WechatArticlePreview({
             milkContent={milkContent}
             photos={photos}
             cdnDomain={cdnDomain}
+            imageUrls={imageUrls}
             resolveUploadPreview={resolveUploadPreview}
             showUploadStatus={false}
             className="story-rich-content--article"

@@ -1,6 +1,6 @@
 {
   "name": "emulsion-desktop",
-  "version": "0.9.12",
+  "version": "0.9.13",
   "private": true,
   "description": "Emulsion — MO Gallery desktop administration client (Wails + React/Vite).",
   "scripts": {

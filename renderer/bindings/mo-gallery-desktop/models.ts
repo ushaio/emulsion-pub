@@ -613,6 +613,173 @@ export class FetchURLMetadataResult {
     }
 }
 
+export class MobileTransferItem {
+    "id": string;
+    "batchId": string;
+    "name": string;
+    "status": string;
+    "assetId"?: string;
+    "destination"?: string;
+    "error"?: string;
+    "bytes": number;
+    "receivedAt": string;
+    "device"?: string;
+
+    /** Creates a new MobileTransferItem instance. */
+    constructor($$source: Partial<MobileTransferItem> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("batchId" in $$source)) {
+            this["batchId"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+        if (!("status" in $$source)) {
+            this["status"] = "";
+        }
+        if (!("bytes" in $$source)) {
+            this["bytes"] = 0;
+        }
+        if (!("receivedAt" in $$source)) {
+            this["receivedAt"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MobileTransferItem instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MobileTransferItem {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new MobileTransferItem($$parsedSource as Partial<MobileTransferItem>);
+    }
+}
+
+export class MobileTransferState {
+    "sessionId": string;
+    "librarySessionId": string;
+    "libraryName": string;
+    "pendingCount": number;
+    "active": boolean;
+    "url": string;
+    "port": number;
+    "addresses": string[];
+    "startedAt": string;
+    "expiresAt": string;
+    "maxBytes": number;
+    "items": MobileTransferItem[];
+
+    /**
+     * Destination 是当前接收目录（相对资源库根，默认「采集箱」）。
+     */
+    "destination": string;
+
+    /**
+     * Warnings 是给面板的说明（例如「已跳过代理虚拟网卡 198.18.0.1」），不阻断使用。
+     */
+    "warnings": string[];
+
+    /** Creates a new MobileTransferState instance. */
+    constructor($$source: Partial<MobileTransferState> = {}) {
+        if (!("sessionId" in $$source)) {
+            this["sessionId"] = "";
+        }
+        if (!("librarySessionId" in $$source)) {
+            this["librarySessionId"] = "";
+        }
+        if (!("libraryName" in $$source)) {
+            this["libraryName"] = "";
+        }
+        if (!("pendingCount" in $$source)) {
+            this["pendingCount"] = 0;
+        }
+        if (!("active" in $$source)) {
+            this["active"] = false;
+        }
+        if (!("url" in $$source)) {
+            this["url"] = "";
+        }
+        if (!("port" in $$source)) {
+            this["port"] = 0;
+        }
+        if (!("addresses" in $$source)) {
+            this["addresses"] = [];
+        }
+        if (!("startedAt" in $$source)) {
+            this["startedAt"] = "";
+        }
+        if (!("expiresAt" in $$source)) {
+            this["expiresAt"] = "";
+        }
+        if (!("maxBytes" in $$source)) {
+            this["maxBytes"] = 0;
+        }
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("destination" in $$source)) {
+            this["destination"] = "";
+        }
+        if (!("warnings" in $$source)) {
+            this["warnings"] = [];
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MobileTransferState instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MobileTransferState {
+        const $$createField7_0 = $$createType9;
+        const $$createField11_0 = $$createType11;
+        const $$createField13_0 = $$createType9;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("addresses" in $$parsedSource) {
+            $$parsedSource["addresses"] = $$createField7_0($$parsedSource["addresses"]);
+        }
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField11_0($$parsedSource["items"]);
+        }
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField13_0($$parsedSource["warnings"]);
+        }
+        return new MobileTransferState($$parsedSource as Partial<MobileTransferState>);
+    }
+}
+
+export class MobileTransferStopResult {
+    "requiresConfirmation": boolean;
+    "state": MobileTransferState;
+
+    /** Creates a new MobileTransferStopResult instance. */
+    constructor($$source: Partial<MobileTransferStopResult> = {}) {
+        if (!("requiresConfirmation" in $$source)) {
+            this["requiresConfirmation"] = false;
+        }
+        if (!("state" in $$source)) {
+            this["state"] = (new MobileTransferState());
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new MobileTransferStopResult instance from a string or object.
+     */
+    static createFrom($$source: any = {}): MobileTransferStopResult {
+        const $$createField1_0 = $$createType12;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("state" in $$parsedSource) {
+            $$parsedSource["state"] = $$createField1_0($$parsedSource["state"]);
+        }
+        return new MobileTransferStopResult($$parsedSource as Partial<MobileTransferStopResult>);
+    }
+}
+
 /**
  * MoveDesktopPhotoInput 描述一次桌面存储插件照片的移动。
  * fromPath/fromThumbPath 是照片记录中的完整存储键（含 basePath）。
@@ -673,7 +840,7 @@ export class MoveDesktopPhotosInput {
      * Creates a new MoveDesktopPhotosInput instance from a string or object.
      */
     static createFrom($$source: any = {}): MoveDesktopPhotosInput {
-        const $$createField0_0 = $$createType10;
+        const $$createField0_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("moves" in $$parsedSource) {
             $$parsedSource["moves"] = $$createField0_0($$parsedSource["moves"]);
@@ -768,8 +935,8 @@ export class PlatformCaptureState {
      * Creates a new PlatformCaptureState instance from a string or object.
      */
     static createFrom($$source: any = {}): PlatformCaptureState {
-        const $$createField1_0 = $$createType12;
-        const $$createField2_0 = $$createType14;
+        const $$createField1_0 = $$createType16;
+        const $$createField2_0 = $$createType18;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("pending" in $$parsedSource) {
             $$parsedSource["pending"] = $$createField1_0($$parsedSource["pending"]);
@@ -1012,28 +1179,24 @@ export class platformLoginSnapshot {
 
 /**
  * wechatPublishSnapshot 是会话的只读快照，直接作为绑定返回值与事件 payload。
- * 字段全部是可给前端看的非敏感信息。
  */
 export class wechatPublishSnapshot {
     "sessionId": string;
     "accountId": string;
     "state": string;
+    "stage": number;
     "message": string;
 
     /**
      * AppMsgID 是这次建的草稿 id（发表成功后也用它定位「发表记录」）。
      */
     "appMsgId": string;
+    "confirmationPng"?: string;
 
     /**
-     * QrImage 是扫码确认二维码的 PNG data URL；不需要扫码、或还没到扫码那一步时为空。
+     * Preview 表示本次会话只展示微信预览二维码，不提交发表。
      */
-    "qrImage": string;
-
-    /**
-     * NeedScan 表示当前正停在「等用户扫码」这一步（前端据此展示二维码区）。
-     */
-    "needScan": boolean;
+    "preview": boolean;
     "updatedAt": number;
 
     /** Creates a new wechatPublishSnapshot instance. */
@@ -1047,17 +1210,17 @@ export class wechatPublishSnapshot {
         if (!("state" in $$source)) {
             this["state"] = "";
         }
+        if (!("stage" in $$source)) {
+            this["stage"] = 0;
+        }
         if (!("message" in $$source)) {
             this["message"] = "";
         }
         if (!("appMsgId" in $$source)) {
             this["appMsgId"] = "";
         }
-        if (!("qrImage" in $$source)) {
-            this["qrImage"] = "";
-        }
-        if (!("needScan" in $$source)) {
-            this["needScan"] = false;
+        if (!("preview" in $$source)) {
+            this["preview"] = false;
         }
         if (!("updatedAt" in $$source)) {
             this["updatedAt"] = 0;
@@ -1079,6 +1242,7 @@ export class wechatPublishSnapshot {
  * wechatWebPublishInput 是前端发起"发到公众号草稿箱"的入参。
  */
 export class wechatWebPublishInput {
+    "appMsgId"?: string;
     "title": string;
     "author": string;
     "contentHtml": string;
@@ -1089,6 +1253,16 @@ export class wechatWebPublishInput {
      * 发布前会把它上传成素材换 thumb_media_id；留空则不带封面（后台仍可手补）。
      */
     "coverUrl": string;
+
+    /**
+     * GroupSend 决定发表时是否打开微信的「群发通知」开关；默认关闭，只发表不推送关注者。
+     */
+    "groupSend"?: boolean;
+
+    /**
+     * Preview 为 true 时只打开微信预览二维码，不提交发表。
+     */
+    "preview"?: boolean;
 
     /** Creates a new wechatWebPublishInput instance. */
     constructor($$source: Partial<wechatWebPublishInput> = {}) {
@@ -1125,12 +1299,6 @@ export class wechatWebPublishInput {
  */
 export class wechatWebPublishResult {
     "appMsgId": string;
-
-    /**
-     * CoverWarning 非空表示封面没有自动带上（网页素材票据缺失/上传失败），
-     * 草稿已建好但需到后台手动补封面。
-     */
-    "coverWarning"?: string;
 
     /** Creates a new wechatWebPublishResult instance. */
     constructor($$source: Partial<wechatWebPublishResult> = {}) {
@@ -1246,7 +1414,7 @@ export class xhsApiProbe {
      * Creates a new xhsApiProbe instance from a string or object.
      */
     static createFrom($$source: any = {}): xhsApiProbe {
-        const $$createField3_0 = $$createType15;
+        const $$createField3_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("signerNames" in $$parsedSource) {
             $$parsedSource["signerNames"] = $$createField3_0($$parsedSource["signerNames"]);
@@ -1295,7 +1463,7 @@ export class xhsDraftInput {
      * Creates a new xhsDraftInput instance from a string or object.
      */
     static createFrom($$source: any = {}): xhsDraftInput {
-        const $$createField2_0 = $$createType15;
+        const $$createField2_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("images" in $$parsedSource) {
             $$parsedSource["images"] = $$createField2_0($$parsedSource["images"]);
@@ -1397,10 +1565,13 @@ const $$createType5 = EmbeddingLocalVariant.createFrom;
 const $$createType6 = $Create.Array($$createType5);
 const $$createType7 = aitools$0.URLImage.createFrom;
 const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = MoveDesktopPhotoInput.createFrom;
-const $$createType10 = $Create.Array($$createType9);
-const $$createType11 = PlatformCaptureSelection.createFrom;
-const $$createType12 = $Create.Array($$createType11);
-const $$createType13 = PlatformCaptureTask.createFrom;
+const $$createType9 = $Create.Array($Create.Any);
+const $$createType10 = MobileTransferItem.createFrom;
+const $$createType11 = $Create.Array($$createType10);
+const $$createType12 = MobileTransferState.createFrom;
+const $$createType13 = MoveDesktopPhotoInput.createFrom;
 const $$createType14 = $Create.Array($$createType13);
-const $$createType15 = $Create.Array($Create.Any);
+const $$createType15 = PlatformCaptureSelection.createFrom;
+const $$createType16 = $Create.Array($$createType15);
+const $$createType17 = PlatformCaptureTask.createFrom;
+const $$createType18 = $Create.Array($$createType17);

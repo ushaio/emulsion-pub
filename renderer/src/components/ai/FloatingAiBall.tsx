@@ -19,6 +19,7 @@ import { useLanguage } from '@/contexts/LanguageContext'
 import { Button } from '@/components/ui/button'
 import { ConversationPanel } from './ConversationPanel'
 import { EASE_OUT_EXPO } from '@/lib/ui/motion-presets'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { OverlayLayerZContext } from '@/lib/ui/overlay-layers'
 import { useFloatingChatCapability } from '@/lib/ai-assistant/chat/floating-chat'
 import { FLOATING_ASSISTANT_REQUEST, type FloatingAssistantRequest } from '@/lib/ai-assistant/chat/floating-request'
@@ -116,6 +117,9 @@ export function FloatingAiBall() {
   const scene = useMemo(() => resolveAiScene({ pathname, search }), [pathname, search])
   const inScene = scene !== null
   const [viewport, setViewport] = useState(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  const previousViewport = useRef(viewport)
+  const viewportChanged = previousViewport.current !== viewport
+  useLayoutEffect(() => { previousViewport.current = viewport }, [viewport])
   const [position, setPosition] = useState<Position>(() => readStoredPosition() ?? defaultPosition())
   /** 球被点开过没有：宿主一经挂载就不再卸载（见文件头第 1 条）。 */
   const [mounted, setMounted] = useState(false)
@@ -187,17 +191,15 @@ export function FloatingAiBall() {
   }, [])
 
   useEffect(() => {
-    const onResize = () => setViewport({ width: window.innerWidth, height: window.innerHeight })
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [])
-
-  // 窗口尺寸变了也重新夹取一次位置（不是只夹渲染值，免得下次拖拽从屏幕外开始）。
-  useEffect(() => {
-    const current = positionRef.current
-    const settled = clampToViewport(current)
-    if (settled.x !== current.x || settled.y !== current.y) moveTo(settled)
-  }, [moveTo, viewport])
+    return observeLayoutSize(document.documentElement, () => {
+      const width = window.innerWidth
+      const height = window.innerHeight
+      setViewport(current => current.width === width && current.height === height ? current : { width, height })
+      const current = positionRef.current
+      const settled = clampToViewport(current)
+      if (settled.x !== current.x || settled.y !== current.y) moveTo(settled)
+    })
+  }, [moveTo])
 
   const ball = useMemo(() => clampToViewport(position), [position, viewport])
 
@@ -412,7 +414,7 @@ export function FloatingAiBall() {
             width: panelGeometry.width,
             height: panelGeometry.height,
           }}
-          transition={reduceMotion || docked || presentationChanged ? { duration: 0 } : {
+          transition={reduceMotion || docked || presentationChanged || viewportChanged ? { duration: 0 } : {
             type: 'tween',
             duration: 0.28,
             ease: EASE_OUT_EXPO,

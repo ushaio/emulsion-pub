@@ -1,6 +1,7 @@
 'use client'
 
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -70,20 +71,16 @@ export function SyncDrawer({
     }
     const measure = () => {
       const rect = el.getBoundingClientRect()
-      setRegion({
-        top: rect.top,
-        height: rect.height,
-        right: Math.max(0, window.innerWidth - rect.right),
-      })
+      const right = Math.max(0, window.innerWidth - rect.right)
+      setRegion(current => current?.top === rect.top && current.height === rect.height && current.right === right
+        ? current : { top: rect.top, height: rect.height, right })
     }
-    const raf = requestAnimationFrame(measure)
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    window.addEventListener('resize', measure)
+    measure()
+    const stopRegion = observeLayoutSize(el, measure)
+    const stopWindow = observeLayoutSize(document.documentElement, measure)
     return () => {
-      cancelAnimationFrame(raf)
-      observer.disconnect()
-      window.removeEventListener('resize', measure)
+      stopRegion()
+      stopWindow()
     }
   }, [isOpen, anchorSelector])
 

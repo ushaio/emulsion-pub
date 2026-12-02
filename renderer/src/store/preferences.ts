@@ -75,6 +75,8 @@ interface AdminPreferences {
    * 隐藏后浏览区独占整行，给网格腾出宽度。
    */
   libraryDetailsVisible: boolean
+  mobileTransferAutoCloseSeconds: number
+  setMobileTransferAutoCloseSeconds: (seconds: number) => void
   /**
    * 大图浏览的占位范围：整个应用窗口，还是只占浏览区域那一列。
    * 取值定义见 `LibraryLightboxScope`，设置入口在「资源库 › 个性化」。
@@ -154,6 +156,8 @@ export const usePreferences = create<AdminPreferences>()(
       libraryDetailsFooterHeight: 132,
       // 默认与改动前一致：右侧信息栏显示。
       libraryDetailsVisible: true,
+      mobileTransferAutoCloseSeconds: 60,
+      setMobileTransferAutoCloseSeconds: (mobileTransferAutoCloseSeconds) => set({ mobileTransferAutoCloseSeconds }),
       // 默认大图浏览仍铺满整个应用窗口（改动前就是这样），「仅浏览区域」由用户显式选择。
       libraryLightboxScope: 'window',
       // 默认语言跟随系统：只有中文系统给中文，其余一律英文（用户手动切换后以存档为准）。

@@ -56,9 +56,9 @@ type AgentRuntimeService struct {
 	nodePath              string
 	// nodeEnv 是让 nodePath 按 Node 运行所需的额外环境（应用自带的 Electron 需要
 	// ELECTRON_RUN_AS_NODE=1；官方 node 为空）。Mastra 常驻服务起子进程时原样带上。
-	nodeEnv               []string
-	configuration         func() config.AIConfig
-	libraryRoot           func() (string, error)
+	nodeEnv       []string
+	configuration func() config.AIConfig
+	libraryRoot   func() (string, error)
 	// articlesWorkspace 返回文章工作区目录。与 libraryRoot 一样用回调而非直接
 	// import db：services 已经被 db 依赖（db 的素材入口按结构匹配接 services 的
 	// 接口），反过来 import db 会成环。
@@ -290,7 +290,7 @@ func (s *AgentRuntimeService) streamExternal(ctx context.Context, task string, s
 		// 思考强度交给 runtime 归一化：只放行 low/medium/high，空串不产生任何 argv。
 		ReasoningEffort: reasoningEffort,
 		PermissionMode:  config.NormalizeExternalPermissionMode(selected.ExternalKind, selected.ExternalPermissionMode),
-		MCPServers:      s.externalMCPServers(config.AIAgentBackendExternal),
+		MCPServers:      s.externalMCPServers(ctx, config.AIAgentBackendExternal),
 		ImageFiles:      imagePaths,
 	})
 	// 先把这一轮的工作目录通报出去：目录是按场景算出来的、设置里已经看不到，
@@ -375,7 +375,7 @@ func (s *AgentRuntimeService) streamMastra(ctx context.Context, task string, sel
 		ReasoningEffort: reasoningEffort,
 		Images:          imageParts,
 		RequiredTools:   requiredTools,
-		MCPServers:      s.externalMCPServers(config.AIAgentBackendMastra),
+		MCPServers:      s.externalMCPServers(ctx, config.AIAgentBackendMastra),
 		Workspace:       workspace,
 	})
 	// 与 streamExternal 一样先把本轮工作目录通报出去：目录是按场景算出来的，设置里
@@ -720,7 +720,7 @@ func (s *AgentRuntimeService) zineWorkspacePath() string {
 // 写通道的分工写在各自的 instructions 里：改稿走 page_apply_edit（有差异确认），
 // 影集走 zine_submit_operations（可整批撤销），编辑器格式/选区走 editor_*（无二次
 // 确认）。模型按用户的意思挑一条，而不是按自己被注入在哪一份目录里挑。
-func (s *AgentRuntimeService) externalMCPServers(runtimeBackend string) []agent_runtime.ExternalMCPServer {
+func (s *AgentRuntimeService) externalMCPServers(ctx context.Context, runtimeBackend string) []agent_runtime.ExternalMCPServer {
 	s.mu.Lock()
 	servers := []agent_runtime.ExternalMCPServer{s.desktopMCPServer, s.zineMCPServer, s.editorMCPServer, s.extensionsMCPServer}
 	s.mu.Unlock()
@@ -734,6 +734,10 @@ func (s *AgentRuntimeService) externalMCPServers(runtimeBackend string) []agent_
 			environment[key] = value
 		}
 		environment["EMULSION_DATA_DIR"] = config.AppDataDir()
+		if server.Name == mcp.ZineMCPServerName {
+			requestID, _ := ctx.Value(zineRequestIDContextKey{}).(string)
+			environment[mcp.ZineMCPRequestIDEnv] = requestID
+		}
 		if server.Name == mcp.ExtensionsMCPServerName {
 			environment[mcp.ExtensionsMCPRuntimeEnv] = runtimeBackend
 		}

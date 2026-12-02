@@ -566,6 +566,7 @@ export class AssetFileOperationItem {
 
 export class AssetFileOperationPlan {
     "id": string;
+    "sessionId": string;
     "version": number;
     "kind": string;
     "destinationFolder": string;
@@ -579,6 +580,9 @@ export class AssetFileOperationPlan {
     constructor($$source: Partial<AssetFileOperationPlan> = {}) {
         if (!("id" in $$source)) {
             this["id"] = "";
+        }
+        if (!("sessionId" in $$source)) {
+            this["sessionId"] = "";
         }
         if (!("version" in $$source)) {
             this["version"] = 0;
@@ -612,10 +616,10 @@ export class AssetFileOperationPlan {
      * Creates a new AssetFileOperationPlan instance from a string or object.
      */
     static createFrom($$source: any = {}): AssetFileOperationPlan {
-        const $$createField5_0 = $$createType16;
+        const $$createField6_0 = $$createType16;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
-            $$parsedSource["items"] = $$createField5_0($$parsedSource["items"]);
+            $$parsedSource["items"] = $$createField6_0($$parsedSource["items"]);
         }
         return new AssetFileOperationPlan($$parsedSource as Partial<AssetFileOperationPlan>);
     }
@@ -2719,6 +2723,7 @@ export class FolderFileOperationItem {
 
 export class FolderFileOperationPlan {
     "id": string;
+    "sessionId": string;
     "version": number;
     "kind": string;
     "source": string;
@@ -2736,6 +2741,9 @@ export class FolderFileOperationPlan {
     constructor($$source: Partial<FolderFileOperationPlan> = {}) {
         if (!("id" in $$source)) {
             this["id"] = "";
+        }
+        if (!("sessionId" in $$source)) {
+            this["sessionId"] = "";
         }
         if (!("version" in $$source)) {
             this["version"] = 0;
@@ -2781,10 +2789,10 @@ export class FolderFileOperationPlan {
      * Creates a new FolderFileOperationPlan instance from a string or object.
      */
     static createFrom($$source: any = {}): FolderFileOperationPlan {
-        const $$createField6_0 = $$createType54;
+        const $$createField7_0 = $$createType54;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("items" in $$parsedSource) {
-            $$parsedSource["items"] = $$createField6_0($$parsedSource["items"]);
+            $$parsedSource["items"] = $$createField7_0($$parsedSource["items"]);
         }
         return new FolderFileOperationPlan($$parsedSource as Partial<FolderFileOperationPlan>);
     }

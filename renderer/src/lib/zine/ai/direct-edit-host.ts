@@ -350,6 +350,7 @@ function operationsRevision(operations: ReadonlyArray<DeepReadonly<ZineEditorOpe
 export function createZineDirectEditHost(
   projectId: string,
   targetSpreadId: string,
+  assertRequestCurrent: () => void,
 ): ZineDirectEditHost {
   const taskHistory = new Map<string, TaskHistoryRecord>()
   const successfulSimulations = new WeakMap<object, SuccessfulSimulation>()
@@ -390,19 +391,23 @@ export function createZineDirectEditHost(
   return {
     async captureSnapshot(signal) {
       throwIfAborted(signal)
+      assertRequestCurrent()
       const project = currentProject()
       const visuals = await captureZineSpreadVisualContext(project, targetSpreadId, signal)
+      assertRequestCurrent()
       const snapshot = createSnapshot(project, targetSpreadId, visuals)
       throwIfAborted(signal)
       return snapshot
     },
 
     getCurrentRevision() {
+      assertRequestCurrent()
       return currentSnapshot().revision
     },
 
     async simulate(snapshot, operations, signal) {
       throwIfAborted(signal)
+      assertRequestCurrent()
       const liveProject = currentProject()
       const liveSnapshot = createSnapshot(liveProject, targetSpreadId)
       assertEditorAiRevision(snapshot.revision, liveSnapshot.revision)
@@ -631,6 +636,7 @@ export function createZineDirectEditHost(
       if (!successful || successful.operationsRevision !== operationsRevision(batch.operations)) {
         throw new EditorAiExecutionError('validation_failed', 'Zine operation batch does not match its host simulation')
       }
+      assertRequestCurrent()
       const before = currentSnapshot()
       assertEditorAiRevision(batch.baseRevision, before.revision)
       assertEditorAiRevision(simulation.resultRevision, simulation.snapshot.revision)
@@ -657,6 +663,7 @@ export function createZineDirectEditHost(
     },
 
     lock(taskId) {
+      assertRequestCurrent()
       if (!useZineStore.getState().lockAiTask(taskId)) {
         throw new EditorAiExecutionError('commit_failed', 'Another Zine AI task already owns the editor')
       }

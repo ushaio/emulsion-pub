@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 
 /** 资源库「浏览区」（内容列，即各页那块 `<main>`）在 DOM 上的标记，与 `data-library-toolbar-slot` 同一套做法。 */
 const LIBRARY_BROWSE_REGION_ATTR = 'data-library-browse-region'
@@ -43,10 +44,9 @@ export function useLibraryBrowseBoundary(open: boolean) {
       setPlacement(current => current?.width === width && current.alignOffset === alignOffset ? current : { width, alignOffset })
     }
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(trigger)
-    observer.observe(boundary)
-    return () => observer.disconnect()
+    const stopTrigger = observeLayoutSize(trigger, measure)
+    const stopBoundary = observeLayoutSize(boundary, measure)
+    return () => { stopTrigger(); stopBoundary() }
   }, [open, trigger, boundary])
 
   return { setTriggerRef: setTrigger, boundary, placement }

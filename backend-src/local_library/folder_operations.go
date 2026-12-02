@@ -161,16 +161,22 @@ func moveActiveDirectory(source, destination string) error {
 	return moveDirectorySafely(source, destination)
 }
 
-func (m *Manager) MoveFolder(relative, destinationParent, topLevelName string) (FolderDTO, error) {
+func (m *Manager) MoveFolder(sessionID, relative, destinationParent, topLevelName string) (FolderDTO, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
 	m.folderMutationMu.Lock()
 	defer m.folderMutationMu.Unlock()
 	m.assetFileMutationMu.Lock()
 	defer m.assetFileMutationMu.Unlock()
 
-	session, err := m.requireAvailableSession()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return FolderDTO{}, err
 	}
+	return m.moveFolder(session, relative, destinationParent, topLevelName)
+}
+
+func (m *Manager) moveFolder(session *librarySession, relative, destinationParent, topLevelName string) (FolderDTO, error) {
 	sourceRelative, sourceKey, err := normalizeRelative(relative)
 	if err != nil {
 		return FolderDTO{}, err

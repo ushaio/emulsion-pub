@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { GitBranch, Maximize2, Minus, Plus, Sparkles, User, X } from 'lucide-react'
 import {
@@ -319,13 +320,11 @@ export function ConversationForkMap({
   useEffect(() => {
     const element = viewportRef.current
     if (!element) return
-    const observer = new ResizeObserver(entries => {
-      const rect = entries[0]?.contentRect
-      if (rect) setViewport({ width: rect.width, height: rect.height })
-    })
-    observer.observe(element)
     setViewport({ width: element.clientWidth, height: element.clientHeight })
-    return () => observer.disconnect()
+    return observeLayoutSize(element, ({ contentRect: { width, height } }) => {
+      if (width <= 0 || height <= 0) return
+      setViewport(current => current.width === width && current.height === height ? current : { width, height })
+    })
   }, [])
 
   const fitToContent = useCallback(() => {

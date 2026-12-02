@@ -269,11 +269,12 @@ export function Sidebar() {
   return (
     <aside
       className="desktop-sidebar flex h-full shrink-0 flex-col select-none"
+      data-library-resize-source=""
       onDragStartCapture={(event) => event.preventDefault()}
       style={{
         width: sidebarCollapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)',
         backgroundColor: 'var(--card)',
-        transition: 'width 180ms ease',
+        transition: 'width 220ms linear',
       }}
     >
 

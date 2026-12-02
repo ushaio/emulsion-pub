@@ -241,12 +241,21 @@ func apiFilters(filters []application.FileFilter) []map[string]string {
 }
 
 func electronPostCallback(pathSuffix string, payload map[string]any) (map[string]any, error) {
+	return electronPostCallbackContext(context.Background(), pathSuffix, payload)
+}
+
+func electronPostCallbackContext(ctx context.Context, pathSuffix string, payload map[string]any) (map[string]any, error) {
 	if electronCallbackBase == "" {
 		return nil, fmt.Errorf("Electron 回调未就绪（缺少 -electron-callback）")
 	}
 	body, _ := json.Marshal(payload)
 	client := &http.Client{Timeout: 10 * time.Minute}
-	resp, err := client.Post(electronCallbackBase+pathSuffix, "application/json", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, electronCallbackBase+pathSuffix, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

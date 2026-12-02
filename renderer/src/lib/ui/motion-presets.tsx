@@ -7,6 +7,7 @@
  * 接管了原先 `@media (prefers-reduced-motion)` 的降级分支。
  */
 import { motion, useReducedMotion } from 'motion/react'
+import { observeLayoutSize } from './observe-layout-size'
 import type { ComponentProps } from 'react'
 import { useCallback, useState } from 'react'
 
@@ -95,9 +96,7 @@ export function useMeasuredWidth<T extends HTMLElement>(): [
     if (!node) return
     const update = () => setWidth(node.getBoundingClientRect().width)
     update()
-    const observer = new ResizeObserver(update)
-    observer.observe(node)
-    return () => observer.disconnect()
+    return observeLayoutSize(node, update)
   }, [])
   return [ref, width]
 }

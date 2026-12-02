@@ -53,6 +53,7 @@ export interface PlatformMount {
   status: MountStatus
   /** 远端标识：公众号 appMsgId / 小红书笔记 ID。 */
   remoteId?: string
+  wechatDraftHash?: string
   /** 失败原因或下一步提示（例如「请到草稿箱扫码确认发表」）。 */
   message?: string
   /** 用户确认已发表的时间（`published` 时用）。 */
@@ -66,6 +67,15 @@ export interface PlatformMount {
   }
   /** 公众号封面图的地址（发布时随草稿一起带上）。 */
   coverUrl?: string
+  wechatFields?: {
+    title?: string
+    author?: string
+    digest?: string
+    bodyText?: string
+    imageUrls?: Record<string, string>
+    /** 发表时是否打开微信的「群发通知」开关；缺省为关闭，只发表不推送关注者。 */
+    groupSend?: boolean
+  }
   mountedAt: number
   updatedAt: number
 }

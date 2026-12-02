@@ -50,6 +50,7 @@ type zineMCPDescriptor struct {
 
 type zineMCPCall struct {
 	ID        string          `json:"id"`
+	RequestID string          `json:"requestId"`
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
 }
@@ -155,6 +156,11 @@ func (b *zineMCPBridge) handleToolCall(w http.ResponseWriter, r *http.Request) {
 		writeZineMCPJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"})
 		return
 	}
+	requestID := strings.TrimSpace(r.Header.Get(mcp.ZineMCPRequestIDHeader))
+	if requestID == "" {
+		writeZineMCPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "zine request identity required"})
+		return
+	}
 	var input struct {
 		Tool      string          `json:"tool"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -168,7 +174,7 @@ func (b *zineMCPBridge) handleToolCall(w http.ResponseWriter, r *http.Request) {
 		writeZineMCPJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "unsupported zine tool"})
 		return
 	}
-	result, err := b.execute(r.Context(), input.Tool, input.Arguments)
+	result, err := b.execute(r.Context(), requestID, input.Tool, input.Arguments)
 	if err != nil {
 		writeZineMCPJSON(w, http.StatusGatewayTimeout, map[string]any{"ok": false, "error": err.Error()})
 		return
@@ -180,7 +186,7 @@ func (b *zineMCPBridge) handleToolCall(w http.ResponseWriter, r *http.Request) {
 
 // execute 把一次工具调用交给前端（编辑器宿主持有真实项目、授权与撤销栈），
 // 并等它回填结果。
-func (b *zineMCPBridge) execute(ctx context.Context, tool string, arguments json.RawMessage) (string, error) {
+func (b *zineMCPBridge) execute(ctx context.Context, requestID, tool string, arguments json.RawMessage) (string, error) {
 	id, err := randomAutomationToken(12)
 	if err != nil {
 		return "", err
@@ -198,7 +204,7 @@ func (b *zineMCPBridge) execute(ctx context.Context, tool string, arguments json
 		b.mu.Unlock()
 	}()
 
-	b.app.emitEvent("zine:mcp:request", zineMCPCall{ID: id, Tool: tool, Arguments: arguments})
+	b.app.emitEvent("zine:mcp:request", zineMCPCall{ID: id, RequestID: requestID, Tool: tool, Arguments: arguments})
 	timer := time.NewTimer(zineMCPCallTimeout)
 	defer timer.Stop()
 	select {
@@ -277,7 +283,7 @@ func startZineMCPStdioBridge() {
 			baseURL, token = descriptorURL, descriptorToken
 		}
 	}
-	server := mcp.NewZineMCPStdioServer(mcp.NewZineMCPHTTPClient(baseURL, token))
+	server := mcp.NewZineMCPStdioServer(mcp.NewZineMCPHTTPClient(baseURL, token, os.Getenv(mcp.ZineMCPRequestIDEnv)))
 	if err := server.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
 		log.Printf("Zine MCP stdio 会话结束: %v", err)
 	}

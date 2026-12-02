@@ -16,14 +16,16 @@ func folderFileOperationPlanPath(root, id string) string {
 	return internalPath(root, "operations", id+".folder-plan.json")
 }
 
-func (m *Manager) PlanFolderMove(relative, destinationParent, topLevelName, conflictPolicy string) (FolderFileOperationPlan, error) {
+func (m *Manager) PlanFolderMove(sessionID, relative, destinationParent, topLevelName, conflictPolicy string) (FolderFileOperationPlan, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
 	if conflictPolicy == "" {
 		conflictPolicy = "skip"
 	}
 	if conflictPolicy != "skip" && conflictPolicy != "rename" {
 		return FolderFileOperationPlan{}, newError(ErrInvalidPath, "不支持的冲突处理策略", nil)
 	}
-	session, err := m.requireAvailableSession()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return FolderFileOperationPlan{}, err
 	}
@@ -65,7 +67,7 @@ func (m *Manager) PlanFolderMove(relative, destinationParent, topLevelName, conf
 	if err != nil {
 		return FolderFileOperationPlan{}, err
 	}
-	plan := FolderFileOperationPlan{ID: newID(), Version: 1, Kind: folderFileOperationPlanKind, Source: string(source), Destination: destination, ConflictPolicy: conflictPolicy, ManagedAssetCount: preview.ManagedAssetCount, OtherFileCount: preview.OtherFileCount, DirectoryCount: preview.DirectoryCount, TotalBytes: preview.TotalBytes, CreatedAt: time.Now().UTC()}
+	plan := FolderFileOperationPlan{ID: newID(), SessionID: session.sessionID, Version: 1, Kind: folderFileOperationPlanKind, Source: string(source), Destination: destination, ConflictPolicy: conflictPolicy, ManagedAssetCount: preview.ManagedAssetCount, OtherFileCount: preview.OtherFileCount, DirectoryCount: preview.DirectoryCount, TotalBytes: preview.TotalBytes, CreatedAt: time.Now().UTC()}
 	if _, err := os.Lstat(destinationPath); err == nil {
 		plan.ConflictCount = 1
 		if conflictPolicy == "rename" {
@@ -95,8 +97,14 @@ func nextAvailableFolderName(root, relative string) string {
 	}
 }
 
-func (m *Manager) ExecuteFolderMovePlan(planID string) (FolderFileOperationExecution, error) {
-	session, err := m.requireAvailableSession()
+func (m *Manager) ExecuteFolderMovePlan(sessionID, planID string) (FolderFileOperationExecution, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
+	m.folderMutationMu.Lock()
+	defer m.folderMutationMu.Unlock()
+	m.assetFileMutationMu.Lock()
+	defer m.assetFileMutationMu.Unlock()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return FolderFileOperationExecution{}, err
 	}
@@ -108,6 +116,9 @@ func (m *Manager) ExecuteFolderMovePlan(planID string) (FolderFileOperationExecu
 	var plan FolderFileOperationPlan
 	if err := json.Unmarshal(data, &plan); err != nil || plan.ID != planID || plan.Version != 1 || plan.Kind != folderFileOperationPlanKind {
 		return FolderFileOperationExecution{}, newError(ErrInvalidPath, "文件夹操作计划无效", nil)
+	}
+	if plan.SessionID != session.sessionID {
+		return FolderFileOperationExecution{}, newError(ErrInvalidScope, "资源库会话已变化，请重新执行操作", nil)
 	}
 	destinationPath, err := resolveWithinRoot(session.root, plan.Destination)
 	if err != nil {
@@ -126,7 +137,7 @@ func (m *Manager) ExecuteFolderMovePlan(planID string) (FolderFileOperationExecu
 		parent = ""
 	}
 	name := filepath.Base(filepath.FromSlash(plan.Destination))
-	folder, err := m.MoveFolder(plan.Source, parent, name)
+	folder, err := m.moveFolder(session, plan.Source, parent, name)
 	if err != nil {
 		return FolderFileOperationExecution{}, err
 	}

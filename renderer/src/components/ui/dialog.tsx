@@ -46,16 +46,7 @@ function DialogOverlay({
   return (
     <DialogPrimitive.Overlay
       data-slot="dialog-overlay"
-      className={cn(
-        // 遮罩只压暗、不挂 backdrop-filter（15% 补上原本靠模糊拿到的分量）。
-        // 满视口 blur 要先把整个视口渲进一张离屏表面再取回高斯模糊：1441×901 逻辑面
-        // 在 @1.75 下约 400 万物理像素，核显上一帧超预算，合成器就甩一帧脏的上去 ——
-        // 表现是「第一次开弹窗整窗闪一下，之后不闪」（离屏层被缓存住了）。
-        // 本仓 2026-10-19 那批弹窗已经按这条判据逐个摘过一遍，Nova 全站迁移把
-        // shadcn 的 supports-backdrop-filter:backdrop-blur-xs 又原样带了回来。
-        dialogScrim,
-        className
-      )}
+      className={cn(dialogScrim, className)}
       {...props}
     />
   )

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { ArrowUpRight, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import type { OfficialAiSkill } from '@/lib/official/ai'
 import { Button } from '@/components/ui/button'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 
 /** 卡面上的玩法标签，与设计台 `generationModeTag` 同一套口径：
     未知（含 PROMPT）都算文生图，BOTH 是两种都能走。 */
@@ -41,16 +42,16 @@ export function ImageInspiration({ skills, isChinese, onPick }: {
     const rail = railRef.current
     if (!rail) return
     const max = rail.scrollWidth - rail.clientWidth
-    setEdges({ start: rail.scrollLeft > 2, end: max > 2 && rail.scrollLeft < max - 2 })
+    const start = rail.scrollLeft > 2
+    const end = max > 2 && rail.scrollLeft < max - 2
+    setEdges(current => current.start === start && current.end === end ? current : { start, end })
   }, [])
 
   useEffect(() => {
     const rail = railRef.current
     if (!rail) return
     syncEdges()
-    const observer = new ResizeObserver(syncEdges)
-    observer.observe(rail)
-    return () => observer.disconnect()
+    return observeLayoutSize(rail, syncEdges)
   }, [syncEdges, skills.length])
 
   // 竖滚轮直接横移：这条轨道没有纵向可滚的内容，拦下来比让用户按 Shift 更顺手。

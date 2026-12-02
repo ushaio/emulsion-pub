@@ -49,6 +49,8 @@ const archAliases = { arm64: 'arm64', aarch64: 'arm64', x64: 'amd64', x86_64: 'a
 const rawArch = argValue('--arch') || process.env.GOARCH || hostArch
 const targetArch = archAliases[rawArch] || rawArch
 const exeSuffix = targetPlatform === 'windows' ? '.exe' : ''
+const wechatPython = spawnSync(process.execPath, [path.join(here, 'stage-wechat-python.mjs'), targetPlatform, targetArch], { stdio: 'inherit' })
+if (wechatPython.status !== 0) process.exit(wechatPython.status ?? 1)
 const out = path.resolve(here, '..', 'backend', `emulsion-backend${exeSuffix}`)
 
 if (!fs.existsSync(path.join(backendSrc, 'main.go'))) {

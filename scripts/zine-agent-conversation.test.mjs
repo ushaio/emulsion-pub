@@ -1,43 +1,44 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { registerZineAgentConversation, zineAgentConversationId } from '../renderer/src/lib/zine/ai/agent-conversation.ts'
+import { registerZineAgentConversation, zineAgentRequest } from '../renderer/src/lib/zine/ai/agent-conversation.ts'
 
-test('MCP changes belong to the running conversation until it finishes', () => {
-  assert.throws(zineAgentConversationId, /没有运行中的/)
-  const release = registerZineAgentConversation('floating-conversation')
+const target = requestId => ({ requestId, projectId: 'project-a', spreadId: 'spread-a', assertCurrent() {}, release() {} })
+
+test('MCP changes belong to their exact request until it finishes', () => {
+  const request = target('request-a')
+  const release = registerZineAgentConversation('floating-conversation', request)
   try {
-    assert.equal(zineAgentConversationId(), 'floating-conversation')
-  } finally {
-    release()
-  }
-  assert.throws(zineAgentConversationId, /没有运行中的/)
+    assert.deepEqual(zineAgentRequest('request-a'), { conversationId: 'floating-conversation', target: request })
+    assert.throws(() => zineAgentRequest(), /身份缺失/)
+    assert.throws(() => zineAgentRequest('unknown'), /失效/)
+  } finally { release() }
+  assert.throws(() => zineAgentRequest('request-a'), /失效/)
 })
 
-test('concurrent conversations reject ambiguous writes instead of choosing a foreground chat', () => {
-  const first = registerZineAgentConversation('first-conversation')
-  const second = registerZineAgentConversation('second-conversation')
+test('concurrent requests retain their own conversation and target', () => {
+  const firstTarget = target('first')
+  const secondTarget = target('second')
+  const first = registerZineAgentConversation('first-conversation', firstTarget)
+  const second = registerZineAgentConversation('second-conversation', secondTarget)
   try {
-    assert.throws(zineAgentConversationId, /多个 AI 会话/)
+    assert.deepEqual(zineAgentRequest('first'), { conversationId: 'first-conversation', target: firstTarget })
+    assert.deepEqual(zineAgentRequest('second'), { conversationId: 'second-conversation', target: secondTarget })
     second()
-    assert.equal(zineAgentConversationId(), 'first-conversation')
     second()
-    assert.equal(zineAgentConversationId(), 'first-conversation')
-  } finally {
-    first()
-    second()
-  }
-  assert.throws(zineAgentConversationId, /没有运行中的/)
+    assert.throws(() => zineAgentRequest('second'), /失效/)
+    assert.equal(zineAgentRequest('first').conversationId, 'first-conversation')
+  } finally { first(); second() }
 })
 
-test('overlapping registrations in one conversation retain ownership until the last completes', () => {
-  const first = registerZineAgentConversation('same-conversation')
-  const second = registerZineAgentConversation('same-conversation')
+test('requests in the same conversation cannot overwrite each other', () => {
+  const firstTarget = target('first')
+  const secondTarget = target('second')
+  const first = registerZineAgentConversation('same-conversation', firstTarget)
+  const second = registerZineAgentConversation('same-conversation', secondTarget)
   try {
+    assert.throws(() => registerZineAgentConversation('other', firstTarget), /重复/)
     first()
-    assert.equal(zineAgentConversationId(), 'same-conversation')
-  } finally {
-    first()
-    second()
-  }
-  assert.throws(zineAgentConversationId, /没有运行中的/)
+    assert.throws(() => zineAgentRequest('first'), /失效/)
+    assert.equal(zineAgentRequest('second').target, secondTarget)
+  } finally { first(); second() }
 })

@@ -176,7 +176,7 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
           className="desktop-title-bar-leading relative flex h-full shrink-0 items-center pr-3"
           style={{
             width: sidebarCollapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)',
-            transition: 'width 180ms ease',
+            transition: 'width 220ms linear',
           }}
         >
           <Button

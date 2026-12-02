@@ -22,6 +22,7 @@ export interface AgentToolSpec {
 export interface AgentToolInvocation {
   /** 调用 id，用于回填结果（`CompleteDesktopMCPCall` 等）。 */
   readonly id: string
+  readonly requestId?: string
   readonly tool: string
   readonly arguments: Record<string, unknown> | null
   readonly scene: AgentToolScene

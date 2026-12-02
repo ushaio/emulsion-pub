@@ -1,0 +1,13 @@
+.muuri-card-grid {
+  position: relative;
+  display: grid;
+  min-width: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--card-min-width)), 1fr));
+}
+
+.muuri-card-item {
+  position: absolute;
+  inset: 0 0 auto;
+  grid-column: 1 / 2;
+  min-width: 0;
+}

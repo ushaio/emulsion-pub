@@ -161,7 +161,7 @@ func classifyScanEntries(entries []scanFileEntry, snapshot map[string]assetIndex
 		}
 		classification.UnchangedHit++
 		classification.UnchangedIDs = append(classification.UnchangedIDs, existing.ID)
-		if isSupportedMedia(entry.Absolute) && !isRAWExtension(filepath.Ext(entry.Absolute)) && needsThumbnail(existing) {
+		if isSupportedMedia(entry.Absolute) && (!isRAWExtension(filepath.Ext(entry.Absolute)) || existing.needsPaletteRefresh()) && needsThumbnail(existing) {
 			format, _ := formatForExtension(filepath.Ext(entry.Absolute))
 			classification.Thumbnails = append(classification.Thumbnails, thumbnailCandidate{
 				ID: existing.ID, Format: format, Extension: strings.ToLower(filepath.Ext(entry.Absolute)),

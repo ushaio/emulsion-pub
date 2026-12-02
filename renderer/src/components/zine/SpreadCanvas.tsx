@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
@@ -127,12 +128,10 @@ export function SpreadCanvas({ project, activeSpread, selectedSlotId, zoom, onZo
     const element = containerRef.current
     if (!element) return
 
-    const observer = new ResizeObserver(([entry]) => {
-      setAvailableSize({ width: entry.contentRect.width, height: entry.contentRect.height })
+    return observeLayoutSize(element, ({ contentRect: { width, height } }) => {
+      if (width <= 0 || height <= 0) return
+      setAvailableSize(current => current.width === width && current.height === height ? current : { width, height })
     })
-
-    observer.observe(element)
-    return () => observer.disconnect()
   }, [])
 
   useLayoutEffect(() => {

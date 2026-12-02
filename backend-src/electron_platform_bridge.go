@@ -58,7 +58,7 @@ func newElectronPlatformConn(key string) *electronPlatformConn {
 func (c *electronPlatformConn) Close() {}
 
 func (c *electronPlatformConn) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	out, err := electronPostCallback("/platform-debug-send", map[string]any{
+	out, err := electronPostCallbackContext(ctx, "/platform-debug-send", map[string]any{
 		"key":    c.key,
 		"method": method,
 		"params": params,

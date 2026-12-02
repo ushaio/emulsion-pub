@@ -18,6 +18,7 @@ backend/mastra-runtime/
 # embedding worker），由 backend-src/build/fetch-inference-runtime.mjs stage 出来：
 # 安装包在 resources/backend/inference/<平台>，开发态在 backend/inference/<平台>。
 backend/inference/
+backend/wechat-python/
 release/
 release-assets/
 # 本地手工修复发版的产物目录（安装包、解包 App 与清单），不进仓库

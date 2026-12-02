@@ -64,11 +64,7 @@ function AlertDialogOverlay({
   return (
     <AlertDialogPrimitive.Overlay
       data-slot="alert-dialog-overlay"
-      className={cn(
-        // 遮罩只压暗、不挂 backdrop-filter —— 理由见 dialog.tsx 同名处。
-        dialogScrim,
-        className
-      )}
+      className={cn(dialogScrim, className)}
       onPointerDown={event => {
         onPointerDown?.(event)
         pressedOutside.current = !event.defaultPrevented && event.target === event.currentTarget && event.button === 0 && !event.ctrlKey

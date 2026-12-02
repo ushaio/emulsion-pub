@@ -1,6 +1,7 @@
 import { clearLibrarySelectionOnBackground, handleLibrarySelectionKey } from '@/components/ui/library/selection-events'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { LibraryScrollArea } from '@/components/ui/library/LibraryScrollArea'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { LibraryGridContent, useLibraryGridWidth } from '@/components/ui/library/LibraryGridContent'
 import { LibraryPreviewFocus } from '@/components/ui/library/LibraryPreviewFocus'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -415,9 +416,7 @@ export function LocalAssetGrid({
       setHeight(rect.height)
     }
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
+    return observeLayoutSize(element, measure)
   }, [])
 
   // 网格只需要「列数」这个整数，不需要那个连续变化的瓦片尺寸。

@@ -57,12 +57,12 @@ func TestUploadImageMaterialUsesWebFiletransfer(t *testing.T) {
 		Token: "tok", Cookies: map[string]string{"sid": "1"},
 		UserName: "gh_user", Ticket: "0123456789abcdef0123456789abcdef01234567", SvrTime: 1700000000,
 	}
-	id, err := c.UploadImageMaterial(context.Background(), session, srv.URL+"/cover.png")
+	material, err := c.UploadImageMaterial(context.Background(), session, srv.URL+"/cover.png")
 	if err != nil {
 		t.Fatalf("upload: %v", err)
 	}
-	if id != "MPFILE_123" {
-		t.Fatalf("want MPFILE_123, got %q", id)
+	if material.FileID != "MPFILE_123" || material.CDNURL != "https://mmbiz.qpic.cn/x" {
+		t.Fatalf("unexpected material %+v", material)
 	}
 	if gotQuery["action"] != "upload_material" || gotQuery["f"] != "json" ||
 		gotQuery["ticket"] == "" || gotQuery["ticket_id"] != "gh_user" || gotQuery["token"] != "tok" {

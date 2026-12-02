@@ -4,27 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/url"
 	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
-
-	"mo-gallery-desktop/platformweb"
 )
-
-// 公众号会话捕获：走该账号 WebView2 实例自带的 CDP（DevTools）端点。
-//
-// 统一之后，公众号的登录窗口与内嵌 pane 都由 platformweb 创建：每个实例（`wechat_mp#<账号ID>`）
-// 有独立的 user-data folder 和独立的 `--remote-debugging-port`（见 platformweb.DebugPort），
-// 所以这里一律**按端口**取会话，不再依赖应用级的 9333（那是单账号时代、登录窗口寄生在主窗口
-// 默认 profile 里的做法）。好处是同一平台多账号时，各自抓各自 profile 的 cookie，互不串。
-//
-// 为什么不注入页面脚本：Wails 的 ExecJS 在外部站点窗口里永远不执行。CDP 是 WebView2 自带的
-// 调试端点，能列 target、能 `Network.getAllCookies` 直接读 httpOnly cookie（不受页面 CSP 限制）。
-// 拿到会话后交给 Go 侧 `official.WeChatWebClient` 重放发布，不再依赖页面内 JS。
-
-const wechatCDPMatchHost = "mp.weixin.qq.com"
 
 type wechatCDPTarget struct {
 	ID                   string `json:"id"`
@@ -32,69 +16,6 @@ type wechatCDPTarget struct {
 	Title                string `json:"title"`
 	URL                  string `json:"url"`
 	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
-}
-
-// captureWeChatCookiesAt 从指定实例的 CDP 端口读一份公众号 cookie。
-//
-// 优先挑 URL 里带 token 的 mp.weixin.qq.com target（顺手把 token 也取出来，省一次首页请求）；
-// 没有就挑任意 page target —— cookie 属于该实例的 profile，从哪个 target 读都一样。
-// 返回 ok=false 表示"这个 profile 里还没有公众号 cookie"（未登录），不是错误。
-func captureWeChatCookiesAt(ctx context.Context, port int) (map[string]string, string, bool, error) {
-	if port <= 0 {
-		return nil, "", false, fmt.Errorf("网页实例尚未就绪")
-	}
-	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
-	targets, err := listCDPTargetsAt(ctx, origin)
-	if err != nil {
-		return nil, "", false, err
-	}
-	var dialTarget *wechatCDPTarget
-	urlToken := ""
-	for i := range targets {
-		t := &targets[i]
-		if t.Type != "page" || !strings.Contains(t.URL, wechatCDPMatchHost) {
-			continue
-		}
-		if u, e := url.Parse(t.URL); e == nil {
-			if tk := u.Query().Get("token"); tk != "" {
-				dialTarget = t
-				urlToken = tk
-				break
-			}
-		}
-		if dialTarget == nil {
-			dialTarget = t
-		}
-	}
-	// 「随便挑第一个 page」的兜底只对 Wails 成立（一个实例一个端口，读哪个 target 都是该实例
-	// 的 cookie）。Electron sidecar 下所有页面共用一个 CDP 端口，第一个 page 往往是主窗口，
-	// 从这里读会拿到应用自身的 cookie —— 所以 Electron 下没找到公众号页面就直接判定“还没读到”。
-	if dialTarget == nil && platformweb.ElectronDebugPort == nil {
-		for i := range targets {
-			if targets[i].Type == "page" {
-				dialTarget = &targets[i]
-				break
-			}
-		}
-	}
-	if dialTarget == nil || dialTarget.WebSocketDebuggerURL == "" {
-		return nil, "", false, nil
-	}
-
-	conn, err := dialWeChatCDP(ctx, dialTarget.WebSocketDebuggerURL)
-	if err != nil {
-		return nil, "", false, err
-	}
-	defer conn.Close()
-
-	cookies, err := conn.getAllCookies(ctx)
-	if err != nil {
-		return nil, "", false, err
-	}
-	if len(cookies) == 0 {
-		return nil, "", false, nil
-	}
-	return cookies, urlToken, true, nil
 }
 
 // ─── 极简 CDP 客户端（JSON-RPC over WebSocket）─────────────────────────

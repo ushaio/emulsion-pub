@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { recallDecodedImage } from '@/lib/ui/decoded-images'
 import { localLibraryApi, parseLocalLibraryError } from '@/features/library/local/api'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
@@ -306,11 +307,14 @@ export function LocalImageCropView({ asset, copy, onClose, onSaved, placeholderS
   useLayoutEffect(() => {
     const element = stageRef.current
     if (!element) return
-    const measure = () => setStage({ width: element.clientWidth, height: element.clientHeight })
+    const measure = () => {
+      const width = element.clientWidth
+      const height = element.clientHeight
+      if (width <= 0 || height <= 0) return
+      setStage(current => current.width === width && current.height === height ? current : { width, height })
+    }
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(element)
-    return () => observer.disconnect()
+    return observeLayoutSize(element, measure)
   }, [])
 
   useEffect(() => {

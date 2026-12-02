@@ -1,11 +1,14 @@
 'use client'
 
+import { useState } from 'react'
+
 import { Unlink } from 'lucide-react'
 
 import {
   Check,
   CircleAlert,
   Clock,
+  Eye,
   Image as ImageIcon,
   MoreHorizontal,
   RotateCw,
@@ -76,6 +79,8 @@ export interface PublishDraftCardProps {
   onPublishNow: () => void
   /** 小红书「接口直连自检」：探测签名/接口是否可用。 */
   onProbeApi: () => void
+  /** 公众号：打开微信扫码预览。 */
+  onPreview: () => void
   onMarkPublished: () => void
   onUndoPublished: () => void
   onCopyText: () => void
@@ -124,12 +129,14 @@ export function PublishDraftCard({
   onResendDraft,
   onPublishNow,
   onProbeApi,
+  onPreview,
   onMarkPublished,
   onUndoPublished,
   onCopyText,
   onOpenBackend,
   onUnmount,
 }: PublishDraftCardProps) {
+  const [unmountOpen, setUnmountOpen] = useState(false)
   const isWechat = platform === 'wechat_mp'
   const status = mount.status
   const thumbnail = snapshot.images[0]?.displayUrl
@@ -138,9 +145,13 @@ export function PublishDraftCard({
 
   // 两个平台的主操作都是「把这篇交到平台侧」，只是落地方式不同：公众号走接口建草稿后
   // 由 Go 侧点发表并弹二维码；小红书走 CDP 把图片 / 标题 / 正文填进图文编辑页。
-  const pushLabel =
-    status === 'failed' ? (isWechat ? '重试' : '重试保存草稿') : '保存草稿'
+  // 行内只保留一个主操作 + 一个关键确认，其余动作收进「更多」：列表不再被按钮撑乱。
+  const draftLabel =
+    status === 'failed' ? (isWechat ? '重试保存草稿' : '重试填入') : isWechat ? '保存草稿' : '填入草稿'
+  const publishLabel =
+    status === 'failed' ? '重试发布' : status === 'awaiting_confirm' ? '继续发布' : '发布'
   const PushIcon = status === 'failed' ? RotateCw : Send
+  const PublishIcon = status === 'failed' ? RotateCw : Send
 
   return (
     <li
@@ -198,35 +209,34 @@ export function PublishDraftCard({
           </span>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
-          {needsPush ? (
+        <div className="flex shrink-0 items-center justify-end gap-1">
+          {isWechat ? (
+            needsPush || awaiting ? (
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={busy || !accountReady}
+                aria-busy={busy}
+                title={!accountReady ? '该公众号账号还没登录' : publishLabel}
+                onClick={onPublishNow}
+              >
+                {busy ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <PublishIcon aria-hidden />}
+                {busy ? '处理中…' : publishLabel}
+              </Button>
+            ) : null
+          ) : needsPush ? (
             <Button
               size="sm"
-              variant={isWechat ? 'default' : 'outline'}
+              variant="outline"
               className="gap-1.5"
-              disabled={busy || (isWechat && !accountReady)}
+              disabled={busy}
               aria-busy={busy}
-              title={isWechat && !accountReady ? '该公众号账号还没登录' : undefined}
+              title="把图片、标题与正文填进该账号的图文编辑页"
               onClick={onResendDraft}
             >
               {busy ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <PushIcon key="idle" aria-hidden />}
-              {busy ? '处理中…' : pushLabel}
+              {busy ? '处理中…' : draftLabel}
             </Button>
-          ) : null}
-
-          {awaiting ? (
-            <>
-              {isWechat ? (
-                <Button size="sm" variant="default" className="gap-1.5" disabled={busy} onClick={onPublishNow}>
-                  <Send aria-hidden />
-                  发布（扫码）
-                </Button>
-              ) : null}
-              <Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={onMarkPublished}>
-                <Check aria-hidden />
-                已发表
-              </Button>
-            </>
           ) : null}
 
           {!isWechat && awaiting ? (
@@ -259,6 +269,13 @@ export function PublishDraftCard({
             </AlertDialog>
           ) : null}
 
+          {awaiting ? (
+            <Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={onMarkPublished}>
+              <Check aria-hidden />
+              已发布
+            </Button>
+          ) : null}
+
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -271,22 +288,33 @@ export function PublishDraftCard({
                 <MoreHorizontal aria-hidden />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-44">
-              <DropdownMenuItem onSelect={onSelect}>在右侧预览这篇</DropdownMenuItem>
+            <DropdownMenuContent align="end" className="min-w-48">
+              {isWechat && (needsPush || awaiting) ? (
+                <DropdownMenuItem disabled={!accountReady} onSelect={onPreview}>
+                  <Eye aria-hidden />
+                  预览
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={onCopyText}>复制标题与正文</DropdownMenuItem>
               <DropdownMenuItem onSelect={onOpenBackend}>
                 {isWechat ? '去后台确认' : '去创作页'}（{MOUNT_PLATFORM_LABEL[platform]}）
               </DropdownMenuItem>
-              {awaiting || status === 'published' ? (
+              {isWechat && (needsPush || awaiting || status === 'published') ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={onResendDraft}>
-                    {isWechat ? '重新保存草稿' : '再次存草稿'}
+                    {status === 'failed' ? '重试保存草稿' : status === 'published' ? '重新推送草稿' : awaiting ? '重新保存草稿' : '保存草稿'}
                   </DropdownMenuItem>
                 </>
               ) : null}
+              {!isWechat && (awaiting || status === 'published') ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={onResendDraft}>再次存草稿</DropdownMenuItem>
+                </>
+              ) : null}
               {canUndoManualPublished(mount) ? (
-                <DropdownMenuItem onSelect={onUndoPublished}>撤销已发表</DropdownMenuItem>
+                <DropdownMenuItem onSelect={onUndoPublished}>撤销已发布</DropdownMenuItem>
               ) : null}
               {!isWechat ? (
                 <>
@@ -294,21 +322,15 @@ export function PublishDraftCard({
                   <DropdownMenuItem onSelect={onProbeApi}>接口直连自检</DropdownMenuItem>
                 </>
               ) : null}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => setUnmountOpen(true)}>
+                <Trash2 aria-hidden />
+                取消挂载
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button
-                size="icon-sm"
-                variant="ghost"
-                className="text-muted-foreground"
-                aria-label="取消挂载"
-                title="取消挂载"
-              >
-                <Trash2 aria-hidden />
-              </Button>
-            </AlertDialogTrigger>
+          <AlertDialog open={unmountOpen} onOpenChange={setUnmountOpen}>
             <AlertDialogContent>
               <AlertDialogHeader icon={Unlink}>
                 <AlertDialogTitle>取消挂载「{title}」？</AlertDialogTitle>

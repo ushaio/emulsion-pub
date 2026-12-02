@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"mo-gallery-desktop/platformweb"
+	"mo-gallery-desktop/services/official"
 	"mo-gallery-desktop/services/ops"
 )
 
@@ -55,6 +56,18 @@ func (a *App) checkAccountLogin(account ops.OpsPlatformAccount) ops.OpsAccountLo
 		}
 	case platformWebURLs[base] == "" || (account.BindMethod != ops.OpsBindMethodLogin && strings.TrimSpace(account.Handle) == ""):
 		status.Status, status.Message = "no_login", "仅登记，无登录态"
+	case base == "wechat_mp" && electronCallbackBase != "":
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_, err := getWeChatWeb(a).pythonAccountClient(account.ID, account.Handle).CheckAuth(ctx, official.WeChatWebSession{})
+		switch {
+		case err == nil:
+			status.Status, status.Message = "logged_in", "已登录"
+		case errors.Is(err, official.ErrWeChatNotLoggedIn):
+			status.Status, status.Message = "logged_out", err.Error()
+		default:
+			status.Status, status.Message = "unknown", err.Error()
+		}
 	default:
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		cookies, err := electronPlatformCookies(ctx, base+"#"+account.ID)

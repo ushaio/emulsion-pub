@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)" />
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-<title>Emulsion · 手机传图</title>
+<title>Emulsion · 手机文件传输</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -102,6 +102,14 @@
   }
   footer { color: var(--muted); font-size: 11px; line-height: 1.7; text-align: center; margin-top: 20px; }
   input[type=file] { display: none; }
+  #sources {
+    width: min(100%, 420px); max-width: 100%; margin: auto auto 0;
+    padding: 20px 16px max(18px, env(safe-area-inset-bottom));
+    border: 1px solid var(--line); border-radius: 18px 18px 0 0;
+    color: var(--fg); background: var(--card);
+  }
+  #sources::backdrop { background: rgb(0 0 0 / 40%); }
+  #sources h2 { margin: 0 0 14px; font-size: 17px; }
 </style>
 </head>
 <body>
@@ -110,28 +118,37 @@
     <div class="mark">E</div>
     <div>
       <div class="brand">Emulsion</div>
-      <div class="sub">手机传图 · 直传当前资源库</div>
+      <div class="sub">手机文件传输 · 直传当前资源库</div>
     </div>
   </header>
 
   <div class="card">
-    <p class="lead">在同一个 Wi‑Fi 下，选择照片或视频就会直接传进电脑资源库的「<span class="dest">{{DEST}}</span>」，原图不压缩。</p>
+    <p class="lead">在同一个 Wi‑Fi 下，选择文件就会直接传进电脑资源库的「<span class="dest">{{DEST}}</span>」，原文件不压缩。</p>
     <div class="drop" id="drop">
       <div class="actions">
-        <button class="primary" id="pick">选择照片 / 视频</button>
-        <button id="shoot">拍一张传过去</button>
+        <button type="button" class="primary" id="pick" aria-haspopup="dialog" aria-controls="sources">选择文件</button>
       </div>
     </div>
-    <p class="fine" id="limit">单张上限 {{MAX_MB}} MB。传完可以在电脑端面板里看到进度与结果。</p>
+    <p class="fine" id="limit">单个文件上限 {{MAX_MB}} MB。传完可以在电脑端面板里看到进度与结果。</p>
     <div class="summary" id="summary"></div>
   </div>
 
   <div class="list" id="list"></div>
 
-  <footer>关闭电脑端「局域网传输」面板后，本页立即失效。<br />若一直传不上去，确认手机和电脑连的是同一个 Wi‑Fi。</footer>
+  <footer>电脑端结束接收后，本次链接失效。<br />若一直传不上去，确认手机和电脑连的是同一个 Wi‑Fi。</footer>
 </div>
 
-<input type="file" id="input" multiple accept="image/*,video/*,.heic,.heif,.dng,.cr2,.cr3,.nef,.arw,.raf,.orf,.rw2" />
+<dialog id="sources" aria-labelledby="sources-title">
+  <h2 id="sources-title">选择文件来源</h2>
+  <div class="actions">
+    <button type="button" data-picker="album">相册（照片和视频）</button>
+    <button type="button" data-picker="input">系统文件选择器</button>
+    <button type="button" data-picker="camera">拍摄照片</button>
+    <button type="button" id="cancel-pick">取消</button>
+  </div>
+</dialog>
+<input type="file" id="input" multiple />
+<input type="file" id="album" accept="image/*,video/*" multiple />
 <input type="file" id="camera" accept="image/*" capture="environment" />
 
 <script>
@@ -142,17 +159,26 @@
   var queue = [];
   var running = 0;
   var seq = 0;
+  var batches = new Map();
 
   var listEl = document.getElementById('list');
   var summaryEl = document.getElementById('summary');
-  var inputEl = document.getElementById('input');
-  var cameraEl = document.getElementById('camera');
+  var sources = document.getElementById('sources');
   var dropEl = document.getElementById('drop');
 
-  document.getElementById('pick').addEventListener('click', function () { inputEl.click(); });
-  document.getElementById('shoot').addEventListener('click', function () { cameraEl.click(); });
-  inputEl.addEventListener('change', function () { addFiles(inputEl.files); inputEl.value = ''; });
-  cameraEl.addEventListener('change', function () { addFiles(cameraEl.files); cameraEl.value = ''; });
+  document.getElementById('pick').addEventListener('click', function () { sources.showModal(); });
+  document.getElementById('cancel-pick').addEventListener('click', function () { sources.close(); });
+  sources.querySelectorAll('[data-picker]').forEach(function (button) {
+    var input = document.getElementById(button.dataset.picker);
+    button.addEventListener('click', function () {
+      sources.close();
+      input.click();
+    });
+    input.addEventListener('change', function () {
+      addFiles(input.files);
+      input.value = '';
+    });
+  });
   ['dragenter', 'dragover'].forEach(function (ev) {
     dropEl.addEventListener(ev, function (e) { e.preventDefault(); dropEl.classList.add('hot'); });
   });
@@ -168,22 +194,19 @@
     return (n / 1024 / 1024).toFixed(1) + ' MB';
   }
 
-  function fallbackName(file) {
-    var d = new Date();
-    var pad = function (v) { return ('0' + v).slice(-2); };
-    var stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
-    var ext = (file.type && file.type.indexOf('video/') === 0) ? '.mp4' : '.jpg';
-    return '手机照片_' + stamp + ext;
-  }
-
   function addFiles(files) {
     if (!files || !files.length) return;
+    var bytes = crypto.getRandomValues(new Uint8Array(16));
+    var batchId = Array.from(bytes, function (value) { return value.toString(16).padStart(2, '0'); }).join('');
+    var entries = [];
     for (var i = 0; i < files.length; i++) {
       var f = files[i];
       var entry = {
-        id: ++seq,
+        id: String(++seq),
+        batchId: batchId,
+        registered: false,
         file: f,
-        name: f.name || fallbackName(f),
+        name: f.name,
         size: f.size || 0,
         state: f.size > MAX_BYTES ? 'toolarge' : 'waiting',
         progress: 0,
@@ -191,9 +214,47 @@
       };
       queue.push(entry);
       render(entry);
-      if (entry.state === 'waiting') pump();
+      if (entry.state === 'waiting') entries.push(entry);
+    }
+    if (entries.length) {
+      batches.set(batchId, { entries: entries, registering: false });
+      registerBatch(batchId);
     }
     refreshSummary();
+  }
+
+  async function registerBatch(batchId) {
+    var batch = batches.get(batchId);
+    if (batch.registering) return;
+    batch.registering = true;
+    try {
+      var response = await fetch('/t/' + TOKEN + '/batch', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ batchId: batchId, files: batch.entries.map(function (entry) { return { id: entry.id, name: entry.name, bytes: entry.size }; }) })
+      });
+      var body = await response.json();
+      if (!response.ok) throw new Error(body.error || '登记上传队列失败');
+      batch.entries.forEach(function (entry) {
+        var item = body.items.find(function (item) { return item.id === entry.id; });
+        if (!item) throw new Error('接收服务未确认文件');
+        entry.registered = true;
+        entry.state = item.status === 'imported' ? 'done' : item.status === 'duplicate' ? 'duplicate' : 'waiting';
+        entry.error = '';
+        var retry = document.getElementById('row-' + entry.id).querySelector('.retry');
+        if (retry) retry.remove();
+        render(entry);
+      });
+      pump();
+    } catch (error) {
+      batch.entries.forEach(function (entry) {
+        entry.state = 'failed';
+        entry.error = error.message || '网络中断，未能登记上传队列';
+        render(entry);
+      });
+    } finally {
+      batch.registering = false;
+      refreshSummary();
+    }
   }
 
   function entryEl(entry) {
@@ -219,9 +280,9 @@
     if (entry.state === 'waiting') status.textContent = '等待上传';
     if (entry.state === 'uploading') status.textContent = '正在上传 ' + Math.round((entry.progress || 0) * 100) + '%';
     if (entry.state === 'done') { status.textContent = '已传入资源库'; status.className = 'status ok'; }
-    if (entry.state === 'duplicate') { status.textContent = '这张已经在资源库里，自动跳过'; status.className = 'status ok'; }
+    if (entry.state === 'duplicate') { status.textContent = '这个文件已在资源库中，已跳过'; status.className = 'status ok'; }
     if (entry.state === 'failed') { status.textContent = entry.error || '上传失败，点这里重试'; status.className = 'status err'; addRetry(row, entry); }
-    if (entry.state === 'toolarge') { status.textContent = '超过单张上限'; status.className = 'status err'; }
+    if (entry.state === 'toolarge') { status.textContent = '超过单个文件上限'; status.className = 'status err'; }
   }
 
   function addRetry(row, entry) {
@@ -235,7 +296,8 @@
       entry.progress = 0;
       entry.error = '';
       render(entry);
-      pump();
+      if (entry.registered) pump();
+      else registerBatch(entry.batchId);
     });
     row.appendChild(btn);
   }
@@ -244,7 +306,7 @@
     while (running < MAX_CONCURRENT) {
       var next = null;
       for (var i = 0; i < queue.length; i++) {
-        if (queue[i].state === 'waiting') { next = queue[i]; break; }
+        if (queue[i].state === 'waiting' && queue[i].registered) { next = queue[i]; break; }
       }
       if (!next) return;
       upload(next);
@@ -258,7 +320,7 @@
     refreshSummary();
 
     var xhr = new XMLHttpRequest();
-    xhr.open('POST', '/t/' + TOKEN + '/upload?name=' + encodeURIComponent(entry.name));
+    xhr.open('POST', '/t/' + TOKEN + '/upload?batchId=' + encodeURIComponent(entry.batchId) + '&fileId=' + encodeURIComponent(entry.id));
     xhr.setRequestHeader('Content-Type', entry.file.type || 'application/octet-stream');
     xhr.upload.onprogress = function (e) {
       if (e.lengthComputable) {
@@ -270,7 +332,7 @@
       running--;
       var body = {};
       try { body = JSON.parse(xhr.responseText || '{}'); } catch (err) {}
-      if (xhr.status >= 200 && xhr.status < 300) {
+      if (xhr.status >= 200 && xhr.status < 300 && body.ok) {
         entry.progress = 1;
         entry.state = body.duplicate ? 'duplicate' : 'done';
       } else {
@@ -301,9 +363,9 @@
       else pending++;
     }
     if (!queue.length) { summaryEl.className = 'summary'; summaryEl.textContent = ''; return; }
-    var parts = ['已传 ' + done + ' 张'];
-    if (failed) parts.push(failed + ' 张失败');
-    if (pending) parts.push(pending + ' 张进行中');
+    var parts = ['已传 ' + done + ' 个文件'];
+    if (failed) parts.push(failed + ' 个失败');
+    if (pending) parts.push(pending + ' 个进行中');
     summaryEl.textContent = parts.join(' · ');
     summaryEl.className = 'summary show';
   }

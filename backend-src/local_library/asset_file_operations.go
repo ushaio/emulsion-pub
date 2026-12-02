@@ -25,14 +25,16 @@ func assetFileOperationPlanPath(root, id string) string {
 	return internalPath(root, "operations", id+".asset-plan.json")
 }
 
-func (m *Manager) PlanAssetMove(ids []AssetID, destinationFolder, conflictPolicy string) (AssetFileOperationPlan, error) {
+func (m *Manager) PlanAssetMove(sessionID string, ids []AssetID, destinationFolder, conflictPolicy string) (AssetFileOperationPlan, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
 	if conflictPolicy == "" {
 		conflictPolicy = "skip"
 	}
 	if conflictPolicy != "skip" && conflictPolicy != "rename" {
 		return AssetFileOperationPlan{}, newError(ErrInvalidPath, "不支持的冲突处理策略", map[string]any{"policy": conflictPolicy})
 	}
-	session, err := m.requireAvailableSession()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return AssetFileOperationPlan{}, err
 	}
@@ -40,7 +42,7 @@ func (m *Manager) PlanAssetMove(ids []AssetID, destinationFolder, conflictPolicy
 	if err != nil {
 		return AssetFileOperationPlan{}, err
 	}
-	plan := AssetFileOperationPlan{ID: newID(), Version: 1, Kind: assetFileOperationPlanKind, DestinationFolder: destinationFolder, ConflictPolicy: conflictPolicy, CreatedAt: time.Now().UTC()}
+	plan := AssetFileOperationPlan{ID: newID(), SessionID: session.sessionID, Version: 1, Kind: assetFileOperationPlanKind, DestinationFolder: destinationFolder, ConflictPolicy: conflictPolicy, CreatedAt: time.Now().UTC()}
 	seen := make(map[AssetID]struct{}, len(ids))
 	reserved := make(map[string]struct{}, len(ids))
 	for _, id := range ids {
@@ -114,12 +116,14 @@ func nextAvailableAssetName(root, relative string, reserved map[string]struct{})
 	}
 }
 
-func (m *Manager) ExecuteAssetMovePlan(planID string) (AssetFileOperationExecution, error) {
+func (m *Manager) ExecuteAssetMovePlan(sessionID, planID string) (AssetFileOperationExecution, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
 	m.folderMutationMu.Lock()
 	defer m.folderMutationMu.Unlock()
 	m.assetFileMutationMu.Lock()
 	defer m.assetFileMutationMu.Unlock()
-	session, err := m.requireAvailableSession()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return AssetFileOperationExecution{}, err
 	}
@@ -130,6 +134,9 @@ func (m *Manager) ExecuteAssetMovePlan(planID string) (AssetFileOperationExecuti
 	var plan AssetFileOperationPlan
 	if err := json.Unmarshal(data, &plan); err != nil || plan.ID != planID || plan.Version != 1 || plan.Kind != assetFileOperationPlanKind {
 		return AssetFileOperationExecution{}, newError(ErrInvalidPath, "文件操作计划无效", nil)
+	}
+	if plan.SessionID != session.sessionID {
+		return AssetFileOperationExecution{}, newError(ErrInvalidScope, "资源库会话已变化，请重新执行操作", nil)
 	}
 	execution := AssetFileOperationExecution{PlanID: plan.ID, Status: "completed", Results: make([]AssetMoveResult, 0, len(plan.Items))}
 	for _, item := range plan.Items {
@@ -330,13 +337,15 @@ func moveActiveFile(source, destination string, caseOnlyRename bool) error {
 }
 
 // RenameAsset changes the real file name and keeps the existing asset record and organization data.
-func (m *Manager) RenameAsset(id AssetID, fileName string) (AssetMoveResult, error) {
+func (m *Manager) RenameAsset(sessionID string, id AssetID, fileName string) (AssetMoveResult, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
 	m.folderMutationMu.Lock()
 	defer m.folderMutationMu.Unlock()
 	m.assetFileMutationMu.Lock()
 	defer m.assetFileMutationMu.Unlock()
 
-	session, err := m.requireAvailableSession()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return AssetMoveResult{}, err
 	}
@@ -363,13 +372,15 @@ func (m *Manager) RenameAsset(id AssetID, fileName string) (AssetMoveResult, err
 }
 
 // MoveAssets moves selected real files into one existing real folder. Each item has its own result.
-func (m *Manager) MoveAssets(ids []AssetID, destinationFolder string) ([]AssetMoveResult, error) {
+func (m *Manager) MoveAssets(sessionID string, ids []AssetID, destinationFolder string) ([]AssetMoveResult, error) {
+	m.backupMu.Lock()
+	defer m.backupMu.Unlock()
 	m.folderMutationMu.Lock()
 	defer m.folderMutationMu.Unlock()
 	m.assetFileMutationMu.Lock()
 	defer m.assetFileMutationMu.Unlock()
 
-	session, err := m.requireAvailableSession()
+	session, err := m.requireFileOperationSession(sessionID)
 	if err != nil {
 		return nil, err
 	}

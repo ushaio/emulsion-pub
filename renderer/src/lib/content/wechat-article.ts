@@ -90,5 +90,16 @@ export async function copyStoryAsWechatArticle(story: WechatArticleSource, cdnDo
  */
 export function buildStoryAsWechatArticleHtml(story: WechatArticleSource, cdnDomain?: string): string {
   const content = getWechatContent(story, cdnDomain)
-  return formatWechatArticleHtml(content, getFormatOptions(content.photos, cdnDomain))
+  const options = getFormatOptions(content.photos, cdnDomain)
+  return formatWechatArticleHtml({ ...content, title: '' }, {
+    ...options,
+    decorate(root) {
+      options.decorate(root)
+      for (const span of root.querySelectorAll<HTMLElement>('p > span:only-child')) {
+        if (span.textContent === '.' && span.style.color === 'transparent' && span.style.fontSize === '1px' && span.style.lineHeight === '1px') {
+          span.replaceWith(root.ownerDocument.createElement('br'))
+        }
+      }
+    },
+  })
 }

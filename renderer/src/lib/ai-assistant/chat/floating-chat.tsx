@@ -35,6 +35,7 @@ import { summarizeSessionUsage } from './utils'
 import type { FloatingAssistantRequest } from './floating-request'
 import { useZineChatFeatures } from '@/lib/zine/ai/chat-features'
 import { useZineStore } from '@/store/zine'
+import { captureZineAgentTarget, type ZineAgentTarget } from '@/lib/zine/ai/request-target'
 
 /** 只有聊天能力的模型才进候选：纯对话宿主里选一个生图模型没有任何意义。 */
 function isChatModel(model: StoryAiModelOption) {
@@ -305,7 +306,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
    * 一轮对话：消息由 Go 侧持久化（与 AI 助手同一条链路），这里只负责把落库后的真相取
    * 回来 —— 面板显示的必须是库里的内容，而不是本地拼出来的副本。
    */
-  const sendPrompt = useCallback(async (prompt: string) => {
+  const sendPrompt = useCallback(async (prompt: string, zineTarget: ZineAgentTarget) => {
     if (activeAgent?.backend !== 'external' && !models.some(model => model.id === selectedModel)) {
       toast.error(language === 'zh' ? '请选择可用的对话模型' : 'Select an available chat model')
       return
@@ -340,6 +341,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       const generate = options.scene === 'zine' ? streamDesktopZineAgentGenerate : streamDesktopArticleAgentGenerate
       await generate({
         conversationId: targetId,
+        zineTarget,
         prompt,
         action: 'custom',
         model: selectedModel,
@@ -398,12 +400,17 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   const handleSend = useCallback(() => {
     const prompt = instruction.trim()
     if (!canSend) return
+    const zineTarget = captureZineAgentTarget()
     void (async () => {
-      if (zine.handlesInput && attachmentsRef.current.length > 0) {
-        toast.error(language === 'zh' ? '快速成刊使用作品内的照片，请先移除聊天附件。' : 'Quick compose uses project photos. Remove chat attachments first.')
-        return
+      try {
+        if (zine.handlesInput && attachmentsRef.current.length > 0) {
+          toast.error(language === 'zh' ? '快速成刊使用作品内的照片，请先移除聊天附件。' : 'Quick compose uses project photos. Remove chat attachments first.')
+          return
+        }
+        if (!await zine.handlePrompt(prompt)) await sendPrompt(prompt, zineTarget)
+      } finally {
+        zineTarget.release()
       }
-      if (!await zine.handlePrompt(prompt)) await sendPrompt(prompt)
     })()
   }, [canSend, instruction, language, sendPrompt, zine])
 

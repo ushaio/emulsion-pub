@@ -458,6 +458,13 @@
   :root[data-platform='darwin'] .desktop-title-bar-leading {
     padding-left: 72px;
   }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-library-resize-source],
+    .desktop-title-bar-leading {
+      transition: none !important;
+    }
+  }
 }
 /* ── 桌面通知（sonner toast）─────────────────────────────────────────────
    **这一段必须留在 @layer 之外。** sonner 的样式是运行时以 <style> 注入的，不参与

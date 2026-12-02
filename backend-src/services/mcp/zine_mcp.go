@@ -33,7 +33,9 @@ const (
 
 	// ZineMCPServerName 是暴露给各 CLI 的 server 名（Claude Code 会拼成
 	// mcp__zine__<tool>）。
-	ZineMCPServerName = "zine"
+	ZineMCPServerName      = "zine"
+	ZineMCPRequestIDEnv    = "EMULSION_ZINE_REQUEST_ID"
+	ZineMCPRequestIDHeader = "X-Emulsion-Zine-Request-Id"
 	// ZineMCPProtocolVersion 是 stdio 侧回给客户端的协议版本。
 	ZineMCPProtocolVersion = "2025-06-18"
 )
@@ -378,6 +380,7 @@ func mcpToolError(fallback, message string) map[string]any {
 // 传输本身与场景无关：路径与错误文案来自构造时的 mcpScene。
 type MCPHTTPClient struct {
 	runtimeBackend string
+	requestID      string
 	baseURL        string
 	token          string
 	path           string
@@ -407,8 +410,10 @@ func newMCPHTTPClient(baseURL, token string, scene mcpScene) *MCPHTTPClient {
 	}
 }
 
-func NewZineMCPHTTPClient(baseURL, token string) *MCPHTTPClient {
-	return newMCPHTTPClient(baseURL, token, zineMCPScene())
+func NewZineMCPHTTPClient(baseURL, token, requestID string) *MCPHTTPClient {
+	client := newMCPHTTPClient(baseURL, token, zineMCPScene())
+	client.requestID = requestID
+	return client
 }
 
 // ZineMCPCallTimeout 单次工具调用的等待上限。超过就当作失败返回给 Agent，避免
@@ -435,6 +440,9 @@ func (c *MCPHTTPClient) CallZineMCPTool(ctx context.Context, tool string, argume
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+c.token)
+	if c.requestID != "" {
+		request.Header.Set(ZineMCPRequestIDHeader, c.requestID)
+	}
 	if c.runtimeBackend != "" {
 		request.Header.Set(ExtensionsMCPRuntimeHeader, c.runtimeBackend)
 	}

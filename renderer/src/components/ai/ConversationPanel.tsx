@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Loader2, PanelLeft, PanelLeftClose } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
@@ -94,9 +95,7 @@ export function ConversationPanel({ runtime, capability, onHeaderPointerDown, he
         : { wideEnough, showRail: wideEnough })
     }
     measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(node)
-    return () => observer.disconnect()
+    return observeLayoutSize(node, measure)
   }, [])
 
   // 会话列表以覆盖层出现时把焦点送进去，并支持 Esc / Tab 循环。

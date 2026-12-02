@@ -601,6 +601,17 @@ func (m *Manager) requireAvailableSession() (*librarySession, error) {
 	}
 }
 
+func (m *Manager) requireFileOperationSession(sessionID string) (*librarySession, error) {
+	session, err := m.requireAvailableSession()
+	if err != nil {
+		return nil, err
+	}
+	if sessionID == "" || session.sessionID != sessionID {
+		return nil, newError(ErrInvalidScope, "资源库会话已变化，请重新执行操作", nil)
+	}
+	return session, nil
+}
+
 func (m *Manager) Snapshot() (LibrarySnapshot, error) {
 	session, err := m.currentSession()
 	if err != nil {

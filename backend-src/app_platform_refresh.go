@@ -47,6 +47,9 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (*ops.OpsPlatformAc
 	expectedHost = strings.ToLower(expectedHost)
 	var dt *wechatCDPTarget
 	for j := range targets {
+		if base == "wechat_mp" && electronCallbackBase != "" && targets[j].ID != key {
+			continue
+		}
 		if (targets[j].Type != "page" && targets[j].Type != "webview") || strings.HasPrefix(targets[j].URL, "devtools://") {
 			continue
 		}
@@ -66,13 +69,23 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (*ops.OpsPlatformAc
 
 	name, handle, avatar := "", "", ""
 	if base == "wechat_mp" {
-		if cookies, e := conn.getAllCookies(ctx); e == nil {
-			if f, e2 := getWeChatWeb(a).client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies}); e2 == nil {
-				name, handle, avatar = f.NickName, f.UserName, f.AvatarURL
-				// 顺手把刷新后的会话（轮换过的 token）落盘，发布时就不必再等一次现抓。
-				if f.Valid() {
-					_ = getWeChatWeb(a).vault.SaveFor(accountId, f)
-				}
+		controller := getWeChatWeb(a)
+		client := controller.client
+		if electronCallbackBase != "" {
+			client = controller.pythonAccountClient(accountId, controller.expectedWechatUser(accountId))
+		}
+		cookies, err := conn.getAllCookies(ctx)
+		if err != nil {
+			return nil, err
+		}
+		f, err := client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
+		if err != nil {
+			return nil, err
+		}
+		name, handle, avatar = f.NickName, f.UserName, f.AvatarURL
+		if f.Valid() {
+			if err := controller.vault.SaveFor(accountId, f); err != nil {
+				return nil, err
 			}
 		}
 	} else {

@@ -24,4 +24,8 @@
     padding-inline: 6px var(--library-scrollbar-width);
     padding-bottom: 8px;
   }
+
+  .library-grid-content > * {
+    width: var(--library-grid-width);
+  }
 }

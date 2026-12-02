@@ -70,9 +70,13 @@ export async function* runTurn(request: RunRequest, options: RunTurnOptions): As
   const serverNames = request.mcpServers.map((server) => server.name)
   let text = ''
   let cancelled = false
+  let releaseTools: (() => Promise<void>) | undefined
 
   try {
-    const tools = await toolsFor(request.mcpServers, log)
+    const acquired = await toolsFor(request.mcpServers, log)
+    releaseTools = acquired.release
+    const tools = acquired.tools
+    signal.throwIfAborted()
     requireTools(tools, serverNames, request.requiredTools)
     const agent = new Agent({
       // id 是 Mastra 1.79 的必填项（用于 registry 与 trace）；name 才是给人看的。
@@ -118,6 +122,8 @@ export async function* runTurn(request: RunRequest, options: RunTurnOptions): As
       yield errorEvent(describeError(cause))
       return
     }
+  } finally {
+    await releaseTools?.()
   }
 
   if (cancelled) {

@@ -69,6 +69,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LibraryToolbar } from '@/components/ui/library/LibraryToolbar'
 import { LibraryViewToggle } from '@/components/ui/library/LibraryViewToggle'
+import { MuuriGrid } from '@/components/ui/MuuriGrid'
 import { usePortalTarget } from '@/hooks/usePortalTarget'
 import { usePreferences } from '@/store/preferences'
 import { usePlatformWebViews } from '@/store/platform-webviews'
@@ -946,11 +947,12 @@ export function OpsAccountPage() {
   /** 宫格首块的「添加账号」卡；带上该平台的禁用原因（R15）。 */
   const renderAddTile = (slug: string) => (
     <button
+      key={`add-${slug}`}
       type="button"
       onClick={() => handleAddForPlatform(slug)}
       disabled={Boolean(addBlockedReason(slug))}
       title={addBlockedReason(slug) || undefined}
-      className="flex flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/70 p-2.5 text-muted-foreground/80 transition-colors hover:border-border hover:bg-accent/40 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border/70 disabled:hover:bg-transparent disabled:hover:text-muted-foreground/80"
+      className="flex w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border/70 p-2.5 text-muted-foreground/80 transition-colors hover:border-border hover:bg-accent/40 hover:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border/70 disabled:hover:bg-transparent disabled:hover:text-muted-foreground/80"
     >
       <span className="flex size-12 items-center justify-center rounded-full border border-dashed border-border/70">
         <Plus className="size-5" />
@@ -1320,10 +1322,9 @@ export function OpsAccountPage() {
               ) : selectedPlatform !== 'all' ? (
                 /* 具体平台：保持原来的宫格（每块一个账号 + 首块「添加账号」）。
                    按平台分栏只在「全部平台」下有意义，单平台视图不需要再分一次栏。 */
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-4">
-                  {renderAddTile(selectedPlatform)}
-                  {visibleAccounts.map((account) => renderAccountCard(account, 'tile'))}
-                </div>
+                <MuuriGrid minItemWidth={120}>
+                  {[renderAddTile(selectedPlatform), ...visibleAccounts.map((account) => renderAccountCard(account, 'tile'))]}
+                </MuuriGrid>
               ) : accountGroups.length === 0 && accountQuery.trim() ? (
                 <Empty className="py-12">
                   <EmptyHeader>
@@ -1355,8 +1356,6 @@ export function OpsAccountPage() {
                   </EmptyContent>
                 </Empty>
               ) : allViewMode === 'grid' ? (
-                /* 宫格视图：按平台分组，一组占满一行——上面是平台名，下面跟具体平台视图
-                   同一套宫格（首块「添加账号」+ 账号块），平台多时向下堆叠。 */
                 <div className="space-y-6">
                   {accountGroups.map((group) => (
                     <section key={group.slug} className="min-w-0">
@@ -1369,15 +1368,14 @@ export function OpsAccountPage() {
                         <span className="min-w-0 flex-1 truncate text-ui font-medium">{group.name}</span>
                         <span className="shrink-0 text-label-sm tabular-nums text-muted-foreground">{group.accounts.length}</span>
                       </header>
-                      <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-3">
-                        {group.accounts.map((account) => renderAccountCard(account, 'tile'))}
-                        {renderAddTile(group.slug)}
-                      </div>
+                      <MuuriGrid minItemWidth={120} gap={12}>
+                        {[...group.accounts.map((account) => renderAccountCard(account, 'tile')), renderAddTile(group.slug)]}
+                      </MuuriGrid>
                     </section>
                   ))}
                 </div>
               ) : (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] items-start gap-4">
+                <MuuriGrid minItemWidth={220}>
                   {accountGroups.map((group) => (
                     <section key={group.slug} className="min-w-0">
                       {/* 分栏表头：平台色标 + 平台名 + 这一栏的账号数 + 右侧「添加账号」。
@@ -1409,7 +1407,7 @@ export function OpsAccountPage() {
                       </div>
                     </section>
                   ))}
-                </div>
+                </MuuriGrid>
               )}
             </ScrollArea>
           </Activity>

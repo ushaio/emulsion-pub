@@ -9,15 +9,6 @@ import {
 import type { wechatPublishSnapshot } from '@/lib/wechat-publish'
 import type { wechatWebPublishInput } from '@/lib/wechat-web'
 
-/**
- * 「公众号发表」的唯一状态源（全应用单实例），结构与 `store/platform-login.ts` 一致。
- *
- * 为什么要有它：发表不是一次接口调用 —— Go 侧建草稿、打开后台、点发表、等扫码，是一个
- * 有 id、可查询、可取消的会话，状态经 `wechat:publish` 事件推送。这里把它包成一个**可 await
- * 的单例流程**：任何入口 `start()` 都弹出同一个二维码弹窗（`WeChatPublishDialog`，挂在
- * DesktopWindowFrame），成功 resolve 终态快照，失败 / 取消 / 超时 reject。
- */
-
 /** 与 Go 侧 `wechatPublishSnapshot.state` 对齐；后四个是终态。 */
 export type WeChatPublishState =
   | 'draft_created'
@@ -42,11 +33,13 @@ export function isTerminalPublishState(state: string | undefined | null): boolea
 /** 发表未成功的原因。取消（含手点取消 / 关窗）不该再弹错误 toast。 */
 export class WeChatPublishError extends Error {
   readonly state: string
+  readonly appMsgId?: string
 
-  constructor(state: string, message: string) {
+  constructor(state: string, message: string, appMsgId?: string) {
     super(message)
     this.name = 'WeChatPublishError'
     this.state = state
+    this.appMsgId = appMsgId
   }
 }
 
@@ -55,15 +48,22 @@ export function isSilentPublishFailure(cause: unknown): boolean {
 }
 
 interface WeChatPublishStore {
-  /** 当前发表会话；null = 没有弹窗。终态快照保留一瞬，直到 `dismiss`。 */
   session: wechatPublishSnapshot | null
-  /** 弹窗标题里显示的账号名（发起方传入；没有就退回账号 ID）。 */
   accountName: string
+  articleTitle: string
+  stopping: boolean
+  connectionError: string
+  editFields?: () => void
+  /** 预览弹窗里的「发布」入口（由发布助手提供，负责打开群发通知确认）。 */
+  continuePublish?: () => void
   /** 发起一次发表：成功（published）resolve，失败 / 取消 / 超时 reject。 */
   start: (
     accountId: string,
-    input: wechatWebPublishInput,
-    accountName?: string,
+    articleTitle: string,
+    accountName: string,
+    prepare: () => Promise<wechatWebPublishInput | { publishedDraftId: string } | null>,
+    editFields?: () => void,
+    continuePublish?: () => void,
   ) => Promise<wechatPublishSnapshot>
   /** 用户关掉弹窗。 */
   cancel: () => Promise<void>
@@ -71,11 +71,6 @@ interface WeChatPublishStore {
   sync: () => Promise<void>
   /** 清掉会话（弹窗关闭动画之后）。 */
   dismiss: () => void
-}
-
-/** platformweb 实例键，与 Go 侧一致：`平台#账号ID`。 */
-export function publishWindowKey(accountId: string): string {
-  return `wechat_mp#${accountId}`
 }
 
 let waiter: {
@@ -87,9 +82,21 @@ let unsubscribe: (() => void) | null = null
 
 function settle(snapshot: wechatPublishSnapshot): void {
   const current = useWeChatPublish.getState().session
-  if (!current || current.sessionId !== snapshot.sessionId) return
-  useWeChatPublish.setState({ session: snapshot })
-  if (!isTerminalPublishState(snapshot.state)) return
+  if (!current || current.sessionId !== snapshot.sessionId || isTerminalPublishState(current.state)) return
+  if (snapshot.updatedAt < current.updatedAt) return
+  useWeChatPublish.setState({
+    session: snapshot,
+    connectionError: '',
+  })
+  if (!isTerminalPublishState(snapshot.state)) {
+    // 预览会话在二维码就绪后就算完成，弹窗继续留在原地等用户关闭。
+    if (snapshot.preview && snapshot.state === 'scanning' && waiter) {
+      const pending = waiter
+      waiter = null
+      pending.resolve(snapshot)
+    }
+    return
+  }
 
   const pending = waiter
   waiter = null
@@ -98,54 +105,99 @@ function settle(snapshot: wechatPublishSnapshot): void {
     pending.resolve(snapshot)
     return
   }
-  pending.reject(new WeChatPublishError(snapshot.state, snapshot.message || '发表未完成'))
+  pending.reject(new WeChatPublishError(snapshot.state, snapshot.message || '发布未完成', snapshot.appMsgId))
 }
 
 function ensureEventSubscription(): void {
   if (unsubscribe) return
+  Events.On('wechat:draft-progress', (event) => {
+    const update = event.data as { accountId: string; message: string }
+    const session = useWeChatPublish.getState().session
+    if (session?.state === 'preparing' && session.accountId === update.accountId) {
+      useWeChatPublish.setState({ session: { ...session, stage: 1, message: update.message } })
+    }
+  })
   unsubscribe = Events.On('wechat:publish', (event) => {
     const snapshot = event.data as wechatPublishSnapshot | undefined
     if (!snapshot?.sessionId) return
-    settle(snapshot)
+    if (snapshot.state === 'scanning') {
+      const store = useWeChatPublish.getState()
+      if (store.session?.sessionId === snapshot.sessionId) void store.sync()
+    } else settle(snapshot)
   })
 }
 
 export const useWeChatPublish = create<WeChatPublishStore>((set, get) => ({
   session: null,
   accountName: '',
+  articleTitle: '',
+  stopping: false,
+  connectionError: '',
 
-  start: async (accountId, input, accountName) => {
+  start: async (accountId, articleTitle, accountName, prepare, editFields, continuePublish) => {
     const active = get().session
     if (active && !isTerminalPublishState(active.state)) {
-      throw new Error('已有公众号发表在进行中，请先完成或关闭当前弹窗')
+      throw new Error('已有公众号文章正在发布，请等待本次发布结束')
     }
-    ensureEventSubscription()
-    waiter = null
-    const snapshot = await StartWeChatPublish(accountId, input)
-    set({ session: snapshot, accountName: accountName ?? '' })
+    const initial = { sessionId: '', accountId, appMsgId: '', state: 'preparing', stage: 0, message: '正在核对文章的发布资料', preview: false, updatedAt: 0 }
+    set({ session: initial, articleTitle, accountName, editFields, continuePublish, stopping: false, connectionError: '' })
+    let first: wechatPublishSnapshot
+    try {
+      ensureEventSubscription()
+      const input = await prepare()
+      if (get().stopping || !input) throw new WeChatPublishError('canceled', '已取消发布')
+      if ('publishedDraftId' in input) {
+        const confirmed = { ...initial, appMsgId: input.publishedDraftId, stage: 3, state: 'published',
+          message: '已在该公众号的发表记录中确认本篇文章', updatedAt: Date.now() }
+        set({ session: confirmed, stopping: false })
+        return confirmed
+      }
+      set({ articleTitle: input.title })
+      first = await StartWeChatPublish(accountId, input)
+    } catch (cause) {
+      const error = cause instanceof WeChatPublishError ? cause : new WeChatPublishError('failed', cause instanceof Error ? cause.message : String(cause))
+      set({ session: { ...(get().session ?? initial), state: error.state, message: error.message }, stopping: false })
+      throw error
+    }
     return new Promise<wechatPublishSnapshot>((resolve, reject) => {
       waiter = { resolve, reject }
-      if (isTerminalPublishState(snapshot.state)) settle(snapshot)
+      set({ session: { ...initial, sessionId: first.sessionId } })
+      settle(first)
+      if (isTerminalPublishState(first.state)) return
+      if (get().stopping) void get().cancel()
+      else void get().sync()
     })
   },
 
   cancel: async () => {
     const session = get().session
     if (!session || isTerminalPublishState(session.state)) return
+    set({ stopping: true })
+    if (!session.sessionId) return
     try {
       await CancelWeChatPublish(session.sessionId)
-    } catch {
-      settle({ ...session, state: 'canceled', message: '已取消发表' })
+      // 等会话真正进入终态：预览弹窗点「发布」时需要先释放单例会话槽位。
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const current = get().session
+        if (!current || current.sessionId !== session.sessionId || isTerminalPublishState(current.state)) break
+        await new Promise(resolve => setTimeout(resolve, 100))
+        await get().sync()
+      }
+    } catch (cause) {
+      if (get().session?.sessionId === session.sessionId) set({ stopping: false, connectionError: String(cause) })
     }
   },
 
   sync: async () => {
     const session = get().session
-    if (!session || isTerminalPublishState(session.state)) return
+    if (!session?.sessionId || isTerminalPublishState(session.state)) return
     try {
       settle(await GetWeChatPublishState(session.sessionId))
-    } catch {
-      settle({ ...session, state: 'canceled', message: '发表会话已失效，请重试' })
+    } catch (cause) {
+      const current = get().session
+      if (current?.sessionId === session.sessionId && !isTerminalPublishState(current.state)) {
+        set({ connectionError: '暂时无法获取发布进度。' + (cause instanceof Error ? cause.message : String(cause)) })
+      }
     }
   },
 
@@ -153,6 +205,6 @@ export const useWeChatPublish = create<WeChatPublishStore>((set, get) => ({
     const session = get().session
     if (session && !isTerminalPublishState(session.state)) return
     waiter = null
-    set({ session: null, accountName: '' })
+    set({ session: null, accountName: '', articleTitle: '', stopping: false, connectionError: '', editFields: undefined, continuePublish: undefined })
   },
 }))

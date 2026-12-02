@@ -10,7 +10,8 @@
  * 时由工具回一句可读的原因，模型据此请用户先打开项目。
  */
 import type { EditorAiRuntimeTool } from '@mo-gallery/ai-agent'
-import { currentZineTargetLabel, executeZineMcpTool, hasZineTarget } from '@/lib/zine/ai/mcp-tools'
+import { executeZineMcpTool } from '@/lib/zine/ai/mcp-tools'
+import type { ZineAgentTarget } from '@/lib/zine/ai/request-target'
 
 export const ZINE_READ_SPREAD_TOOL = 'zine_read_spread'
 export const ZINE_OPERATIONS_GUIDE_TOOL = 'zine_operations_guide'
@@ -62,31 +63,31 @@ const SUBMIT_OPERATIONS_SCHEMA = {
 } as const
 
 /** 执行结果统一成「成功返回数据，失败返回一句可读的话」，不抛异常中断整轮。 */
-async function execute(tool: string, value: unknown, conversationId: string) {
+async function execute(tool: string, value: unknown, conversationId: string, target: ZineAgentTarget) {
   const args = value && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {}
-  const envelope = await executeZineMcpTool(tool, args, conversationId)
+  const envelope = await executeZineMcpTool(tool, args, conversationId, target)
   if (envelope.ok) return envelope.result
   return { error: envelope.error }
 }
 
-export function buildZineTools(conversationId: string): Record<string, EditorAiRuntimeTool> {
+export function buildZineTools(conversationId: string, target: ZineAgentTarget): Record<string, EditorAiRuntimeTool> {
   return {
     [ZINE_READ_SPREAD_TOOL]: {
       description: READ_SPREAD_DESCRIPTION,
       inputSchema: EMPTY_SCHEMA as unknown as Record<string, unknown>,
-      execute: async value => await execute(ZINE_READ_SPREAD_TOOL, value, conversationId),
+      execute: async value => await execute(ZINE_READ_SPREAD_TOOL, value, conversationId, target),
     },
     [ZINE_OPERATIONS_GUIDE_TOOL]: {
       description: OPERATIONS_GUIDE_DESCRIPTION,
       inputSchema: EMPTY_SCHEMA as unknown as Record<string, unknown>,
-      execute: async value => await execute(ZINE_OPERATIONS_GUIDE_TOOL, value, conversationId),
+      execute: async value => await execute(ZINE_OPERATIONS_GUIDE_TOOL, value, conversationId, target),
     },
     [ZINE_SUBMIT_OPERATIONS_TOOL]: {
       description: SUBMIT_OPERATIONS_DESCRIPTION,
       inputSchema: SUBMIT_OPERATIONS_SCHEMA as unknown as Record<string, unknown>,
-      execute: async value => await execute(ZINE_SUBMIT_OPERATIONS_TOOL, value, conversationId),
+      execute: async value => await execute(ZINE_SUBMIT_OPERATIONS_TOOL, value, conversationId, target),
     },
   }
 }
@@ -95,11 +96,14 @@ export function buildZineTools(conversationId: string): Record<string, EditorAiR
  * 本轮提示：模型看不见自己的工具表，只有这段话告诉它「影集能力在手上」以及
  * 「目标是不是已经打开」。目标不在时不是把工具收走，而是让它先问用户。
  */
-export function buildZineToolsHint(): string {
-  const target = currentZineTargetLabel()
-  const state = hasZineTarget()
-    ? `A zine project is loaded right now (${target}); read it with zine_read_spread before changing anything and name the project/spread in your reply.`
-    : 'No zine project is loaded right now: do not guess a project or a spread. Ask the user to open the zine project they mean, then read it with zine_read_spread.'
+export function buildZineToolsHint(target: ZineAgentTarget): string {
+  let state: string
+  try {
+    target.assertCurrent()
+    state = `This request is bound to zine project ${target.projectId}, spread ${target.spreadId}; read it with zine_read_spread before changing anything. Switching project or spread invalidates this request, even when the user switches back.`
+  } catch (error) {
+    state = `Zine tools are unavailable for this request: ${error instanceof Error ? error.message : String(error)}`
+  }
   return [
     'You have the zine tools: zine_read_spread, zine_operations_guide and zine_submit_operations.',
     state,

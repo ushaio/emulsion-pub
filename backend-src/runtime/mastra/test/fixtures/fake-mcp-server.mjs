@@ -3,8 +3,17 @@
 import { McpServer } from '@modelcontextprotocol/server'
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio'
 import { z } from 'zod'
+import { writeFileSync } from 'node:fs'
+
+if (process.env.TEST_MCP_PID_PATH) writeFileSync(process.env.TEST_MCP_PID_PATH, String(process.pid))
 
 const server = new McpServer({ name: 'fake-emulsion-mcp', version: '0.0.0' })
+
+server.registerTool(
+  'identity',
+  { description: 'report this isolated test process', inputSchema: {} },
+  async () => ({ content: [{ type: 'text', text: JSON.stringify({ requestId: process.env.EMULSION_ZINE_REQUEST_ID ?? '', pid: process.pid }) }] }),
+)
 
 server.registerTool(
   'echo',

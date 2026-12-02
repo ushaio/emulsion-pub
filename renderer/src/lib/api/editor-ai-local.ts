@@ -84,6 +84,7 @@ import {
 } from './editor-ai-metadata'
 import { beginAgentTurn } from '@/lib/ai-assistant/chat/current-turn'
 import { registerZineAgentConversation } from '@/lib/zine/ai/agent-conversation'
+import { captureZineAgentTarget, type ZineAgentTarget } from '@/lib/zine/ai/request-target'
 import { assertSkillRuntime, buildImageSkillContext, buildRequiredSkillContext, normalizeExpertSkillIds, requiredSkillIds } from '@/lib/agent/required-skills'
 import { resolveAssistantRoute, visionModelId } from '@/lib/ai-assistant/chat/routing'
 import { consumeAgentStream } from './agent-stream'
@@ -907,6 +908,7 @@ export async function buildDesktopAgentExtensionTools(input: {
  * 送模的仍然是 `input.prompt`，历史消息从 metadata.modelPrompt 取回完整提示词。
  */
 export type DesktopAgentGenerateInput = EditorAiGenerateInput & {
+  zineTarget?: ZineAgentTarget
   userPrompt?: string
   skillChip?: { id: string; name: string }
   /**
@@ -937,6 +939,27 @@ function readModelPrompt(metadata: unknown): string | null {
 async function streamStoryAiGenerate(
   _token: string,
   input: DesktopAgentGenerateInput,
+  handlers: DesktopStoryAiHandlers,
+  options?: { workspace?: AgentWorkspaceScope; workspaceTarget?: string },
+): Promise<void> {
+  const zineTarget = input.zineTarget ?? captureZineAgentTarget(handlers.signal)
+  const releaseConversation = registerZineAgentConversation(input.conversationId, zineTarget)
+  const release = () => {
+    releaseConversation()
+    zineTarget.release()
+  }
+  handlers.signal?.addEventListener('abort', zineTarget.release, { once: true })
+  try {
+    handlers.signal?.throwIfAborted()
+    await streamStoryAiGenerateForTarget({ ...input, zineTarget }, handlers, options)
+  } finally {
+    handlers.signal?.removeEventListener('abort', zineTarget.release)
+    release()
+  }
+}
+
+async function streamStoryAiGenerateForTarget(
+  input: DesktopAgentGenerateInput & { zineTarget: ZineAgentTarget },
   handlers: DesktopStoryAiHandlers,
   options?: { workspace?: AgentWorkspaceScope; workspaceTarget?: string },
 ): Promise<void> {
@@ -1101,7 +1124,6 @@ async function streamStoryAiGenerate(
       return undefined
     }
   }
-  const releaseZineConversation = useAgentRuntime ? registerZineAgentConversation(input.conversationId) : undefined
   try {
     if (useAgentRuntime) {
       // 外部 CLI 自带 agent persona（Claude Code / Codex / opencode 用各自的
@@ -1139,7 +1161,7 @@ async function streamStoryAiGenerate(
         // 走 readImageInput → downloadImage 取出图片并落进本轮工作目录。
         // reasoningEffort 只在用户明确选了 low/medium/high 时才带上（default 表示用模型或
         // CLI 自己的默认值）；后端按预设翻成 --effort / model_reasoning_effort / --variant。
-        body: JSON.stringify({ task, requiredTools, agentId: selectedAgent?.id, model: agentRunModel, ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}), ...(persistedImages.length ? { images: persistedImages } : {}), ...(options?.workspace ? { workspace: options.workspace } : {}), ...(options?.workspaceTarget ? { workspaceTarget: options.workspaceTarget } : {}) }),
+        body: JSON.stringify({ task, zineRequestId: input.zineTarget.requestId, requiredTools, agentId: selectedAgent?.id, model: agentRunModel, ...(input.reasoningEffort ? { reasoningEffort: input.reasoningEffort } : {}), ...(persistedImages.length ? { images: persistedImages } : {}), ...(options?.workspace ? { workspace: options.workspace } : {}), ...(options?.workspaceTarget ? { workspaceTarget: options.workspaceTarget } : {}) }),
         signal: handlers.signal,
       })
       partialContent = await consumeAgentStream(response, {
@@ -1252,8 +1274,8 @@ async function streamStoryAiGenerate(
     // 写走宿主既有的校验 → 模拟 → 可撤销改动集管线，和内建设计助手是同一条路。
     let zineToolsHint = ''
     if (supportsTools && !intentHint) {
-      runtimeTools = { ...(runtimeTools || {}), ...buildZineTools(input.conversationId) }
-      zineToolsHint = buildZineToolsHint()
+      runtimeTools = { ...(runtimeTools || {}), ...buildZineTools(input.conversationId, input.zineTarget) }
+      zineToolsHint = buildZineToolsHint(input.zineTarget)
     }
 
     // 编辑器直控：目标没打开时同样保留工具（会回一句可读原因），没有任务的一轮除外。
@@ -1428,8 +1450,6 @@ async function streamStoryAiGenerate(
       ...(traceMetadata === undefined ? {} : { metadata: traceMetadata }),
     }).catch(() => {})
     throw error
-  } finally {
-    releaseZineConversation?.()
   }
 }
 

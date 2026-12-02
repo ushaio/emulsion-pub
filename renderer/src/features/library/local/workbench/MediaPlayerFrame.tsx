@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Download, Expand, ExternalLink, Film, ListVideo, Loader2, Music,
@@ -15,6 +16,7 @@ import { cn } from '@/lib/utils'
 import { formatTimecode, isAudioAsset, isVideoAsset } from '@/features/library/local/types'
 import type { LocalAsset, LocalAssetClip } from '@/features/library/local/types'
 import type { LocalLibraryCopy } from '@/features/library/local/copy'
+import { assetDiskPath } from './workbench-shared'
 import { captureAndUploadVideoPoster } from './poster'
 import { useAssetClips, useClipExport } from './useAssetClips'
 import { FfmpegInstallHint } from './FfmpegInstallHint'
@@ -22,12 +24,14 @@ import { FfmpegInstallHint } from './FfmpegInstallHint'
 // The subset of LocalAsset the player needs. A synthetic target can be built
 // from a clip record when playback is opened from a clip list.
 export type MediaPlayTarget = Pick<LocalAsset,
-  'id' | 'fileName' | 'displayTitle' | 'format' | 'category' | 'relativePath' | 'byteSize' | 'durationMs' | 'width' | 'height' | 'previewStatus' | 'originalUrl' | 'modifiedAtNs' | 'previewUrl'
+  'id' | 'fileName' | 'displayTitle' | 'format' | 'category' | 'relativePath' | 'extension' | 'byteSize' | 'durationMs' | 'width' | 'height' | 'previewStatus' | 'originalUrl' | 'modifiedAtNs' | 'previewUrl'
 >
 
 interface Props {
   target: MediaPlayTarget
   copy: LocalLibraryCopy
+  /** 资源库根目录（绝对路径）：顶栏次行显示完整路径，与照片 / 文件预览一致。 */
+  rootPath?: string
   initialClip?: { startMs: number, endMs: number, title?: string } | null
   onClose: () => void
   onOpenSystem?: () => void
@@ -77,7 +81,7 @@ type FrameCallbackVideo = HTMLVideoElement & {
 }
 
 export function MediaPlayerFrame({
-  target, copy, initialClip, onClose, onOpenSystem, onPrevious, onNext, hasPrevious = false, hasNext = false, onClipsChanged,
+  target, copy, rootPath = '', initialClip, onClose, onOpenSystem, onPrevious, onNext, hasPrevious = false, hasNext = false, onClipsChanged,
 }: Props) {
   const clipsCopy = copy.clips
   const videoRef = useRef<HTMLVideoElement>(null)
@@ -134,6 +138,8 @@ export function MediaPlayerFrame({
   const isVideo = isVideoAsset(target)
   const isAudio = isAudioAsset(target)
   const title = target.displayTitle || target.fileName
+  // 顶栏次行是完整磁盘路径（与照片 / 文件预览同一份算法），没有根目录时退回库内相对路径。
+  const diskPath = rootPath ? assetDiskPath(target, rootPath) : target.relativePath
   const stillReady = stillReadyFor === target.id
   const transportVisible = chrome || hovering
 
@@ -205,25 +211,19 @@ export function MediaPlayerFrame({
   // Track the ruler width so tick density can adapt to the real pixel space.
   useEffect(() => {
     const element = timelineRef.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width
-      if (width && width > 0) setTimelineWidth(width)
+    if (!element) return
+    return observeLayoutSize(element, ({ contentRect: { width } }) => {
+      if (width > 0) setTimelineWidth(width)
     })
-    observer.observe(element)
-    return () => observer.disconnect()
   }, [trimOpen])
 
   // 剪辑层高度：面板里换成不同的行（选区、导出提示）时高度会变，画面要让的位也得跟着变。
   useEffect(() => {
     const element = trimPanelRef.current
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      const height = entries[0]?.contentRect.height
-      if (height && height > 0) setTrimPanelHeight(Math.round(height))
+    if (!element) return
+    return observeLayoutSize(element, ({ contentRect: { height } }) => {
+      if (height > 0) setTrimPanelHeight(Math.round(height))
     })
-    observer.observe(element)
-    return () => observer.disconnect()
   }, [trimOpen])
 
   // Ref mirrors: the rAF progress loop and the wheel handler must always read
@@ -677,7 +677,7 @@ export function MediaPlayerFrame({
           {isAudio ? <Music size={17} className="shrink-0 text-muted-foreground" /> : <Film size={17} className="shrink-0 text-muted-foreground" />}
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{title}</div>
-            {target.relativePath && target.relativePath !== title && <div className="truncate text-[10px] text-muted-foreground">{target.relativePath}</div>}
+            {diskPath && diskPath !== title && <div className="truncate text-[10px] text-muted-foreground" title={diskPath}>{diskPath}</div>}
           </div>
         </div>
         <div className="flex items-center gap-1">

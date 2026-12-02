@@ -1,12 +1,5 @@
 package main
 
-// 局域网传图：桌面端在局域网里起一个一次性的接收页，手机扫码打开后选照片直传，
-// 文件落进资源库「采集箱」（复用 ImportCapturedFile 的去重 / 备注 / 索引队列）。
-//
-// 为什么不用云端中转：同一 Wi-Fi 下这是最快、最省流量的路；只有跨网络才需要 MO云。
-// 服务只在用户打开「局域网传输」面板期间存在，监听 0.0.0.0 随机端口，URL 里带一次性
-// token（关闭面板即失效），并且只接受私有网段来源，避免同网段的其他机器往里塞文件。
-
 import (
 	"context"
 	"crypto/rand"
@@ -29,6 +22,8 @@ import (
 	"sync"
 	"time"
 
+	"mo-gallery-desktop/config"
+	"mo-gallery-desktop/local_library"
 	"mo-gallery-desktop/media_capture"
 )
 
@@ -37,7 +32,7 @@ var mobileTransferPageFS embed.FS
 
 const mobileTransferPageName = "mobile_transfer_page.html"
 
-// 单文件上限 2 GiB：手机照片远小于这个数，视频也够用；再大就不是「传图」了。
+// 单文件上限 2 GiB。
 const mobileTransferMaxBytes int64 = 2 << 30
 
 // 面板打开后最长存活 6 小时，防止用户忘了关一直开着接收口。
@@ -47,6 +42,8 @@ const mobileTransferTTL = 6 * time.Hour
 const mobileTransferDefaultDestination = "采集箱"
 
 type MobileTransferItem struct {
+	ID          string `json:"id"`
+	BatchID     string `json:"batchId"`
 	Name        string `json:"name"`
 	Status      string `json:"status"`
 	AssetID     string `json:"assetId,omitempty"`
@@ -58,14 +55,18 @@ type MobileTransferItem struct {
 }
 
 type MobileTransferState struct {
-	Active    bool                 `json:"active"`
-	URL       string               `json:"url"`
-	Port      int                  `json:"port"`
-	Addresses []string             `json:"addresses"`
-	StartedAt string               `json:"startedAt"`
-	ExpiresAt string               `json:"expiresAt"`
-	MaxBytes  int64                `json:"maxBytes"`
-	Items     []MobileTransferItem `json:"items"`
+	SessionID        string               `json:"sessionId"`
+	LibrarySessionID string               `json:"librarySessionId"`
+	LibraryName      string               `json:"libraryName"`
+	PendingCount     int                  `json:"pendingCount"`
+	Active           bool                 `json:"active"`
+	URL              string               `json:"url"`
+	Port             int                  `json:"port"`
+	Addresses        []string             `json:"addresses"`
+	StartedAt        string               `json:"startedAt"`
+	ExpiresAt        string               `json:"expiresAt"`
+	MaxBytes         int64                `json:"maxBytes"`
+	Items            []MobileTransferItem `json:"items"`
 	// Destination 是当前接收目录（相对资源库根，默认「采集箱」）。
 	Destination string `json:"destination"`
 	// Warnings 是给面板的说明（例如「已跳过代理虚拟网卡 198.18.0.1」），不阻断使用。
@@ -73,24 +74,37 @@ type MobileTransferState struct {
 }
 
 type MobileTransferEvent struct {
-	Type string              `json:"type"`
-	Name string              `json:"name,omitempty"`
-	Item *MobileTransferItem `json:"item,omitempty"`
+	SessionID string              `json:"sessionId"`
+	Type      string              `json:"type"`
+	Name      string              `json:"name,omitempty"`
+	Item      *MobileTransferItem `json:"item,omitempty"`
+}
+
+type MobileTransferStopResult struct {
+	RequiresConfirmation bool                `json:"requiresConfirmation"`
+	State                MobileTransferState `json:"state"`
 }
 
 type mobileTransferService struct {
-	app     *App
-	mu      sync.Mutex
-	srv     *http.Server
-	ln      net.Listener
-	token   string
-	url     string
-	port    int
-	addr    []string
-	started time.Time
-	expires time.Time
-	items   []MobileTransferItem
-	notes   []string
+	app         *App
+	mu          sync.Mutex
+	sessionID   string
+	identity    local_library.LibrarySnapshot
+	ctx         context.Context
+	cancel      context.CancelFunc
+	workers     sync.WaitGroup
+	stopping    bool
+	srv         *http.Server
+	ln          net.Listener
+	token       string
+	url         string
+	port        int
+	addr        []string
+	started     time.Time
+	expires     time.Time
+	expiryTimer *time.Timer
+	items       []MobileTransferItem
+	notes       []string
 	// destination 相对资源库根，默认「采集箱」；面板里可以改成任意已存在的文件夹。
 	destination string
 }
@@ -109,17 +123,22 @@ func newMobileTransferToken() (string, error) {
 }
 
 // StartMobileTransfer 打开接收页并返回二维码里要用的地址；重复调用返回当前会话。
-func (a *App) StartMobileTransfer() (MobileTransferState, error) {
-	if _, err := a.LocalLibrary.CaptureIdentity(); err != nil {
-		return MobileTransferState{}, errors.New("请先打开本地资源库")
+func (a *App) StartMobileTransfer(transferSessionID string) (MobileTransferState, error) {
+	if !validMobileTransferID(transferSessionID) {
+		return MobileTransferState{}, errors.New("传输会话标识无效")
 	}
-
 	mobileTransferMu.Lock()
+	defer mobileTransferMu.Unlock()
 	if svc := mobileTransferActive; svc != nil {
-		mobileTransferMu.Unlock()
+		if svc.sessionID != transferSessionID {
+			return MobileTransferState{}, errors.New("另一个局域网传输面板正在使用接收服务")
+		}
 		return svc.state(), nil
 	}
-	mobileTransferMu.Unlock()
+	identity, err := a.LocalLibrary.CaptureIdentity()
+	if err != nil {
+		return MobileTransferState{}, errors.New("请先打开本地资源库")
+	}
 
 	token, err := newMobileTransferToken()
 	if err != nil {
@@ -141,16 +160,21 @@ func (a *App) StartMobileTransfer() (MobileTransferState, error) {
 		}
 		return MobileTransferState{}, errors.New("没有找到可用的局域网地址" + detail + "。请确认电脑已连接 Wi‑Fi 或网线；若开着代理，请先关闭代理或把代理设为规则模式再试")
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	svc := &mobileTransferService{
-		app:     a,
-		ln:      ln,
-		token:   token,
-		port:    port,
-		addr:    addresses,
-		url:     fmt.Sprintf("http://%s:%d/t/%s/", addresses[0], port, token),
-		started: time.Now(),
-		expires: time.Now().Add(mobileTransferTTL),
-		notes:   warnings,
+		sessionID: transferSessionID,
+		identity:  identity,
+		ctx:       ctx,
+		cancel:    cancel,
+		app:       a,
+		ln:        ln,
+		token:     token,
+		port:      port,
+		addr:      addresses,
+		url:       fmt.Sprintf("http://%s:%d/t/%s/", addresses[0], port, token),
+		started:   time.Now(),
+		expires:   time.Now().Add(mobileTransferTTL),
+		notes:     warnings,
 		// 默认落采集箱，保持「手机随拍先扔进来再整理」的直觉；面板里可改。
 		destination: mobileTransferDefaultDestination,
 	}
@@ -166,29 +190,49 @@ func (a *App) StartMobileTransfer() (MobileTransferState, error) {
 		}
 	}()
 
-	mobileTransferMu.Lock()
 	mobileTransferActive = svc
-	mobileTransferMu.Unlock()
+	svc.expiryTimer = time.AfterFunc(time.Until(svc.expires), svc.expire)
 
-	a.emitEvent("mobile-transfer:event", MobileTransferEvent{Type: "started"})
+	svc.emit(MobileTransferEvent{Type: "started"})
 	return svc.state(), nil
 }
 
-func (a *App) StopMobileTransfer() error {
+func (a *App) StopMobileTransfer(transferSessionID string, force bool) (MobileTransferStopResult, error) {
 	mobileTransferMu.Lock()
+	defer mobileTransferMu.Unlock()
 	svc := mobileTransferActive
+	if svc == nil || svc.sessionID != transferSessionID {
+		return MobileTransferStopResult{}, nil
+	}
+	return svc.stopLocked(force), nil
+}
+
+func (svc *mobileTransferService) expire() {
+	mobileTransferMu.Lock()
+	defer mobileTransferMu.Unlock()
+	if mobileTransferActive == svc {
+		svc.stopLocked(true)
+	}
+}
+
+func (svc *mobileTransferService) stopLocked(force bool) MobileTransferStopResult {
+	svc.mu.Lock()
+	state := svc.stateLocked()
+	if !force && state.PendingCount > 0 {
+		svc.mu.Unlock()
+		return MobileTransferStopResult{RequiresConfirmation: true, State: state}
+	}
+	svc.stopping = true
+	svc.mu.Unlock()
+	if svc.expiryTimer != nil {
+		svc.expiryTimer.Stop()
+	}
+	svc.cancel()
+	_ = svc.srv.Close()
+	svc.workers.Wait()
 	mobileTransferActive = nil
-	mobileTransferMu.Unlock()
-	if svc == nil {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := svc.srv.Shutdown(ctx); err != nil {
-		_ = svc.srv.Close()
-	}
-	a.emitEvent("mobile-transfer:event", MobileTransferEvent{Type: "stopped"})
-	return nil
+	svc.emit(MobileTransferEvent{Type: "stopped"})
+	return MobileTransferStopResult{State: svc.state()}
 }
 
 func (a *App) GetMobileTransferState() MobileTransferState {
@@ -203,25 +247,25 @@ func (a *App) GetMobileTransferState() MobileTransferState {
 
 // SetMobileTransferDestination 在接收过程中切换落点文件夹（相对资源库根，例如 "素材/2026"）。
 // 只接受资源库里已经存在的目录；「采集箱」例外，它由导入流程按需创建。
-func (a *App) SetMobileTransferDestination(destination string) error {
+func (a *App) SetMobileTransferDestination(transferSessionID, destination string) error {
 	mobileTransferMu.Lock()
+	defer mobileTransferMu.Unlock()
 	svc := mobileTransferActive
-	mobileTransferMu.Unlock()
-	if svc == nil {
+	if svc == nil || svc.sessionID != transferSessionID {
 		return errors.New("接收页还没打开，请先点「局域网传输」")
 	}
-	snapshot, err := a.LocalLibrary.CaptureIdentity()
-	if err != nil {
-		return errors.New("资源库还没打开")
+	identity, err := a.LocalLibrary.CaptureIdentity()
+	if err != nil || identity.SessionID != svc.identity.SessionID {
+		return errors.New("本次传输的资源库已切换或关闭，请先结束传输再重新打开")
 	}
-	normalized, err := validateMobileTransferDestination(snapshot.RootPath, destination)
+	normalized, err := validateMobileTransferDestination(svc.identity.RootPath, destination)
 	if err != nil {
 		return err
 	}
 	svc.mu.Lock()
 	svc.destination = normalized
 	svc.mu.Unlock()
-	a.emitEvent("mobile-transfer:event", MobileTransferEvent{Type: "destination-changed", Name: normalized})
+	svc.emit(MobileTransferEvent{Type: "destination-changed", Name: normalized})
 	return nil
 }
 
@@ -254,30 +298,42 @@ func validateMobileTransferDestination(root, destination string) (string, error)
 func (s *mobileTransferService) state() MobileTransferState {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.stateLocked()
+}
+
+func (s *mobileTransferService) stateLocked() MobileTransferState {
 	items := make([]MobileTransferItem, len(s.items))
 	copy(items, s.items)
+	pending := 0
+	for _, item := range items {
+		if item.Status != "imported" && item.Status != "duplicate" {
+			pending++
+		}
+	}
 	return MobileTransferState{
-		Active:    true,
-		URL:       s.url,
-		Port:      s.port,
-		Addresses: s.addr,
-		StartedAt: s.started.Format(time.RFC3339),
-		ExpiresAt: s.expires.Format(time.RFC3339),
-		MaxBytes:  mobileTransferMaxBytes,
-		Items:     items,
+		SessionID:        s.sessionID,
+		LibrarySessionID: s.identity.SessionID,
+		LibraryName:      s.identity.Name,
+		PendingCount:     pending,
+		Active:           !s.stopping,
+		URL:              s.url,
+		Port:             s.port,
+		Addresses:        s.addr,
+		StartedAt:        s.started.Format(time.RFC3339),
+		ExpiresAt:        s.expires.Format(time.RFC3339),
+		MaxBytes:         mobileTransferMaxBytes,
+		Items:            items,
 		// Destination 与 items 同锁，保证面板看到的落点就是下一张的落点。
 		Destination: s.destination,
 		Warnings:    append([]string(nil), s.notes...),
 	}
 }
 
-func (s *mobileTransferService) appendItem(item MobileTransferItem) {
+func (s *mobileTransferService) updateItem(index int, item MobileTransferItem) {
 	s.mu.Lock()
-	s.items = append(s.items, item)
-	if len(s.items) > 200 {
-		s.items = s.items[len(s.items)-200:]
-	}
+	s.items[index] = item
 	s.mu.Unlock()
+	s.emit(MobileTransferEvent{Type: "state-changed", Item: &item})
 }
 
 func (s *mobileTransferService) currentDestination() string {
@@ -290,7 +346,89 @@ func (s *mobileTransferService) currentDestination() string {
 }
 
 func (s *mobileTransferService) emit(event MobileTransferEvent) {
+	event.SessionID = s.sessionID
 	s.app.emitEvent("mobile-transfer:event", event)
+}
+
+func validMobileTransferID(value string) bool {
+	if len(value) == 0 || len(value) > 96 {
+		return false
+	}
+	for _, ch := range value {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *mobileTransferService) handleBatch(w http.ResponseWriter, r *http.Request) {
+	var batch struct {
+		BatchID string `json:"batchId"`
+		Files   []struct {
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Bytes int64  `json:"bytes"`
+		} `json:"files"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	if err := json.NewDecoder(r.Body).Decode(&batch); err != nil || !validMobileTransferID(batch.BatchID) || len(batch.Files) == 0 || len(batch.Files) > 2000 {
+		writeMobileJSON(w, http.StatusBadRequest, map[string]any{"error": "上传批次无效"})
+		return
+	}
+	seen := map[string]bool{}
+	for i, file := range batch.Files {
+		name := sanitizeUploadName(file.Name)
+		if !validMobileTransferID(file.ID) || seen[file.ID] || file.Bytes < 0 || file.Bytes > mobileTransferMaxBytes || name == "" {
+			writeMobileJSON(w, http.StatusBadRequest, map[string]any{"error": "批次包含无效文件"})
+			return
+		}
+		batch.Files[i].Name = name
+		seen[file.ID] = true
+	}
+	s.mu.Lock()
+	if s.stopping || time.Now().After(s.expires) {
+		s.mu.Unlock()
+		writeMobileJSON(w, http.StatusGone, map[string]any{"error": "接收服务已关闭"})
+		return
+	}
+	existing := []MobileTransferItem{}
+	for _, item := range s.items {
+		if item.BatchID == batch.BatchID {
+			existing = append(existing, item)
+		}
+	}
+	if len(existing) > 0 {
+		matches := len(existing) == len(batch.Files)
+		if matches {
+			for i, file := range batch.Files {
+				if existing[i].ID != file.ID || existing[i].Name != file.Name || existing[i].Bytes != file.Bytes {
+					matches = false
+					break
+				}
+			}
+		}
+		s.mu.Unlock()
+		if !matches {
+			writeMobileJSON(w, http.StatusConflict, map[string]any{"error": "批次标识已被其他文件使用"})
+			return
+		}
+		writeMobileJSON(w, http.StatusOK, map[string]any{"items": existing})
+		return
+	}
+	if len(s.items)+len(batch.Files) > 10000 {
+		s.mu.Unlock()
+		writeMobileJSON(w, http.StatusConflict, map[string]any{"error": "本次传输文件过多，请完成后重新打开传输面板"})
+		return
+	}
+	for _, file := range batch.Files {
+		item := MobileTransferItem{ID: file.ID, BatchID: batch.BatchID, Name: file.Name, Bytes: file.Bytes, Status: "waiting", Device: transferDeviceLabel(r)}
+		s.items = append(s.items, item)
+		existing = append(existing, item)
+	}
+	s.mu.Unlock()
+	s.emit(MobileTransferEvent{Type: "state-changed"})
+	writeMobileJSON(w, http.StatusOK, map[string]any{"items": existing})
 }
 
 // handle 只有一个入口：路径必须形如 /t/<token>/...，token 不符合一律 410/403。
@@ -325,6 +463,12 @@ func (s *mobileTransferService) handle(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.handleUpload(w, r)
+	case rest == "batch":
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.handleBatch(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -345,83 +489,100 @@ func (s *mobileTransferService) servePage(w http.ResponseWriter) {
 }
 
 func (s *mobileTransferService) handleUpload(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	if s.stopping || time.Now().After(s.expires) {
+		s.mu.Unlock()
+		writeMobileJSON(w, http.StatusGone, map[string]any{"error": "接收服务已关闭"})
+		return
+	}
+	index := -1
+	for i, item := range s.items {
+		if item.BatchID == r.URL.Query().Get("batchId") && item.ID == r.URL.Query().Get("fileId") {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		s.mu.Unlock()
+		writeMobileJSON(w, http.StatusConflict, map[string]any{"error": "请先登记上传批次"})
+		return
+	}
+	item := s.items[index]
+	if item.Status == "imported" || item.Status == "duplicate" {
+		s.mu.Unlock()
+		writeMobileUploadResult(w, item)
+		return
+	}
+	if item.Status == "uploading" || item.Status == "importing" {
+		s.mu.Unlock()
+		writeMobileJSON(w, http.StatusConflict, map[string]any{"error": "文件仍在处理中，请稍后重试"})
+		return
+	}
+	item.Status, item.Error = "uploading", ""
+	s.items[index] = item
+	destination := s.destination
+	s.workers.Add(1)
+	s.mu.Unlock()
+	defer s.workers.Done()
+	s.emit(MobileTransferEvent{Type: "state-changed", Item: &item})
+	fail := func(status int, message string) {
+		item.Status, item.Error = "failed", message
+		s.updateItem(index, item)
+		writeMobileJSON(w, status, map[string]any{"ok": false, "error": message})
+	}
+
 	r.Body = http.MaxBytesReader(w, r.Body, mobileTransferMaxBytes)
-	name := sanitizeUploadName(r.URL.Query().Get("name"), r.Header.Get("Content-Type"))
-	if !allowedUploadName(name, r.Header.Get("Content-Type")) {
-		writeMobileJSON(w, http.StatusUnsupportedMediaType, map[string]any{"ok": false, "error": "只支持照片与视频文件"})
+	if err := os.MkdirAll(config.Paths().Temp, 0o755); err != nil {
+		fail(http.StatusInternalServerError, "电脑端无法创建临时目录")
 		return
 	}
-	device := transferDeviceLabel(r)
-
-	snapshot, err := s.app.LocalLibrary.CaptureIdentity()
+	tmp, err := os.CreateTemp(config.Paths().Temp, "emulsion-mobile-*")
 	if err != nil {
-		writeMobileJSON(w, http.StatusConflict, map[string]any{"ok": false, "error": "桌面端的资源库还没打开"})
-		return
-	}
-
-	tmp, err := os.CreateTemp("", "emulsion-mobile-*")
-	if err != nil {
-		writeMobileJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "电脑端无法创建临时文件"})
+		fail(http.StatusInternalServerError, "电脑端无法创建临时文件")
 		return
 	}
 	tmpPath := tmp.Name()
-	defer func() {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-	}()
-
-	s.emit(MobileTransferEvent{Type: "upload-start", Name: name})
+	defer func() { _ = tmp.Close(); _ = os.Remove(tmpPath) }()
+	ctx, cancel := context.WithCancel(r.Context())
+	stopCancel := context.AfterFunc(s.ctx, cancel)
+	defer stopCancel()
+	defer cancel()
+	stopBody := context.AfterFunc(ctx, func() { _ = r.Body.Close() })
+	defer stopBody()
 
 	hasher := sha256.New()
 	written, copyErr := io.Copy(io.MultiWriter(tmp, hasher), r.Body)
 	closeErr := tmp.Close()
 	if copyErr != nil {
-		s.emit(MobileTransferEvent{Type: "upload-failed", Name: name})
-		status := http.StatusBadRequest
-		msg := "上传中断：" + copyErr.Error()
-		if strings.Contains(copyErr.Error(), "http: request body too large") {
-			status = http.StatusRequestEntityTooLarge
-			msg = fmt.Sprintf("单张不能超过 %d MB", mobileTransferMaxBytes>>20)
+		status, message := http.StatusBadRequest, "上传中断："+copyErr.Error()
+		var tooLarge *http.MaxBytesError
+		if errors.As(copyErr, &tooLarge) {
+			status, message = http.StatusRequestEntityTooLarge, fmt.Sprintf("单个文件不能超过 %d MB", mobileTransferMaxBytes>>20)
 		}
-		writeMobileJSON(w, status, map[string]any{"ok": false, "error": msg})
+		fail(status, message)
 		return
 	}
 	if closeErr != nil {
-		writeMobileJSON(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "写入临时文件失败"})
+		fail(http.StatusInternalServerError, "写入临时文件失败")
 		return
 	}
-	if written == 0 {
-		writeMobileJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "收到的是空文件"})
+	if written != item.Bytes {
+		fail(http.StatusBadRequest, "收到的文件大小与登记的文件不符，请重试")
 		return
 	}
-
-	result, importErr := s.app.LocalLibrary.ImportCapturedFile(
-		context.Background(),
-		snapshot,
-		tmpPath,
-		s.currentDestination(),
-		name,
-		media_capture.Source{
-			Title:      "手机传图（" + device + "）",
-			Kind:       "mobile-transfer",
-			CapturedAt: time.Now(),
-			SHA256:     hex.EncodeToString(hasher.Sum(nil)),
-		},
-	)
-	item := MobileTransferItem{
-		Name:       name,
-		Status:     result.Status,
-		AssetID:    string(result.AssetID),
-		Bytes:      written,
-		ReceivedAt: time.Now().Format(time.RFC3339),
-		Device:     device,
+	if ctx.Err() != nil {
+		fail(http.StatusGone, "传输已中止")
+		return
 	}
-	if result.Destination != "" {
-		item.Destination = result.Destination
-	}
+	item.Status = "importing"
+	s.updateItem(index, item)
+	result, importErr := s.app.LocalLibrary.ImportCapturedFile(ctx, s.identity, tmpPath, destination, item.Name, media_capture.Source{
+		Title: "手机文件传输（" + item.Device + "）", Kind: "mobile-transfer", CapturedAt: time.Now(), SHA256: hex.EncodeToString(hasher.Sum(nil)),
+	})
+	item.Status, item.AssetID, item.Destination = result.Status, string(result.AssetID), result.Destination
+	item.ReceivedAt = time.Now().Format(time.RFC3339)
 	if importErr != nil || result.Status == "failed" {
-		item.Status = "failed"
-		item.Error = result.Error
+		item.Status, item.Error = "failed", result.Error
 		if importErr != nil {
 			item.Error = importErr.Error()
 		}
@@ -429,23 +590,17 @@ func (s *mobileTransferService) handleUpload(w http.ResponseWriter, r *http.Requ
 			item.Error = "导入资源库失败"
 		}
 	}
-	if item.Status == "imported" {
-		item.Name = filepath.Base(filepath.FromSlash(item.Destination))
-	}
-	s.appendItem(item)
+	s.updateItem(index, item)
 	s.emit(MobileTransferEvent{Type: "received", Item: &item})
+	writeMobileUploadResult(w, item)
+}
 
+func writeMobileUploadResult(w http.ResponseWriter, item MobileTransferItem) {
 	status := http.StatusOK
 	if item.Status == "failed" {
 		status = http.StatusInternalServerError
 	}
-	writeMobileJSON(w, status, map[string]any{
-		"ok":        item.Status != "failed",
-		"status":    item.Status,
-		"name":      item.Name,
-		"duplicate": item.Status == "duplicate",
-		"error":     item.Error,
-	})
+	writeMobileJSON(w, status, map[string]any{"ok": item.Status != "failed", "status": item.Status, "name": item.Name, "duplicate": item.Status == "duplicate", "error": item.Error})
 }
 
 // htmlEscape 只用于把资源库文件夹名塞进手机页模板，挡掉 & < > 这类会破坏结构的字符。
@@ -476,7 +631,7 @@ func transferDeviceLabel(r *http.Request) string {
 	return "手机"
 }
 
-func sanitizeUploadName(raw, contentType string) string {
+func sanitizeUploadName(raw string) string {
 	name := filepath.Base(strings.TrimSpace(raw))
 	name = strings.Map(func(r rune) rune {
 		if r < 32 || r == 127 || r == '/' || r == '\\' {
@@ -484,65 +639,10 @@ func sanitizeUploadName(raw, contentType string) string {
 		}
 		return r
 	}, name)
-	if name == "" || name == "." || name == ".." {
-		name = "手机照片_" + time.Now().Format("20060102_150405") + extForMime(contentType)
-	}
-	if ext := filepath.Ext(name); ext == "" {
-		name += extForMime(contentType)
-	}
-	if len(name) > 160 {
-		ext := filepath.Ext(name)
-		base := strings.TrimSuffix(name, ext)
-		if len(base) > 120 {
-			base = base[:120]
-		}
-		name = base + ext
+	if name == "." || name == ".." {
+		return ""
 	}
 	return name
-}
-
-func extForMime(contentType string) string {
-	mime := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
-	switch mime {
-	case "image/jpeg":
-		return ".jpg"
-	case "image/png":
-		return ".png"
-	case "image/gif":
-		return ".gif"
-	case "image/webp":
-		return ".webp"
-	case "image/avif":
-		return ".avif"
-	case "image/heic", "image/heif":
-		return ".heic"
-	case "image/tiff":
-		return ".tif"
-	case "video/quicktime":
-		return ".mov"
-	case "video/mp4":
-		return ".mp4"
-	}
-	return ".jpg"
-}
-
-var mobileTransferAllowedExt = map[string]bool{
-	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true,
-	".avif": true, ".heic": true, ".heif": true, ".tif": true, ".tiff": true,
-	".bmp": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true,
-	".arw": true, ".raf": true, ".orf": true, ".rw2": true,
-	".mp4": true, ".mov": true, ".m4v": true,
-}
-
-// allowedUploadName 先看扩展名（有扩展名就以它为准，挡住 .exe 改名的东西），
-// 没扩展名时再退回 MIME 判断。
-func allowedUploadName(name, contentType string) bool {
-	ext := strings.ToLower(filepath.Ext(name))
-	if ext != "" {
-		return mobileTransferAllowedExt[ext]
-	}
-	mime := strings.ToLower(strings.Split(contentType, ";")[0])
-	return strings.HasPrefix(mime, "image/") || strings.HasPrefix(mime, "video/")
 }
 
 func isPrivateRemote(remoteAddr string) bool {

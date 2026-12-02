@@ -653,6 +653,7 @@ export interface AssetFileOperationItem {
 
 export interface AssetFileOperationPlan {
   id: string
+  sessionId: string
   version: number
   kind: string
   destinationFolder: string
@@ -677,6 +678,7 @@ export interface FolderFileOperationExecution {
 
 export interface FolderFileOperationPlan {
   id: string
+  sessionId: string
   version: number
   kind: string
   source: string
@@ -747,10 +749,12 @@ export interface NearDuplicateReport {
 }
 
 /**
- * 局域网传图的单条接收记录：手机上传一张（或一个视频）就对应一条。
- * status 与 Go 侧 ImportResult 同一口径：imported / duplicate / failed。
+ * 局域网传输的单条接收记录：手机上传一个文件就对应一条。
+ * status 包括 waiting / uploading / importing，以及导入结果 imported / duplicate / failed。
  */
 export interface MobileTransferItem {
+  id: string
+  batchId: string
   name: string
   status: string
   assetId?: string
@@ -762,8 +766,12 @@ export interface MobileTransferItem {
   device?: string
 }
 
-/** 局域网传图会话：url 就是二维码里编的地址，面板关掉即失效。 */
+/** 局域网传输会话：结束接收后二维码失效。 */
 export interface MobileTransferState {
+  sessionId: string
+  librarySessionId: string
+  libraryName: string
+  pendingCount: number
   active: boolean
   url: string
   port: number

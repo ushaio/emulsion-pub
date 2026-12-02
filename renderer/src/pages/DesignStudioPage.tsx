@@ -28,6 +28,7 @@ import { usePreferences } from '@/store/preferences'
 import { useAiImageJobs } from '@/store/ai-image-jobs'
 import { MarkdownView } from '@/components/ui/MarkdownView'
 import { SimpleDeleteDialog } from '@/components/admin/SimpleDeleteDialog'
+import { MuuriGrid } from '@/components/ui/MuuriGrid'
 import {
   DesignStudioProjectCard,
   type StudioProjectItem,
@@ -442,7 +443,7 @@ export function DesignStudioPage() {
                 </Button>
               </div>
             ) : visibleProjects.length > 0 || visibleAiImageJobs.length > 0 ? (
-              <div className="studio-project-grid">
+              <MuuriGrid minItemWidth={270}>
                 {/* AI 图片记录与设计稿按当前排序规则交错排列（不再固定 AI 在前）。 */}
                 {visibleEntries.map((entry) =>
                   entry.type === 'ai-image' ? (
@@ -463,7 +464,7 @@ export function DesignStudioPage() {
                     />
                   ),
                 )}
-              </div>
+              </MuuriGrid>
             ) : (
               <div className="studio-empty">
                 <span className="studio-empty-icon">
@@ -599,7 +600,7 @@ export function DesignStudioPage() {
                 )}
               </div>
             ) : (
-              <div className="studio-skill-grid">
+              <MuuriGrid minItemWidth={250} gap={18}>
                 {skills.map((skill) => (
                   <Button
                     key={skill.id}
@@ -639,7 +640,7 @@ export function DesignStudioPage() {
                     </span>
                   </Button>
                 ))}
-              </div>
+              </MuuriGrid>
             )}
           </section>
       </ScrollArea>

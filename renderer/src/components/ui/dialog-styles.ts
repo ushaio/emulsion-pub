@@ -4,7 +4,9 @@ export const dialogContentLayout = 'fixed top-1/2 left-1/2 z-50 grid w-full max-
 
 export const dialogMotion = 'duration-100 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none'
 
-export const dialogScrim = 'desktop-modal-scrim fixed inset-0 isolate z-50 bg-black/15 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none'
+export const overlayScrim = 'desktop-modal-scrim fixed inset-0 isolate z-50 bg-black/15 duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none'
+
+export const dialogScrim = `${overlayScrim} backdrop-blur-[3px]`
 
 export const dialogHeader = 'flex flex-col gap-1.5 text-left'
 

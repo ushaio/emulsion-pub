@@ -3,10 +3,9 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 
-import { Check, Image as ImageIcon, Info, RotateCw, Send, Undo2 } from 'lucide-react'
+import { Eye, FilePenLine, Info, MoreHorizontal, RotateCw, Send, Undo2 } from 'lucide-react'
 
-import { MountStatusBadge } from '@/components/publish-assistant/PublishDraftCard'
-import { WeChatCoverPicker } from '@/components/publish-assistant/WeChatCoverPicker'
+import { plainWechatBody, replaceWechatImages } from '@/lib/article-sync/wechat-publication'
 import { WechatArticlePreview } from '@/components/wechat-preview/WechatArticlePreview'
 import {
   XHS_BODY_LIMIT,
@@ -17,8 +16,15 @@ import {
 } from '@/components/xhs-preview/XhsNotePreview'
 import { SegmentedTabs, type SegmentedTabOption } from '@/components/ui/SegmentedTabs'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { canUndoManualPublished, type MountPlatform, type PlatformMount } from '@/lib/article-sync/platform-mounts'
 import { draftPhotosOf, formatSavedAt, type DraftPublishSnapshot } from '@/lib/article-sync/publish-draft'
@@ -60,13 +66,14 @@ export interface PublishPreviewPaneProps {
   accountAvatarUrl?: string
   accountReady: boolean
   busy: boolean
-  coverSaving: boolean
   onPublish: () => void
-  /** 重新把当前内容发送到平台草稿（可重复）。 */
+  /** 公众号发表时是否打开微信「群发通知」开关。 */
+  onGroupSendChange?: (value: boolean) => void
+  /** 公众号：打开微信扫码预览。 */
+  onPreview: () => void
   onResendDraft: () => void
-  onMarkPublished: () => void
   onUndoPublished: () => void
-  onCoverChange: (url: string) => void
+  onEditWechat: () => void
 }
 
 export function PublishPreviewPane({
@@ -74,14 +81,14 @@ export function PublishPreviewPane({
   platform,
   accountReady,
   busy,
-  coverSaving,
   onPublish,
+  onGroupSendChange,
+  onPreview,
   onResendDraft,
-  onMarkPublished,
   onUndoPublished,
   accountName,
   accountAvatarUrl,
-  onCoverChange,
+  onEditWechat,
 }: PublishPreviewPaneProps) {
   // 小红书用哪种视图（笔记预览 / 封面预览）属于「这一列怎么看」，与选中哪一篇无关：
   // 放在组件内、不落 URL，换文章时保持当前视图。钩子必须在 !draft 的早返回之前。
@@ -105,6 +112,7 @@ export function PublishPreviewPane({
 
   const { title, record, snapshot, mount } = draft
   const isWechat = platform === 'wechat_mp'
+  const fields = mount.wechatFields
   // 正文按平台分别转化，和「复制正文」、真正的发布取同一份结果
   const content = publishContentOf(platform, record, title)
   // 封面预览是「手机外壳」，要撑满整列；笔记预览与公众号文章按内容滚动
@@ -143,79 +151,86 @@ export function PublishPreviewPane({
             ariaLabel="切换预览视图"
           />
         )}
-        <MountStatusBadge status={status} platform={platform} message={mount.message} />
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {isWechat ? (
-            <Popover>
-              <PopoverTrigger asChild>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="gap-1.5 text-muted-foreground"
-                  title="公众号封面：没有封面的草稿发出去是一张灰图"
-                >
-                  <ImageIcon aria-hidden className={mount.coverUrl ? 'text-primary' : undefined} />
-                  封面
-                </Button>
-              </PopoverTrigger>
-              <PopoverContent align="end" className="w-80">
-                <WeChatCoverPicker
-                  value={mount.coverUrl ?? ''}
-                  candidates={snapshot.coverCandidates}
-                  saving={coverSaving}
-                  onChange={onCoverChange}
-                />
-              </PopoverContent>
-            </Popover>
+          {isWechat && (needsPush || awaiting) && onGroupSendChange ? (
+            <label
+              className="flex cursor-pointer items-center gap-1.5 text-label text-muted-foreground"
+              title="开启后发表会推送给关注者并占用公众号群发次数；关闭只生成文章链接"
+            >
+              <Switch
+                size="sm"
+                checked={fields?.groupSend === true}
+                disabled={busy}
+                onCheckedChange={value => onGroupSendChange(value === true)}
+                aria-label="群发通知"
+              />
+              群发通知
+            </label>
           ) : null}
-          {needsPush ? (
+          {!isWechat && needsPush ? (
             <Button
               size="sm"
-              variant={isWechat ? 'default' : 'outline'}
+              variant="outline"
               className="gap-1.5"
-              disabled={busy || (isWechat && !accountReady)}
+              disabled={busy}
               aria-busy={busy}
-              title={isWechat && !accountReady ? '该公众号账号还没登录' : undefined}
+              title="把图片、标题与正文填进该账号的图文编辑页"
               onClick={onPublish}
             >
               {busy ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <PushIcon key="idle" aria-hidden />}
-              {busy ? '处理中…' : isWechat
-                ? status === 'failed'
-                  ? '重试推送'
-                  : '推送草稿'
-                : status === 'failed'
-                  ? '重试填入'
-                  : '填入草稿'}
+              {busy ? '处理中…' : status === 'failed' ? '重试填入' : '填入草稿'}
             </Button>
           ) : null}
-          {awaiting ? (
-            <Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={onMarkPublished}>
-              <Check aria-hidden />
-              已发表
-            </Button>
-          ) : null}
-          {/* 草稿已建 / 待确认 / 已发表后，仍可把当前内容再次发送到草稿（可重复）。 */}
-          {awaiting || status === 'published' ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              className="gap-1.5"
-              disabled={busy}
-              title={isWechat ? '重新建一份草稿（可重复）' : '重新把当前内容填进创作页草稿（可重复）'}
-              onClick={onResendDraft}
-            >
-              <RotateCw aria-hidden />
-              {isWechat ? '重新推送草稿' : '重新发送到草稿'}
-            </Button>
-          ) : null}
-          {canUndoManualPublished(mount) ? (
-            <Button size="sm" variant="outline" className="gap-1.5" disabled={busy}
-              title="撤销本地已发表标记，恢复之前的工作流状态；不撤回平台内容"
-              onClick={onUndoPublished}>
-              <Undo2 aria-hidden />
-              撤销已发表
-            </Button>
-          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                size="icon-sm"
+                variant="ghost"
+                className="text-muted-foreground"
+                aria-label="更多操作"
+                title="更多操作"
+              >
+                <MoreHorizontal aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-48">
+              {isWechat && (needsPush || awaiting) ? (
+                <DropdownMenuItem disabled={!accountReady} onSelect={onPreview}>
+                  <Eye aria-hidden />
+                  预览
+                </DropdownMenuItem>
+              ) : null}
+              {isWechat ? (
+                <DropdownMenuItem onSelect={onEditWechat}>
+                  <FilePenLine aria-hidden />
+                  发布资料
+                </DropdownMenuItem>
+              ) : null}
+              {isWechat && (needsPush || awaiting || status === 'published') ? (
+                <DropdownMenuItem onSelect={onResendDraft}>
+                  {status === 'failed'
+                    ? '重试推送草稿'
+                    : status === 'published'
+                      ? '重新推送草稿'
+                      : awaiting
+                        ? '重新保存草稿'
+                        : '保存草稿'}
+                </DropdownMenuItem>
+              ) : null}
+              {!isWechat && (awaiting || status === 'published') ? (
+                <DropdownMenuItem onSelect={onResendDraft}>重新发送到草稿</DropdownMenuItem>
+              ) : null}
+              {canUndoManualPublished(mount) ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={onUndoPublished}>
+                    <Undo2 aria-hidden />
+                    撤销已发布
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
       </div>
 
@@ -226,11 +241,13 @@ export function PublishPreviewPane({
           <WechatArticlePreview
             variant="bare"
             width="fluid"
-            title={title}
+            title={fields?.title ?? title}
+            authorName={fields?.author ?? ''}
             accountName={accountName}
             accountAvatarUrl={accountAvatarUrl}
-            editorType={content.editorType}
-            tiptapContent={tiptapContent}
+            editorType={fields?.bodyText ? 'tiptap' : content.editorType}
+            tiptapContent={fields?.bodyText ? plainWechatBody(fields.bodyText) : replaceWechatImages(tiptapContent, fields?.imageUrls)}
+            imageUrls={fields?.imageUrls}
             milkContent={milkContent}
             photos={draftPhotosOf(record)}
             publishedAt={snapshot.savedAt || undefined}
@@ -262,7 +279,7 @@ export function PublishPreviewPane({
             <Info className="mt-0.5 size-3.5 shrink-0 opacity-70" aria-hidden />
             <span>
               小红书没有开放发布接口：点「填入草稿」会把图片、标题与正文填进该账号的创作页（应用内网页），
-              你再手动点「发布」；完成后回来点「已发表」。想再存一次，随时点「重新发送到草稿」。
+              你再手动点「发布」；完成后回来点「已发布」。想再存一次，随时点「重新发送到草稿」。
             </span>
           </div>
         </div>

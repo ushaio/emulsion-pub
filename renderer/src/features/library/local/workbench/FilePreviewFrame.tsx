@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink, FileText, LoaderCircle, RefreshCw, Trash2, X } from 'lucide-react'
+import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
@@ -13,6 +14,7 @@ import type { FilePreviewProviders } from '../file-preview-api'
 import { defaultFilePreviewProvider } from '../file-preview-selection'
 import type { LocalAsset } from '../types'
 import type { LocalLibraryCopy } from '../copy'
+import { assetDiskPath } from './workbench-shared'
 import { PluginFilePreview } from './PluginFilePreview'
 
 function previewError(error: unknown, english: boolean) {
@@ -26,8 +28,8 @@ function previewError(error: unknown, english: boolean) {
   return code ? messages[code][english ? 1 : 0] : message
 }
 
-export function FilePreviewFrame({ asset, copy, onClose, onOpenSystem, onPrevious, onNext, hasPrevious, hasNext, keysEnabled = true, contextMenu, onDelete }: {
-  asset: LocalAsset; copy: LocalLibraryCopy; onClose: () => void; onOpenSystem: () => void
+export function FilePreviewFrame({ asset, copy, rootPath = '', onClose, onOpenSystem, onPrevious, onNext, hasPrevious, hasNext, keysEnabled = true, contextMenu, onDelete }: {
+  asset: LocalAsset; copy: LocalLibraryCopy; rootPath?: string; onClose: () => void; onOpenSystem: () => void
   onPrevious?: () => void; onNext?: () => void; hasPrevious: boolean; hasNext: boolean; keysEnabled?: boolean
   contextMenu?: ReactNode; onDelete?: () => void
 }) {
@@ -35,6 +37,16 @@ export function FilePreviewFrame({ asset, copy, onClose, onOpenSystem, onPreviou
   const bounded = useLightboxBoundedScope(frameRef)
   const english = copy.original.startsWith('Original')
   const extension = asset.extension.toLowerCase()
+  // 顶栏次行固定是完整磁盘路径：与照片 / 视频预览同一份算法（见 assetDiskPath），
+  // 没有根目录时退回库内相对路径。PSD、PDF 这类「非照片」文件以前直接写 relativePath，
+  // 库根目录下的文件于是只剩文件名，打开后看不出它到底在盘上哪儿。
+  const title = asset.displayTitle || asset.fileName
+  const diskPath = rootPath ? assetDiskPath(asset, rootPath) : asset.relativePath
+  const copyDiskPath = () => {
+    void navigator.clipboard.writeText(diskPath)
+      .then(() => toast.success(copy.copied))
+      .catch(() => toast.error(copy.copyPathFailed))
+  }
   const rememberedProvider = useFilePreviewPluginPreferences(state => state.providerByExtension[extension])
   const rememberProvider = useFilePreviewPluginPreferences(state => state.rememberProvider)
   // 只在「打开文件」那一刻按上次选择解析默认插件：它不参与拉取依赖，
@@ -85,7 +97,16 @@ export function FilePreviewFrame({ asset, copy, onClose, onOpenSystem, onPreviou
         }}>
         <div className="flex shrink-0 items-center gap-2 border-b px-4 py-3">
           <FileText size={20} className="shrink-0 text-muted-foreground" />
-          <div className="min-w-0 flex-1"><DialogTitle className="truncate text-sm">{asset.displayTitle || asset.fileName}</DialogTitle><p className="truncate text-xs text-muted-foreground">{asset.relativePath}</p></div>
+          <div className="min-w-0 flex-1">
+            <DialogTitle className="truncate text-sm">{title}</DialogTitle>
+            {diskPath && diskPath !== title && (
+              <p className="truncate text-xs text-muted-foreground cursor-pointer" title={diskPath} role="button" tabIndex={0}
+                onClick={copyDiskPath}
+                onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); copyDiskPath() } }}>
+                {diskPath}
+              </p>
+            )}
+          </div>
           {catalog && catalog.providers.length > 1
             ? <SelectDropdown ariaLabel={english ? 'Preview plugin' : '预览插件'} value={provider} options={catalog.providers.map(p => ({ value: p.id, label: p.name, meta: p.version }))} onChange={chooseProvider} placeholder={english ? 'Choose a plugin' : '选择预览插件'} triggerClassName="w-36 shrink-0" menuClassName="w-56" />
             : selected ? <span className="max-w-40 shrink-0 truncate text-xs text-muted-foreground" title={selected.name}>{selected.name}</span> : null}

@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"slices"
 	"testing"
 
@@ -18,8 +19,8 @@ func TestExtensionsRuntimeIdentityDoesNotMutateSharedBridge(t *testing.T) {
 	server := editorServerFixture(mcp.ExtensionsMCPServerName)
 	server.Env = map[string]string{"OTHER": "retained"}
 	service.SetExtensionsMCPServer(server)
-	mastra := service.externalMCPServers("mastra")
-	external := service.externalMCPServers("external")
+	mastra := service.externalMCPServers(context.Background(), "mastra")
+	external := service.externalMCPServers(context.Background(), "external")
 	if mastra[0].Env[mcp.ExtensionsMCPRuntimeEnv] != "mastra" || external[0].Env[mcp.ExtensionsMCPRuntimeEnv] != "external" {
 		t.Fatalf("runtime identities leaked between clients: mastra=%v external=%v", mastra[0].Env, external[0].Env)
 	}
@@ -46,7 +47,7 @@ func TestExternalMCPServersInjectEveryCapabilityForEveryScope(t *testing.T) {
 		"",
 		"unknown",
 	} {
-		servers := service.externalMCPServers("external")
+		servers := service.externalMCPServers(context.Background(), "external")
 		want := []string{"desktop", "zine", "editor"}
 		if got := names(servers); !slices.Equal(got, want) {
 			t.Fatalf("scope %q = %v, want %v", scope, got, want)
@@ -60,13 +61,13 @@ func TestExternalMCPServersSkipUnregisteredBridges(t *testing.T) {
 	service := NewAgentRuntimeService(t.TempDir(), "", false, nil, nil, func() string { return "" })
 	service.SetDesktopMCPServer(editorServerFixture("desktop"))
 	// zine / editor 桥未登记：仍能拿到 desktop，而不是整体为空。
-	servers := service.externalMCPServers("external")
+	servers := service.externalMCPServers(context.Background(), "external")
 	if len(servers) != 1 || servers[0].Name != "desktop" {
 		t.Fatalf("only the desktop bridge registered = %v, want just desktop", names(servers))
 	}
 	// 全都没登记时返回 nil，而不是一个空 server。
 	service.SetDesktopMCPServer(agent_runtime.ExternalMCPServer{})
-	if servers := service.externalMCPServers("external"); servers != nil {
+	if servers := service.externalMCPServers(context.Background(), "external"); servers != nil {
 		t.Fatalf("all bridges missing = %v, want nil", names(servers))
 	}
 }

@@ -100,12 +100,13 @@ type derivativeResult struct {
 }
 
 type derivativeFlight struct {
-	request derivativeRequest
-	key     string
-	done    chan struct{}
-	result  derivativeResult
-	index   int
-	order   uint64
+	request        derivativeRequest
+	key            string
+	done           chan struct{}
+	result         derivativeResult
+	index          int
+	order          uint64
+	refreshPending bool
 }
 
 type derivativeQueue []*derivativeFlight
@@ -324,6 +325,13 @@ func (s *derivativeScheduler) submit(ctx context.Context, request derivativeRequ
 	}
 	flight := s.flights[key]
 	if flight != nil {
+		if request.refreshColors && !flight.request.refreshColors {
+			if flight.index >= 0 {
+				flight.request.refreshColors = true
+			} else {
+				flight.refreshPending = true
+			}
+		}
 		if request.priority > flight.request.priority && flight.index >= 0 {
 			flight.request.priority = request.priority
 			heap.Fix(&s.queue, flight.index)
@@ -364,6 +372,14 @@ func (s *derivativeScheduler) worker() {
 		}
 		result := s.run(s.ctx, flight.request)
 		s.mu.Lock()
+		if flight.refreshPending && s.ctx.Err() == nil && !sessionClosed(s.stop) {
+			flight.request.refreshColors = true
+			flight.refreshPending = false
+			heap.Push(&s.queue, flight)
+			s.mu.Unlock()
+			s.signal()
+			continue
+		}
 		flight.result = result
 		delete(s.flights, flight.key)
 		close(flight.done)
@@ -512,7 +528,7 @@ func (m *Manager) queueThumbnail(session *librarySession, id AssetID) {
 // queueThumbnailCandidate skips the asset lookup when the caller already knows
 // the format, which is the case for every asset the scan just indexed.
 func (m *Manager) queueThumbnailCandidate(session *librarySession, candidate thumbnailCandidate) {
-	if isRAWFormat(candidate.Format) || isRAWExtension(candidate.Extension) || isAudioExtension(candidate.Extension) {
+	if ((isRAWFormat(candidate.Format) || isRAWExtension(candidate.Extension)) && !candidate.RefreshColors) || isAudioExtension(candidate.Extension) {
 		return
 	}
 	// Video posters are Go-rendered through ffmpeg; without one the frontend
@@ -551,9 +567,9 @@ func (m *Manager) submitDerivative(ctx context.Context, session *librarySession,
 		return derivativeResult{status: "unavailable", err: err}, false
 	}
 	request := derivativeRequest{
-		assetID:  id,
-		variant:  variant,
-		priority: priority,
+		assetID:       id,
+		variant:       variant,
+		priority:      priority,
 		cacheKey:      derivativeCacheKey(id, source.ModifiedAtNS, source.ByteSize, variant),
 		source:        source,
 		refreshColors: refreshColors,

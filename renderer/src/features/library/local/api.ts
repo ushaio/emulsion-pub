@@ -123,11 +123,15 @@ function normalizePreferences(source: { importMode?: string; askEveryTime?: bool
   }
 }
 
-/** 局域网传图会话：后端返回的字段逐个收口，缺字段不往界面里传 undefined 之外的东西。 */
+/** 局域网传输会话：后端返回的字段逐个收口，缺字段不往界面里传 undefined 之外的东西。 */
 function normalizeMobileTransfer(source: unknown): MobileTransferState {
   const raw = (source ?? {}) as Record<string, unknown>
   const rawItems = Array.isArray(raw.items) ? raw.items : []
   return {
+    sessionId: String(raw.sessionId ?? ''),
+    librarySessionId: String(raw.librarySessionId ?? ''),
+    libraryName: String(raw.libraryName ?? ''),
+    pendingCount: Number(raw.pendingCount ?? 0),
     active: Boolean(raw.active),
     url: typeof raw.url === 'string' ? raw.url : '',
     port: Number(raw.port ?? 0),
@@ -139,6 +143,8 @@ function normalizeMobileTransfer(source: unknown): MobileTransferState {
     items: rawItems.map(item => {
       const row = (item ?? {}) as Record<string, unknown>
       return {
+        id: String(row.id ?? ''),
+        batchId: String(row.batchId ?? ''),
         name: String(row.name ?? ''),
         status: String(row.status ?? 'failed'),
         assetId: row.assetId ? String(row.assetId) : undefined,
@@ -463,11 +469,11 @@ export const localLibraryApi = {
     return { token: String(source.token), total: Number(source.total ?? 0), expiresAt: asIsoTime(source.expiresAt) ?? '' }
   },
   batchUpdateAssetOrganizationByQuery: (token: string, update: Omit<BatchAssetOrganizationUpdate, 'assetIds'>) => BatchUpdateLocalAssetOrganizationByQuery(token, { assetIds: [], ...update }),
-  async planAssetMove(assetIds: string[], destinationFolder: string, conflictPolicy: 'skip' | 'rename' = 'skip'): Promise<AssetFileOperationPlan> {
-    const source = await PlanLocalAssetMove(assetIds, destinationFolder, conflictPolicy)
+  async planAssetMove(sessionId: string, assetIds: string[], destinationFolder: string, conflictPolicy: 'skip' | 'rename' = 'skip'): Promise<AssetFileOperationPlan> {
+    const source = await PlanLocalAssetMove(sessionId, assetIds, destinationFolder, conflictPolicy)
     return { ...source, conflictPolicy: source?.conflictPolicy === 'rename' ? 'rename' : 'skip', createdAt: asIsoTime(source?.createdAt) ?? '' }
   },
-  executeAssetMovePlan: (planId: string): Promise<AssetFileOperationExecution> => ExecuteLocalAssetMovePlan(planId),
+  executeAssetMovePlan: (sessionId: string, planId: string): Promise<AssetFileOperationExecution> => ExecuteLocalAssetMovePlan(sessionId, planId),
   async listTags(): Promise<LocalTag[]> {
     const source = await ListLocalLibraryTags()
     return (source || []).map((item) => ({ id: String(item.id), name: String(item.name), color: item.color || undefined, assetCount: Number(item.assetCount ?? 0) }))
@@ -541,9 +547,9 @@ export const localLibraryApi = {
       excluded: Boolean(item.excluded),
     }
   },
-  async moveFolder(relative: string, destinationParent: string, topLevelName: string): Promise<FolderItem> {
-    const plan = await localLibraryApi.planFolderMove(relative, destinationParent, topLevelName, 'skip')
-    const execution = await localLibraryApi.executeFolderMovePlan(plan.id)
+  async moveFolder(sessionId: string, relative: string, destinationParent: string, topLevelName: string): Promise<FolderItem> {
+    const plan = await localLibraryApi.planFolderMove(sessionId, relative, destinationParent, topLevelName, 'skip')
+    const execution = await localLibraryApi.executeFolderMovePlan(sessionId, plan.id)
     if (execution.status !== 'completed') throw new Error('目标位置存在同名文件夹，已跳过移动')
     const item = execution.folder
     return {
@@ -603,20 +609,21 @@ export const localLibraryApi = {
   resumeScan: () => ResumeLocalLibraryScan(),
   cancelScan: () => CancelLocalLibraryScan(),
   importFiles: (paths: string[], destination: string) => ImportLocalLibraryFiles(paths, destination) as Promise<ImportResult[]>,
-  /** 局域网传图：打开手机接收页，返回的 url 就是二维码内容；重复调用复用当前会话。 */
-  async startMobileTransfer(): Promise<MobileTransferState> {
-    return normalizeMobileTransfer(await StartMobileTransfer())
+  /** 局域网传输：打开手机接收页，返回的 url 就是二维码内容；重复调用复用当前会话。 */
+  async startMobileTransfer(transferSessionId: string): Promise<MobileTransferState> {
+    return normalizeMobileTransfer(await StartMobileTransfer(transferSessionId))
   },
-  async stopMobileTransfer(): Promise<void> {
-    await StopMobileTransfer()
+  async stopMobileTransfer(transferSessionId: string, force: boolean): Promise<{ requiresConfirmation: boolean; state: MobileTransferState }> {
+    const result = await StopMobileTransfer(transferSessionId, force)
+    return { requiresConfirmation: result.requiresConfirmation, state: normalizeMobileTransfer(result.state) }
   },
   /** 面板重开时恢复现场（含已接收列表）。 */
   async mobileTransferState(): Promise<MobileTransferState> {
     return normalizeMobileTransfer(await GetMobileTransferState())
   },
   /** 切换落点文件夹；只接受资源库里已存在的目录，「采集箱」由导入流程按需创建。 */
-  async setMobileTransferDestination(destination: string): Promise<void> {
-    await SetMobileTransferDestination(destination)
+  async setMobileTransferDestination(transferSessionId: string, destination: string): Promise<void> {
+    await SetMobileTransferDestination(transferSessionId, destination)
   },
   updateAsset: (id: string, title: string, notes: string, rating: number, color: string, favorite: boolean) =>
     UpdateLocalAsset(id, title, notes, rating, color, favorite),
@@ -658,17 +665,17 @@ export const localLibraryApi = {
   },
   /** The assets produced from this one, plus the source it itself came from. */
   listAssetDerivations: (id: string) => ListLocalAssetDerivations(id),
-  renameAsset: (id: string, fileName: string) => RenameLocalAsset(id, fileName) as Promise<AssetMoveResult>,
-  async moveAssets(ids: string[], destinationFolder: string): Promise<AssetMoveResult[]> {
-    const plan = await PlanLocalAssetMove(ids, destinationFolder, 'skip')
-    const execution = await ExecuteLocalAssetMovePlan(plan.id)
+  renameAsset: (sessionId: string, id: string, fileName: string) => RenameLocalAsset(sessionId, id, fileName) as Promise<AssetMoveResult>,
+  async moveAssets(sessionId: string, ids: string[], destinationFolder: string): Promise<AssetMoveResult[]> {
+    const plan = await PlanLocalAssetMove(sessionId, ids, destinationFolder, 'skip')
+    const execution = await ExecuteLocalAssetMovePlan(sessionId, plan.id)
     return execution.results
   },
-  async planFolderMove(relative: string, destinationParent: string, topLevelName: string, conflictPolicy: 'skip' | 'rename' = 'skip'): Promise<FolderFileOperationPlan> {
-    const source = await PlanLocalLibraryFolderMove(relative, destinationParent, topLevelName, conflictPolicy)
+  async planFolderMove(sessionId: string, relative: string, destinationParent: string, topLevelName: string, conflictPolicy: 'skip' | 'rename' = 'skip'): Promise<FolderFileOperationPlan> {
+    const source = await PlanLocalLibraryFolderMove(sessionId, relative, destinationParent, topLevelName, conflictPolicy)
     return { ...source, conflictPolicy: source?.conflictPolicy === 'rename' ? 'rename' : 'skip', createdAt: asIsoTime(source?.createdAt) ?? '' }
   },
-  executeFolderMovePlan: (planId: string) => ExecuteLocalLibraryFolderMovePlan(planId),
+  executeFolderMovePlan: (sessionId: string, planId: string) => ExecuteLocalLibraryFolderMovePlan(sessionId, planId),
   trashAssets: (ids: string[]) => TrashLocalAssets(ids) as Promise<AssetOperationResult[]>,
   permanentlyDeleteAssets: (ids: string[]) => PermanentDeleteLocalAssets(ids) as Promise<AssetOperationResult[]>,
   deleteAssetCloud: (id: string, force = false) => DeleteLocalAssetCloud(id, force),

@@ -10,6 +10,7 @@ interface StoryRichContentProps {
   editorType: EditorType
   tiptapContent: string
   milkContent?: string | null
+  imageUrls?: Record<string, string>
   photos?: PhotoDto[]
   cdnDomain?: string
   /**
@@ -30,12 +31,16 @@ export const StoryRichContent = memo(function StoryRichContent({
   tiptapContent,
   milkContent,
   photos,
+  imageUrls,
   cdnDomain,
   resolveUploadPreview,
   showUploadStatus,
   className,
 }: StoryRichContentProps) {
-  if (editorType === 'milkdown') return <MilkdownContent content={milkContent ?? ''} className={className} resolveMediaUrl={(src, photoId) => resolveAssetUrl(photos?.find((photo) => photo.id === photoId)?.url || src, cdnDomain)} resolveUploadPreview={resolveUploadPreview} showUploadStatus={showUploadStatus} />
+  if (editorType === 'milkdown') return <MilkdownContent content={milkContent ?? ''} className={className} resolveMediaUrl={(src, photoId) => {
+    const resolved = resolveAssetUrl(photos?.find((photo) => photo.id === photoId)?.url || src, cdnDomain)
+    return imageUrls?.[resolved] ?? resolved
+  }} resolveUploadPreview={resolveUploadPreview} showUploadStatus={showUploadStatus} />
   return (
     <div
       className={className}

@@ -35,6 +35,8 @@ import (
 // 外部 CLI Agent 用它；空串时它映射出的参数不出现，argv 与改动前逐字符一致。
 type AgentStreamFunc func(ctx context.Context, task, agentID, model, workspace, workspaceTarget, reasoningEffort string, images, requiredTools []string, emit func(agent_runtime.Event) error) error
 
+type zineRequestIDContextKey struct{}
+
 // NewAgentHTTPHandler 包一层 capability 校验与请求体校验，把一轮任务交给 stream。
 func NewAgentHTTPHandler(token string, stream AgentStreamFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
@@ -49,9 +51,10 @@ func NewAgentHTTPHandler(token string, stream AgentStreamFunc) http.Handler {
 			return
 		}
 		var input struct {
-			Task    string `json:"task"`
-			AgentID string `json:"agentId"`
-			Model   string `json:"model"`
+			ZineRequestID string `json:"zineRequestId"`
+			Task          string `json:"task"`
+			AgentID       string `json:"agentId"`
+			Model         string `json:"model"`
 			// Workspace 声明本轮的使用场景：资源库操作传 library，文章创作传
 			// article，留空按文章创作处理。设置里不再有「工作目录」这一项，
 			// 目录由执行侧按场景解析（见 resolveExternalWorkspace）。
@@ -111,7 +114,8 @@ func NewAgentHTTPHandler(token string, stream AgentStreamFunc) http.Handler {
 			}
 			return nil
 		}
-		if err := stream(request.Context(), input.Task, input.AgentID, input.Model, input.Workspace, input.WorkspaceTarget, input.ReasoningEffort, input.Images, input.RequiredTools, emit); err != nil && !emittedError && request.Context().Err() == nil {
+		ctx := context.WithValue(request.Context(), zineRequestIDContextKey{}, input.ZineRequestID)
+		if err := stream(ctx, input.Task, input.AgentID, input.Model, input.Workspace, input.WorkspaceTarget, input.ReasoningEffort, input.Images, input.RequiredTools, emit); err != nil && !emittedError && request.Context().Err() == nil {
 			_ = emit(agent_runtime.Event{Kind: agent_runtime.EventError, Error: err.Error()})
 		}
 	})

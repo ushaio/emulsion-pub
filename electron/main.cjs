@@ -15,6 +15,7 @@
 
 const { app, BaseWindow, BrowserWindow, WebContentsView, ipcMain, clipboard, shell, dialog, nativeTheme, Menu, Tray, nativeImage, session, webContents } = require('electron')
 const path = require('path')
+const { handleWechatAccountRequest } = require('./wechat-account-request.cjs')
 const { registerNativePopup } = require('./native-popup.cjs')
 const { PlatformBrowserLibrary } = require('./platform-browser.cjs')
 const { configureAppData } = require('./app-data.cjs')
@@ -120,6 +121,7 @@ let nativePopup = null
 let captureEnabledInMain = false
 /** webview guest 的 webContents.id → 账号根键（平台#账号ID），用于 new-tab 归组。 */
 const webviewAccounts = new Map()
+const { isWechatPublishKey, registerWechatPublishGuest, getWechatPublishGuest } = require('./wechat-confirmation.cjs')
 /** @type {import('child_process').ChildProcess | null} */
 let sidecar = null
 let sidecarPort = 0
@@ -251,6 +253,7 @@ function broadcastEvent(evt) {
 
 function startCallbackServer() {
   callbackServer = http.createServer((req, res) => {
+    if (req.url === '/wechat-article') return handleWechatAccountRequest(req, res, RPC_TOKEN, resolvePlatformWebContents)
     let buf = ''
     req.on('data', (c) => (buf += c))
     req.on('end', async () => {
@@ -424,6 +427,7 @@ const pendingLoginPlacement = new Map()
 // Go 侧不再连全局 CDP 端口，而是经 -electron-callback 调用这里，由主进程对该 key 对应的
 // 平台 webContents 用 webContents.debugger 执行 CDP 方法（只限平台视图，主渲染器不暴露）。
 function resolvePlatformWebContents(key) {
+  if (isWechatPublishKey(key)) return getWechatPublishGuest(key)
   const lv = loginViews.get(key)
   if (lv && lv.view && !lv.view.webContents.isDestroyed()) return lv.view.webContents
   const win = platformWindows.get(key)
@@ -685,6 +689,31 @@ function closeLoginView(key) {
   try { if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close() } catch {}
 }
 
+function guardPlatformWebviews(contents) {
+  // <webview> 安全加固：只允许我们自己的持久分区（persist:platform-*）+ http(s) 地址，
+  // 并强制关掉 node/preload —— 否则内嵌的第三方页面就能拿到不该有的能力。
+  contents.on('will-attach-webview', (event, webPreferences, params) => {
+    const partition = String((params && params.partition) || '')
+    const src = String((params && params.src) || '')
+    let ok = isAppOrigin(contents.getURL()) && partition.startsWith('persist:platform-')
+    try {
+      const u = new URL(src)
+      ok = ok && (u.protocol === 'https:' || u.protocol === 'http:')
+    } catch {
+      ok = false
+    }
+    if (!ok) {
+      console.warn('[webview] blocked attach', partition, src)
+      event.preventDefault()
+      return
+    }
+    delete webPreferences.preload
+    webPreferences.nodeIntegration = false
+    webPreferences.contextIsolation = true
+    webPreferences.sandbox = true
+  })
+}
+
 // 打开/聚焦 Go 侧请求的次级窗口（菜单窗口、存储源表单窗口）。
 function openSecondaryWindow(spec) {
   const key = String(spec.key || '')
@@ -697,6 +726,7 @@ function openSecondaryWindow(spec) {
     existing.focus()
     return
   }
+  const accountWindow = /^menu:\/(?:accounts|publish-assistant)(?:\?|$)/.test(key)
   const win = createDesktopWindow({
     title: spec.title || 'Emulsion',
     width: spec.width || 1100,
@@ -712,8 +742,10 @@ function openSecondaryWindow(spec) {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      webviewTag: accountWindow,
     },
   })
+  if (accountWindow) guardPlatformWebviews(windowContents(win))
   windowContents(win).once('did-finish-load', () => { if (!win.isDestroyed()) win.show() })
   windowContents(win).on('console-message', (_e, level, message, line, sourceId) => {
     console.log(`[win:${key}:${level}] ${message} (${sourceId}:${line})`)
@@ -1075,28 +1107,7 @@ function createMainWindow() {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle('Emulsion')
   })
 
-  // <webview> 安全加固：只允许我们自己的持久分区（persist:platform-*）+ http(s) 地址，
-  // 并强制关掉 node/preload —— 否则内嵌的第三方页面就能拿到不该有的能力。
-  windowContents(mainWindow).on('will-attach-webview', (event, webPreferences, params) => {
-    const partition = String((params && params.partition) || '')
-    const src = String((params && params.src) || '')
-    let ok = partition.startsWith('persist:platform-')
-    try {
-      const u = new URL(src)
-      ok = ok && (u.protocol === 'https:' || u.protocol === 'http:')
-    } catch {
-      ok = false
-    }
-    if (!ok) {
-      console.warn('[webview] blocked attach', partition, src)
-      event.preventDefault()
-      return
-    }
-    delete webPreferences.preload
-    webPreferences.nodeIntegration = false
-    webPreferences.contextIsolation = true
-    webPreferences.sandbox = true
-  })
+  guardPlatformWebviews(mainWc)
 
   windowContents(mainWindow).once('did-finish-load', () => mainWindow && mainWindow.show())
 
@@ -1335,6 +1346,10 @@ ipcMain.on('emulsion:pane:register', (event, payload) => {
     if (!key || !guest || guest.getType() !== 'webview' || guest.hostWebContents !== event.sender) return
     const accountKey = key.split('/')[0]
     if (guest.session !== session.fromPartition(`persist:platform-${accountKey}`)) return
+    if (isWechatPublishKey(key)) {
+      registerWechatPublishGuest(key, guest)
+      return
+    }
     webviewAccounts.set(Number(id), accountKey)
     webviewPageKeys.set(Number(id), key)
     const library = getPlatformBrowserLibrary()

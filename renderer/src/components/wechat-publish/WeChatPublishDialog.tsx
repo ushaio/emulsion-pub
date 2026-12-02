@@ -1,138 +1,148 @@
 'use client'
 
-import { useEffect } from 'react'
-import { Loader2, QrCode, ShieldCheck } from 'lucide-react'
-
-import { SetPlatformWindowVisible } from '@/../bindings/mo-gallery-desktop/app'
+import { useEffect, useRef, useState } from 'react'
+import { Check, CircleAlert, Clock3, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import {
-  isTerminalPublishState,
-  publishWindowKey,
-  useWeChatPublish,
-} from '@/store/wechat-publish'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/ui/spinner'
+import { webviewPartition, type WebviewElement } from '@/lib/desktop/webview-registry'
+import { isTerminalPublishState, useWeChatPublish } from '@/store/wechat-publish'
 
-/**
- * 「公众号发表」二维码弹窗（全应用唯一实例，挂在 `DesktopWindowFrame` 上）。
- *
- * 为什么需要它：公众号真正发表时平台会要求管理员用微信扫码确认 —— 以前这一步只能在
- * mp.weixin.qq.com 网页里做。现在 Go 侧（`app_wechat_publish.go`）在账号自己的 WebView2 里
- * 点发表、把弹出的二维码取出来（PNG data URL），这里放大显示，用户扫码即可，不必再去网页端。
- *
- * 和登录弹窗的差别：登录要嵌入**活网页**，这里只是一张二维码图片，所以是纯 DOM 弹窗；
- * 仍要在打开时把承载发表流程的原生网页窗口藏起来（它压在所有 HTML 之上，会把遮罩和弹窗盖住）。
- */
+function WeChatBackgroundPage({ accountId, sessionId }: { accountId: string; sessionId: string }) {
+  const container = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const host = container.current
+    if (!host) return
+    const key = `wechat_mp#${accountId}/publish-${sessionId}`
+    const guest = document.createElement('webview') as WebviewElement
+    guest.setAttribute('partition', webviewPartition(key))
+    guest.setAttribute('src', 'https://mp.weixin.qq.com/')
+    guest.setAttribute('title', '微信公众平台发布确认')
+    guest.className = 'flex h-full w-full'
+    const register = () => {
+      const id = guest.getWebContentsId?.()
+      if (id) window.__EMULSION__?.pane?.registerGuest(id, key)
+    }
+    guest.addEventListener('dom-ready', register)
+    host.appendChild(guest)
+    return () => {
+      guest.removeEventListener('dom-ready', register)
+      guest.remove()
+    }
+  }, [accountId, sessionId])
+  return <div ref={container} inert aria-hidden="true" style={{ position: 'fixed', right: '100%', top: 0, width: 1100, height: 820, visibility: 'hidden', pointerEvents: 'none' }} />
+}
 
-const FALLBACK_STATE_TEXT: Record<string, string> = {
-  draft_created: '正在把你带到公众号后台…',
-  publishing: '正在点「发表」，请稍候…',
-  scanning: '请用微信扫一扫下方二维码，确认发表',
-  published: '已发表成功',
-  failed: '发表失败',
-  canceled: '已取消发表',
-  timeout: '等待发表结果超时',
+const publishStages = ['核对资料与账号', '准备图文草稿', '提交发布请求', '微信确认'] as const
+
+function PublishSteps({ stage, published, problem, message }: {
+  stage: number; published: boolean; problem: boolean; message: string
+}) {
+  return <ol aria-label="发布进度" className="mx-auto mt-5 w-full max-w-64">
+    {publishStages.map((label, index) => {
+      const done = published || index < stage
+      const current = !published && index === stage
+      return <li key={label} aria-current={current ? 'step' : undefined} className="relative flex gap-3 pb-3 last:pb-0">
+        {index < publishStages.length - 1 && <span aria-hidden className={`absolute bottom-0 left-[7px] top-4 w-px ${done ? 'bg-emerald-500/45' : 'bg-border'}`} />}
+        <span aria-hidden className={`relative mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${done
+          ? 'border-transparent bg-emerald-600 text-white' : current
+          ? problem ? 'border-amber-600 text-amber-700 dark:text-amber-400' : 'border-emerald-600 text-emerald-600'
+          : 'border-border bg-background'}`}>
+          {done ? <Check className="size-3" strokeWidth={3} /> : current && <span className="size-1.5 rounded-full bg-current" />}
+        </span>
+        <div className="min-w-0">
+          <p className={`text-ui-sm ${current ? 'font-semibold' : done ? 'text-foreground' : 'text-muted-foreground'}`}>{label}</p>
+          {current && <p role={problem ? 'alert' : 'status'} aria-atomic="true" className="mt-1 break-words text-label leading-relaxed text-muted-foreground">{message}</p>}
+        </div>
+      </li>
+    })}
+  </ol>
 }
 
 export function WeChatPublishDialog() {
-  const session = useWeChatPublish((state) => state.session)
-  const accountName = useWeChatPublish((state) => state.accountName)
-  const cancel = useWeChatPublish((state) => state.cancel)
-  const sync = useWeChatPublish((state) => state.sync)
-  const dismiss = useWeChatPublish((state) => state.dismiss)
-
+  const { session, accountName, articleTitle, stopping, connectionError, editFields, continuePublish, cancel, sync, dismiss } = useWeChatPublish()
+  const [publishingNext, setPublishingNext] = useState(false)
   const terminal = isTerminalPublishState(session?.state)
-  const succeeded = session?.state === 'published'
-  const open = Boolean(session) && (!terminal || succeeded)
-
-  const accountId = session?.accountId ?? ''
-  const windowKey = accountId ? publishWindowKey(accountId) : ''
-
-  // 原生网页窗口会盖住 HTML 弹窗：弹窗打开期间先藏起来（Go 侧抓二维码时也会再藏一次）。
-  // 弹窗结束时若没成功发表，把它放回来，让用户能看到页面停在哪儿。
+  const sessionId = session?.sessionId
   useEffect(() => {
-    if (!windowKey) return
-    void SetPlatformWindowVisible(windowKey, false).catch(() => undefined)
-    return () => {
-      if (session && session.state !== 'published') {
-        void SetPlatformWindowVisible(windowKey, true).catch(() => undefined)
-      }
-    }
-    // 只在弹窗开合时切换，不跟随每次事件更新。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, windowKey])
-
-  // 兜底轮询：事件漏收时一秒半内也能纠正；顺便反复把原生网页窗口按住隐藏
-  // （窗口是 Go 侧异步创建的，弹窗打开的第一帧它可能还没出现，出现后要立刻藏）。
-  useEffect(() => {
-    if (!open || terminal) return
-    const holdHidden = () => {
-      if (windowKey) void SetPlatformWindowVisible(windowKey, false).catch(() => undefined)
-    }
-    holdHidden()
-    const timer = window.setInterval(() => {
-      holdHidden()
-      void sync()
-    }, 1200)
+    if (!sessionId || terminal) return
+    const timer = window.setInterval(() => void sync(), 1200)
     return () => window.clearInterval(timer)
-  }, [open, terminal, sync, windowKey])
+  }, [sessionId, terminal, sync])
 
-  // 成功时短暂停留报个成功，再自动收掉弹窗。
-  useEffect(() => {
-    if (!succeeded) return
-    const timer = window.setTimeout(() => dismiss(), 1400)
-    return () => window.clearTimeout(timer)
-  }, [succeeded, dismiss])
-
-  const title = accountName ? `发表到公众号 · ${accountName}` : '发表到公众号'
-
+  if (!session || session.state === 'canceled') return null
+  const preview = session.preview === true
+  const qr = !stopping && !connectionError && session.state === 'scanning' && session.confirmationPng
+  const failed = session.state === 'failed' || session.state === 'timeout'
+  const published = session.state === 'published'
+  const message = connectionError || (stopping && !terminal ? '正在停止本次等待…' : session.message)
+  const resultLabel = preview
+    ? { failed: '预览失败', timeout: '预览已失效' }[session.state as 'failed' | 'timeout']
+    : { failed: '发布失败', timeout: '等待超时', published: '发布成功' }[session.state as 'failed' | 'timeout' | 'published']
+  const close = () => { if (terminal) dismiss(); else if (!stopping) void cancel() }
+  const startPublish = async () => {
+    const next = continuePublish
+    if (!next || publishingNext) return
+    setPublishingNext(true)
+    try {
+      if (!terminal) await cancel()
+      const state = useWeChatPublish.getState().session?.state
+      if (state && !isTerminalPublishState(state)) return
+      dismiss()
+      next()
+    } finally {
+      setPublishingNext(false)
+    }
+  }
   return (
-    <Dialog open={open} onOpenChange={(next) => (!next && !terminal ? void cancel() : undefined)}>
-      <DialogContent className="max-w-md">
-        <DialogTitle className="flex items-center gap-2">
-          <ShieldCheck aria-hidden className="text-primary" />
-          {title}
-        </DialogTitle>
-
-        <div className="flex flex-col items-center gap-3 py-2">
-          {session?.qrImage ? (
-            <div className="rounded-xl border border-border bg-white p-3 shadow-sm">
-              <img
-                src={session.qrImage}
-                alt="公众号发表扫码确认二维码"
-                className="size-56 object-contain"
-              />
+    <>
+      {sessionId && !terminal && <WeChatBackgroundPage key={sessionId} accountId={session.accountId} sessionId={sessionId} />}
+      <Dialog open onOpenChange={open => { if (!open) close() }}>
+        <DialogContent className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-sm">
+          <DialogHeader className="gap-1.5 px-6 pt-5 pr-12">
+            <DialogTitle className="break-words leading-snug">{articleTitle}</DialogTitle>
+            <DialogDescription className="break-words text-label">
+              {preview ? '预览文章' : '发布至公众号'} · {accountName}
+            </DialogDescription>
+          </DialogHeader>
+          <ScrollArea className="min-h-0 flex-auto" contentClassName="px-5 py-5">
+            <div data-slot="publish-qr-frame" className={`mx-auto flex size-56 flex-col items-center justify-center overflow-hidden rounded-xl border ${qr ? 'bg-white' : 'bg-muted/30'}`}>
+              {qr ? <img src={qr} alt={preview ? '本篇文章的微信预览二维码' : '本篇文章的微信发布确认码'} className="size-48 object-contain [image-rendering:pixelated]" />
+                : <>
+                  <div aria-hidden className={`grid size-12 place-items-center rounded-full ${failed || connectionError ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'}`}>
+                    {session.state === 'timeout' ? <Clock3 className="size-6" /> : failed || connectionError ? <CircleAlert className="size-6" />
+                      : published ? <Check className="size-6" /> : <Spinner className="size-6 motion-reduce:animate-none" />}
+                  </div>
+                  <p className="mt-3 text-ui-sm font-medium">{resultLabel ?? (connectionError ? '连接中断' : stopping ? '正在停止' : '等待微信处理')}</p>
+                </>}
             </div>
-          ) : succeeded ? (
-            <div className="flex size-56 items-center justify-center rounded-xl border border-border bg-muted/40 text-primary">
-              <ShieldCheck aria-hidden size={56} />
-            </div>
-          ) : (
-            <div className="flex size-56 flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-muted/30 text-muted-foreground">
-              <QrCode aria-hidden size={40} />
-              <span className="flex items-center gap-1.5 text-label-sm">
-                <Loader2 className="animate-spin" aria-hidden size={14} />
-                正在获取二维码…
-              </span>
-            </div>
-          )}
-
-          <p className="min-h-5 text-center text-ui text-muted-foreground">
-            {session?.message || (session ? FALLBACK_STATE_TEXT[session.state] : '')}
-          </p>
-        </div>
-
-        <div className="flex justify-end gap-2">
-          {terminal ? (
-            <Button size="sm" onClick={() => dismiss()}>
-              关闭
+            {preview ? (
+              <p role={failed || connectionError ? 'alert' : 'status'} aria-atomic="true" className="mt-4 break-words text-center text-label leading-relaxed text-muted-foreground">{message}</p>
+            ) : (
+              <PublishSteps stage={session.stage} published={published} problem={failed || Boolean(connectionError)} message={message} />
+            )}
+          </ScrollArea>
+          <DialogFooter className="border-t px-5 py-3">
+            {!preview && failed && editFields && /封面|正文|标题|摘要|作者/.test(session.message) && <Button size="sm" onClick={() => { dismiss(); editFields() }}>补充资料</Button>}
+            <Button size="sm" variant="outline" disabled={!terminal && stopping} onClick={close}>
+              {terminal ? '关闭' : preview ? '关闭预览' : '停止等待'}
             </Button>
-          ) : (
-            <Button size="sm" variant="outline" onClick={() => void cancel()}>
-              取消发表
-            </Button>
-          )}
-        </div>
-      </DialogContent>
-    </Dialog>
+            {preview ? (
+              <Button
+                size="sm"
+                className="gap-1.5"
+                disabled={!continuePublish || publishingNext || (!terminal && stopping)}
+                aria-busy={publishingNext}
+                onClick={() => void startPublish()}
+              >
+                {publishingNext ? <Spinner className="motion-reduce:animate-none" aria-label="处理中" /> : <Send aria-hidden />}
+                {publishingNext ? '处理中…' : '发布'}
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

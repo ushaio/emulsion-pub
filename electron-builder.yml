@@ -44,6 +44,8 @@ win:
   extraResources:
     - from: backend/emulsion-backend.exe
       to: backend/emulsion-backend.exe
+    - from: backend/wechat-python/windows-${arch}/3.13.12
+      to: backend/wechat-python/windows-${arch}/3.13.12
     # ONNX 推理运行时（onnxruntime-node 原生 addon + 分词器库 + embedding worker），
     # 由 scripts/build-backend.mjs 在编译后 stage 到 backend/inference/<平台>。
     # 少了它，语义搜索与人脸都会报「缺少原生 ONNX 运行时」——exe 与它同目录，
@@ -59,6 +61,7 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Emulsion
+  uninstallDisplayName: Emulsion
 
 mac:
   # 2048x2048 的 build/icon.png，electron-builder 会据此生成 .icns。
@@ -73,6 +76,8 @@ mac:
   extraResources:
     - from: backend/emulsion-backend
       to: backend/emulsion-backend
+    - from: backend/wechat-python/darwin-${arch}/3.13.12
+      to: backend/wechat-python/darwin-${arch}/3.13.12
     # 与 Windows 同一份 staging 产物：Contents/Resources/backend/inference/<平台>。
     - from: backend/inference
       to: backend/inference

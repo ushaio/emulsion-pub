@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { captureZineAgentTarget, type ZineAgentTarget } from '@/lib/zine/ai/request-target'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
@@ -1445,7 +1446,7 @@ export function AiAssistantPage() {
     : chatModels.length > 0 ? chatModels : (selectedAgentIsCli ? externalModelOptions : chatModels)
   // 侧栏底部显示的模型名与模型按钮同源，不再露出内部的占位符 "external"。
 
-  const handleSend = async (overrides?: SendOverrides & { preserveDraft?: boolean }) => {
+  const handleSendForTarget = async (zineTarget: ZineAgentTarget, overrides?: SendOverrides & { preserveDraft?: boolean }) => {
     const sendableImages = overrides?.images
       ? overrides.images.map(url => ({ id: url, url, status: 'ready' as const }))
       : attachedImages.filter(image => image.status === 'ready' && image.url)
@@ -1815,6 +1816,7 @@ export function AiAssistantPage() {
 
         await streamDesktopAgentGenerate({
           conversationId,
+          zineTarget,
           action: 'custom',
           prompt,
           // 气泡里显示用户自己打的字，技能原文只随请求送模（见 editor-ai-local 的 modelPrompt）。
@@ -1920,6 +1922,7 @@ export function AiAssistantPage() {
       } else {
         await streamDesktopAgentGenerate({
           conversationId,
+          zineTarget,
           action: 'custom',
           prompt,
           model: selectedModel,
@@ -1989,6 +1992,15 @@ export function AiAssistantPage() {
       setSending(false)
       setReplyingConversationId(null)
       setLibraryVersion(version => version + 1)
+    }
+  }
+
+  const handleSend = async (overrides?: SendOverrides & { preserveDraft?: boolean }) => {
+    const zineTarget = captureZineAgentTarget()
+    try {
+      await handleSendForTarget(zineTarget, overrides)
+    } finally {
+      zineTarget.release()
     }
   }
 

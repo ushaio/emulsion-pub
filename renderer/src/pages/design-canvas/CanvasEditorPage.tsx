@@ -1,4 +1,5 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import {
   ArrowDown, ArrowLeft, ArrowUp, Cloud, Copy, Download, Frame, HardDrive, ImagePlus, Loader2, Minus,
@@ -425,13 +426,12 @@ export function CanvasEditorPage() {
 
   useEffect(() => {
     if (!viewportNode) return
-    const observer = new ResizeObserver(() => {
+    return observeLayoutSize(viewportNode, ({ contentRect }) => {
+      if (contentRect.width <= 0 || contentRect.height <= 0) return
       if (!interactedRef.current) fitToArtboard()
       // 工具条停在像素坐标上，视口变窄/变矮后可能被挤出可视区，跟着夹回来。
       reclampToolbar()
     })
-    observer.observe(viewportNode)
-    return () => observer.disconnect()
   }, [viewportNode, fitToArtboard, reclampToolbar])
 
   // 滚轮必须用原生非 passive 监听：React 的 onWheel 无法 preventDefault，

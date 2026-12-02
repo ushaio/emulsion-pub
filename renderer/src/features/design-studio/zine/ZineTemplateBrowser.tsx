@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { ZineCreateDialog, type ZineCreateOptions } from '@/components/zine/ZineCreateDialog'
 import { ZineTemplatePreview } from '@/components/zine/ZineTemplatePreview'
 import { Button } from '@/components/ui/button'
+import { MuuriGrid } from '@/components/ui/MuuriGrid'
 import { t } from '@/lib/i18n'
 import { getBuiltinPlazaTemplates } from '@/lib/zine/project/builtin-plaza-templates'
 import { getPageSizeLabel, getSpreadSize } from '@/lib/zine/layout/page-sizes'
@@ -89,7 +90,7 @@ export function ZineTemplateBrowser({ query, showEmptyState = true, onLeave }: Z
             <h2 className="text-sm font-semibold">{copy.creativeTemplates}</h2>
             <span className="text-[11px] text-muted-foreground">{copy.editable}</span>
           </div>
-          <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(240px,1fr))]">
+          <MuuriGrid minItemWidth={240}>
             {creativeTemplates.map(({ template, size, spread }) => (
               // 模板瓦片要铺满网格单元（内部分段排版 + 绝对定位遮罩），用 block + h-auto/p-0
               // 把 Button 还原成块级流式卡片，避免 Nova 的固定高度与内边距压坏版式。
@@ -119,14 +120,14 @@ export function ZineTemplateBrowser({ query, showEmptyState = true, onLeave }: Z
                 </span>
               </Button>
             ))}
-          </div>
+          </MuuriGrid>
         </section>
       )}
 
       {templates.length > 0 ? (
         <div>
           <h2 className="mb-4 text-sm font-semibold">{copy.blankTemplates}</h2>
-          <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(190px,1fr))]">
+          <MuuriGrid minItemWidth={190}>
             {templates.map((template) => (
               // 同上：空白模板瓦片同样是网格单元，用 block + h-auto/p-0 保持原来的块级排版。
               <Button
@@ -159,7 +160,7 @@ export function ZineTemplateBrowser({ query, showEmptyState = true, onLeave }: Z
                 </span>
               </Button>
             ))}
-          </div>
+          </MuuriGrid>
         </div>
       ) : showEmptyState && creativeTemplates.length === 0 ? (
         <div className="flex min-h-72 items-center justify-center text-sm" style={{ color: 'var(--muted-foreground)' }}>

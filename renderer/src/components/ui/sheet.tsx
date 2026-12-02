@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils"
 import { Dialog as SheetPrimitive } from "radix-ui"
 
 import { Button } from "./button"
-import { dialogDescription, dialogFooter, dialogScrim, dialogSurface, dialogTitle } from "./dialog-styles"
+import { dialogDescription, dialogFooter, dialogSurface, dialogTitle, overlayScrim } from "./dialog-styles"
 
 function Sheet({ ...props }: React.ComponentProps<typeof SheetPrimitive.Root>) {
   return <SheetPrimitive.Root data-slot="sheet" {...props} />
@@ -37,13 +37,7 @@ function SheetOverlay({
   return (
     <SheetPrimitive.Overlay
       data-slot="sheet-overlay"
-      /* desktop-modal-scrim：遮罩从自绘标题栏下沿起，窗口按钮在侧栏打开时仍可见可点
-         （见 index.css 同名类的注释）。
-         同样只压暗、不挂 backdrop-filter —— 理由见 dialog.tsx 同名处。 */
-      className={cn(
-        dialogScrim,
-        className
-      )}
+      className={cn(overlayScrim, className)}
       {...props}
     />
   )

@@ -562,6 +562,7 @@ type AssetFileOperationItem struct {
 
 type AssetFileOperationPlan struct {
 	ID                string                   `json:"id"`
+	SessionID         string                   `json:"sessionId"`
 	Version           int                      `json:"version"`
 	Kind              string                   `json:"kind"`
 	DestinationFolder string                   `json:"destinationFolder"`
@@ -587,6 +588,7 @@ type FolderFileOperationItem struct {
 
 type FolderFileOperationPlan struct {
 	ID                string                    `json:"id"`
+	SessionID         string                    `json:"sessionId"`
 	Version           int                       `json:"version"`
 	Kind              string                    `json:"kind"`
 	Source            string                    `json:"source"`

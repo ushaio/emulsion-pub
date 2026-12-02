@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { toast } from 'sonner'
-import { formatBytes } from '@/lib/utils'
+import { cn, formatBytes } from '@/lib/utils'
 import { MarkdownView } from '@/components/ui/MarkdownView'
 import {
   checkForUpdates,
@@ -249,6 +249,12 @@ export function AboutTab() {
     action = { label: '检查更新', icon: RefreshCw, onClick: () => void check(false, true) }
   }
 
+  // 按钮的宽度锚：所有文案里最长的一句是下载前的「下载更新 · 137.1 MB」。下载中的
+  // 百分比每变一次文案就宽一点窄一点（9% → 10% → 100% 还会多一位数字），按钮要是跟着
+  // 内容自动收放，它在居中中轴里就会一宽一窄地左右横跳——这就是「下载时按钮抖动」。
+  // 所以文案槽位按这句最长文案留宽，任何状态下按钮尺寸都不变。
+  const labelAnchor = updateInfo?.asset ? `下载更新 · ${formatBytes(updateInfo.asset.size)}` : '前往下载页'
+
   return (
     <div className="mx-auto w-full max-w-[560px] py-12 select-none">
       <header className="flex flex-col items-center text-center">
@@ -295,17 +301,28 @@ export function AboutTab() {
         )}
 
         {/* 检查中/下载中的转圈只由上面那个状态图标表达，按钮这段时间留在原位但不可见：
-            既不说第二遍「正在检查」，也不让下面整块内容跟着跳动。 */}
+            既不说第二遍「正在检查」，也不让下面整块内容跟着跳动。
+
+            文案放在一层两格叠放的网格里：底下那格是不可见的宽度锚（最长那句），
+            上面那格是当前文案。网格列宽取两者较宽的一个，于是百分比怎么跳、状态怎么换，
+            按钮都保持同一尺寸，不会在居中中轴上左右横跳。 */}
         <Button
           type="button"
           size="lg"
           variant={updateAvailable || downloaded ? 'default' : 'outline'}
-          className={checking ? 'invisible mt-5' : 'mt-5'}
+          className={cn('mt-5', checking && 'invisible')}
           onClick={action.onClick}
           disabled={action.disabled}
         >
           <action.icon size={14} className={downloading ? 'animate-spin' : ''} />
-          <span>{action.label}</span>
+          <span className="grid">
+            <span aria-hidden="true" className="invisible col-start-1 row-start-1 tabular-nums">
+              {labelAnchor}
+            </span>
+            <span className="col-start-1 row-start-1 self-center justify-self-center tabular-nums">
+              {action.label}
+            </span>
+          </span>
         </Button>
 
         {downloading && (

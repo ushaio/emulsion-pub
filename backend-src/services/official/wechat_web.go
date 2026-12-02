@@ -56,12 +56,13 @@ func (s WeChatWebSession) Valid() bool {
 
 // WeChatWebArticle 是发到草稿箱所需的最小文章形状。
 type WeChatWebArticle struct {
+	AppMsgID    string
+	CoverCDNURL string
 	Title       string
 	Author      string
 	ContentHTML string
 	Digest      string
-	// CoverThumbMediaID 是封面素材 id（由 UploadImageMaterial 得到）；
-	// 表单带上它才会真的显示封面，否则 show_cover_pic0=0。
+	// CoverThumbMediaID 是网页素材上传返回的文件 ID。
 	CoverThumbMediaID string
 }
 
@@ -119,7 +120,7 @@ func BuildWeChatDraftForm(token string, art WeChatWebArticle) url.Values {
 	form.Set("f", "json")
 	form.Set("ajax", "1")
 	form.Set("random", fmt.Sprintf("%.6f", float64(time.Now().UnixNano())/1e9))
-	form.Set("AppMsgId", "")
+	form.Set("AppMsgId", art.AppMsgID)
 	form.Set("count", "1")
 	form.Set("data_seq", "0")
 	form.Set("operate_from", "Chrome")
@@ -127,19 +128,22 @@ func BuildWeChatDraftForm(token string, art WeChatWebArticle) url.Values {
 	form.Set("title0", art.Title)
 	form.Set("author0", art.Author)
 	form.Set("writerid0", "0")
-	form.Set("fileid0", "")
+	form.Set("fileid0", art.CoverThumbMediaID)
+	form.Set("cdn_url0", art.CoverCDNURL)
+	form.Set("cdn_url_back0", art.CoverCDNURL)
 	form.Set("digest0", art.Digest)
-	form.Set("auto_gen_digest0", "1")
+	if strings.TrimSpace(art.Digest) == "" {
+		form.Set("auto_gen_digest0", "1")
+	} else {
+		form.Set("auto_gen_digest0", "0")
+	}
 	form.Set("content0", art.ContentHTML)
 	form.Set("sourceurl0", "")
 	form.Set("need_open_comment0", "1")
 	form.Set("only_fans_can_comment0", "0")
-	// 有封面素材才置 1；没有就保持原样（0），后台仍可手补封面。
+	form.Set("show_cover_pic0", "0")
 	if strings.TrimSpace(art.CoverThumbMediaID) != "" {
 		form.Set("thumb_media_id0", art.CoverThumbMediaID)
-		form.Set("show_cover_pic0", "1")
-	} else {
-		form.Set("show_cover_pic0", "0")
 	}
 	form.Set("copyright_type0", "0")
 	form.Set("platform0", "")
@@ -164,8 +168,10 @@ var ErrWeChatNotLoggedIn = errors.New("未登录或登录态已失效，请重�
 
 // WeChatWebClient 用一份会话对公众号后台发请求。
 type WeChatWebClient struct {
-	HTTP    *http.Client
-	BaseURL string
+	parseHome      func(context.Context, string) (WeChatWebSession, error)
+	accountRequest func(*http.Request) (*http.Response, error)
+	HTTP           *http.Client
+	BaseURL        string
 }
 
 // NewWeChatWebClient 返回默认客户端。
@@ -203,6 +209,33 @@ func applySession(req *http.Request, session WeChatWebSession) {
 	}
 }
 
+func (c *WeChatWebClient) WithAccountRequest(request func(*http.Request) (*http.Response, error)) *WeChatWebClient {
+	scoped := *c
+	scoped.accountRequest = request
+	return &scoped
+}
+
+func (c *WeChatWebClient) WithHomeParser(parse func(context.Context, string) (WeChatWebSession, error)) *WeChatWebClient {
+	scoped := *c
+	scoped.parseHome = parse
+	return &scoped
+}
+
+func (c *WeChatWebClient) canUseSession(session WeChatWebSession) bool {
+	if c.accountRequest != nil {
+		return session.UserName != "" && session.Token != ""
+	}
+	return session.Valid()
+}
+
+func (c *WeChatWebClient) doAccount(req *http.Request, session WeChatWebSession) (*http.Response, error) {
+	if c.accountRequest != nil {
+		return c.accountRequest(req)
+	}
+	applySession(req, session)
+	return c.httpClient().Do(req)
+}
+
 // CheckAuth 用会话去拉后台首页，能解析出 token 即视为登录有效。
 // 返回的会话带最新 token（网页后台的 token 会随会话轮换）。
 func (c *WeChatWebClient) CheckAuth(ctx context.Context, session WeChatWebSession) (WeChatWebSession, error) {
@@ -210,16 +243,29 @@ func (c *WeChatWebClient) CheckAuth(ctx context.Context, session WeChatWebSessio
 	if err != nil {
 		return session, err
 	}
-	applySession(req, session)
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.doAccount(req, session)
 	if err != nil {
 		return session, err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode == http.StatusUnauthorized {
+		return session, ErrWeChatNotLoggedIn
+	}
+	if resp.StatusCode != http.StatusOK {
+		return session, fmt.Errorf("微信后台返回 HTTP %d，未能确认账号状态", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return session, fmt.Errorf("读取微信后台首页失败：%w", err)
+	}
+	if c.parseHome != nil {
+		profile, err := c.parseHome(ctx, string(body))
+		profile.Cookies = session.Cookies
+		return profile, err
+	}
 	token, userName, nickName, ok := ParseWeChatHome(string(body))
 	if !ok {
-		return session, ErrWeChatNotLoggedIn
+		return session, errors.New("微信后台首页未返回可确认的账号信息，请在打开的后台核对当前账号")
 	}
 	session.Token = token
 	if userName != "" {
@@ -241,7 +287,7 @@ func (c *WeChatWebClient) CheckAuth(ctx context.Context, session WeChatWebSessio
 		session.AvatarURL = av
 	}
 	// 首页里没有头像时，再去「设置」页捞一次（best-effort，失败不影响登录判定）。
-	if session.AvatarURL == "" {
+	if c.accountRequest == nil && session.AvatarURL == "" {
 		if av := c.fetchSettingAvatar(ctx, session); av != "" {
 			session.AvatarURL = av
 		}
@@ -260,8 +306,7 @@ func (c *WeChatWebClient) fetchSettingAvatar(ctx context.Context, session WeChat
 	if err != nil {
 		return ""
 	}
-	applySession(req, session)
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.doAccount(req, session)
 	if err != nil {
 		return ""
 	}
@@ -306,7 +351,7 @@ func (f *flexString) UnmarshalJSON(b []byte) error {
 // PublishDraft 把一篇文章写入公众号「草稿箱」，返回 appMsgId。
 // 只建草稿、不群发——群发风控最严，留给用户在后台人工确认。
 func (c *WeChatWebClient) PublishDraft(ctx context.Context, session WeChatWebSession, art WeChatWebArticle) (string, error) {
-	if !session.Valid() {
+	if !c.canUseSession(session) {
 		return "", errors.New("会话缺少 token 或 cookie，无法发布")
 	}
 	if strings.TrimSpace(art.Title) == "" {
@@ -314,7 +359,11 @@ func (c *WeChatWebClient) PublishDraft(ctx context.Context, session WeChatWebSes
 	}
 	query := url.Values{}
 	query.Set("t", "ajax-response")
-	query.Set("sub", "create")
+	operation := "create"
+	if art.AppMsgID != "" {
+		operation = "update"
+	}
+	query.Set("sub", operation)
 	query.Set("type", "77")
 	query.Set("token", session.Token)
 	query.Set("lang", "zh_CN")
@@ -326,24 +375,35 @@ func (c *WeChatWebClient) PublishDraft(ctx context.Context, session WeChatWebSes
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8")
-	applySession(req, session)
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.doAccount(req, session)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
 
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("微信保存草稿返回 HTTP %d", resp.StatusCode)
+	}
 	var parsed weChatDraftResponse
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return "", fmt.Errorf("解析公众号返回失败（可能登录态失效或被风控拦截）：%w", err)
 	}
 	if s := string(parsed.BaseResp.Ret); s != "" && s != "0" {
-		return "", fmt.Errorf("公众号拒绝创建草稿：ret=%s %s", s, string(parsed.BaseResp.ErrMsg))
+		return "", fmt.Errorf("公众号拒绝保存草稿：ret=%s %s", s, string(parsed.BaseResp.ErrMsg))
 	}
 	if s := string(parsed.Ret); s != "" && s != "0" {
-		return "", fmt.Errorf("公众号拒绝创建草稿：ret=%s %s", s, string(parsed.ErrMsg))
+		return "", fmt.Errorf("公众号拒绝保存草稿：ret=%s %s", s, string(parsed.ErrMsg))
+	}
+	if art.AppMsgID != "" {
+		if parsed.AppMsgID != "" && string(parsed.AppMsgID) != art.AppMsgID {
+			return "", errors.New("微信返回了不同的草稿编号，请到后台核对")
+		}
+		if parsed.BaseResp.Ret != "0" && parsed.Ret != "0" && parsed.AppMsgID == "" {
+			return "", errors.New("微信未确认草稿更新，请到后台核对")
+		}
+		return art.AppMsgID, nil
 	}
 	if string(parsed.AppMsgID) == "" {
 		return "", errors.New("公众号未返回 appMsgId（草稿可能已建，请到后台确认）")
@@ -386,7 +446,7 @@ func wechatFirstNonZero(values ...int64) int64 {
 
 // ListPublished 拉取「已发表」列表（网页后台 cgi-bin/appmsgpublish，只读）。
 func (c *WeChatWebClient) ListPublished(ctx context.Context, session WeChatWebSession, begin, count int) ([]WeChatPublishedArticle, error) {
-	if !session.Valid() {
+	if !c.canUseSession(session) {
 		return nil, errors.New("会话缺少 token 或 cookie，无法拉取已发表文章")
 	}
 	if begin < 0 {
@@ -432,16 +492,18 @@ func (c *WeChatWebClient) fetchPublishedPage(ctx context.Context, session WeChat
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	applySession(req, session)
 	req.Header.Set("Referer", c.base()+"/cgi-bin/home?t=home/index&lang=zh_CN&token="+url.QueryEscape(session.Token))
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.doAccount(req, session)
 	if err != nil {
 		return nil, 0, 0, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, 0, 0, fmt.Errorf("读取公众号发表记录返回 HTTP %d", resp.StatusCode)
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 
 	htmlBody := string(body)
@@ -464,12 +526,16 @@ func (c *WeChatWebClient) fetchPublishedPage(ctx context.Context, session WeChat
 
 	out := make([]WeChatPublishedArticle, 0, len(page.PublishList))
 	for _, item := range page.PublishList {
-		if strings.TrimSpace(item.PublishInfo) == "" {
+		record := strings.TrimSpace(item.PublishInfo)
+		if record == "" {
 			continue
 		}
+		if fields, ok := strings.CutPrefix(record, "{"); ok && strings.HasPrefix(strings.TrimSpace(fields), "&") {
+			record = html.UnescapeString(record)
+		}
 		var info wechatPublishInfo
-		if err := json.Unmarshal([]byte(html.UnescapeString(item.PublishInfo)), &info); err != nil {
-			continue
+		if err := json.Unmarshal([]byte(record), &info); err != nil {
+			return nil, 0, 0, fmt.Errorf("读取公众号发表记录失败：%w", err)
 		}
 		for _, ex := range info.AppMsgEx {
 			out = append(out, WeChatPublishedArticle{
@@ -486,6 +552,19 @@ func (c *WeChatWebClient) fetchPublishedPage(ctx context.Context, session WeChat
 
 // extractWeChatPublishPage 从「已发表」页面脚本里的 `publish_page = {...};` 抠出那个 JSON 对象。
 func extractWeChatPublishPage(body string) (string, error) {
+	if strings.HasPrefix(strings.TrimSpace(body), "{") {
+		var reply struct {
+			BaseResp weChatBaseResp `json:"base_resp"`
+			Page     string         `json:"publish_page"`
+		}
+		if err := json.Unmarshal([]byte(body), &reply); err != nil {
+			return "", err
+		}
+		if reply.BaseResp.Ret != "0" || reply.Page == "" {
+			return "", errors.New("微信未返回可核对的发表记录")
+		}
+		return reply.Page, nil
+	}
 	const marker = "publish_page = "
 	idx := strings.Index(body, marker)
 	if idx < 0 {
@@ -523,11 +602,10 @@ func (c *WeChatWebClient) wechatBackendGet(ctx context.Context, session WeChatWe
 	if err != nil {
 		return nil, err
 	}
-	applySession(req, session)
 	req.Header.Set("Referer", c.base()+"/cgi-bin/home?t=home/index&lang=zh_CN&token="+url.QueryEscape(session.Token))
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.doAccount(req, session)
 	if err != nil {
 		return nil, err
 	}
@@ -537,7 +615,7 @@ func (c *WeChatWebClient) wechatBackendGet(ctx context.Context, session WeChatWe
 
 // SearchOfficialAccounts 用公众号后台的「超链接→搜索公众号」接口按名称搜索账号。
 func (c *WeChatWebClient) SearchOfficialAccounts(ctx context.Context, session WeChatWebSession, query string, begin, count int) ([]WeChatOfficialAccount, error) {
-	if !session.Valid() {
+	if !c.canUseSession(session) {
 		return nil, errors.New("会话缺少 token 或 cookie")
 	}
 	if count <= 0 || count > 20 {
@@ -604,7 +682,7 @@ func IsWeChatFreqControl(err error) bool {
 // ret=200013（freq control），调用方必须自己节流。count 上限也很小（一般 5～20）。
 // 返回本页文章与索引里的总数（总数用于让调用方判断还要不要翻页）。
 func (c *WeChatWebClient) ListAccountArticles(ctx context.Context, session WeChatWebSession, fakeID string, begin, count int) ([]WeChatAccountArticle, int, error) {
-	if !session.Valid() {
+	if !c.canUseSession(session) {
 		return nil, 0, errors.New("会话缺少 token 或 cookie")
 	}
 	if strings.TrimSpace(fakeID) == "" {
@@ -922,55 +1000,53 @@ func (s *WeChatWebSessionStore) clearLocked() error {
 	return nil
 }
 
-// ErrWeChatCoverUnavailable 表示当前会话缺少网页素材上传所需票据，无法自动上传封面。
-// 调用方应把它当作「封面跳过」而不是发布失败。
-var ErrWeChatCoverUnavailable = errors.New("公众号网页版素材接口暂不可用（缺少上传票据）")
+var ErrWeChatCoverUnavailable = errors.New("缺少公众号图片上传票据，请重新登录该账号")
 
-// UploadImageMaterial 把一张网络图片通过**网页后台**的素材接口上传，返回可用于草稿封面的文件 id。
-//
-// 注意：网页后台（mp.weixin.qq.com + 网页会话）用的不是开放平台那条
-// `cgi-bin/material/add_material`（那条在网页 host 上会 404），而是编辑器自己用的
-// `cgi-bin/filetransfer?action=upload_material`，并且**必须**带上 `ticket` / `ticket_id` /
-// `svr_time`（来自页面 wx.data / wx.cgiData），否则固定返回 `invalid args`。
-//
-// 失败一律返回错误——但发布流程会把「封面失败」降级为「不带封面建草稿」，不阻断发表。
-func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeChatWebSession, imageURL string) (string, error) {
-	if !session.Valid() {
-		return "", errors.New("会话缺少 token 或 cookie，无法上传封面")
+type WeChatImageMaterial struct {
+	FileID string
+	CDNURL string
+}
+
+func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeChatWebSession, imageURL string) (*WeChatImageMaterial, error) {
+	if !c.canUseSession(session) {
+		return nil, errors.New("会话缺少 token 或 cookie，无法上传图片")
 	}
 	if strings.TrimSpace(session.Ticket) == "" || strings.TrimSpace(session.UserName) == "" {
-		return "", ErrWeChatCoverUnavailable
+		return nil, ErrWeChatCoverUnavailable
 	}
 	imageURL = strings.TrimSpace(imageURL)
 	parsed, err := url.Parse(imageURL)
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-		return "", errors.New("封面图必须是 http/https 地址")
+		return nil, errors.New("图片必须是 http/https 地址")
 	}
 
 	getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, imageURL, nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	getResp, err := c.httpClient().Do(getReq)
 	if err != nil {
-		return "", fmt.Errorf("下载封面图失败：%w", err)
+		return nil, fmt.Errorf("下载图片失败：%w", err)
 	}
 	defer getResp.Body.Close()
 	if getResp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("下载封面图失败：HTTP %d", getResp.StatusCode)
+		return nil, fmt.Errorf("下载图片失败：HTTP %d", getResp.StatusCode)
 	}
 	// 上限 8MB：公众号素材本身限制 10MB，留点余量给 multipart 封装。
-	data, err := io.ReadAll(io.LimitReader(getResp.Body, 8<<20))
+	data, err := io.ReadAll(io.LimitReader(getResp.Body, (8<<20)+1))
 	if err != nil {
-		return "", fmt.Errorf("读取封面图失败：%w", err)
+		return nil, fmt.Errorf("读取图片失败：%w", err)
+	}
+	if len(data) > 8<<20 {
+		return nil, errors.New("图片超过 8 MB")
 	}
 	if len(data) == 0 {
-		return "", errors.New("封面图内容为空")
+		return nil, errors.New("图片内容为空")
 	}
 	// 必须是图片：避免把登录页 / HTML 当成封面传给微信（这类错误最终只会得到看不懂的解析失败）。
 	mimeType := http.DetectContentType(data)
 	if !strings.HasPrefix(mimeType, "image/") {
-		return "", fmt.Errorf("封面地址下载到的不是图片（Content-Type: %s）", mimeType)
+		return nil, fmt.Errorf("封面地址下载到的不是图片（Content-Type: %s）", mimeType)
 	}
 
 	svr := session.SvrTime
@@ -1009,36 +1085,35 @@ func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeCha
 	_ = writer.WriteField("size", strconv.Itoa(len(data)))
 	part, err := writer.CreateFormFile("file", fileName)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if _, err := part.Write(data); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := writer.Close(); err != nil {
-		return "", err
+		return nil, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", writer.FormDataContentType())
-	applySession(req, session)
 
-	resp, err := c.httpClient().Do(req)
+	resp, err := c.doAccount(req, session)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if rerr != nil {
-		return "", fmt.Errorf("读取封面素材返回失败：%w", rerr)
+		return nil, fmt.Errorf("读取图片素材返回失败：%w", rerr)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("上传封面素材失败：HTTP %d %s", resp.StatusCode, wechatBodySnippet(raw))
+		return nil, fmt.Errorf("上传图片素材失败：HTTP %d %s", resp.StatusCode, wechatBodySnippet(raw))
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return "", fmt.Errorf("上传封面素材返回空响应（HTTP %d）", resp.StatusCode)
+		return nil, fmt.Errorf("上传图片素材返回空响应（HTTP %d）", resp.StatusCode)
 	}
 
 	var parsedResp struct {
@@ -1052,18 +1127,18 @@ func (c *WeChatWebClient) UploadImageMaterial(ctx context.Context, session WeCha
 		ErrMsg  string `json:"errmsg"`
 	}
 	if err := json.Unmarshal(raw, &parsedResp); err != nil {
-		return "", fmt.Errorf("解析封面素材返回失败：%w（响应：%s）", err, wechatBodySnippet(raw))
+		return nil, fmt.Errorf("解析图片素材返回失败：%w（响应：%s）", err, wechatBodySnippet(raw))
 	}
 	if parsedResp.ErrCode != 0 {
-		return "", fmt.Errorf("上传封面素材被拒绝（errcode=%d）：%s", parsedResp.ErrCode, parsedResp.ErrMsg)
+		return nil, fmt.Errorf("上传图片素材被拒绝（errcode=%d）：%s", parsedResp.ErrCode, parsedResp.ErrMsg)
 	}
 	if parsedResp.BaseResp.Ret != 0 {
-		return "", fmt.Errorf("上传封面素材被拒绝（ret=%d）：%s", parsedResp.BaseResp.Ret, parsedResp.BaseResp.ErrMsg)
+		return nil, fmt.Errorf("上传图片素材被拒绝（ret=%d）：%s", parsedResp.BaseResp.Ret, parsedResp.BaseResp.ErrMsg)
 	}
 	if strings.TrimSpace(parsedResp.Content) == "" {
-		return "", errors.New("公众号未返回封面文件 id")
+		return nil, errors.New("公众号未返回图片文件 id")
 	}
-	return parsedResp.Content, nil
+	return &WeChatImageMaterial{FileID: parsedResp.Content, CDNURL: strings.TrimSpace(parsedResp.CdnURL)}, nil
 }
 
 // wechatBodySnippet 截取响应片段用于报错（不包含会话等敏感信息）。

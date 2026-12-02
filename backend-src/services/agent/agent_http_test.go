@@ -10,7 +10,30 @@ import (
 	"testing"
 
 	"mo-gallery-desktop/services/agent_runtime"
+	"mo-gallery-desktop/services/mcp"
 )
+
+func TestAgentHTTPHandlerBindsZineBridgeToRequest(t *testing.T) {
+	service := NewAgentRuntimeService(t.TempDir(), "", false, nil, nil, func() string { return "" })
+	server := editorServerFixture("zine")
+	server.Env = map[string]string{mcp.ZineMCPRequestIDEnv: "stale"}
+	service.SetZineMCPBridge(server)
+	for _, backend := range []string{"external", "mastra"} {
+		var identities []string
+		handler := NewAgentHTTPHandler("capability", func(ctx context.Context, _, _, _, _, _, _ string, _, _ []string, _ func(agent_runtime.Event) error) error {
+			identities = append(identities, service.externalMCPServers(ctx, backend)[0].Env[mcp.ZineMCPRequestIDEnv])
+			return nil
+		})
+		for _, body := range []string{`{"task":"edit","zineRequestId":"request-a"}`, `{"task":"edit","zineRequestId":"request-b"}`, `{"task":"edit"}`} {
+			request := httptest.NewRequest(http.MethodPost, "/ai/agent/run", strings.NewReader(body))
+			request.Header.Set("Authorization", "Bearer capability")
+			handler.ServeHTTP(httptest.NewRecorder(), request)
+		}
+		if !reflect.DeepEqual(identities, []string{"request-a", "request-b", ""}) || server.Env[mcp.ZineMCPRequestIDEnv] != "stale" {
+			t.Fatalf("%s request identities leaked: %v, shared=%v", backend, identities, server.Env)
+		}
+	}
+}
 
 func TestAgentHTTPHandlerRejectsUnauthorizedWithoutLaunching(t *testing.T) {
 	var launched atomic.Int32

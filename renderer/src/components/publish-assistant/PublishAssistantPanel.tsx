@@ -10,6 +10,8 @@ import { Events } from '@wailsio/runtime'
 import { loadPublishAccounts, type PublishAccountOption } from '@/lib/social/accounts'
 import { CheckOpsAccountLogin } from '@/../bindings/mo-gallery-desktop/app'
 import { PublishDraftCard } from '@/components/publish-assistant/PublishDraftCard'
+import { WechatPublicationFields } from '@/components/publish-assistant/WechatPublicationFields'
+import { prepareWechatPublication, type WechatAction } from '@/lib/article-sync/wechat-publication'
 import { PublishPreviewPane } from '@/components/publish-assistant/PublishPreviewPane'
 import { ArticleWebPane } from '@/components/webview/ArticleWebPane'
 import { PLATFORM_ACCENT, PlatformMark } from '@/components/ui/PlatformMark'
@@ -26,6 +28,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
 import {
   Empty,
   EmptyContent,
@@ -62,7 +73,7 @@ import {
   type PlatformMount,
 } from '@/lib/article-sync/platform-mounts'
 import { isSilentLoginFailure, usePlatformLogin } from '@/store/platform-login'
-import { isSilentPublishFailure, useWeChatPublish } from '@/store/wechat-publish'
+import { isSilentPublishFailure, isTerminalPublishState, useWeChatPublish, WeChatPublishError } from '@/store/wechat-publish'
 import { cn } from '@/lib/utils'
 
 /**
@@ -157,7 +168,6 @@ export function PublishAssistantPanel() {
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [busyKeys, setBusyKeys] = useState<Set<string>>(() => new Set())
-  const [coverBusyKey, setCoverBusyKey] = useState<string | null>(null)
   /** 正在处理的「平台#账号:草稿」键；同账号串行，避免同时操作同一个平台网页。 */
   const inFlightRef = useRef<Set<string>>(new Set())
   const [loginPlatform, setLoginPlatform] = useState<MountPlatform | null>(null)
@@ -165,12 +175,21 @@ export function PublishAssistantPanel() {
   const [filter, setFilter] = useState<StatusFilter>('all')
   /** 右侧预览的是哪一篇（草稿 key）；被筛掉 / 换账号时回落到列表第一篇。 */
   const [selectedDraftKey, setSelectedDraftKey] = useState('')
+  const [wechatForm, setWechatForm] = useState<{ row: Row; accountId: string; action: WechatAction } | null>(null)
+  /** 公众号正式发表前的确认：在这里选「群发通知」，确认后才启动隐藏页面里的发表流程。 */
+  const [wechatConfirm, setWechatConfirm] = useState<{
+    row: Row
+    accountId: string
+    accountName: string
+    groupSend: boolean
+    patch?: Pick<PlatformMount, 'coverUrl' | 'wechatFields'>
+  } | null>(null)
   const [confirmBatchOpen, setConfirmBatchOpen] = useState(false)
   const [batch, setBatch] = useState<{ done: number; total: number } | null>(null)
-  /** 从公众号后台拉回来的「已发表」文章（只读列表）。 */
+  /** 从公众号后台拉回来的「已发布」文章（只读列表）。 */
   const [publishedArticles, setPublishedArticles] = useState<WechatPublishedArticle[]>([])
   const [loadingPublished, setLoadingPublished] = useState(false)
-  /** 右侧正在用网页视图查看的已发表文章。 */
+  /** 右侧正在用网页视图查看的已发布文章。 */
   const [viewingArticle, setViewingArticle] = useState<WechatPublishedArticle | null>(null)
   const publishedAccountKeyRef = useRef('')
 
@@ -247,6 +266,11 @@ export function PublishAssistantPanel() {
     () => accounts.find((account) => accountKey(account) === selected) ?? null,
     [accounts, selected],
   )
+
+  // 确认框属于发起时的账号；切换账号后不能把这篇发到另一个号。
+  useEffect(() => {
+    if (wechatConfirm && current?.accountId !== wechatConfirm.accountId) setWechatConfirm(null)
+  }, [current?.accountId, wechatConfirm])
 
   useEffect(() => {
     const currentKey = current ? accountKey(current) : ''
@@ -372,6 +396,16 @@ export function PublishAssistantPanel() {
     [mountOf],
   )
 
+  /** 记住这篇文章发表时是否群发通知；只影响发表动作，不触发重建草稿。 */
+  const setWechatGroupSend = useCallback(
+    async (draft: LoadedDraft, value: boolean): Promise<void> => {
+      const mount = mountOf(draft)
+      if (!mount) return
+      await setMountState(draft, { wechatFields: { ...mount.wechatFields, groupSend: value } })
+    },
+    [mountOf, setMountState],
+  )
+
   const openBackend = useCallback(
     (account: AccountOption) => {
       // 复用社媒平台页的内嵌网页：每个账号独立 profile，登录态直接可用，
@@ -401,21 +435,55 @@ export function PublishAssistantPanel() {
     [current],
   )
 
+  const openWechatForm = useCallback(async (row: Row, action: WechatAction) => {
+    if (current?.platform !== 'wechat_mp') return
+    try {
+      const record = await getDraftRecord(row.draft.key)
+      const mount = platformMountsOf(record).find(item => mountKey(item) === mountKey(current))
+      if (!record || !mount) throw new Error('这篇文章已移出当前公众号，请刷新列表')
+      const title = String(record.title ?? '')
+      setWechatForm({
+        accountId: current.accountId, action,
+        row: { mount, draft: { ...row.draft, record, title, snapshot: draftSnapshotOf(record, title) } },
+      })
+    } catch (cause) {
+      toast.error(errorMessage(cause))
+    }
+  }, [current])
+
   /** 单篇发布：公众号建草稿 / 小红书填图文；返回结果是新的挂载状态。 */
   const publishOne = useCallback(
-    async (row: Row, opts?: { draftOnly?: boolean; xhsPublish?: boolean; xhsApi?: boolean }): Promise<MountStatus | null> => {
+    async (row: Row, opts?: { draftOnly?: boolean; xhsPublish?: boolean; xhsApi?: boolean; wechatPatch?: Pick<PlatformMount, 'coverUrl' | 'wechatFields'>; wechatConfirmed?: boolean; preview?: boolean }): Promise<MountStatus | null> => {
       const account = current
       if (!account) return null
       const { draft, mount } = row
-      if (!account.ready) {
+      const publishingWechat = account.platform === 'wechat_mp' && !opts?.draftOnly
+      const running = useWeChatPublish.getState().session
+      if (publishingWechat && running && !isTerminalPublishState(running.state)) {
+        toast.info('已有公众号文章正在发布，请等待本次发布结束')
+        return null
+      }
+      if (!account.ready && !publishingWechat) {
         toast.error(`${MOUNT_PLATFORM_LABEL[account.platform]}「${account.name}」还没有登录`)
         return null
       }
-      // 草稿 / 发布前先确认该账号当前确实是登录状态（复用账号页的登录态检测：读该账号
-      // 分区里的实时会话判定，不打开窗口）。未登录直接拦下，避免建草稿/发布到失效会话。
-      const login = await CheckOpsAccountLogin(account.accountId).catch(() => null)
-      if (!login || login.status !== 'logged_in') {
-        toast.error(`${MOUNT_PLATFORM_LABEL[account.platform]}「${account.name}」登录已失效，请先到「社媒平台」页重新登录该账号`)
+      if (account.platform !== 'wechat_mp') {
+        const login = await CheckOpsAccountLogin(account.accountId).catch(() => null)
+        if (!login || login.status !== 'logged_in') {
+          toast.error(`${MOUNT_PLATFORM_LABEL[account.platform]}「${account.name}」登录已失效，请先到「社媒平台」页重新登录该账号`)
+          return null
+        }
+      }
+      // 公众号正式发表前先让用户确认「群发通知」；确认后带 wechatConfirmed 回来再执行。
+      if (publishingWechat && !opts?.wechatConfirmed && !opts?.preview) {
+        if (opts?.wechatPatch) await setMountState(draft, opts.wechatPatch)
+        setWechatConfirm({
+          row,
+          accountId: account.accountId,
+          accountName: account.name,
+          groupSend: (opts?.wechatPatch?.wechatFields?.groupSend ?? mount.wechatFields?.groupSend) === true,
+          patch: opts?.wechatPatch,
+        })
         return null
       }
       // 连点「发布」不该建出两份草稿：按钮的 disabled 依赖下一帧的 state，这里用 ref 挡住。
@@ -427,56 +495,98 @@ export function PublishAssistantPanel() {
       }
       inFlightRef.current.add(operationKey)
       setBusyKeys((prev) => new Set(prev).add(operationKey))
-      try {
-        // 重试读取最新草稿，避免编辑器已补图而列表仍使用旧快照。
+      const readLatest = async () => {
         const latestRecord = await getDraftRecord(draft.key)
         if (!latestRecord) throw new Error('这篇草稿已不存在，请刷新列表')
-        const latestSnapshot = draftSnapshotOf(latestRecord, draft.title)
+        const latestTitle = String(latestRecord.title ?? draft.title).trim()
+        const latestSnapshot = draftSnapshotOf(latestRecord, latestTitle)
         setDrafts((prev) => prev.map((item) => item.key === draft.key
           ? { ...item, record: latestRecord, snapshot: latestSnapshot }
           : item))
-        // 正文按平台分别转化，预览与发布共用这一份结果
-        const content = publishContentOf(account.platform, latestRecord, draft.title)
+        return { latestRecord, latestTitle, latestSnapshot }
+      }
+      const prepareWechat = async (action: 'draft' | 'publish') => {
+        if (!account.ready) throw new Error(`公众号「${account.name}」还没有登录`)
+        if (opts?.wechatPatch) await setMountState(draft, opts.wechatPatch)
+        const { latestRecord, latestSnapshot, latestTitle } = await readLatest()
+        const activeMount = platformMountsOf(latestRecord).find(item => mountKey(item) === mountKey(account))
+        if (!activeMount) throw new Error('文章已从该公众号移除，请刷新列表')
+        if (action === 'publish' && activeMount.remoteId && ['failed', 'awaiting_confirm'].includes(activeMount.status)) {
+          const published = await ListWechatPublishedArticles(account.accountId, 0, 20)
+          if (published.some(article => String(article.appMsgId) === activeMount.remoteId && article.link && article.publishedAt > 0)) {
+            return { publishedDraftId: activeMount.remoteId }
+          }
+        }
+        const prepared = prepareWechatPublication(latestRecord, activeMount, action)
+        if (Object.keys(prepared.errors).length) {
+          if (!publishingWechat || !useWeChatPublish.getState().stopping) {
+            setWechatForm({ row: { draft: { ...draft, record: latestRecord, title: latestTitle, snapshot: latestSnapshot }, mount: activeMount }, accountId: account.accountId, action })
+          }
+          return null
+        }
+        // 群发通知只影响发表动作，不属于草稿内容；切换开关不应重建草稿。
+        const hashInput = {
+          title: prepared.input.title,
+          author: prepared.input.author,
+          digest: prepared.input.digest,
+          coverUrl: prepared.input.coverUrl,
+          contentHtml: prepared.input.contentHtml,
+        }
+        const bytes = new TextEncoder().encode(JSON.stringify(hashInput))
+        const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+          byte => byte.toString(16).padStart(2, '0')).join('')
+        const input = new wechatWebPublishInput({ ...prepared.input, appMsgId: activeMount.remoteId })
+        if (activeMount.remoteId && activeMount.wechatDraftHash === hash) return input
+        if (action === 'publish' && useWeChatPublish.getState().stopping) return null
+        const saved = await PublishWeChatWebDraft(account.accountId, input)
+        if (!saved?.appMsgId) throw new Error('微信未返回草稿编号，请到公众号草稿箱核对')
+        input.appMsgId = saved.appMsgId
+        await setMountState(draft, {
+          status: 'awaiting_confirm', remoteId: saved.appMsgId, wechatDraftHash: hash,
+          message: '微信草稿已保存，可继续确认发表。',
+        })
+        return input
+      }
+      const execute = async (): Promise<MountStatus | null> => {
         if (account.platform === 'wechat_mp') {
-          const html = content.html ?? ''
-          if (!html.trim()) throw new Error('正文为空，无法推送草稿')
-          const publishInput = new wechatWebPublishInput({
-            title: draft.title,
-            author: '',
-            contentHtml: html,
-            digest: '',
-            coverUrl: mount.coverUrl ?? '',
-          })
-          // 批量 / 只建草稿：保持旧的纯接口建草稿路径（批量里不逐篇卡在扫码）。
+          if (opts?.preview) {
+            const input = await prepareWechat('draft')
+            if (!input || 'publishedDraftId' in input) return null
+            input.preview = true
+            await useWeChatPublish.getState().start(
+              account.accountId,
+              opts?.wechatPatch?.wechatFields?.title ?? mount.wechatFields?.title ?? draft.title,
+              account.name,
+              async () => input,
+              () => { void openWechatForm(row, 'edit') },
+              () => { void publishOne(row) },
+            )
+            return mount.status
+          }
           if (opts?.draftOnly) {
-            const result = await PublishWeChatWebDraft(account.accountId, publishInput)
-            if (!result?.appMsgId) throw new Error('公众号没有返回 appMsgId，请到后台草稿箱确认')
-            await setMountState(draft, {
-              status: 'awaiting_confirm',
-              remoteId: result.appMsgId,
-              message: '草稿已建好：点「推送草稿」可发起发表并扫码，或到后台「草稿箱」手动发表',
-            })
+            const publishInput = await prepareWechat('draft')
+            if (!publishInput) return null
             toast.success(`已推送到草稿箱：${draft.title}`)
             return 'awaiting_confirm'
           }
-          // 完整发表：Go 侧建草稿 → 打开后台点「发表」→ 平台要扫码时二维码经弹窗显示。
-          // 这里阻塞到终态（成功或失败 / 取消），弹窗本体由 WeChatPublishDialog 渲染。
           const snapshot = await useWeChatPublish
             .getState()
-            .start(account.accountId, publishInput, account.name)
+            .start(account.accountId, opts?.wechatPatch?.wechatFields?.title ?? mount.wechatFields?.title ?? draft.title, account.name,
+              () => prepareWechat('publish'), () => { void openWechatForm(row, 'edit') })
           await setMountState(draft, {
             status: 'published',
             remoteId: snapshot.appMsgId || mount.remoteId,
             publishedAt: Date.now(),
             message: undefined,
           })
-          toast.success(`已发表到公众号：${draft.title}`)
           return 'published'
         }
 
         // 小红书：没有开放接口，于是把「这篇的图片 + 标题 + 正文」填进该账号创作平台的
         // 图文编辑页（Go 侧 CDP 驱动，见 app_xhs_draft.go）。默认存草稿；一键发布时点「发布」。
         // 平台上限（标题 20 字 / 正文 1000 字）由 Go 侧截断并在 message 里说明。
+        const { latestRecord, latestTitle, latestSnapshot } = await readLatest()
+        const content = publishContentOf(account.platform, latestRecord, latestTitle)
         if (!content.body.trim()) throw new Error('正文为空，没有可填入的内容')
         if (latestSnapshot.images.length === 0) throw new Error('小红书图文笔记至少要一张图，请在文章中添加图片后再试')
         // 小红书没有开放发布接口：走 CDP 把图片 / 标题 / 正文填进该账号的创作页（PublishXhsDraft）。
@@ -507,18 +617,34 @@ export function PublishAssistantPanel() {
         if (filled.saved) toast.success(`已存入小红书草稿：${draft.title}`)
         else toast.info(filled.message || '内容已填入，请到小红书窗口确认保存')
         return nextStatus
+      }
+      try {
+        if (account.platform !== 'wechat_mp') return await execute()
+        return await navigator.locks.request('wechat-publish:' + mountKey(account), { ifAvailable: true }, lock => {
+          if (lock) return execute()
+          toast.info('该公众号正在其他窗口处理文章，请等待完成后再试')
+          return null
+        })
       } catch (cause) {
         const message = errorMessage(cause)
+        const remoteId = cause instanceof WeChatPublishError ? cause.appMsgId : undefined
         if (isSilentPublishFailure(cause)) {
-          // 用户主动取消发表：不算失败，保留「待扫码确认」出口，草稿仍在后台。
-          await setMountState(draft, {
-            status: 'awaiting_confirm',
-            message: '已取消发表：草稿已建好，可再次「推送草稿」发表，或到后台发表',
-          }).catch(() => undefined)
+          if (!remoteId) return mount.status
+          await setMountState(draft, { status: 'awaiting_confirm', remoteId, message }).catch(() => undefined)
           return 'awaiting_confirm'
         }
-        await setMountState(draft, { status: 'failed', message }).catch(() => undefined)
-        toast.error(message)
+        await setMountState(draft, { status: 'failed', message, ...(remoteId ? { remoteId } : {}) }).catch(() => undefined)
+        if (cause instanceof WeChatPublishError) return 'failed'
+        if (account.platform === 'wechat_mp' && /封面|正文|标题|摘要|作者/.test(message)) {
+          toast.error(message, { action: {
+            label: '补充资料',
+            onClick: () => {
+              const publication = useWeChatPublish.getState()
+              if (publication.session?.accountId === account.accountId) publication.dismiss()
+              void openWechatForm(row, 'edit')
+            },
+          } })
+        } else toast.error(message)
         return 'failed'
       } finally {
         inFlightRef.current.delete(operationKey)
@@ -529,8 +655,20 @@ export function PublishAssistantPanel() {
         })
       }
     },
-    [current, setMountState],
+    [current, setMountState, openWechatForm],
   )
+
+  /** 确认公众号发表：把最终选择的群发开关写回挂载，再启动真正流程。 */
+  const confirmWechatPublish = useCallback(async () => {
+    const pending = wechatConfirm
+    if (!pending) return
+    setWechatConfirm(null)
+    const fields = pending.patch?.wechatFields ?? pending.row.mount.wechatFields
+    await publishOne(pending.row, {
+      wechatConfirmed: true,
+      wechatPatch: { ...(pending.patch ?? {}), wechatFields: { ...fields, groupSend: pending.groupSend } },
+    })
+  }, [publishOne, wechatConfirm])
 
   /** 小红书「一键发布」：在创作页点「发布」（前端已用 AlertDialog 拿到用户确认）。 */
   const publishNow = useCallback(
@@ -569,8 +707,8 @@ export function PublishAssistantPanel() {
     try {
       const list = await ListWechatPublishedArticles(account.accountId, 0, 20)
       setPublishedArticles(list ?? [])
-      if (!list || list.length === 0) toast.info('没有拉到已发表文章')
-      else toast.success(`已拉取 ${list.length} 篇已发表文章`)
+      if (!list || list.length === 0) toast.info('没有拉到已发布文章')
+      else toast.success(`已拉取 ${list.length} 篇已发布文章`)
     } catch (cause) {
       toast.error(errorMessage(cause))
     } finally {
@@ -579,7 +717,7 @@ export function PublishAssistantPanel() {
   }, [current])
 
   const changeManualPublished = useCallback(
-    async (draft: LoadedDraft, undo: boolean) => {
+    async function changeMark(draft: LoadedDraft, undo: boolean, expectedPublishedAt?: number): Promise<void> {
       const account = current
       if (!account) return
       const accountPrefix = `${mountKey(account)}:`
@@ -588,20 +726,31 @@ export function PublishAssistantPanel() {
         return
       }
       const operationKey = `${accountPrefix}${draft.key}`
+      const toastId = `manual-published:${operationKey}`
+      const changedAt = Date.now()
       inFlightRef.current.add(operationKey)
       setBusyKeys((prev) => new Set(prev).add(operationKey))
       try {
         const mounts = await updateDraftMounts(draft.key, getDraftRecord, saveDraftRecord, (list) => {
           const latest = list.find((mount) => mountKey(mount) === mountKey(account))
           if (!latest) throw new Error('这篇文章已取消挂载，请刷新列表')
-          if (undo && !canUndoManualPublished(latest)) throw new Error('当前状态已变化，请刷新列表后确认')
+          if (undo ? !canUndoManualPublished(latest) : latest.status === 'published') throw new Error('当前状态已变化，请刷新列表后确认')
+          if (expectedPublishedAt !== undefined && latest.publishedAt !== expectedPublishedAt) throw new Error('这次标记已变更')
           const next = undo
-            ? undoMountManuallyPublished(latest, Date.now())
-            : markMountManuallyPublished(latest, Date.now())
+            ? undoMountManuallyPublished(latest, changedAt)
+            : markMountManuallyPublished(latest, changedAt)
           return upsertMount(list, next)
         })
         setDrafts((prev) => prev.map((item) => item.key === draft.key ? { ...item, mounts } : item))
-        toast.success(undo ? `已撤销已发表标记：${draft.title}` : `已标记为已发布：${draft.title}`)
+        if (undo) {
+          toast.dismiss(toastId)
+          toast.success(`已撤销已发布标记：${draft.title}`)
+        } else {
+          toast.success(`已标记为已发布：${draft.title}`, {
+            id: toastId,
+            action: { label: '撤销', onClick: () => { void changeMark(draft, true, changedAt) } },
+          })
+        }
       } catch (cause) {
         toast.error(errorMessage(cause))
       } finally {
@@ -616,20 +765,12 @@ export function PublishAssistantPanel() {
     [current],
   )
 
-  const changeCover = useCallback(
-    async (draft: LoadedDraft, url: string) => {
-      setCoverBusyKey(draft.key)
-      try {
-        await setMountState(draft, { coverUrl: url })
-        toast.success(url ? '封面已保存' : '已清除封面')
-      } catch (cause) {
-        toast.error(errorMessage(cause))
-      } finally {
-        setCoverBusyKey(null)
-      }
-    },
-    [setMountState],
-  )
+
+
+  function requestDraft(row: Row) {
+    if (current?.platform === 'wechat_mp') openWechatForm(row, 'draft')
+    else void publishOne(row, { draftOnly: true })
+  }
 
   const unmount = useCallback(
     async (draft: LoadedDraft) => {
@@ -694,6 +835,10 @@ export function PublishAssistantPanel() {
       for (const [index, row] of targets.entries()) {
         // 串行：发布接口本身有风控，并发只会更容易失败。
         const status = await publishOne(row, { draftOnly: true })
+        if (status === null && current?.platform === 'wechat_mp') {
+          toast.info(`批量保存已暂停在《${row.draft.title}》`)
+          break
+        }
         if (status && status !== 'failed') succeeded += 1
         setBatch({ done: index + 1, total: targets.length })
       }
@@ -927,7 +1072,7 @@ export function PublishAssistantPanel() {
                       variant="outline"
                       className="gap-1.5"
                       disabled={loadingPublished}
-                      title="拉取公众号已发表文章"
+                      title="拉取公众号已发布文章"
                       onClick={() => void pullPublishedArticles()}
                     >
                       {loadingPublished ? <Loader2 className="animate-spin" aria-hidden /> : <Download aria-hidden />}
@@ -989,7 +1134,7 @@ export function PublishAssistantPanel() {
                         </EmptyTitle>
                         <EmptyDescription>
                           {filter === 'published' && current.platform === 'wechat_mp'
-                            ? '点顶部「拉取」从公众号读取已发表文章，或到「文章创作」把文章挂载到该账号。'
+                            ? '点顶部「拉取」从公众号读取已发布文章，或到「文章创作」把文章挂载到该账号。'
                             : rows.length === 0
                               ? '到「文章创作」里用「挂载到平台」把要发的文章指派给这个账号，再回来发布。'
                               : '换个状态筛选或清空搜索关键字试试。'}
@@ -1029,7 +1174,7 @@ export function PublishAssistantPanel() {
                                     {article.title || '（无标题）'}
                                   </span>
                                   <span className="mt-1 block text-label-sm text-muted-foreground">
-                                    {formatArticleDate(article.publishedAt)} · 公众号已发表
+                                    {formatArticleDate(article.publishedAt)} · 公众号已发布
                                   </span>
                                 </span>
                               </button>
@@ -1047,10 +1192,11 @@ export function PublishAssistantPanel() {
                           busy={busyKeys.has(`${mountKey(current)}:${row.draft.key}`)}
                           selected={previewDraft?.draft.key === row.draft.key}
                           onSelect={() => { setViewingArticle(null); setSelectedDraftKey(row.draft.key) }}
-                          onPublish={() => void publishOne(row, { draftOnly: true })}
-                          onResendDraft={() => void publishOne(row, { draftOnly: true })}
-                          onPublishNow={() => void publishNow(row)}
+                          onPublish={() => requestDraft(row)}
+                          onResendDraft={() => requestDraft(row)}
+                          onPublishNow={() => current.platform === 'wechat_mp' ? void publishOne(row) : void publishNow(row)}
                           onProbeApi={() => void probeXhsApi()}
+                          onPreview={() => void publishOne(row, { preview: true })}
                           onMarkPublished={() => void changeManualPublished(row.draft, false)}
                           onUndoPublished={() => void changeManualPublished(row.draft, true)}
                           onCopyText={() => void copyText(row.draft)}
@@ -1070,8 +1216,8 @@ export function PublishAssistantPanel() {
           viewingArticle ? (
             <aside className="flex w-[420px] shrink-0 flex-col border-l border-border">
               <div className="flex min-h-12 items-center gap-2 border-b border-border px-4 py-2">
-                <span className="min-w-0 flex-1 truncate text-ui font-medium" title={viewingArticle.title || '已发表文章'}>
-                  {viewingArticle.title || '已发表文章'}
+                <span className="min-w-0 flex-1 truncate text-ui font-medium" title={viewingArticle.title || '已发布文章'}>
+                  {viewingArticle.title || '已发布文章'}
                 </span>
                 <Button size="icon-sm" variant="ghost" aria-label="关闭预览" title="关闭预览" onClick={() => setViewingArticle(null)}>
                   <X aria-hidden />
@@ -1098,27 +1244,72 @@ export function PublishAssistantPanel() {
             accountAvatarUrl={current.avatarUrl}
             accountReady={current.ready}
             busy={previewDraft ? busyKeys.has(`${mountKey(current)}:${previewDraft.draft.key}`) : false}
-            coverSaving={previewDraft?.draft.key === coverBusyKey}
             onPublish={() => {
-              if (previewDraft) void publishOne(previewDraft)
+              if (previewDraft) requestDraft(previewDraft)
             }}
+            onGroupSendChange={value => { if (previewDraft) void setWechatGroupSend(previewDraft.draft, value) }}
+            onPreview={() => { if (previewDraft) void publishOne(previewDraft, { preview: true }) }}
             onResendDraft={() => {
-              if (previewDraft) void publishOne(previewDraft, { draftOnly: true })
-            }}
-            onMarkPublished={() => {
-              if (previewDraft) void changeManualPublished(previewDraft.draft, false)
+              if (previewDraft) requestDraft(previewDraft)
             }}
             onUndoPublished={() => {
               if (previewDraft) void changeManualPublished(previewDraft.draft, true)
             }}
-            onCoverChange={(url) => {
-              if (previewDraft) void changeCover(previewDraft.draft, url)
-            }}
+            onEditWechat={() => { if (previewDraft) openWechatForm(previewDraft, 'edit') }}
           />
           )
         ) : null}
       </div>
 
+      {wechatForm && current?.accountId === wechatForm.accountId && (
+        <WechatPublicationFields
+          key={`${wechatForm.accountId}:${wechatForm.row.draft.key}:${wechatForm.action}`}
+          coverCandidates={wechatForm.row.draft.snapshot.coverCandidates}
+          action={wechatForm.action}
+          accountName={current.name}
+          record={wechatForm.row.draft.record}
+          mount={wechatForm.row.mount}
+          onClose={() => setWechatForm(null)}
+          onSave={async patch => {
+            const { row, action } = wechatForm
+            if (action === 'publish') {
+              setWechatForm(null)
+              await publishOne(row, { wechatPatch: patch })
+              return
+            }
+            await setMountState(row.draft, patch)
+            setWechatForm(null)
+            if (action === 'edit') toast.success('公众号发布资料已保存')
+            else await publishOne(row, { draftOnly: action === 'draft' })
+          }}
+        />
+      )}
+      <Dialog open={Boolean(wechatConfirm)} onOpenChange={open => { if (!open) setWechatConfirm(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader icon={Send}>
+            <DialogTitle className="break-words">发布到「{wechatConfirm?.accountName}」？</DialogTitle>
+            <DialogDescription className="break-words">{wechatConfirm?.row.draft.title}</DialogDescription>
+          </DialogHeader>
+          <div className="flex items-start justify-between gap-3 rounded-md border px-3 py-3">
+            <div className="min-w-0">
+              <p className="text-ui-sm font-medium">群发通知</p>
+              <p className="mt-0.5 text-label-sm leading-relaxed text-muted-foreground">
+                开启后会推送给关注者并占用公众号群发次数；关闭只生成文章链接。
+              </p>
+            </div>
+            <Switch
+              checked={wechatConfirm?.groupSend === true}
+              onCheckedChange={value => setWechatConfirm(prev => prev ? { ...prev, groupSend: value === true } : prev)}
+              aria-label="群发通知"
+            />
+          </div>
+          <p className="text-label text-muted-foreground">确认后会在后台自动点「发表」，需要扫码时在进度弹窗里显示二维码。</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setWechatConfirm(null)}>取消</Button>
+            <Button onClick={() => void confirmWechatPublish()}><Send aria-hidden />开始发布</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <AlertDialog open={confirmBatchOpen} onOpenChange={setConfirmBatchOpen}>
         <AlertDialogContent>
           <AlertDialogHeader icon={Send}>
@@ -1126,7 +1317,7 @@ export function PublishAssistantPanel() {
             <AlertDialogDescription>
               按顺序逐篇处理，不会并发（并发更容易触发平台风控）。
               {current?.platform === 'wechat_mp'
-                ? '公众号只会建草稿，还需要你到后台「草稿箱」点发表并扫码确认。'
+                ? '公众号将逐篇保存草稿。需要发布时，在对应文章上选择「发布」。'
                 : '小红书会逐篇打开图文编辑页填入内容并尝试保存草稿（找不到「暂存离开」时，留在窗口里的那篇需要你自己保存）。'}
             </AlertDialogDescription>
           </AlertDialogHeader>

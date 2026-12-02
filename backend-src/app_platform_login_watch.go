@@ -206,10 +206,19 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			continue
 		}
 		if s.platform == "wechat_mp" {
-			final, e := getWeChatWeb(a).client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
+			controller := getWeChatWeb(a)
+			client := controller.client
+			if electronCallbackBase != "" {
+				client = controller.pythonAccountClient(s.accountID, controller.expectedWechatUser(s.accountID))
+			}
+			final, e := client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
 			conn.Close()
 			if e != nil || final.UserName == "" {
-				scan(hint)
+				if e != nil && electronCallbackBase != "" {
+					scan(e.Error())
+				} else {
+					scan(hint)
+				}
 				continue
 			}
 			// 会话按账号落盘：发布矩阵 / 内嵌网页都从这份会话取，与账号记录一一对应。

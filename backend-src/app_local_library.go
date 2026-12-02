@@ -363,14 +363,14 @@ func (a *App) CreateLocalLibraryFolder(parentRelative, name string) (local_libra
 func (a *App) SetLocalLibraryFolderExcluded(relative string, excluded bool) (local_library.FolderDTO, error) {
 	return a.LocalLibrary.SetFolderExcluded(relative, excluded)
 }
-func (a *App) MoveLocalLibraryFolder(relative, destinationParent, topLevelName string) (local_library.FolderDTO, error) {
-	return a.LocalLibrary.MoveFolder(relative, destinationParent, topLevelName)
+func (a *App) MoveLocalLibraryFolder(sessionID, relative, destinationParent, topLevelName string) (local_library.FolderDTO, error) {
+	return a.LocalLibrary.MoveFolder(sessionID, relative, destinationParent, topLevelName)
 }
-func (a *App) PlanLocalLibraryFolderMove(relative, destinationParent, topLevelName, conflictPolicy string) (local_library.FolderFileOperationPlan, error) {
-	return a.LocalLibrary.PlanFolderMove(relative, destinationParent, topLevelName, conflictPolicy)
+func (a *App) PlanLocalLibraryFolderMove(sessionID, relative, destinationParent, topLevelName, conflictPolicy string) (local_library.FolderFileOperationPlan, error) {
+	return a.LocalLibrary.PlanFolderMove(sessionID, relative, destinationParent, topLevelName, conflictPolicy)
 }
-func (a *App) ExecuteLocalLibraryFolderMovePlan(planID string) (local_library.FolderFileOperationExecution, error) {
-	return a.LocalLibrary.ExecuteFolderMovePlan(planID)
+func (a *App) ExecuteLocalLibraryFolderMovePlan(sessionID, planID string) (local_library.FolderFileOperationExecution, error) {
+	return a.LocalLibrary.ExecuteFolderMovePlan(sessionID, planID)
 }
 func (a *App) GetLocalLibraryFolderProperties(relative string) (local_library.FolderProperties, error) {
 	return a.LocalLibrary.GetFolderProperties(relative)
@@ -512,8 +512,8 @@ func (a *App) DeleteLocalAssetCloudAndLocal(id string, force bool) error {
 	}
 	return nil
 }
-func (a *App) RenameLocalAsset(id, fileName string) (local_library.AssetMoveResult, error) {
-	return a.LocalLibrary.RenameAsset(local_library.AssetID(id), fileName)
+func (a *App) RenameLocalAsset(sessionID, id, fileName string) (local_library.AssetMoveResult, error) {
+	return a.LocalLibrary.RenameAsset(sessionID, local_library.AssetID(id), fileName)
 }
 
 // ApplyLocalAssetImageEdit writes a crop/rotate/flip edit back to the library,
@@ -521,22 +521,22 @@ func (a *App) RenameLocalAsset(id, fileName string) (local_library.AssetMoveResu
 func (a *App) ApplyLocalAssetImageEdit(input local_library.ApplyImageEditInput) (local_library.ImageEditResult, error) {
 	return a.LocalLibrary.ApplyImageEdit(input)
 }
-func (a *App) MoveLocalAssets(ids []string, destinationFolder string) ([]local_library.AssetMoveResult, error) {
+func (a *App) MoveLocalAssets(sessionID string, ids []string, destinationFolder string) ([]local_library.AssetMoveResult, error) {
 	assetIDs := make([]local_library.AssetID, len(ids))
 	for index, id := range ids {
 		assetIDs[index] = local_library.AssetID(id)
 	}
-	return a.LocalLibrary.MoveAssets(assetIDs, destinationFolder)
+	return a.LocalLibrary.MoveAssets(sessionID, assetIDs, destinationFolder)
 }
-func (a *App) PlanLocalAssetMove(ids []string, destinationFolder, conflictPolicy string) (local_library.AssetFileOperationPlan, error) {
+func (a *App) PlanLocalAssetMove(sessionID string, ids []string, destinationFolder, conflictPolicy string) (local_library.AssetFileOperationPlan, error) {
 	assetIDs := make([]local_library.AssetID, len(ids))
 	for index, id := range ids {
 		assetIDs[index] = local_library.AssetID(id)
 	}
-	return a.LocalLibrary.PlanAssetMove(assetIDs, destinationFolder, conflictPolicy)
+	return a.LocalLibrary.PlanAssetMove(sessionID, assetIDs, destinationFolder, conflictPolicy)
 }
-func (a *App) ExecuteLocalAssetMovePlan(planID string) (local_library.AssetFileOperationExecution, error) {
-	return a.LocalLibrary.ExecuteAssetMovePlan(planID)
+func (a *App) ExecuteLocalAssetMovePlan(sessionID, planID string) (local_library.AssetFileOperationExecution, error) {
+	return a.LocalLibrary.ExecuteAssetMovePlan(sessionID, planID)
 }
 func (a *App) TrashLocalAssets(ids []string) ([]local_library.TrashResult, error) {
 	assetIDs := make([]local_library.AssetID, len(ids))

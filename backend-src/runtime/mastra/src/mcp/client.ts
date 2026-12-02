@@ -49,9 +49,9 @@ function buildServers(servers: MCPServerConfig[]): Record<string, unknown> {
   )
 }
 
-async function disconnect(group: PooledGroup, log: LogFn): Promise<void> {
+async function disconnect(client: MCPClient, log: LogFn): Promise<void> {
   try {
-    await group.client.disconnect()
+    await client.disconnect()
   } catch (cause) {
     log('warn', 'mcp disconnect failed', { error: describeError(cause) })
   }
@@ -67,7 +67,7 @@ async function open(servers: MCPServerConfig[], signature: string): Promise<Pool
  * 取本轮可用的工具集。空 MCP 列表直接返回空对象（不建连接）。
  * 同一签名并发首轮会共享同一个初始化 Promise，避免同时打出多个 initialize。
  */
-export async function toolsFor(request: MCPServerConfig[], log: LogFn): Promise<Record<string, unknown>> {
+async function pooledToolsFor(request: MCPServerConfig[], log: LogFn): Promise<Record<string, unknown>> {
   if (request.length === 0) return {}
   const signature = signatureOf(request)
   let group = pool.get(signature)
@@ -87,7 +87,7 @@ export async function toolsFor(request: MCPServerConfig[], log: LogFn): Promise<
         if (oldest.done) break
         const entry = pool.get(oldest.value)
         pool.delete(oldest.value)
-        if (entry) await disconnect(entry, log)
+        if (entry) await disconnect(entry.client, log)
       }
       pool.set(signature, group)
     }
@@ -99,10 +99,36 @@ export async function toolsFor(request: MCPServerConfig[], log: LogFn): Promise<
   return selectTools(tools as Record<string, unknown>, request)
 }
 
+export async function toolsFor(request: MCPServerConfig[], log: LogFn): Promise<{
+  tools: Record<string, unknown>
+  release: () => Promise<void>
+}> {
+  const scoped = request.filter(server => server.name === 'zine')
+  const pooled = request.filter(server => server.name !== 'zine')
+  const client = scoped.length ? new MCPClient({ servers: buildServers(scoped) as never }) : null
+  const release = async () => {
+    if (client) await disconnect(client, log)
+  }
+  try {
+    const tools = await pooledToolsFor(pooled, log)
+    if (client) {
+      const discovered = await client.listToolsWithErrors()
+      for (const [name, message] of Object.entries(discovered.errors ?? {})) {
+        log('warn', 'mcp server unavailable', { server: name, error: String(message) })
+      }
+      Object.assign(tools, selectTools(discovered.tools as Record<string, unknown>, scoped))
+    }
+    return { tools, release }
+  } catch (error) {
+    await release()
+    throw error
+  }
+}
+
 /** 断开全部连接。用户改了 MCP 配置或进程退出时调用。 */
 export async function resetPool(log: LogFn): Promise<void> {
   const groups = [...pool.values()]
   pool.clear()
   inflight.clear()
-  await Promise.all(groups.map((group) => disconnect(group, log)))
+  await Promise.all(groups.map((group) => disconnect(group.client, log)))
 }

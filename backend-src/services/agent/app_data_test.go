@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestMCPServersExplicitlyCarryApplicationDataRoot(t *testing.T) {
 		fixture.set(server)
 	}
 	for _, backend := range []string{"external", "mastra"} {
-		servers := service.externalMCPServers(backend)
+		servers := service.externalMCPServers(context.Background(), backend)
 		if len(servers) != 4 {
 			t.Fatalf("got %d bridges", len(servers))
 		}
@@ -36,4 +37,3 @@ func TestMCPServersExplicitlyCarryApplicationDataRoot(t *testing.T) {
 		t.Fatalf("shared bridge environment mutated: %v", env)
 	}
 }
-

@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import type { CSSProperties } from 'react'
 import {
-  ArchiveRestore, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, CopyCheck, FileQuestion, Film, Folder, FolderOpen, Heart, Layers, Loader2, PanelRightClose, PanelRightOpen, Star,
+  ArchiveRestore, ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, CircleHelp, CopyCheck, FileQuestion, Film, Folder, FolderOpen, Heart, Inbox, Layers, Loader2, PanelRightClose, PanelRightOpen, Star,
   Pause, Play, RefreshCw, ScanSearch, Settings2, Smartphone, Square, Upload, X,
 } from 'lucide-react'
 import { motion, useReducedMotion } from 'motion/react'
@@ -45,7 +45,8 @@ import { DeleteFolderDialog } from '@/features/library/local/dialogs/DeleteFolde
 import { FolderPropertiesDialog } from '@/features/library/local/dialogs/FolderPropertiesDialog'
 import { FolderTrashSection } from './FolderTrashSection'
 import { ImportModeDialog } from '@/features/library/local/dialogs/ImportModeDialog'
-import { MobileTransferDialog } from '@/features/library/local/dialogs/MobileTransferDialog'
+import { useMobileTransfer } from '@/features/library/local/useMobileTransfer'
+import { MobileTransferDialog, MobileTransferIndicator } from '@/features/library/local/dialogs/MobileTransferDialog'
 import { LocalAssetBatchDetails } from './LocalAssetBatchDetails'
 import { LocalAssetDetails } from './LocalAssetDetails'
 import { LocalAssetFilters } from './LocalAssetFilters'
@@ -114,6 +115,7 @@ import {
   ancestorFolderPaths,
   EMPTY_PAGE,
   FOLDER_DRAG_TYPE,
+  INBOX_FOLDER_PATH,
   parentFolderPath,
   runResultsMessage,
   scanLabel,
@@ -487,8 +489,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const [pendingImportDestination, setPendingImportDestination] = useState<string | null>(null)
   // 弹窗的初始选项：沿用上次确认的方式，从未选择过时用内置默认值。
   const [pendingImportMode, setPendingImportMode] = useState<LocalLibraryImportMode>(DEFAULT_IMPORT_MODE)
-  // 局域网传图面板：打开即起接收服务，关掉即停；状态放在对话框内部，这里只管开关。
-  const [mobileTransferOpen, setMobileTransferOpen] = useState(false)
+  // 局域网传输面板：打开即起接收服务，关掉即停；状态放在对话框内部，这里只管开关。
+  const mobileTransfer = useMobileTransfer(() => { refreshAssets(); void refreshSnapshot() })
   const activeAssetRequestsRef = useRef(0)
   const assetQueryRequestIdRef = useRef(0)
   // 上一次写进 page 的会话：换资源库时那份资源属于另一个库，必须丢掉而不是当「上一批」继续显示。
@@ -528,6 +530,16 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const [folderPropertiesLoading, setFolderPropertiesLoading] = useState(false)
   const [assetFileOperation, setAssetFileOperation] = useState<{ mode: 'rename', asset: LocalAsset } | { mode: 'move', assetIds: string[] } | null>(null)
   const [assetMoveConflict, setAssetMoveConflict] = useState<{ assetIds: string[], destinationFolder: string, plan: AssetFileOperationPlan } | null>(null)
+  const undoSessionRef = useRef<string | null>(snapshot.sessionId)
+  const undoToastIds = useRef(new Set<string | number>())
+  useLayoutEffect(() => {
+    undoSessionRef.current = snapshot.sessionId
+    return () => {
+      undoSessionRef.current = null
+      for (const id of undoToastIds.current) toast.dismiss(id)
+      undoToastIds.current.clear()
+    }
+  }, [snapshot.sessionId])
   const [assetFileOperationBusy, setAssetFileOperationBusy] = useState(false)
   const [storageSources, setStorageSources] = useState<wailsTypes.StorageSourceDTO[]>([])
   const storageSourcesRevision = useDataRevision('storage-sources')
@@ -661,13 +673,24 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   )
 
   const refreshSnapshot = useCallback(async () => {
-    try { onSnapshot(await localLibraryApi.snapshot()) } catch { /* session may be closing */ }
-  }, [onSnapshot])
+    const sessionId = snapshot.sessionId
+    if (undoSessionRef.current !== sessionId) return
+    try {
+      const next = await localLibraryApi.snapshot()
+      if (undoSessionRef.current === sessionId && next.sessionId === sessionId) onSnapshot(next)
+    } catch { /* session may be closing */ }
+  }, [onSnapshot, snapshot.sessionId])
 
   const reloadFolders = useCallback(async () => {
-    try { setFolders(await localLibraryApi.listFolders()) }
-    catch (error) { toast.error(parseLocalLibraryError(error).message) }
-  }, [])
+    const sessionId = snapshot.sessionId
+    if (undoSessionRef.current !== sessionId) return
+    try {
+      const next = await localLibraryApi.listFolders()
+      if (undoSessionRef.current === sessionId) setFolders(next)
+    } catch (error) {
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
+    }
+  }, [snapshot.sessionId])
 
   const reloadFavoriteCount = useCallback(async () => {
     try {
@@ -886,6 +909,13 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     pageSessionRef.current = snapshot.sessionId
     if (sessionChanged) {
       setPage(EMPTY_PAGE)
+      setFolderMovePlan(undefined)
+      setOrganizeFolderTarget(null)
+      setAssetFileOperation(null)
+      setAssetMoveConflict(null)
+      setRenamingFolder(null)
+      setFolderOperationBusy(false)
+      setAssetFileOperationBusy(false)
       // 换库了：缓存里那份属于上一个库，键只看查询条件看不出区别，留着会把旧库的照片铺上来。
       pageCacheRef.current.clear()
     }
@@ -1413,19 +1443,29 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   // 本地组织变动（移动 / 重命名）的成功提示统一带一个「撤销」：这些操作改的是磁盘上的
   // 真实路径，点错一下就得自己去原目录找回来。撤销复用同一套计划接口搬回去 / 改回来，
   // 中途失败只提示，不改动已经恢复的部分。
-  const toastUndoable = (message: string, undo: () => Promise<void>) => {
-    toast.success(message, {
+  const toastUndoable = (sessionId: string, message: string, undo: () => Promise<void>) => {
+    if (undoSessionRef.current !== sessionId) return
+    const id = toast.success(message, {
       duration: 8000,
+      onDismiss: () => undoToastIds.current.delete(id),
+      onAutoClose: () => undoToastIds.current.delete(id),
       action: {
         label: copy.undoAction,
-        onClick: () => { undo().catch((error) => toast.error(parseLocalLibraryError(error).message)) },
+        onClick: () => {
+          undoToastIds.current.delete(id)
+          if (undoSessionRef.current !== sessionId) return
+          undo().catch((error) => {
+            if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
+          })
+        },
       },
     })
+    undoToastIds.current.add(id)
   }
 
   // 撤销移动：按「原目录」分组搬回去。多选跨目录时一次移动会落到多个来源，
   // 每组单独出计划，冲突（原目录已有同名文件）的组跳过并计入失败。
-  const undoAssetMove = async (moves: Array<{ assetId: string; parent: string }>) => {
+  const undoAssetMove = async (sessionId: string, moves: Array<{ assetId: string; parent: string }>) => {
     const groups = new Map<string, string[]>()
     for (const move of moves) {
       const ids = groups.get(move.parent) ?? []
@@ -1434,31 +1474,36 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     }
     let failed = 0
     for (const [parent, assetIds] of groups) {
+      if (undoSessionRef.current !== sessionId) return
       try {
-        const plan = await localLibraryApi.planAssetMove(assetIds, parent, 'skip')
+        const plan = await localLibraryApi.planAssetMove(sessionId, assetIds, parent, 'skip')
         if (plan.conflictCount > 0) {
           failed += plan.conflictCount
           continue
         }
-        const execution = await localLibraryApi.executeAssetMovePlan(plan.id)
+        const execution = await localLibraryApi.executeAssetMovePlan(sessionId, plan.id)
         failed += execution.results.filter((result) => result.status !== 'moved' && result.status !== 'unchanged').length
       } catch {
         failed += assetIds.length
       }
     }
+    if (undoSessionRef.current !== sessionId) return
     await Promise.all([reloadFolders(), refreshSnapshot()])
+    if (undoSessionRef.current !== sessionId) return
     refreshAssets()
     if (failed > 0) toast.error(copy.undoFailed)
     else toast.success(copy.undoDone)
   }
 
-  const undoAssetRename = async (assetId: string, previousName: string) => {
-    const result = await localLibraryApi.renameAsset(assetId, previousName)
+  const undoAssetRename = async (sessionId: string, assetId: string, previousName: string) => {
+    const result = await localLibraryApi.renameAsset(sessionId, assetId, previousName)
+    if (undoSessionRef.current !== sessionId) return
     if (result.status === 'failed') {
       toast.error(result.error || copy.undoFailed)
       return
     }
     await Promise.all([reloadFolders(), refreshSnapshot()])
+    if (undoSessionRef.current !== sessionId) return
     refreshAssets()
     toast.success(copy.undoDone)
   }
@@ -1496,24 +1541,30 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   }
 
   const performFolderMove = async (target: FolderTarget, destinationParent: string, topLevelName: string) => {
+    const sessionId = snapshot.sessionId
     setFolderOperationBusy(true)
     try {
-      setFolderMovePlan(await localLibraryApi.planFolderMove(target.relativePath, destinationParent, topLevelName, 'skip'))
+      const plan = await localLibraryApi.planFolderMove(sessionId, target.relativePath, destinationParent, topLevelName, 'skip')
+      if (undoSessionRef.current !== plan.sessionId) return false
+      setFolderMovePlan(plan)
       return true
     } catch (error) {
+      if (undoSessionRef.current !== sessionId) return false
       toast.error(parseLocalLibraryError(error).message)
       await Promise.all([reloadFolders(), refreshSnapshot()])
-      refreshAssets()
+      if (undoSessionRef.current === sessionId) refreshAssets()
       return false
     } finally {
-      setFolderOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setFolderOperationBusy(false)
     }
   }
 
   // 执行一份文件夹移动 / 改名计划：完成后同步当前选中的文件夹（改名 / 移动后它的路径变了），
   // 再刷新文件夹树、快照与素材列表。返回是否真的完成了。
   const applyFolderMovePlan = async (plan: FolderFileOperationPlan, target: FolderTarget, mode: 'rename' | 'move') => {
-    const result = await localLibraryApi.executeFolderMovePlan(plan.id)
+    const sessionId = plan.sessionId
+    const result = await localLibraryApi.executeFolderMovePlan(sessionId, plan.id)
+    if (undoSessionRef.current !== sessionId) return false
     if (result.status !== 'completed') {
       toast.error(copy.folderMoveConflict)
       return false
@@ -1524,12 +1575,14 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     }
     const movedPath = result.folder.relativePath
     const restore = async () => {
-      const undoPlan = await localLibraryApi.planFolderMove(movedPath, parentFolderPath(target.relativePath), target.name, 'skip')
+      const undoPlan = await localLibraryApi.planFolderMove(sessionId, movedPath, parentFolderPath(target.relativePath), target.name, 'skip')
+      if (undoSessionRef.current !== sessionId) return
       if (undoPlan.conflictCount > 0) {
         toast.error(copy.folderMoveConflict)
         return
       }
-      const undoExecution = await localLibraryApi.executeFolderMovePlan(undoPlan.id)
+      const undoExecution = await localLibraryApi.executeFolderMovePlan(sessionId, undoPlan.id)
+      if (undoSessionRef.current !== sessionId) return
       if (undoExecution.status !== 'completed') {
         toast.error(copy.folderMoveConflict)
         return
@@ -1540,17 +1593,20 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       if (currentFolder === movedPath) setFolder(restoredPath)
       else if (currentFolder.startsWith(`${movedPath}/`)) setFolder(`${restoredPath}${currentFolder.slice(movedPath.length)}`)
       await Promise.all([reloadFolders(), refreshSnapshot()])
+      if (undoSessionRef.current !== sessionId) return
       refreshAssets()
       toast.success(copy.undoDone)
     }
-    toastUndoable(mode === 'rename' ? copy.folderRenamed : copy.folderMoved, restore)
+    toastUndoable(sessionId, mode === 'rename' ? copy.folderRenamed : copy.folderMoved, restore)
     await Promise.all([reloadFolders(), refreshSnapshot()])
+    if (undoSessionRef.current !== sessionId) return false
     refreshAssets()
     return true
   }
 
   const executeFolderMovePlan = async () => {
     if (!organizeFolderTarget || !folderMovePlan) return
+    const sessionId = folderMovePlan.sessionId
     setFolderOperationBusy(true)
     try {
       if (await applyFolderMovePlan(folderMovePlan, organizeFolderTarget.target, organizeFolderTarget.mode)) {
@@ -1558,9 +1614,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
         setOrganizeFolderTarget(null)
       }
     } catch (error) {
-      toast.error(parseLocalLibraryError(error).message)
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
     } finally {
-      setFolderOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setFolderOperationBusy(false)
     }
   }
 
@@ -1570,10 +1626,12 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const renameFolderInline = async (target: FolderTarget, nextName: string) => {
     setRenamingFolder(null)
     if (nextName === target.name) return
+    const sessionId = snapshot.sessionId
     const currentParent = target.relativePath.includes('/') ? target.relativePath.slice(0, target.relativePath.lastIndexOf('/')) : ''
     setFolderOperationBusy(true)
     try {
-      const plan = await localLibraryApi.planFolderMove(target.relativePath, currentParent, nextName, 'skip')
+      const plan = await localLibraryApi.planFolderMove(sessionId, target.relativePath, currentParent, nextName, 'skip')
+      if (undoSessionRef.current !== plan.sessionId) return
       if (plan.conflictCount > 0) {
         setFolderMovePlan(undefined)
         toast.error(copy.folderMoveConflict)
@@ -1581,14 +1639,15 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       }
       await applyFolderMovePlan(plan, target, 'rename')
     } catch (error) {
-      toast.error(parseLocalLibraryError(error).message)
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
     } finally {
-      setFolderOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setFolderOperationBusy(false)
     }
   }
 
   const organizeFolder = async (destinationParent: string, topLevelName: string) => {
     if (!organizeFolderTarget) return
+    const sessionId = snapshot.sessionId
     const { target, mode } = organizeFolderTarget
     const currentParent = target.relativePath.includes('/') ? target.relativePath.slice(0, target.relativePath.lastIndexOf('/')) : ''
     const moved = await performFolderMove(
@@ -1596,7 +1655,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       mode === 'rename' ? currentParent : destinationParent,
       topLevelName,
     )
-    if (!moved) setFolderMovePlan(undefined)
+    if (undoSessionRef.current === sessionId && !moved) setFolderMovePlan(undefined)
   }
 
   const finishActiveFolderRemoval = async (permanent: boolean) => {
@@ -1827,44 +1886,50 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const renameAsset = async (fileName: string) => {
     if (!assetFileOperation || assetFileOperation.mode !== 'rename') return
     const asset = assetFileOperation.asset
+    const sessionId = snapshot.sessionId
     setAssetFileOperationBusy(true)
     try {
-      const result = await localLibraryApi.renameAsset(asset.id, fileName)
+      const result = await localLibraryApi.renameAsset(sessionId, asset.id, fileName)
+      if (undoSessionRef.current !== sessionId) return
       if (result.status === 'failed') throw new Error(result.error || copy.undoFailed)
-      toastUndoable(copy.assetRenamed, () => undoAssetRename(asset.id, asset.fileName))
+      toastUndoable(sessionId, copy.assetRenamed, () => undoAssetRename(sessionId, asset.id, asset.fileName))
       setAssetFileOperation(null)
       await Promise.all([reloadFolders(), refreshSnapshot()])
-      refreshAssets()
+      if (undoSessionRef.current === sessionId) refreshAssets()
     } catch (error) {
-      toast.error(parseLocalLibraryError(error).message)
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
     } finally {
-      setAssetFileOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setAssetFileOperationBusy(false)
     }
   }
 
   // Plan a move and either execute it right away (no conflicts) or surface a
   // conflict dialog so the user decides before anything moves.
   const moveAssetsTo = async (assetIds: string[], destinationFolder: string) => {
+    const sessionId = snapshot.sessionId
     const paths = new Map(page.items.map(asset => [asset.id, asset.relativePath]))
     assetIds = assetIds.filter(id => !paths.has(id) || parentFolderPath(paths.get(id)!) !== destinationFolder)
     if (assetIds.length === 0 || assetFileOperationBusy || folderOperationBusy || isSuspended || isRepairRequired || selectionMode) return
     setAssetFileOperationBusy(true)
     try {
-      const plan = await localLibraryApi.planAssetMove(assetIds, destinationFolder, 'skip')
+      const plan = await localLibraryApi.planAssetMove(sessionId, assetIds, destinationFolder, 'skip')
+      if (undoSessionRef.current !== plan.sessionId) return
       if (plan.conflictCount > 0) {
         setAssetMoveConflict({ assetIds, destinationFolder, plan })
       } else {
         await finishAssetMove(plan)
       }
     } catch (error) {
-      toast.error(parseLocalLibraryError(error).message)
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
     } finally {
-      setAssetFileOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setAssetFileOperationBusy(false)
     }
   }
 
   const finishAssetMove = async (plan: AssetFileOperationPlan) => {
-    const execution = await localLibraryApi.executeAssetMovePlan(plan.id)
+    const sessionId = plan.sessionId
+    const execution = await localLibraryApi.executeAssetMovePlan(sessionId, plan.id)
+    if (undoSessionRef.current !== sessionId) return
     const failures = execution.results.filter((result) => result.status === 'failed')
     if (failures.length > 0) {
       runResultsMessage(execution.results, copy.assetsMoved.replace('{count}', String(execution.results.length)), copy.assetsMovePartial)
@@ -1876,7 +1941,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
           assetId: result.assetId,
           parent: parentFolderPath(plan.items.find((item) => item.assetId === result.assetId)?.source ?? ''),
         }))
-      if (moved.length > 0) toastUndoable(copy.assetsMoved.replace('{count}', String(moved.length)), () => undoAssetMove(moved))
+      if (moved.length > 0) toastUndoable(sessionId, copy.assetsMoved.replace('{count}', String(moved.length)), () => undoAssetMove(sessionId, moved))
       else toast.success(copy.assetsMoved.replace('{count}', String(execution.results.length)))
     }
     setAssetMoveConflict(null)
@@ -1888,7 +1953,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       selectAsset(page.items.find((item) => item.id === failedIds[0]) ?? null)
     }
     await Promise.all([reloadFolders(), refreshSnapshot()])
-    refreshAssets()
+    if (undoSessionRef.current === sessionId) refreshAssets()
   }
 
   // Called from the conflict dialog. 'skip' reuses the plan already computed
@@ -1896,16 +1961,17 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   const resolveAssetMoveConflict = async (conflictPolicy: 'skip' | 'rename') => {
     if (!assetMoveConflict) return
     const { assetIds, destinationFolder, plan } = assetMoveConflict
+    const sessionId = plan.sessionId
     setAssetFileOperationBusy(true)
     try {
       const targetPlan = conflictPolicy === 'rename'
-        ? await localLibraryApi.planAssetMove(assetIds, destinationFolder, 'rename')
+        ? await localLibraryApi.planAssetMove(plan.sessionId, assetIds, destinationFolder, 'rename')
         : plan
       await finishAssetMove(targetPlan)
     } catch (error) {
-      toast.error(parseLocalLibraryError(error).message)
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
     } finally {
-      setAssetFileOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setAssetFileOperationBusy(false)
     }
   }
 
@@ -1976,10 +2042,12 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     if (!canMoveFolderTo(source, destinationParent) || folderOperationBusy || assetFileOperationBusy || isSuspended || isRepairRequired || selectionMode) return
     const sourceFolder = folders.find(item => item.relativePath === source)
     if (!sourceFolder) return
+    const sessionId = snapshot.sessionId
     const target = { relativePath: source, name: sourceFolder.name, isRoot: false }
     setFolderOperationBusy(true)
     try {
-      const plan = await localLibraryApi.planFolderMove(source, destinationParent, sourceFolder.name, 'skip')
+      const plan = await localLibraryApi.planFolderMove(sessionId, source, destinationParent, sourceFolder.name, 'skip')
+      if (undoSessionRef.current !== plan.sessionId) return
       if (plan.conflictCount > 0) {
         setOrganizeFolderTarget({ target, mode: 'move', initialDestinationParent: destinationParent })
         setFolderMovePlan(plan)
@@ -1987,9 +2055,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
         await applyFolderMovePlan(plan, target, 'move')
       }
     } catch (error) {
-      toast.error(parseLocalLibraryError(error).message)
+      if (undoSessionRef.current === sessionId) toast.error(parseLocalLibraryError(error).message)
     } finally {
-      setFolderOperationBusy(false)
+      if (undoSessionRef.current === sessionId) setFolderOperationBusy(false)
     }
   }
 
@@ -2010,8 +2078,17 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       void moveFolderFromDrop(source, destination).finally(() => { dropMoveBusyRef.current = false })
     },
   })
-  const renderFolderTree = (parentId = '', depth = 0): ReactNode => (
-    foldersByParentId.get(parentId)?.map((item) => {
+  const renderFolderTree = (parentId = '', depth = 0): ReactNode => {
+    const siblings = foldersByParentId.get(parentId)
+    if (!siblings?.length) return null
+    // 采集箱是固定文件夹（局域网传输的默认落点）：不参与后端的路径排序，根目录这一层
+    // 永远钉在第一条，并换用收件箱图标 —— 用户不该在 D/E/F 里翻半天才找到自己刚传进来的文件。
+    const ordered = parentId === ''
+      ? siblings.toSorted((left, right) => Number(right.relativePath === INBOX_FOLDER_PATH) - Number(left.relativePath === INBOX_FOLDER_PATH))
+      : siblings
+    return ordered.map((item) => {
+      const isInbox = item.relativePath === INBOX_FOLDER_PATH
+      const FolderIcon = isInbox ? Inbox : Folder
       const target = { relativePath: item.relativePath, name: item.name, isRoot: false, excluded: Boolean(item.excluded) }
       const children = foldersByParentId.get(item.id) || []
       const collapsed = !expandedFolderPaths.has(item.relativePath)
@@ -2065,7 +2142,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                         className={`mr-0.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
                       />
                     ) : <span className="mr-0.5 size-3.5 shrink-0" />}
-                    <Folder
+                    <FolderIcon
                       size={14}
                       className={`shrink-0 transition-colors ${
                         highlighted ? 'text-primary-foreground' : selected ? 'text-primary' : 'text-muted-foreground/80'
@@ -2103,7 +2180,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                         className={`mr-0.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
                       />
                     ) : <span className="mr-0.5 size-3.5 shrink-0" />}
-                    <Folder
+                    <FolderIcon
                       size={14}
                       className={`shrink-0 transition-colors ${
                         highlighted
@@ -2135,8 +2212,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
           </CollapseRegion>
         </div>
       )
-    }) || null
-  )
+    })
+  }
 
   /**
    * 打开或切换大图时，右栏选中在同一个事件里一起更新。
@@ -2703,7 +2780,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
 
   // 顶栏 / 标题栏里的入口。图标与内边距按 48px 顶栏和 36px 标题栏分别调过：顶栏用原来的
   // 尺寸，标题栏那一颗是纯图标按钮（与右侧通知入口同一套 hover / focus 表现）。
-  // 「导入」是一个下拉：磁盘文件是原来的主路径，局域网传图给手机用。
+  // 「导入」是一个下拉：磁盘文件是原来的主路径，局域网传输给手机用。
   const importAction = (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -2721,7 +2798,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             <span className="mt-0.5 block text-[10px] leading-4 text-muted-foreground">{copy.mobileTransferPickFiles}</span>
           </span>
         </DropdownMenuItem>
-        <DropdownMenuItem className="items-start gap-2.5 py-2" disabled={importBusy} onSelect={() => setMobileTransferOpen(true)}>
+        <DropdownMenuItem className="items-start gap-2.5 py-2" disabled={importBusy} onSelect={() => void mobileTransfer.show()}>
           <Smartphone size={14} className="mt-0.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0">
             <span className="block text-xs">{copy.mobileTransfer}</span>
@@ -2735,7 +2812,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     <Button type="button" variant="outline" onClick={closeLibrary} className="h-auto bg-background/50 px-3 py-2 text-xs">{copy.close}</Button>
   )
   // 顶栏只留「导入 / 关闭」。数据库备份是低频维护动作，已移到 系统设置 · 资源库 · 本地资源库。
-  const toolbarActions = <>{importAction}{closeAction}</>
+  const toolbarActions = <><MobileTransferIndicator transfer={mobileTransfer} copy={copy} />{importAction}{closeAction}</>
   const guideInTitleBar = titleBarSlot != null
   const guideAction = (
     <Button type="button" variant="ghost" data-local-library-guide="guide" onClick={() => setGuideOpen(true)} title={copy.guide.label} aria-label={copy.guide.label} className="window-no-drag h-full w-10 rounded-none text-muted-foreground hover:bg-secondary hover:text-foreground"><CircleHelp size={15} /></Button>
@@ -3224,7 +3301,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
         {/* 信息栏：收起时只把这一列的宽度收到 0（内容右对齐、溢出裁掉），而不是卸载 ——
             宽度过渡因此不会丢面板里的状态，收起过程也不会先跳一下再消失。 */}
         <div
-          className="col-start-3 row-start-2 hidden min-h-0 items-stretch justify-end overflow-hidden transition-[width] duration-200 ease-out xl:flex"
+          className="col-start-3 row-start-2 hidden min-h-0 items-stretch justify-end overflow-hidden transition-[width] duration-[220ms] ease-linear xl:flex"
+          data-library-resize-source=""
           style={{ width: detailsVisible ? 320 : 0 }}
           aria-hidden={!detailsVisible}
           inert={!detailsVisible}
@@ -3262,7 +3340,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       {organizationDelete && <DeleteOrganizationDialog copy={copy} busy={organizationBusy} title={organizationDelete.kind === 'tag' ? copy.deleteTagTitle : organizationDelete.kind === 'collection' ? copy.deleteCollectionTitle : copy.deleteCollectionGroupTitle} body={organizationDelete.kind === 'tag' ? copy.deleteTagBody : organizationDelete.kind === 'collection' ? copy.deleteCollectionBody : organizationDelete.nonEmpty ? copy.deleteCollectionGroupBody : copy.deleteEmptyCollectionGroupBody} dangerousLabel={organizationDelete.kind === 'group' && organizationDelete.nonEmpty ? copy.deleteGroupContents : copy.confirmPermanent} onClose={() => setOrganizationDelete(null)} onConfirm={() => void deleteOrganization(Boolean(organizationDelete.nonEmpty))} />}
       {pendingCollectionDrop && <AddToCollectionConfirmDialog assetCount={pendingCollectionDrop.assetIds.length} collectionName={collections.find((item) => item.id === pendingCollectionDrop.collectionId)?.name ?? ''} copy={copy} busy={organizationBusy} onConfirm={() => void confirmCollectionDrop()} onClose={() => { if (!organizationBusy) setPendingCollectionDrop(null) }} />}
       {pendingImportPaths && <ImportModeDialog copy={copy} initialMode={pendingImportMode} busy={importBusy} onClose={closeImportModeDialog} onConfirm={confirmImportMode} />}
-      {mobileTransferOpen && <MobileTransferDialog open copy={copy} folders={folders} onClose={() => setMobileTransferOpen(false)} onReceived={() => { refreshAssets(); void refreshSnapshot() }} />}
+      <MobileTransferDialog key={mobileTransfer.state?.sessionId} transfer={mobileTransfer} copy={copy} folders={folders} librarySessionId={snapshot.sessionId} />
       {removeMissingAsset && <RemoveMissingAssetDialog asset={removeMissingAsset} copy={copy} busy={missingMaintenanceBusy} onClose={() => setRemoveMissingAsset(null)} onConfirm={removeMissingRecord} />}
       <LocalLibraryExtensionsDialog key={`${snapshot.libraryId}:${snapshot.sessionId}`} libraryId={snapshot.libraryId} sessionId={snapshot.sessionId} open={extensionsDialogOpen} copy={copy} onClose={() => setExtensionsDialogOpen(false)} onChanged={() => { refreshAssets(); void refreshSnapshot() }} />
       {sidebarDialogOpen && <LocalLibrarySidebarDialog copy={copy} facePlugin={facePlugin} onClose={() => setSidebarDialogOpen(false)} />}
