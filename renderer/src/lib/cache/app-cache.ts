@@ -265,7 +265,7 @@ const LOCAL_LIBRARY_MUTATION_METHODS: ReadonlySet<string> = new Set([
  * 列在这里只是让下面的开发期"漏规则"提醒保持安静。
  */
 const MUTATION_METHODS_WITHOUT_CACHE_IMPACT: ReadonlySet<string> = new Set([
-  'ClearLogs', 'OpenLogDir', 'OpenDownloadedUpdate',
+  'ClearLogs', 'OpenLogDir', 'OpenDownloadedUpdate', 'StartUpdateDownload',
   'ImportAgentMCPServers', 'SaveAgentMCPServer', 'CancelAgentMCPTool', 'ClearEditorAiConversation',
   'SaveLocalDraft', 'SaveZineProject', 'SaveZineAssetBlob',
   'SaveDesignCanvasProject', 'SaveDesignCanvasAssetBlob',

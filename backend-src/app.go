@@ -682,14 +682,23 @@ func (a *App) CheckForUpdates(currentVersion string, force bool) (*core.UpdateIn
 	return a.Updater.Check(ctx, currentVersion, force)
 }
 
-func (a *App) DownloadUpdate() (*core.UpdateDownloadResult, error) {
+// StartUpdateDownload 启动后台下载并立即返回。下载在 Go 侧独立 goroutine 跑，
+// 「关于」页切走、整页重载（Electron 主进程那条 RPC 请求即便超时断开）都不会中断它；
+// 进度由 app-update:progress 事件推送，终态用 GetUpdateDownloadState 读取。
+func (a *App) StartUpdateDownload() error {
 	ctx := a.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	return a.Updater.Download(ctx, func(progress core.UpdateDownloadProgress) {
+	return a.Updater.StartDownload(ctx, func(progress core.UpdateDownloadProgress) {
 		a.emitEvent("app-update:progress", progress)
 	})
+}
+
+// GetUpdateDownloadState 返回后台下载任务快照：界面重新进入「关于」时恢复进度与
+// 「已下载」，不会因为上一次调用早已结束而误以为没有任务。
+func (a *App) GetUpdateDownloadState() core.UpdateDownloadState {
+	return a.Updater.DownloadState()
 }
 
 func (a *App) OpenDownloadedUpdate() error {

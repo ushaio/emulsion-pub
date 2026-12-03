@@ -13,6 +13,7 @@ export {
     RecentPhotoDTO,
     RecentStoryDTO,
     UpdateAsset,
-    UpdateDownloadResult,
+    UpdateDownloadProgress,
+    UpdateDownloadState,
     UpdateInfo
 } from "./models.js";

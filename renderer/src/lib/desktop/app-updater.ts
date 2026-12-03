@@ -34,9 +34,24 @@ export interface UpdateDownloadResult {
   installMode: 'installer' | 'reveal'
 }
 
+/**
+ * 后台下载任务的快照。下载在 Go 侧跑，界面只是观察者：靠它恢复进度与「已下载」，
+ * 而不是把任务绑在某一次 RPC 调用上（调用超时/断开时任务仍然继续）。
+ */
+export interface UpdateDownloadState {
+  downloading: boolean
+  downloaded: boolean
+  path: string
+  name: string
+  installMode: UpdateDownloadResult['installMode'] | null
+  progress: UpdateDownloadProgress
+  error: string
+}
+
 interface AppUpdaterAPI {
   CheckForUpdates(currentVersion: string, force: boolean): Promise<UpdateInfo>
-  DownloadUpdate(): Promise<UpdateDownloadResult>
+  StartUpdateDownload(): Promise<void>
+  GetUpdateDownloadState(): Promise<UpdateDownloadState>
   OpenDownloadedUpdate(): Promise<void>
 }
 
@@ -94,16 +109,29 @@ export async function isDevelopmentBuild() {
   return App.IsDevBuild()
 }
 
-export function downloadUpdate(onProgress: (progress: UpdateDownloadProgress) => void) {
-  const unsubscribe = Events.On('app-update:progress', (event) => {
+/** 启动后台下载。立即返回；进度走 `app-update:progress`，终态用 `getUpdateDownloadState` 读。 */
+export function startUpdateDownload() {
+  return appApi().StartUpdateDownload()
+}
+
+/** 读取后台下载任务快照（切页回来 / 整页重载后恢复用）。 */
+export function getUpdateDownloadState(): Promise<UpdateDownloadState> {
+  return appApi().GetUpdateDownloadState().then((value) => {
+    const state = requireWailsResult(value, 'GetUpdateDownloadState')
+    return {
+      ...state,
+      installMode: state.installMode ? installMode(state.installMode) : null,
+    }
+  })
+}
+
+/** 订阅下载进度事件；返回取消订阅函数。 */
+export function onUpdateProgress(listener: (progress: UpdateDownloadProgress) => void) {
+  return Events.On('app-update:progress', (event) => {
     const progress = event.data as UpdateDownloadProgress | undefined
     if (!progress) return
-    onProgress(progress)
+    listener(progress)
   })
-  return appApi().DownloadUpdate().then((value): UpdateDownloadResult => {
-    const result = requireWailsResult(value, 'DownloadUpdate')
-    return { ...result, installMode: installMode(result.installMode) }
-  }).finally(unsubscribe)
 }
 
 export function openDownloadedUpdate() {

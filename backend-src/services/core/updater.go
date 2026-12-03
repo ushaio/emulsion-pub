@@ -85,10 +85,19 @@ type UpdateDownloadProgress struct {
 	Percent    float64 `json:"percent"`
 }
 
-type UpdateDownloadResult struct {
-	Path        string `json:"path"`
-	Name        string `json:"name"`
-	InstallMode string `json:"installMode"`
+// UpdateDownloadState 是后台下载任务的快照。
+//
+// 下载在 Go 侧独立 goroutine 里跑，界面只是观察者：切标签、切页面、整页重载
+// （Electron 的 RPC 连接甚至可能因超时被主进程断开）都不影响任务本身。界面重新
+// 进来时用这份快照恢复进度与「已下载」状态，而不是把任务挂在某次 RPC 调用上。
+type UpdateDownloadState struct {
+	Downloading bool                   `json:"downloading"`
+	Downloaded  bool                   `json:"downloaded"`
+	Path        string                 `json:"path"`
+	Name        string                 `json:"name"`
+	InstallMode string                 `json:"installMode"`
+	Progress    UpdateDownloadProgress `json:"progress"`
+	Error       string                 `json:"error"`
 }
 
 // releaseLane 是清单里一个平台的发布信息（schema_version 2 的 `releases.<platform>`）。
@@ -129,9 +138,16 @@ type UpdateService struct {
 	downloadDir    string
 	selectedAsset  *UpdateAsset
 	downloadedPath string
-	downloading    bool
-	cachedInfo     *UpdateInfo
-	cachedAt       time.Time
+	// 已下载包的版本与安装方式。cacheInfo 只在「最新版本已经不是这个包」时清空
+	// 已下载状态：同版本的一次手动检查不能让界面丢掉刚刚下好的安装包。
+	downloadedVersion string
+	downloadedName    string
+	downloadedMode    string
+	downloading       bool
+	progress          UpdateDownloadProgress
+	lastError         string
+	cachedInfo        *UpdateInfo
+	cachedAt          time.Time
 }
 
 func NewUpdateService(configDir string) *UpdateService {
@@ -299,7 +315,13 @@ func (s *UpdateService) cacheInfo(info *UpdateInfo) {
 	} else {
 		s.selectedAsset = nil
 	}
-	s.downloadedPath = ""
+	// 已下载的包只在本平台最新版本变化时作废；同版本重复检查不能把安装入口抹掉。
+	if s.downloadedPath != "" && normalizeVersion(info.LatestVersion) != s.downloadedVersion {
+		s.downloadedPath = ""
+		s.downloadedVersion = ""
+		s.downloadedName = ""
+		s.downloadedMode = ""
+	}
 }
 
 func cloneUpdateInfo(info *UpdateInfo) *UpdateInfo {
@@ -314,54 +336,111 @@ func cloneUpdateInfo(info *UpdateInfo) *UpdateInfo {
 	return &cloned
 }
 
-func (s *UpdateService) Download(ctx context.Context, progress func(UpdateDownloadProgress)) (*UpdateDownloadResult, error) {
+// StartDownload 启动后台下载并立即返回。任务在独立 goroutine 里跑，发起它的那次调用
+// （RPC / 窗口）断开、切页或整页重载都不会中断它；进度经 progress 回调推送，终态由
+// DownloadState 读取。
+func (s *UpdateService) StartDownload(ctx context.Context, progress func(UpdateDownloadProgress)) error {
 	s.mu.Lock()
 	if s.downloading {
 		s.mu.Unlock()
-		return nil, errors.New("更新正在下载")
+		return errors.New("更新正在下载")
 	}
 	if s.selectedAsset == nil {
 		s.mu.Unlock()
-		return nil, errors.New("请先检查更新")
+		return errors.New("请先检查更新")
 	}
 	asset := *s.selectedAsset
+	// 「一开始就能判定不对」的错误同步返回，用户点下去立刻有反馈；网络与写盘错误
+	// 记进 lastError，由状态快照报告。
+	if err := validateAssetURL(asset.DownloadURL); err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	if !strings.HasPrefix(strings.ToLower(asset.Digest), "sha256:") {
+		s.mu.Unlock()
+		return errors.New("更新包缺少 SHA-256 校验值")
+	}
+	version := ""
+	if s.cachedInfo != nil {
+		version = s.cachedInfo.LatestVersion
+	}
 	s.downloading = true
+	s.progress = UpdateDownloadProgress{Total: asset.Size}
+	s.lastError = ""
 	s.mu.Unlock()
+
+	go s.runDownload(ctx, asset, version, progress)
+	return nil
+}
+
+// DownloadState 返回下载任务快照：界面切走再回来、或整页重载后据此恢复进度与
+// 「已下载」，而不是重新发起一次下载。
+func (s *UpdateService) DownloadState() UpdateDownloadState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := UpdateDownloadState{
+		Downloading: s.downloading,
+		Progress:    s.progress,
+		Error:       s.lastError,
+	}
+	if s.downloadedPath != "" && !s.downloading {
+		state.Downloaded = true
+		state.Path = s.downloadedPath
+		state.Name = s.downloadedName
+		state.InstallMode = s.downloadedMode
+	}
+	return state
+}
+
+func (s *UpdateService) runDownload(ctx context.Context, asset UpdateAsset, version string, progress func(UpdateDownloadProgress)) {
 	defer func() {
 		s.mu.Lock()
 		s.downloading = false
 		s.mu.Unlock()
 	}()
 
-	if err := validateAssetURL(asset.DownloadURL); err != nil {
-		return nil, err
+	report := func(p UpdateDownloadProgress) {
+		s.mu.Lock()
+		s.progress = p
+		s.mu.Unlock()
+		if progress != nil {
+			progress(p)
+		}
 	}
-	if !strings.HasPrefix(strings.ToLower(asset.Digest), "sha256:") {
-		return nil, errors.New("更新包缺少 SHA-256 校验值")
+	fail := func(err error) {
+		s.mu.Lock()
+		s.lastError = err.Error()
+		s.mu.Unlock()
 	}
+
 	if err := os.MkdirAll(s.downloadDir, 0o700); err != nil {
-		return nil, fmt.Errorf("创建更新目录失败: %w", err)
+		fail(fmt.Errorf("创建更新目录失败: %w", err))
+		return
 	}
 
 	targetPath := filepath.Join(s.downloadDir, filepath.Base(asset.Name))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.DownloadURL, nil)
 	if err != nil {
-		return nil, err
+		fail(err)
+		return
 	}
 	req.Header.Set("User-Agent", "mo-gallery-desktop-updater")
 	resp, err := s.downloadClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("下载更新失败: %w", err)
+		fail(fmt.Errorf("下载更新失败: %w", err))
+		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("下载更新失败: HTTP %d", resp.StatusCode)
+		fail(fmt.Errorf("下载更新失败: HTTP %d", resp.StatusCode))
+		return
 	}
 
 	partialFile, err := os.CreateTemp(s.downloadDir, ".update-*.part")
 	if err != nil {
-		return nil, fmt.Errorf("创建更新文件失败: %w", err)
+		fail(fmt.Errorf("创建更新文件失败: %w", err))
+		return
 	}
 	partialPath := partialFile.Name()
 	file := partialFile
@@ -378,31 +457,40 @@ func (s *UpdateService) Download(ctx context.Context, progress func(UpdateDownlo
 	if total <= 0 {
 		total = resp.ContentLength
 	}
-	written, err := copyWithProgress(file, io.TeeReader(resp.Body, hash), total, progress)
+	// 先报一次 0/总量：首块数据到达前界面就能显示文件大小。
+	report(UpdateDownloadProgress{Total: total})
+	written, err := copyWithProgress(file, io.TeeReader(resp.Body, hash), total, report)
 	if err != nil {
-		return nil, fmt.Errorf("保存更新失败: %w", err)
+		fail(fmt.Errorf("保存更新失败: %w", err))
+		return
 	}
 	if err := file.Close(); err != nil {
-		return nil, fmt.Errorf("保存更新失败: %w", err)
+		fail(fmt.Errorf("保存更新失败: %w", err))
+		return
 	}
 	if asset.Size > 0 && written != asset.Size {
-		return nil, fmt.Errorf("更新包大小不匹配: 期望 %d，实际 %d", asset.Size, written)
+		fail(fmt.Errorf("更新包大小不匹配: 期望 %d，实际 %d", asset.Size, written))
+		return
 	}
 	expectedDigest := strings.TrimPrefix(strings.ToLower(asset.Digest), "sha256:")
 	actualDigest := hex.EncodeToString(hash.Sum(nil))
 	if actualDigest != expectedDigest {
-		return nil, errors.New("更新包校验失败，文件可能不完整")
+		fail(errors.New("更新包校验失败，文件可能不完整"))
+		return
 	}
 	_ = os.Remove(targetPath)
 	if err := os.Rename(partialPath, targetPath); err != nil {
-		return nil, fmt.Errorf("完成更新下载失败: %w", err)
+		fail(fmt.Errorf("完成更新下载失败: %w", err))
+		return
 	}
 	completed = true
 
 	s.mu.Lock()
 	s.downloadedPath = targetPath
+	s.downloadedVersion = normalizeVersion(version)
+	s.downloadedName = asset.Name
+	s.downloadedMode = asset.InstallMode
 	s.mu.Unlock()
-	return &UpdateDownloadResult{Path: targetPath, Name: asset.Name, InstallMode: asset.InstallMode}, nil
 }
 
 func (s *UpdateService) OpenDownloaded() (bool, error) {

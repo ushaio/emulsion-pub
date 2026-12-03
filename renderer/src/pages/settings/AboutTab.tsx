@@ -6,13 +6,11 @@ import { cn, formatBytes } from '@/lib/utils'
 import { MarkdownView } from '@/components/ui/MarkdownView'
 import {
   checkForUpdates,
-  downloadUpdate,
   isDevelopmentBuild,
   openDownloadedUpdate,
-  type UpdateDownloadProgress,
-  type UpdateDownloadResult,
   type UpdateInfo,
 } from '@/lib/desktop/app-updater'
+import { useUpdateDownload } from '@/lib/desktop/update-download'
 import { useUpdatePrompt } from '@/lib/desktop/update-prompt'
 import { Browser, System } from '@wailsio/runtime'
 import {
@@ -80,12 +78,17 @@ export function AboutTab() {
   const [checking, setChecking] = useState(true)
   const [developmentBuild, setDevelopmentBuild] = useState(false)
   const [platform, setPlatform] = useState<{ os: string; arch: string } | null>(null)
-  const [downloading, setDownloading] = useState(false)
-  const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null)
-  const [downloaded, setDownloaded] = useState<UpdateDownloadResult | null>(null)
   const [copiedInfo, setCopiedInfo] = useState(false)
+  // 下载状态挂在 store 上而不是组件的 useState：任务在 Go 侧跑，切走标签、整页重载
+  // 都不该让「下载中 / 已下载」消失。这里只读本地视图，重新进入时用后端快照校正。
+  const downloading = useUpdateDownload((state) => state.downloading)
+  const progress = useUpdateDownload((state) => state.progress)
+  const downloaded = useUpdateDownload((state) => state.result)
+  const downloadError = useUpdateDownload((state) => state.error)
+  const startDownload = useUpdateDownload((state) => state.start)
+  const hydrateDownload = useUpdateDownload((state) => state.hydrate)
   // 从启动提示的「下载更新」按钮跳转过来时，用这个响应式意图自动开始下载
-  // （settings/关于页可能被 <Activity> 缓存，不能只在挂载时读一次）。
+  // （意图可能在面板挂载之后才写入，不能只在挂载时读一次）。
   const pendingAutoDownload = useUpdatePrompt((state) => state.pendingAutoDownload)
   const clearAutoDownload = useUpdatePrompt((state) => state.clearAutoDownload)
 
@@ -96,8 +99,12 @@ export function AboutTab() {
     try {
       const info = await checkForUpdates(version, force)
       setUpdateInfo(info)
-      setDownloaded(null)
-      setProgress(null)
+      // 已下载的包只在本平台最新资产仍是它时才继续算「可安装」；版本变了就丢掉，
+      // 免得安装入口指向一个已被替换掉的旧包。
+      const stored = useUpdateDownload.getState().result
+      if (stored && (!info.updateAvailable || !info.asset || info.asset.name !== stored.name)) {
+        useUpdateDownload.getState().reset()
+      }
       if (!silent && !info.updateAvailable) toast.success('当前已是最新版本')
     } catch (error: unknown) {
       setUpdateError(getErrorMessage(error))
@@ -134,29 +141,22 @@ export function AboutTab() {
     return () => { active = false }
   }, [])
 
-  const startDownload = async () => {
-    setDownloading(true)
-    setUpdateError('')
-    setErrorHint('')
-    setProgress({ downloaded: 0, total: updateInfo?.asset?.size || 0, percent: 0 })
-    try {
-      const result = await downloadUpdate(setProgress)
-      setDownloaded(result)
-      toast.success('更新包下载并校验完成')
-    } catch (error: unknown) {
-      setUpdateError(getErrorMessage(error))
-      setErrorHint('更新包没有下载完成，可以重试，或前往官网手动下载。')
-    } finally {
-      setDownloading(false)
-    }
+  // 面板首次出现时先跟后端对一次：整页重载或切页回来时，任务可能还在下（接着看进度），
+  // 也可能已经下好（直接给「立即安装更新」）。
+  useEffect(() => {
+    void hydrateDownload()
+  }, [hydrateDownload])
+
+  const beginDownload = () => {
+    void startDownload(updateInfo?.asset?.size)
   }
 
   // 启动提示里点「下载更新」跳转过来：拿到更新信息后自动开始下载（一次性消费该意图）。
   useEffect(() => {
     if (!pendingAutoDownload || !updateInfo) return
     clearAutoDownload()
-    if (updateInfo.updateAvailable && !developmentBuild) void startDownload()
-    // 仅在意图或更新信息变化时触发；startDownload 每次渲染新引用，不列入依赖以免重复触发。
+    if (updateInfo.updateAvailable && !developmentBuild) beginDownload()
+    // 仅在意图或更新信息变化时触发；beginDownload 每次渲染新引用，不列入依赖以免重复触发。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingAutoDownload, updateInfo, clearAutoDownload, developmentBuild])
 
@@ -179,7 +179,7 @@ export function AboutTab() {
       `Timestamp: ${new Date().toISOString()}`,
     ]
     // 排障要的就是这句原文，所以它跟着诊断信息走，而不是占着版面。
-    if (updateError) lines.push(`Last error: ${updateError}`)
+    if (updateError || downloadError) lines.push(`Last error: ${updateError || downloadError}`)
     try {
       await navigator.clipboard.writeText(lines.join('\n'))
       setCopiedInfo(true)
@@ -194,6 +194,12 @@ export function AboutTab() {
   const updateAvailable = Boolean(updateInfo?.updateAvailable)
   /** 开发构建不自动检查更新：这是「没查」而不是「查过且没问题」，不能借用代表通过的绿灯。 */
   const skipped = developmentBuild && !updateInfo && !checking && !updateError
+  // 下载失败的人话提示独立于「检查更新」的提示：失败可能发生在用户已经切走之后，
+  // 回到页面时状态行仍报「发现新版本」，由这句说明交代刚才那次下载没成。
+  const downloadFailed = Boolean(downloadError) && !downloading && !downloaded
+  const failureHint = downloadFailed
+    ? '更新包没有下载完成，可以重试，或前往官网手动下载。'
+    : errorHint
 
   // 检查失败（没有可装的版本）才把状态行改写成失败；下载 / 安装失败时状态行仍报「发现新版本」，
   // 失败由下面那句人话交代——否则用户会以为自己刚点的那次下载把版本搞没了。
@@ -239,7 +245,7 @@ export function AboutTab() {
     action = {
       label: `下载更新 · ${formatBytes(updateInfo.asset.size)}`,
       icon: Download,
-      onClick: () => void startDownload(),
+      onClick: beginDownload,
     }
   } else if (updateAvailable) {
     action = { label: '前往下载页', icon: Download, onClick: () => void Browser.OpenURL(DOWNLOAD_PAGE_URL) }
@@ -294,9 +300,9 @@ export function AboutTab() {
           {updateStatus}
         </p>
 
-        {errorHint && (
+        {failureHint && (
           <p role="alert" className="mt-2 max-w-[400px] text-[11.5px] leading-relaxed text-muted-foreground">
-            {errorHint}
+            {failureHint}
           </p>
         )}
 

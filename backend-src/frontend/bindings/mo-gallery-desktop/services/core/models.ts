@@ -527,13 +527,59 @@ export class UpdateAsset {
     }
 }
 
-export class UpdateDownloadResult {
+export class UpdateDownloadProgress {
+    "downloaded": number;
+    "total": number;
+    "percent": number;
+
+    /** Creates a new UpdateDownloadProgress instance. */
+    constructor($$source: Partial<UpdateDownloadProgress> = {}) {
+        if (!("downloaded" in $$source)) {
+            this["downloaded"] = 0;
+        }
+        if (!("total" in $$source)) {
+            this["total"] = 0;
+        }
+        if (!("percent" in $$source)) {
+            this["percent"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new UpdateDownloadProgress instance from a string or object.
+     */
+    static createFrom($$source: any = {}): UpdateDownloadProgress {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new UpdateDownloadProgress($$parsedSource as Partial<UpdateDownloadProgress>);
+    }
+}
+
+/**
+ * UpdateDownloadState 是后台下载任务的快照。
+ * 
+ * 下载在 Go 侧独立 goroutine 里跑，界面只是观察者：切标签、切页面、整页重载
+ * （Electron 的 RPC 连接甚至可能因超时被主进程断开）都不影响任务本身。界面重新
+ * 进来时用这份快照恢复进度与「已下载」状态，而不是把任务挂在某次 RPC 调用上。
+ */
+export class UpdateDownloadState {
+    "downloading": boolean;
+    "downloaded": boolean;
     "path": string;
     "name": string;
     "installMode": string;
+    "progress": UpdateDownloadProgress;
+    "error": string;
 
-    /** Creates a new UpdateDownloadResult instance. */
-    constructor($$source: Partial<UpdateDownloadResult> = {}) {
+    /** Creates a new UpdateDownloadState instance. */
+    constructor($$source: Partial<UpdateDownloadState> = {}) {
+        if (!("downloading" in $$source)) {
+            this["downloading"] = false;
+        }
+        if (!("downloaded" in $$source)) {
+            this["downloaded"] = false;
+        }
         if (!("path" in $$source)) {
             this["path"] = "";
         }
@@ -543,16 +589,26 @@ export class UpdateDownloadResult {
         if (!("installMode" in $$source)) {
             this["installMode"] = "";
         }
+        if (!("progress" in $$source)) {
+            this["progress"] = (new UpdateDownloadProgress());
+        }
+        if (!("error" in $$source)) {
+            this["error"] = "";
+        }
 
         Object.assign(this, $$source);
     }
 
     /**
-     * Creates a new UpdateDownloadResult instance from a string or object.
+     * Creates a new UpdateDownloadState instance from a string or object.
      */
-    static createFrom($$source: any = {}): UpdateDownloadResult {
+    static createFrom($$source: any = {}): UpdateDownloadState {
+        const $$createField5_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new UpdateDownloadResult($$parsedSource as Partial<UpdateDownloadResult>);
+        if ("progress" in $$parsedSource) {
+            $$parsedSource["progress"] = $$createField5_0($$parsedSource["progress"]);
+        }
+        return new UpdateDownloadState($$parsedSource as Partial<UpdateDownloadState>);
     }
 }
 
@@ -593,7 +649,7 @@ export class UpdateInfo {
      * Creates a new UpdateInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateInfo {
-        const $$createField6_0 = $$createType13;
+        const $$createField6_0 = $$createType14;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("asset" in $$parsedSource) {
             $$parsedSource["asset"] = $$createField6_0($$parsedSource["asset"]);
@@ -615,5 +671,6 @@ const $$createType8 = $Create.Array($$createType7);
 const $$createType9 = $Create.Nullable($$createType8);
 const $$createType10 = ($$createParamT: any) => $Create.Array($$createParamT);
 const $$createType11 = PaginationMeta.createFrom;
-const $$createType12 = UpdateAsset.createFrom;
-const $$createType13 = $Create.Nullable($$createType12);
+const $$createType12 = UpdateDownloadProgress.createFrom;
+const $$createType13 = UpdateAsset.createFrom;
+const $$createType14 = $Create.Nullable($$createType13);
