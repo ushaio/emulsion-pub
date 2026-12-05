@@ -12,7 +12,7 @@
  */
 import { resolveAssetUrl } from '@/lib/api'
 import type { PhotoDto } from '@/lib/api/types'
-import { buildStoryAsWechatArticleHtml } from '@/lib/content/wechat-article'
+import { buildWechatBodyHtml } from '@/lib/content/wechat-article'
 import { richTextToPlainText } from '@/lib/content/plain-text'
 
 export type DraftEditorType = 'tiptap' | 'milkdown'
@@ -184,9 +184,8 @@ export function draftPlainTextOf(record: Record<string, unknown>, title: string)
  * 公众号草稿的正文 HTML（与「复制为公众号文章」同一套口径：内联样式 + 绝对图片地址）。
  * 序列化后为空说明正文没内容，调用方应拦下发布。
  */
-export function draftWechatHtmlOf(record: Record<string, unknown>, title: string): string {
-  return buildStoryAsWechatArticleHtml({
-    title,
+export function draftWechatHtmlOf(record: Record<string, unknown>): string {
+  return buildWechatBodyHtml({
     editorType: draftEditorTypeOf(record),
     tiptapContent: text(record.tiptapContent) || null,
     milkContent: text(record.milkContent) || null,

@@ -3,7 +3,7 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronDown, Download, Loader2, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, X } from 'lucide-react'
+import { ChevronDown, Download, Loader2, LogIn, Plus, RefreshCw, Search, Send, Share2, ShieldCheck, X } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { Events } from '@wailsio/runtime'
@@ -160,6 +160,11 @@ function errorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : String(cause)
 }
 
+/** 公众号登录态失效 / 账号不一致：发布前必须先在后台重新登录或核对账号。 */
+function isWechatLoginExpiredMessage(message: string): boolean {
+  return /校验公众号登录态失败|未登录或登录态已失效|请重新登录公众号|未返回可确认的账号信息|后台当前账号与所选公众号不一致|未找到所选公众号的账号身份|公众号「[^」]*」还没有登录/.test(message)
+}
+
 export function PublishAssistantPanel() {
   const navigate = useNavigate()
   const [accounts, setAccounts] = useState<AccountOption[]>([])
@@ -171,6 +176,8 @@ export function PublishAssistantPanel() {
   /** 正在处理的「平台#账号:草稿」键；同账号串行，避免同时操作同一个平台网页。 */
   const inFlightRef = useRef<Set<string>>(new Set())
   const [loginPlatform, setLoginPlatform] = useState<MountPlatform | null>(null)
+  /** 发布时命中公众号登录失效：弹窗引导用户去该账号后台重新登录。 */
+  const [loginExpiredAccount, setLoginExpiredAccount] = useState<AccountOption | null>(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatusFilter>('all')
   /** 右侧预览的是哪一篇（草稿 key）；被筛掉 / 换账号时回落到列表第一篇。 */
@@ -459,11 +466,15 @@ export function PublishAssistantPanel() {
       const { draft, mount } = row
       const publishingWechat = account.platform === 'wechat_mp' && !opts?.draftOnly
       const running = useWeChatPublish.getState().session
-      if (publishingWechat && running && !isTerminalPublishState(running.state)) {
-        toast.info('已有公众号文章正在发布，请等待本次发布结束')
+      if (account.platform === 'wechat_mp' && running && !isTerminalPublishState(running.state)) {
+        toast.info('已有公众号文章正在处理，请等待完成')
         return null
       }
       if (!account.ready && !publishingWechat) {
+        if (account.platform === 'wechat_mp') {
+          setLoginExpiredAccount(account)
+          return null
+        }
         toast.error(`${MOUNT_PLATFORM_LABEL[account.platform]}「${account.name}」还没有登录`)
         return null
       }
@@ -564,10 +575,17 @@ export function PublishAssistantPanel() {
             return mount.status
           }
           if (opts?.draftOnly) {
-            const publishInput = await prepareWechat('draft')
-            if (!publishInput) return null
-            toast.success(`已推送到草稿箱：${draft.title}`)
-            return 'awaiting_confirm'
+            const saved = await useWeChatPublish.getState().saveDraft(
+              account.accountId,
+              opts.wechatPatch?.wechatFields?.title ?? mount.wechatFields?.title ?? draft.title,
+              account.name,
+              async () => {
+                const input = await prepareWechat('draft')
+                return input && !('publishedDraftId' in input) ? input : null
+              },
+              () => { void openWechatForm(row, 'edit') },
+            )
+            return saved ? 'awaiting_confirm' : null
           }
           const snapshot = await useWeChatPublish
             .getState()
@@ -634,6 +652,14 @@ export function PublishAssistantPanel() {
           return 'awaiting_confirm'
         }
         await setMountState(draft, { status: 'failed', message, ...(remoteId ? { remoteId } : {}) }).catch(() => undefined)
+        // 登录态失效 / 账号不一致不该只丢一条 toast：弹窗让用户直接去该账号后台重新登录。
+        // 返回 null 让批量流程停在当前这篇，避免每个账号都再撞一次同一个登录错误。
+        if (account.platform === 'wechat_mp' && isWechatLoginExpiredMessage(message)) {
+          const publication = useWeChatPublish.getState()
+          if (publication.session?.accountId === account.accountId) publication.dismiss()
+          setLoginExpiredAccount(account)
+          return null
+        }
         if (cause instanceof WeChatPublishError) return 'failed'
         if (account.platform === 'wechat_mp' && /封面|正文|标题|摘要|作者/.test(message)) {
           toast.error(message, { action: {
@@ -1327,6 +1353,33 @@ export function PublishAssistantPanel() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <Dialog open={Boolean(loginExpiredAccount)} onOpenChange={open => { if (!open) setLoginExpiredAccount(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader icon={LogIn}>
+            <DialogTitle className="break-words">公众号登录已失效</DialogTitle>
+            <DialogDescription className="break-words">
+              {loginExpiredAccount
+                ? `「${loginExpiredAccount.name}」的公众号登录态无法确认，请重新登录并确认后台当前账号与所选公众号一致后再发布。`
+                : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-label text-muted-foreground">
+            点「去登录」会打开该账号的公众号后台；在窗口里扫码登录后，回到这里重新发布即可。
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setLoginExpiredAccount(null)}>取消</Button>
+            <Button
+              onClick={() => {
+                const account = loginExpiredAccount
+                setLoginExpiredAccount(null)
+                if (account) openBackend(account)
+              }}
+            >
+              <LogIn aria-hidden />去登录
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

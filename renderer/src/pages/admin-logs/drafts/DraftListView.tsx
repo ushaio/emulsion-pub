@@ -2,7 +2,6 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Browser } from '@wailsio/runtime'
 import { getEditorContent } from '@mo-gallery/api-client/editor-content'
 import {
   ArrowDownUp,
@@ -14,8 +13,6 @@ import {
   CloudOff,
   CloudUpload,
   Edit3,
-  ExternalLink,
-  Eye,
   FileText,
   Folder,
   FolderOpen,
@@ -26,7 +23,6 @@ import {
   Plus,
   Search,
   Trash2,
-  UploadCloud,
   X,
   type LucideIcon,
 } from 'lucide-react'
@@ -76,14 +72,13 @@ import type { PhotoDto } from '@/lib/api'
 import { useLocalArticleFolders, type LocalArticleFolder } from '@/store/local-article-folders'
 import { cn } from '@/lib/utils'
 import {
-  hasLocalChangesOn,
   publishKindForKey,
   remoteRefsOf,
-  type RemoteRefs,
-  type RemoteTarget,
 } from '@/lib/article-sync/index'
 import type { BlogDraftData, StoryDraftData, StoryEditorDraftData } from '@/lib/db/client-db'
 import { publishedArticleLinks, type ArticlePublicLink, type ArticlePublicSites } from '@/lib/article-sync/public-links'
+import { deriveStatus, type LocalDraftStatusTone } from '@/pages/admin-logs/shared/draft-status'
+import { ArticleActionsMenuItems, articleFolderPaths } from '@/pages/admin-logs/shared/ArticleActionsMenu'
 import { DraftArticleHoverPreview, type DraftArticleHoverPreviewHandle } from './DraftArticleHoverPreview'
 import { getDraftStoryCover } from './draft-cover'
 import './draft-sidebar.css'
@@ -204,8 +199,6 @@ function localStoryDate(storyDate: string | undefined | null, createdAt: number)
   return Number.isFinite(parsed) ? parsed : createdAt
 }
 
-type LocalDraftStatusTone = 'local' | 'synced' | 'published' | 'invisible' | 'conflict' | 'modified' | 'readonly'
-
 /**
  * 行状态图标：标题右侧一个小云图标 + 语义色，完整文字放 Tooltip / aria-label。
  * 已发布用绿、不可见用琥珀（与 Web / 官网详情页的不可见标签同色系），改用工具类而非硬编码 hex。
@@ -218,53 +211,6 @@ const LOCAL_DRAFT_STATUS_ICON: Record<LocalDraftStatusTone, { icon: LucideIcon; 
   conflict: { icon: CloudAlert, className: 'text-destructive' },
   modified: { icon: CloudUpload, className: 'text-primary' },
   readonly: { icon: Lock, className: 'text-muted-foreground' },
-}
-
-/**
- * 「本地」tab 的行状态（R4）：从 remoteRefs 派生，冲突优先于发布状态。
- * 冲突状态由 `conflictKeys`（article-sync store 的待裁决队列）决定，其余来自本地
- * 文章的每目标基线 —— 不在这里做任何远端请求。
- *
- * 已推到远端但 `isPublished === false` 的文章（发布时选了「不可见」）不再笼统
- * 显示成「已缓存」：它确实已经在线上，只是访客看不到 —— 两个目标的可见性可能不同，
- * 因此逐个目标分别标「已发布·X」或「不可见·X」。
- *
- * 已发布且本地保存时间晚于该目标基线（`hasLocalChangesOn`）时标为「本地有改动」，
- * 提示需要再次发布；判断规则与冲突检测的 localChanged 同源。
- */
-function deriveStatus(
-  draft: unknown,
-  refs: RemoteRefs,
-  isConflict: boolean,
-  t: (key: string) => string,
-): { label: string; tone: LocalDraftStatusTone } {
-  if (isConflict) return { label: t('admin.articleSync.status_conflict'), tone: 'conflict' }
-  const targets = Object.keys(refs) as RemoteTarget[]
-  const modifiedTargets = targets.filter((target) => refs[target] && hasLocalChangesOn(draft, target))
-  if (modifiedTargets.length > 0) {
-    const label = [
-      ...targets.map((target) => {
-        const ref = refs[target]
-        if (!ref) return null
-        if (target === 'mo') return ref.isPublished ? t('admin.articleSync.status_published_mo') : t('admin.articleSync.status_invisible_mo')
-        return ref.isPublished ? t('admin.articleSync.status_published_site') : t('admin.articleSync.status_invisible_site')
-      }).filter(Boolean),
-      t('admin.articleSync.local_modified'),
-    ].join(' · ')
-    return { label, tone: 'modified' }
-  }
-  const publishedTargets = targets.filter((target) => refs[target]?.isPublished)
-  const invisibleTargets = targets.filter((target) => refs[target] && !refs[target]?.isPublished)
-  if (publishedTargets.length > 0 || invisibleTargets.length > 0) {
-    const label = [
-      ...publishedTargets.map((target) => target === 'mo' ? t('admin.articleSync.status_published_mo') : t('admin.articleSync.status_published_site')),
-      ...invisibleTargets.map((target) => target === 'mo' ? t('admin.articleSync.status_invisible_mo') : t('admin.articleSync.status_invisible_site')),
-    ].join(' · ')
-    return { label, tone: publishedTargets.length > 0 ? 'published' : 'invisible' }
-  }
-  const cachedTargets = targets.filter((target) => refs[target])
-  if (cachedTargets.length > 0) return { label: t('admin.articleSync.status_cached'), tone: 'synced' }
-  return { label: t('admin.articleSync.status_local'), tone: 'local' }
 }
 
 interface LocalDraftRow {
@@ -620,18 +566,7 @@ export function DraftListView({
     return result
   }
 
-  const folderPaths = useMemo(() => {
-    const result = new Map<string, { label: string; ancestors: string[] }>()
-    const visit = (parentId: string | undefined, names: string[], ancestors: string[]) => {
-      for (const folder of folders.filter(folder => folder.parentId === parentId)) {
-        const path = [...names, folder.name]
-        result.set(folder.id, { label: path.join(' / '), ancestors })
-        visit(folder.id, path, [...ancestors, folder.id])
-      }
-    }
-    visit(undefined, [], [])
-    return result
-  }, [folders])
+  const folderPaths = useMemo(() => articleFolderPaths(folders), [folders])
 
   useEffect(() => {
     previewRef.current?.close()
@@ -893,48 +828,15 @@ export function DraftListView({
     )
   }
 
-  const renderRowActions = (row: LocalDraftRow, dropdown: boolean) => {
-    const Item = dropdown ? DropdownMenuItem : ContextMenuItem
-    const Label = dropdown ? DropdownMenuLabel : ContextMenuLabel
-    const Separator = dropdown ? DropdownMenuSeparator : ContextMenuSeparator
-    const Sub = dropdown ? DropdownMenuSub : ContextMenuSub
-    const SubTrigger = dropdown ? DropdownMenuSubTrigger : ContextMenuSubTrigger
-    const SubContent = dropdown ? DropdownMenuSubContent : ContextMenuSubContent
-    return <>
-      <Label className="max-w-56 truncate">{row.title}</Label>
-      <Separator />
-      {row.openable && row.onOpen && <Item onSelect={row.onOpen}><Edit3 />{t('common.edit')}</Item>}
-      {row.onPublish && <Item onSelect={row.onPublish}><UploadCloud />{t('admin.articleSync.publish')}</Item>}
-      <Sub>
-        <SubTrigger disabled={row.publicLinks.length === 0}><Eye />{t('admin.articleSync.view')}</SubTrigger>
-        <SubContent className="min-w-40">
-          {row.publicLinks.map(link => <Item
-            key={link.target}
-            disabled={!link.url}
-            title={link.url || t('admin.articleSync.view_unavailable')}
-            onSelect={() => {
-              if (link.url) void Browser.OpenURL(link.url).catch(() => toast.error(t('admin.articleSync.view_failed')))
-            }}
-          ><ExternalLink />{t(link.target === 'site' ? 'admin.articleSync.view_site' : 'admin.articleSync.node_mo')}</Item>)}
-        </SubContent>
-      </Sub>
-      {folders.length > 0 && <Sub>
-        <SubTrigger><Folder />{t('admin.local_folder_move')}</SubTrigger>
-        <SubContent className="w-64">
-          <Item disabled={!assignments[row.key]} onSelect={() => moveArticle(row.key, null)}>
-            <FileText />{t('admin.local_root')}
-          </Item>
-          <Separator />
-          {[...folderPaths].map(([id, path]) => <Item key={id} disabled={assignments[row.key] === id} onSelect={() => moveArticle(row.key, id)}>
-            <Folder /><span className="truncate" title={path.label}>{path.label}</span>
-          </Item>)}
-        </SubContent>
-      </Sub>}
-      {onRevealInFolder && <Item onSelect={() => onRevealInFolder(row.key)}><FolderOpen />{t('common.open_in_folder')}</Item>}
-      <Separator />
-      <Item variant="destructive" onSelect={row.onDelete}><Trash2 />{t('common.delete')}</Item>
-    </>
-  }
+  /** 行菜单与时间线共用 ArticleActionsMenuItems；这里只补「移进文件夹」要展开文章树这一层。 */
+  const renderRowActions = (row: LocalDraftRow, dropdown: boolean) => (
+    <ArticleActionsMenuItems
+      article={{ ...row, ...(onRevealInFolder ? { onRevealInFolder: () => onRevealInFolder(row.key) } : {}) }}
+      dropdown={dropdown}
+      onMoveToFolder={(folderId) => moveArticle(row.key, folderId)}
+      t={t}
+    />
+  )
 
   const renderRow = (row: LocalDraftRow, depth: number) => {
     const Icon = row.icon

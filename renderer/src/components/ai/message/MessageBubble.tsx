@@ -24,11 +24,14 @@ import { MessageContent } from './MessageContent'
 import { LIBRARY_SEARCH_RESULT_KIND, pickLibrarySearchCardOutput, type LibrarySearchItem } from '@/lib/ai-assistant/tools/library-result'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { LibrarySearchResults } from './LibrarySearchResults'
-import { useState, type ReactNode } from 'react'
+import { collectImageFileNames } from './remarkImageFileNames'
+import { useState, useMemo, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { motion } from 'motion/react'
 import { useRiseIn } from '@/lib/ui/motion-presets'
 import { ZineTaskMessage } from '@/components/zine/ZineTaskMessage'
+
+const toolFileNamesCache = new WeakMap<object, ReadonlySet<string>>()
 
 function isAiImageMetadata(value: unknown): value is AiImageMetadata {
   return Boolean(value && typeof value === 'object' && (value as AiImageMetadata).type === 'image')
@@ -146,6 +149,21 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   const saveMessageId = persistedMessageId || message.id
   const traceBlocks = trace ?? readEditorAiAssistantTrace(message.metadata)
   const processTraceBlocks = traceBlocks.filter(block => block.type !== 'text')
+  // 回复里可能只写 P1130924 这种主干；从本轮工具结果里把完整文件名找出来，供悬浮预览认名。
+  // 工具块按对象缓存：流式期间 reasoning 每来一段都会换一次 trace 数组，但工具块本身没变。
+  const knownImageFileNames = useMemo(() => {
+    const names = new Set<string>()
+    for (const block of traceBlocks) {
+      if (block.type !== 'tool') continue
+      let cached = toolFileNamesCache.get(block)
+      if (!cached) {
+        cached = collectImageFileNames(block)
+        toolFileNamesCache.set(block, cached)
+      }
+      for (const name of cached) names.add(name)
+    }
+    return names
+  }, [traceBlocks])
   // 资源库检索的结果渲染成缩略图网格：工具输出的 `kind` 与工具名同字符串，所以直接按
   // trace block 认。历史消息的 trace 也存在 metadata 里，回放同样能画出来。
   // 一条消息里可能查了好几轮（先查一个读不到的库得空、再查另一个）：只画**最后一次有
@@ -310,7 +328,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                 <ImagePreview message={message} messageId={saveMessageId} metadata={imageMetadata} t={t} />
               ) : message.content ? (
                 <div className="ai-markdown break-words">
-                  <MessageContent content={message.content} streaming={message.status === 'streaming'} />
+                  <MessageContent content={message.content} streaming={message.status === 'streaming'} t={t} fileNames={knownImageFileNames} />
                   {message.status === 'streaming' && (
                     <span
                       className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-sm align-middle"
@@ -397,7 +415,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                   aria-label={copiedId === message.id ? t('admin.ai_copied') : t('admin.ai_copy')}
                   title={copiedId === message.id ? t('admin.ai_copied') : t('admin.ai_copy')}
                 >
-                  {copiedId === message.id ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+                  {copiedId === message.id ? <Check className="size-3" aria-hidden="true" /> : <Copy className="size-3" aria-hidden="true" />}
                 </Button>
                 {onQuote && (
                   <Button
@@ -410,7 +428,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                     aria-label={t('admin.ai_quote')}
                     title={t('admin.ai_quote')}
                   >
-                    <Quote className="size-4" aria-hidden="true" />
+                    <Quote className="size-3" aria-hidden="true" />
                   </Button>
                 )}
                 {onRetry && (
@@ -424,7 +442,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                     aria-label={(locale === 'zh' ? '再次发送' : 'Send again')}
                     title={t('admin.ai_retry')}
                   >
-                    <RotateCcw className="size-4" aria-hidden="true" />
+                    <RotateCcw className="size-3" aria-hidden="true" />
                   </Button>
                 )}
                 {onBranch && (
@@ -439,9 +457,9 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                     title={t('admin.ai_branch')}
                   >
                     {branching ? (
-                      <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                      <Loader2 className="size-3 animate-spin" aria-hidden="true" />
                     ) : (
-                      <GitBranch className="size-4" aria-hidden="true" />
+                      <GitBranch className="size-3" aria-hidden="true" />
                     )}
                   </Button>
                 )}

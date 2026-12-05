@@ -1,0 +1,68 @@
+.ai-file-name {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted color-mix(in oklab, var(--muted-foreground) 75%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ai-file-name:hover {
+  color: var(--primary);
+}
+
+.ai-file-name:focus-visible {
+  border-radius: 2px;
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.ai-file-name--code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+}
+
+.ai-file-name__content {
+  display: flex;
+  width: 220px;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+}
+
+.ai-file-name__thumb {
+  width: 100%;
+  max-height: 180px;
+  border-radius: 6px;
+  background: var(--muted);
+  object-fit: contain;
+}
+
+.ai-file-name__caption {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ai-file-name__hint {
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+
+.ai-file-name__state {
+  display: flex;
+  min-height: 84px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  text-align: center;
+}

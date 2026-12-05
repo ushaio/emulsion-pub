@@ -131,7 +131,7 @@ export async function executePageApplyEdit(args: unknown): Promise<string> {
   if (!scope && !find.trim()) return '没有改动：find 不能为空，要给出正文里原样存在的一段文字；整篇改写请传 scope: "document"。'
   if (!replace.trim()) return '没有改动：replace 不能为空，要给出替换后的文字。'
   const result = await applyArticlePageEdit({ find, replace, label, scope })
-  if (result.ok) return '已替换正文，用户在浮窗里确认过这次改动；撤销一步即可回到原样。'
+  if (result.ok) return '已替换正文，用户确认过这次改动；撤销一步即可回到原样。'
   if (result.cancelled) return '用户放弃了这次修改，正文没有变化。不要自动重试，先问清楚要改成什么样。'
   return `没有改动：${result.reason ?? '原因未知。'}`
 }

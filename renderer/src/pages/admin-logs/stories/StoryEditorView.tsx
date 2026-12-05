@@ -24,6 +24,8 @@ import { isMilkdownStoryReady } from './utils'
 
 interface StoryEditorViewProps {
   sidePanel?: ReactNode
+  /** 预览浮窗：压在素材库（sidePanel）上方；由宿主控制开合。 */
+  previewOverlay?: ReactNode
   token: string | null
   currentStory: StoryDto
   editorSessionId: string
@@ -103,6 +105,7 @@ interface StoryEditorViewProps {
 
 export function StoryEditorView({
   sidePanel,
+  previewOverlay,
   token,
   currentStory,
   editorSessionId,
@@ -350,6 +353,7 @@ export function StoryEditorView({
             </div>
           </div>
           {sidePanel}
+          {previewOverlay}
         </div>
       </EditorShell>
     </div>

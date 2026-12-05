@@ -58,12 +58,12 @@ function AiLibraryTitle({ title, onSave, t }: {
   const save = async () => {
     if (phaseRef.current !== 'editing') return
     const nextTitle = draft.trim().replace(/\s+/g, ' ')
-    if (!nextTitle || [...nextTitle].length > 120) {
-      toast.error(t('admin.ai_library_title_invalid'))
-      return
-    }
     if (nextTitle === title) {
       setEditPhase('idle')
+      return
+    }
+    if (!nextTitle || [...nextTitle].length > 120) {
+      toast.error(t('admin.ai_library_title_invalid'))
       return
     }
     setEditPhase('saving')
@@ -82,6 +82,7 @@ function AiLibraryTitle({ title, onSave, t }: {
       rows={1}
       value={phase === 'idle' ? title : draft}
       readOnly={phase !== 'editing'}
+      placeholder={t('admin.ai_library_title_placeholder')}
       aria-label={t('admin.ai_library_edit_title')}
       aria-busy={phase === 'saving'}
       title={t('admin.ai_library_edit_title_hint')}
@@ -435,16 +436,14 @@ export function AiLibraryRail({
                           <Pin className="size-3" />
                         </span>
                       )}
-                      {item.title && (
-                        <AiLibraryTitle
-                          title={item.title}
-                          t={t}
-                          onSave={async title => {
-                            const savedTitle = await RenameEditorAiLibraryItem(item.id, title)
-                            setItems(previous => previous.map(row => row.id === item.id ? { ...row, title: savedTitle } : row))
-                          }}
-                        />
-                      )}
+                      <AiLibraryTitle
+                        title={item.title || ''}
+                        t={t}
+                        onSave={async title => {
+                          const savedTitle = await RenameEditorAiLibraryItem(item.id, title)
+                          setItems(previous => previous.map(row => row.id === item.id ? { ...row, title: savedTitle } : row))
+                        }}
+                      />
                       <p className="ai-library-card__text">{item.text}</p>
                       {renderActions(item)}
                     </article>

@@ -281,7 +281,7 @@ func (a *App) runWeChatPublish(ctx context.Context, s *wechatPublishSession, inp
 	}
 	appMsgID := input.AppMsgID
 	if appMsgID == "" {
-		appMsgID, err = createWechatArticleDraft(ctx, client, session, input, func(message string) {
+		appMsgID, err = createWechatArticleDraft(ctx, client, session, input, func(_ int, message string) {
 			progress(wechatStageDraft, message)
 		})
 		if err != nil {
@@ -405,7 +405,7 @@ func (a *App) runWeChatPreview(ctx context.Context, s *wechatPublishSession, inp
 	}
 	appMsgID := input.AppMsgID
 	if appMsgID == "" {
-		appMsgID, err = createWechatArticleDraft(ctx, client, session, input, func(message string) {
+		appMsgID, err = createWechatArticleDraft(ctx, client, session, input, func(_ int, message string) {
 			progress(wechatStageDraft, message)
 		})
 		if err != nil {

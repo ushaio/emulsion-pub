@@ -3,7 +3,7 @@
  *
  * 为什么不共用一条转换链：三个平台要的东西根本不同 ——
  *   - 公众号（`wechat_mp`）：**内联样式 HTML**（图片要绝对地址、样式不能依赖外部 CSS），
- *     由 `draftWechatHtmlOf` → `buildStoryAsWechatArticleHtml` 生成；
+ *     由 `draftWechatHtmlOf` → `buildWechatBodyHtml` 生成；
  *   - 小红书（`xiaohongshu`）：**纯文本**（小红书不收富文本，加粗 / 标题层级 / 引用粘过去全丢），
  *     `#话题` 原样保留，由 `richTextToPlainText` 生成；
  *   - 其它平台：还没有发布实现，先在这里留出口，别让调用方各自拼字符串。
@@ -52,7 +52,7 @@ export function publishContentOf(
 
   // 公众号：正文要带内联样式的 HTML，图片换成可被抓取的绝对地址
   if (platform === 'wechat_mp') {
-    return { ...base, kind: 'html', html: draftWechatHtmlOf(record, title) }
+    return { ...base, kind: 'html', html: draftWechatHtmlOf(record) }
   }
 
   // 小红书及其它「只能复制纯文本」的平台：不发 HTML，也不做平台外的自动改写

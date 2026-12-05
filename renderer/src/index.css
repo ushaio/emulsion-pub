@@ -407,9 +407,6 @@
   .desktop-modal-scrim {
     top: 2.25rem !important;
   }
-  body:is(.mo-immersive, .mo-fullscreen-preview) .editor-ai-diff-scrim {
-    top: 0 !important;
-  }
   /* 标题栏不能只是「露出来」，还得点得动。Radix 的模态层会把 body 设成
      pointer-events: none（配合遮罩吃掉背景点击），该属性向下继承 —— 标题栏在 #root 里、
      是 body 的子孙，于是弹出任何模态时它的 logo 与最小化/最大化/关闭全部失灵。
@@ -586,9 +583,7 @@ textarea,
 .milkdown-editor .top-bar-heading-dropdown,
 .milkdown-media-dialog-controls,
 .milkdown-media-dialog-preview,
-.milkdown-media-dialog-main,
-.milkdown-polish-text,
-.milkdown-polish-body {
+.milkdown-media-dialog-main {
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;

@@ -136,11 +136,12 @@ func (c *wechatWebController) pythonDraftOrPublish(ctx context.Context, accountI
 	err = callWechatPython(ctx, map[string]string{"mode": mode, "expected": expected, "current": session.UserName, "draftId": draftID}, &result, func(msg wechatPythonMessage) (any, error) {
 		if msg.Action == "draft" {
 			var err error
-			draftID, err = createWechatArticleDraft(ctx, client, session, input, func(message string) {
-				if s == nil && c.app != nil {
-					c.app.emitEvent("wechat:draft-progress", map[string]string{"accountId": accountID, "message": message})
+			draftID, err = createWechatArticleDraft(ctx, client, session, input, func(stage int, message string) {
+				if s == nil {
+					c.emitDraftProgress(accountID, stage, message)
+				} else {
+					progress(wechatStageDraft, wechatPublishDraftCreated, message, "")
 				}
-				progress(wechatStageDraft, wechatPublishDraftCreated, message, "")
 			})
 			if err == nil && s != nil {
 				s.setAppMsgID(draftID)

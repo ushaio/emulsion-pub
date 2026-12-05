@@ -22,10 +22,16 @@ export const READ_ARTICLE_TOOL = 'read_article'
 /** 正文单次最多返回多少字符：整篇塞进上下文会挤掉对话本身。 */
 export const ARTICLE_BODY_DEFAULT_LIMIT = 12000
 export const ARTICLE_BODY_MAX_LIMIT = 40000
+/** 与 Go 侧 aiArticleMaxLimit / aiArticleDefaultLimit 一致：按发布状态筛选时先取满再筛再截。 */
+const ARTICLE_LIST_MAX_LIMIT = 200
+const ARTICLE_LIST_DEFAULT_LIMIT = 20
 
 const LIST_ARTICLES_DESCRIPTION = [
   'List the articles in the user\'s local article workspace, newest first.',
-  'Each item carries the stable key, title, kind (story/blog/quick_story), category, tags, content date, word count, asset count, the absolute path of its on-disk folder, and a short excerpt.',
+  'Each item carries the stable key, title, kind (story/blog/quick_story), category, tags, content date, isPublished, word count, asset count, the absolute path of its on-disk folder, and a short excerpt.',
+  'count is the number returned, not the total number of articles in the workspace.',
+  'isPublished === false means the article has not been published. Pass published: false to get only unpublished articles, true for only published ones; omit for both. When the user asks to publish, work from the exact list returned by published: false.',
+  'story, blog and quick_story are all articles: include every returned unpublished item, not only story drafts. Never claim two articles are duplicates from their titles alone; compare their excerpts or read both with read_article.',
   'Pass query to filter by keyword — it matches the title, category, tags, content date and the body text, and the excerpt then centers on the hit.',
   'Call this instead of asking the user to paste an article: it is how you find out what they have written.',
   'Only when the request actually refers to their articles. A bare number, a stray word or a fragment with no task in it is not a search: ask the user what they want instead of guessing.',
@@ -38,6 +44,10 @@ const LIST_ARTICLES_INPUT_SCHEMA = {
     query: {
       type: 'string',
       description: 'Optional keyword to filter by, e.g. "山谷" or "十月". Matches title, category, tags and body text.',
+    },
+    published: {
+      type: 'boolean',
+      description: 'Only return articles by publish state: false for unpublished drafts, true for published ones. Omit for both.',
     },
     limit: {
       type: 'integer',
@@ -86,15 +96,29 @@ export const ARTICLE_TOOLS_HINT = [
 export async function executeListArticles(args: unknown): Promise<unknown> {
   const value = args && typeof args === 'object' ? (args as Record<string, unknown>) : {}
   const query = typeof value.query === 'string' ? value.query.trim() : ''
-  const limit = typeof value.limit === 'number' ? value.limit : 0
+  const published = typeof value.published === 'boolean' ? value.published : undefined
+  const limit = typeof value.limit === 'number' && value.limit > 0 ? Math.floor(value.limit) : 0
   try {
-    const articles = await ListArticles(limit, query)
+    // 按发布状态筛选时先按上限取再筛：只取 limit 篇再筛，会被最近若干篇已发布
+    // 文章把草稿挤出窗口，正好造出「漏列一篇」的错。
+    const articles = await ListArticles(published === undefined ? limit : ARTICLE_LIST_MAX_LIMIT, query)
+    const matched = published === undefined
+      ? articles
+      : articles.filter(article => article.isPublished === published)
+    const result = limit > 0
+      ? matched.slice(0, limit)
+      : published === undefined ? matched : matched.slice(0, ARTICLE_LIST_DEFAULT_LIMIT)
     return {
-      count: articles.length,
+      count: result.length,
+      ...(published === undefined ? {} : { published }),
       query: query || undefined,
-      articles: articles.map((article) => ({ ...article })),
-      note: articles.length === 0
-        ? '没有找到文章。文章工作区可能是空的，或者关键词没命中 —— 换个关键词再试，或直接问用户。'
+      articles: result.map((article) => ({ ...article })),
+      note: result.length === 0
+        ? published === false
+          ? '没有未发布的文章。'
+          : published === true
+            ? '没有已发布的文章。'
+            : '没有找到文章。文章工作区可能是空的，或者关键词没命中 —— 换个关键词再试，或直接问用户。'
         : undefined,
     }
   } catch (cause) {

@@ -12,8 +12,9 @@ import { usePreferences } from '@/store/preferences'
 import type { NarrativeMilkdownEditorHandle } from '@/components/NarrativeMilkdownEditor'
 import NarrativeMilkdownEditor from '@/components/NarrativeMilkdownEditor'
 import { EditorShell } from '@/pages/admin-logs/shared/EditorShell'
-import { BlogPreviewModal } from '@/pages/admin-logs/shared/BlogPreviewModal'
-import { WechatPreviewModal } from '@/pages/admin-logs/shared/WechatPreviewModal'
+import { BlogPreviewContent } from '@/pages/admin-logs/shared/BlogPreviewContent'
+import { ArticlePreviewFloat } from '@/pages/admin-logs/shared/ArticlePreviewFloat'
+import { WechatPreviewBody } from '@/components/wechat-preview/WechatPreviewBody'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
@@ -213,29 +214,27 @@ export const BlogEditorView = forwardRef<BlogEditorHandle, BlogEditorViewProps>(
             </div>
           </div>
           {sidePanel}
+          {showPreview && (previewMode === 'wechat' ? (
+            <ArticlePreviewFloat title={t('admin.preview_wechat')} variant="wechat" onClose={() => setShowPreview(false)} t={t}>
+              <WechatPreviewBody
+                title={blog.title}
+                editorType={blog.editorType}
+                tiptapContent={blog.tiptapContent}
+                milkContent={blog.milkContent}
+                publishedAt={blog.createdAt ? new Date(blog.createdAt).getTime() : undefined}
+              />
+            </ArticlePreviewFloat>
+          ) : (
+            <ArticlePreviewFloat title={t('admin.preview_web')} variant="web" onClose={() => setShowPreview(false)} t={t}>
+              <BlogPreviewContent
+                blog={{ title: blog.title, editorType: blog.editorType, tiptapContent: blog.tiptapContent, milkContent: blog.milkContent, category: blog.category, tags: blog.tags, isPublished: blog.isPublished }}
+                updatedAt={undefined}
+                t={t}
+              />
+            </ArticlePreviewFloat>
+          ))}
         </div>
       </EditorShell>
-
-      {showPreview && (
-        previewMode === 'wechat' ? (
-          <WechatPreviewModal
-            title={blog.title}
-            editorType={blog.editorType}
-            tiptapContent={blog.tiptapContent}
-            milkContent={blog.milkContent}
-            publishedAt={blog.createdAt ? new Date(blog.createdAt).getTime() : undefined}
-            t={t}
-            onClose={() => setShowPreview(false)}
-          />
-        ) : (
-          <BlogPreviewModal
-            blog={{ title: blog.title, editorType: blog.editorType, tiptapContent: blog.tiptapContent, milkContent: blog.milkContent, category: blog.category, tags: blog.tags, isPublished: blog.isPublished }}
-            updatedAt={undefined}
-            t={t}
-            onClose={() => setShowPreview(false)}
-          />
-        )
-      )}
     </div>
   )
 })

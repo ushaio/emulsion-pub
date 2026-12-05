@@ -992,7 +992,7 @@
   justify-content: flex-start;
   flex-wrap: wrap;
   gap: 10px;
-  min-height: 26px;
+  min-height: 16px;
   margin-top: 8px;
   color: var(--muted-foreground);
   font-size: var(--text-label-sm);
@@ -1023,8 +1023,8 @@
 }
 
 .ai-message-action {
-  width: 26px;
-  height: 26px;
+  width: 16px;
+  height: 16px;
 }
 
 /* 用户那条没有操作条：编辑入口就是气泡本身（双击正文进编辑），
@@ -1392,6 +1392,11 @@
 .ai-library-card__title:read-only:focus-visible {
   text-decoration: underline dotted var(--muted-foreground);
   text-underline-offset: 4px;
+}
+
+.ai-library-card__title::placeholder {
+  color: var(--muted-foreground);
+  font-weight: 400;
 }
 
 .ai-library-card__text {

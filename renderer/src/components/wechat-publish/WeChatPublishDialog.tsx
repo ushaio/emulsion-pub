@@ -35,16 +35,17 @@ function WeChatBackgroundPage({ accountId, sessionId }: { accountId: string; ses
 }
 
 const publishStages = ['核对资料与账号', '准备图文草稿', '提交发布请求', '微信确认'] as const
+const draftStages = ['核对资料与账号', '准备封面与正文', '保存到微信草稿箱'] as const
 
-function PublishSteps({ stage, published, problem, message }: {
-  stage: number; published: boolean; problem: boolean; message: string
+function PublishSteps({ labels, label, stage, complete, problem, message }: {
+  labels: readonly string[]; label: string; stage: number; complete: boolean; problem: boolean; message: string
 }) {
-  return <ol aria-label="发布进度" className="mx-auto mt-5 w-full max-w-64">
-    {publishStages.map((label, index) => {
-      const done = published || index < stage
-      const current = !published && index === stage
-      return <li key={label} aria-current={current ? 'step' : undefined} className="relative flex gap-3 pb-3 last:pb-0">
-        {index < publishStages.length - 1 && <span aria-hidden className={`absolute bottom-0 left-[7px] top-4 w-px ${done ? 'bg-emerald-500/45' : 'bg-border'}`} />}
+  return <ol aria-label={label} className="mx-auto mt-5 w-full max-w-64">
+    {labels.map((step, index) => {
+      const done = complete || index < stage
+      const current = !complete && index === stage
+      return <li key={step} aria-current={current ? 'step' : undefined} className="relative flex gap-3 pb-3 last:pb-0">
+        {index < labels.length - 1 && <span aria-hidden className={`absolute bottom-0 left-[7px] top-4 w-px ${done ? 'bg-emerald-500/45' : 'bg-border'}`} />}
         <span aria-hidden className={`relative mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${done
           ? 'border-transparent bg-emerald-600 text-white' : current
           ? problem ? 'border-amber-600 text-amber-700 dark:text-amber-400' : 'border-emerald-600 text-emerald-600'
@@ -52,7 +53,7 @@ function PublishSteps({ stage, published, problem, message }: {
           {done ? <Check className="size-3" strokeWidth={3} /> : current && <span className="size-1.5 rounded-full bg-current" />}
         </span>
         <div className="min-w-0">
-          <p className={`text-ui-sm ${current ? 'font-semibold' : done ? 'text-foreground' : 'text-muted-foreground'}`}>{label}</p>
+          <p className={`text-ui-sm ${current ? 'font-semibold' : done ? 'text-foreground' : 'text-muted-foreground'}`}>{step}</p>
           {current && <p role={problem ? 'alert' : 'status'} aria-atomic="true" className="mt-1 break-words text-label leading-relaxed text-muted-foreground">{message}</p>}
         </div>
       </li>
@@ -61,7 +62,7 @@ function PublishSteps({ stage, published, problem, message }: {
 }
 
 export function WeChatPublishDialog() {
-  const { session, accountName, articleTitle, stopping, connectionError, editFields, continuePublish, cancel, sync, dismiss } = useWeChatPublish()
+  const { session, draftOnly, accountName, articleTitle, stopping, connectionError, editFields, continuePublish, cancel, sync, dismiss } = useWeChatPublish()
   const [publishingNext, setPublishingNext] = useState(false)
   const terminal = isTerminalPublishState(session?.state)
   const sessionId = session?.sessionId
@@ -75,12 +76,15 @@ export function WeChatPublishDialog() {
   const preview = session.preview === true
   const qr = !stopping && !connectionError && session.state === 'scanning' && session.confirmationPng
   const failed = session.state === 'failed' || session.state === 'timeout'
-  const published = session.state === 'published'
+  const complete = session.state === 'published' || session.state === 'draft_saved'
+  const savingDraft = draftOnly && !terminal
   const message = connectionError || (stopping && !terminal ? '正在停止本次等待…' : session.message)
-  const resultLabel = preview
+  const resultLabel = draftOnly
+    ? { failed: '保存失败', draft_saved: '草稿已保存' }[session.state as 'failed' | 'draft_saved']
+    : preview
     ? { failed: '预览失败', timeout: '预览已失效' }[session.state as 'failed' | 'timeout']
     : { failed: '发布失败', timeout: '等待超时', published: '发布成功' }[session.state as 'failed' | 'timeout' | 'published']
-  const close = () => { if (terminal) dismiss(); else if (!stopping) void cancel() }
+  const close = () => { if (terminal) dismiss(); else if (!savingDraft && !stopping) void cancel() }
   const startPublish = async () => {
     const next = continuePublish
     if (!next || publishingNext) return
@@ -99,34 +103,39 @@ export function WeChatPublishDialog() {
     <>
       {sessionId && !terminal && <WeChatBackgroundPage key={sessionId} accountId={session.accountId} sessionId={sessionId} />}
       <Dialog open onOpenChange={open => { if (!open) close() }}>
-        <DialogContent className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-sm">
+        <DialogContent
+          showCloseButton={!savingDraft}
+          onEscapeKeyDown={event => { if (savingDraft) event.preventDefault() }}
+          onInteractOutside={event => { if (savingDraft) event.preventDefault() }}
+          className="flex max-h-[88vh] flex-col gap-0 p-0 sm:max-w-sm"
+        >
           <DialogHeader className="gap-1.5 px-6 pt-5 pr-12">
             <DialogTitle className="break-words leading-snug">{articleTitle}</DialogTitle>
             <DialogDescription className="break-words text-label">
-              {preview ? '预览文章' : '发布至公众号'} · {accountName}
+              {draftOnly ? '保存到公众号草稿箱' : preview ? '预览文章' : '发布至公众号'} · {accountName}
             </DialogDescription>
           </DialogHeader>
           <ScrollArea className="min-h-0 flex-auto" contentClassName="px-5 py-5">
-            <div data-slot="publish-qr-frame" className={`mx-auto flex size-56 flex-col items-center justify-center overflow-hidden rounded-xl border ${qr ? 'bg-white' : 'bg-muted/30'}`}>
+            <div data-slot={draftOnly ? 'draft-save-status' : 'publish-qr-frame'} className={`mx-auto flex flex-col items-center justify-center overflow-hidden rounded-xl border ${draftOnly ? 'h-28 w-full max-w-64' : 'size-56'} ${qr ? 'bg-white' : 'bg-muted/30'}`}>
               {qr ? <img src={qr} alt={preview ? '本篇文章的微信预览二维码' : '本篇文章的微信发布确认码'} className="size-48 object-contain [image-rendering:pixelated]" />
                 : <>
                   <div aria-hidden className={`grid size-12 place-items-center rounded-full ${failed || connectionError ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'}`}>
                     {session.state === 'timeout' ? <Clock3 className="size-6" /> : failed || connectionError ? <CircleAlert className="size-6" />
-                      : published ? <Check className="size-6" /> : <Spinner className="size-6 motion-reduce:animate-none" />}
+                      : complete ? <Check className="size-6" /> : <Spinner className="size-6 motion-reduce:animate-none" />}
                   </div>
-                  <p className="mt-3 text-ui-sm font-medium">{resultLabel ?? (connectionError ? '连接中断' : stopping ? '正在停止' : '等待微信处理')}</p>
+                  <p role={draftOnly ? 'status' : undefined} className="mt-3 text-ui-sm font-medium">{resultLabel ?? (savingDraft ? '正在保存草稿' : connectionError ? '连接中断' : stopping ? '正在停止' : '等待微信处理')}</p>
                 </>}
             </div>
             {preview ? (
               <p role={failed || connectionError ? 'alert' : 'status'} aria-atomic="true" className="mt-4 break-words text-center text-label leading-relaxed text-muted-foreground">{message}</p>
             ) : (
-              <PublishSteps stage={session.stage} published={published} problem={failed || Boolean(connectionError)} message={message} />
+              <PublishSteps labels={draftOnly ? draftStages : publishStages} label={draftOnly ? '保存草稿进度' : '发布进度'} stage={session.stage} complete={complete} problem={failed || Boolean(connectionError)} message={message} />
             )}
           </ScrollArea>
           <DialogFooter className="border-t px-5 py-3">
             {!preview && failed && editFields && /封面|正文|标题|摘要|作者/.test(session.message) && <Button size="sm" onClick={() => { dismiss(); editFields() }}>补充资料</Button>}
-            <Button size="sm" variant="outline" disabled={!terminal && stopping} onClick={close}>
-              {terminal ? '关闭' : preview ? '关闭预览' : '停止等待'}
+            <Button size="sm" variant="outline" disabled={savingDraft || (!terminal && stopping)} onClick={close}>
+              {terminal ? '关闭' : savingDraft ? '保存中…' : preview ? '关闭预览' : '停止等待'}
             </Button>
             {preview ? (
               <Button

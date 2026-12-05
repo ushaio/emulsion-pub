@@ -25,6 +25,11 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
   let content = ''
   let stopped = false
   const responseId = crypto.randomUUID()
+  // 跨工具调用的多段思考必须各用各的 id：共用一个 id 会被 reducer 追加成一整块，
+  // 分段丢失、句子粘连，计时也只算到第一次工具调用。
+  let lastVisibleKind: 'text' | 'reasoning' | 'tool' | null = null
+  let textSegment = 0
+  let reasoningSegment = 0
   handlers.onEvent({ type: 'response-start', id: responseId })
   const dispatch = (line: string) => {
     if (!line.trim()) return
@@ -40,9 +45,14 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
       case 'message_chunk':
       case 'thought_chunk': {
         if (typeof event.text !== 'string') throw new Error('Invalid Agent text event')
-        const type = event.kind === 'message_chunk' ? 'text-delta' : 'reasoning-delta'
-        handlers.onEvent({ type, id: `${responseId}-${type}`, text: event.text })
-        if (event.kind === 'message_chunk') { content += event.text; handlers.onChunk(event.text) }
+        const kind = event.kind === 'message_chunk' ? 'text' : 'reasoning'
+        if (kind === 'reasoning' && lastVisibleKind !== 'reasoning') reasoningSegment += 1
+        if (kind === 'text' && lastVisibleKind !== 'text') textSegment += 1
+        lastVisibleKind = kind
+        const type = kind === 'text' ? 'text-delta' : 'reasoning-delta'
+        const segment = kind === 'text' ? textSegment : reasoningSegment
+        handlers.onEvent({ type, id: `${responseId}-${type}-${segment}`, text: event.text })
+        if (kind === 'text') { content += event.text; handlers.onChunk(event.text) }
         break
       }
       case 'message_final': {
@@ -50,8 +60,10 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
         if (event.text.startsWith(content)) {
           const suffix = event.text.slice(content.length)
           if (suffix) {
+            if (lastVisibleKind !== 'text') textSegment += 1
+            lastVisibleKind = 'text'
             handlers.onChunk(suffix)
-            handlers.onEvent({ type: 'text-delta', id: `${responseId}-text-delta`, text: suffix })
+            handlers.onEvent({ type: 'text-delta', id: `${responseId}-text-delta-${textSegment}`, text: suffix })
           }
         }
         content = event.text
@@ -60,6 +72,7 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
       }
       case 'tool_call':
       case 'tool_call_update': {
+        lastVisibleKind = 'tool'
         // 同一 ToolCallID 上的 started/completed 必须合并成一个 trace 块，
         // 否则工具卡片会重复出现且永远停在 running。
         const id = typeof event.toolCallId === 'string' ? event.toolCallId : ''

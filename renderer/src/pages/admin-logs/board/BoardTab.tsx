@@ -11,7 +11,7 @@
 'use client'
 
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   DndContext,
   DragOverlay,
@@ -23,6 +23,7 @@ import {
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragOverEvent,
   type DragStartEvent,
 } from '@dnd-kit/core'
 import {
@@ -34,9 +35,9 @@ import {
 import { CSS } from '@dnd-kit/utilities'
 import {
   CalendarClock,
-  GripVertical,
   Kanban,
   Link2,
+  Link2Off,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -77,6 +78,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { cardsInColumn, useWritingBoard, type BoardCard, type BoardColumn } from '@/store/writing-board'
+import './BoardTab.css'
 
 /** 可关联的本地文章：由页面把叙事编辑草稿与博客草稿统一成同一形状。 */
 export interface BoardDraftOption {
@@ -124,8 +126,15 @@ function DueBadge({ dueDate, t }: { dueDate: string; t: (key: string) => string 
     )
   }
   const label = tone === 'overdue' ? t('admin.board_overdue') : tone === 'today' ? t('admin.board_due_today') : t('admin.board_due_soon')
+  // 红色只留给逾期：今天 / 临近截止都是中性色，不抢逾期卡片的提示。
   return (
-    <Badge variant={tone === 'soon' ? 'secondary' : 'destructive'} className="h-4 gap-1 px-1.5 text-caption font-normal">
+    <Badge
+      variant={tone === 'overdue' ? 'destructive' : 'secondary'}
+      className={cn(
+        'h-4 gap-1 px-1.5 text-caption font-normal',
+        tone === 'overdue' ? '' : tone === 'today' ? 'text-foreground' : 'text-muted-foreground',
+      )}
+    >
       <CalendarClock size={10} aria-hidden />
       {label} · {dueDate}
     </Badge>
@@ -149,22 +158,15 @@ function CardBody({
   return (
     <div className={cn('flex flex-col gap-1.5', dragging && 'opacity-95')}>
       <p className="line-clamp-2 text-ui-sm font-medium leading-snug">{card.title}</p>
-      {card.notes ? (
-        <p className="line-clamp-2 text-caption leading-relaxed text-muted-foreground">{card.notes}</p>
-      ) : null}
       {(card.dueDate || card.draftKey) && (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
           {card.dueDate ? <DueBadge dueDate={card.dueDate} t={t} /> : null}
           {card.draftKey ? (
             <span
-              className={cn(
-                'inline-flex max-w-full items-center gap-1 text-caption',
-                linkMissing ? 'text-destructive' : 'text-muted-foreground',
-              )}
+              className={cn('inline-flex shrink-0 items-center', linkMissing ? 'text-muted-foreground/60' : 'text-muted-foreground')}
               title={linkMissing ? t('admin.board_card_link_missing') : linkedTitle}
             >
-              <Link2 size={11} aria-hidden className="shrink-0" />
-              <span className="truncate">{linkMissing ? t('admin.board_card_link_missing') : linkedTitle}</span>
+              {linkMissing ? <Link2Off size={11} aria-hidden /> : <Link2 size={11} aria-hidden />}
             </span>
           ) : null}
         </div>
@@ -198,18 +200,31 @@ function SortableCard({
     // 被拖的那张只留占位：浮层跟手，本体不缩放（会和内容排版打架）。
     opacity: isDragging ? 0.4 : undefined,
   }
+  // 抓起卡片后浏览器仍可能补一次 click；按指针位移把这次 click 认成拖拽而不是「编辑」。
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null)
 
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className="group/card rounded-lg border border-border/70 bg-card px-2.5 py-2 shadow-xs transition-colors hover:border-border"
+      className="group/card select-none rounded-md border border-border/60 bg-card px-2.5 py-2 transition-colors hover:border-border"
     >
       <div className="flex items-start gap-1">
         <button
           type="button"
-          onClick={onEdit}
-          className="min-w-0 flex-1 cursor-pointer text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 rounded-sm"
+          ref={setActivatorNodeRef}
+          {...attributes}
+          {...listeners}
+          onPointerDownCapture={(event) => {
+            pointerStartRef.current = { x: event.clientX, y: event.clientY }
+          }}
+          onClick={(event) => {
+            const start = pointerStartRef.current
+            pointerStartRef.current = null
+            if (event.detail > 0 && start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 4) return
+            onEdit()
+          }}
+          className="min-w-0 flex-1 cursor-grab rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing"
         >
           <CardBody card={card} t={t} linkedTitle={linkedTitle} linkMissing={linkMissing} />
         </button>
@@ -233,16 +248,6 @@ function SortableCard({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
-          <button
-            type="button"
-            ref={setActivatorNodeRef}
-            {...attributes}
-            {...listeners}
-            className="flex size-6 cursor-grab items-center justify-center rounded-[min(var(--radius-md),10px)] text-muted-foreground/60 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 active:cursor-grabbing"
-            aria-label={t('admin.board_drag_hint')}
-          >
-            <GripVertical size={13} aria-hidden />
-          </button>
         </div>
       </div>
     </div>
@@ -252,6 +257,7 @@ function SortableCard({
 function ColumnShell({
   column,
   count,
+  dropped,
   children,
   onAddCard,
   onRename,
@@ -261,6 +267,7 @@ function ColumnShell({
 }: {
   column: BoardColumn
   count: number
+  dropped: boolean
   children: ReactNode
   onAddCard: () => void
   onRename: () => void
@@ -274,12 +281,15 @@ function ColumnShell({
   })
 
   return (
-    <div className="flex h-full w-[268px] shrink-0 flex-col rounded-xl border border-border/60 bg-muted/25">
+    <div className={cn(
+      'flex h-full w-[268px] shrink-0 flex-col rounded-lg border border-border/50 bg-muted/20',
+      dropped && 'board-column--dropped',
+    )}>
       <div className="flex items-center gap-1 px-2.5 py-2">
         <button
           type="button"
           onDoubleClick={onRename}
-          className="min-w-0 flex-1 truncate text-left text-label font-medium"
+          className="min-w-0 flex-1 truncate text-left text-label font-medium text-foreground/80"
           title={column.title}
         >
           {column.title}
@@ -313,7 +323,7 @@ function ColumnShell({
         viewportRef={setNodeRef}
         className={cn(
           'min-h-24 flex-1 transition-colors',
-          isOver && 'bg-primary/5',
+          isOver && 'bg-muted/35',
         )}
        contentClassName="space-y-1.5 px-2 pb-2">
         {children}
@@ -343,6 +353,8 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
   const resetBoard = useWritingBoard((state) => state.resetBoard)
 
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [overColumnId, setOverColumnId] = useState<string | null>(null)
+  const [droppedColumnId, setDroppedColumnId] = useState<string | null>(null)
   const [cardDialogId, setCardDialogId] = useState<string | null>(null)
   const [cardForm, setCardForm] = useState({ title: '', notes: '', dueDate: '', draftKey: '' })
   const [deletingCardId, setDeletingCardId] = useState<string | null>(null)
@@ -351,6 +363,20 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
   const [deletingColumn, setDeletingColumn] = useState<BoardColumn | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
   const [newColumnOpen, setNewColumnOpen] = useState(false)
+  const dropPulseTimer = useRef<number | null>(null)
+
+  useEffect(() => () => {
+    if (dropPulseTimer.current) window.clearTimeout(dropPulseTimer.current)
+  }, [])
+
+  function pulseColumn(columnId: string) {
+    if (dropPulseTimer.current) window.clearTimeout(dropPulseTimer.current)
+    setDroppedColumnId(columnId)
+    dropPulseTimer.current = window.setTimeout(() => {
+      setDroppedColumnId(null)
+      dropPulseTimer.current = null
+    }, 480)
+  }
 
   const draftsByKey = useMemo(() => new Map(drafts.map((draft) => [draft.key, draft])), [drafts])
 
@@ -396,6 +422,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
 
   function handleDragEnd(event: DragEndEvent) {
     setActiveId(null)
+    setOverColumnId(null)
     const { active, over } = event
     if (!over || over.id === active.id) return
     const dragged = cards.find((card) => card.id === active.id)
@@ -426,10 +453,17 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
     // 位置没变就不提交：免得每次「拿起又放回」都写一次 store 并刷新 updatedAt。
     if (targetColumnId === dragged.columnId && fromIndex === targetIndex) return
     moveCard(dragged.id, targetColumnId, targetIndex)
+    pulseColumn(targetColumnId)
   }
 
   function handleDragStart(event: DragStartEvent) {
     setActiveId(String(event.active.id))
+    setOverColumnId(null)
+  }
+
+  function handleDragOver(event: DragOverEvent) {
+    const overData = event.over?.data.current as { columnId?: string } | undefined
+    setOverColumnId(overData?.columnId ?? null)
   }
 
   return (
@@ -470,8 +504,9 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
         sensors={sensors}
         collisionDetection={closestCorners}
         onDragStart={handleDragStart}
+        onDragOver={handleDragOver}
         onDragEnd={handleDragEnd}
-        onDragCancel={() => setActiveId(null)}
+        onDragCancel={() => { setActiveId(null); setOverColumnId(null) }}
         accessibility={{
           announcements: {
             onDragStart: () => t('admin.board_drag_hint'),
@@ -490,6 +525,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
                 key={column.id}
                 column={column}
                 count={columnCards.length}
+                dropped={droppedColumnId === column.id}
                 t={t}
                 onAddCard={() => handleCreateCard(column.id)}
                 onRename={() => { setColumnName(column.title); setRenamingColumn(column) }}
@@ -517,9 +553,12 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
           })}
         </ScrollArea>
 
-        <DragOverlay dropAnimation={null}>
+        <DragOverlay dropAnimation={{ duration: 240, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.1)' }}>
           {activeCard ? (
-            <div className="w-[252px] rounded-lg border border-border bg-card px-2.5 py-2 shadow-lg">
+            <div className={cn(
+              'w-[252px] rounded-md border border-border/60 bg-card px-2.5 py-2 shadow-lg transition-transform duration-150',
+              overColumnId && overColumnId !== activeCard.columnId ? 'rotate-3 scale-[1.02]' : 'rotate-0 scale-100',
+            )}>
               <CardBody
                 card={activeCard}
                 t={t}
@@ -595,7 +634,7 @@ export function BoardTab({ t, drafts, onOpenDraft }: BoardTabProps) {
                 </SelectContent>
               </Select>
               {cardForm.draftKey && !draftsByKey.has(cardForm.draftKey) ? (
-                <p className="text-caption text-destructive">{t('admin.board_card_link_missing')}</p>
+                <p className="text-caption text-muted-foreground">{t('admin.board_card_link_missing')}</p>
               ) : null}
             </div>
           </div>

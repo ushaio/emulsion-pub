@@ -21,8 +21,7 @@ import { findStoryPhotoById } from './story-rich-content'
 import type { EditorType, PhotoDto } from '@/lib/api/types'
 
 /** 正文来源：编辑器里的故事 / 博客，或调用方已经拼好的正文 HTML。 */
-type WechatArticleSource = {
-  title: string
+type WechatBodySource = {
   /** 已上传照片：正文里的图片地址按它解析成可被公众号抓取的绝对地址；缺省时保留原文地址。 */
   photos?: PhotoDto[]
 } & (
@@ -50,15 +49,20 @@ function getFormatOptions(photos: PhotoDto[], cdnDomain?: string) {
     resolveImageUrl: (rawUrl: string, photoId?: string | null) => (
       resolveStoryCopyAssetUrl(rawUrl, photos, cdnDomain, photoId)
     ),
-    // 公众号会丢掉 class 与外部 CSS：媒体卡里靠类名排版的（拼图网格、图注）折算成内联样式，
-    // 否则并排的几格在粘贴后会各自变成一行。对非 Milkdown 正文是无操作。
-    decorate: decorateMilkdownMediaForWechat,
+    decorate(root: HTMLElement) {
+      decorateMilkdownMediaForWechat(root)
+      for (const span of root.querySelectorAll<HTMLElement>('p > span:only-child')) {
+        if (span.textContent === '.' && span.style.color === 'transparent' && span.style.fontSize === '1px' && span.style.lineHeight === '1px') {
+          span.replaceWith(root.ownerDocument.createElement('br'))
+        }
+      }
+    },
   }
 }
 
-function getWechatContent(story: WechatArticleSource, cdnDomain?: string) {
+function getWechatContent(story: WechatBodySource, cdnDomain?: string) {
   const photos = story.photos ?? []
-  if ('content' in story) return { title: story.title, content: story.content, photos }
+  if ('content' in story) return { content: story.content, photos }
   const content = story.editorType === 'milkdown'
     ? renderToStaticMarkup(createElement(MilkdownContent, {
         content: story.milkContent ?? '',
@@ -69,37 +73,19 @@ function getWechatContent(story: WechatArticleSource, cdnDomain?: string) {
         showUploadStatus: false,
       }))
     : story.tiptapContent ?? ''
-  return { title: story.title, content, photos }
+  return { content, photos }
 }
 
 /**
  * 复制为公众号文章：标题 + 正文（注入公众号内联样式，剪贴板里同时带纯文本兜底）。
  * 返回写进剪贴板的 HTML，调用方一般只用它做成功 / 失败判断。
  */
-export async function copyStoryAsWechatArticle(story: WechatArticleSource, cdnDomain?: string) {
+export async function copyStoryAsWechatArticle(story: WechatBodySource & { title: string }, cdnDomain?: string) {
   const content = getWechatContent(story, cdnDomain)
-  return await copyWechatArticleToClipboard(content, getFormatOptions(content.photos, cdnDomain))
+  return await copyWechatArticleToClipboard({ ...content, title: story.title }, getFormatOptions(content.photos, cdnDomain))
 }
 
-/**
- * 构建「公众号格式」的正文 HTML（不写剪贴板）。
- *
- * 与 `copyStoryAsWechatArticle` 共用同一套 `getWechatContent` + 内联样式格式化——即
- * 「复制为公众号文章」里粘出去的那份 HTML。发布到草稿箱时直接把它作为 `content0`，
- * 这样草稿里的图片走的是和复制完全一致的口径（绝对地址、公众号能抓），无需另行 uploadimg。
- */
-export function buildStoryAsWechatArticleHtml(story: WechatArticleSource, cdnDomain?: string): string {
+export function buildWechatBodyHtml(story: WechatBodySource, cdnDomain?: string): string {
   const content = getWechatContent(story, cdnDomain)
-  const options = getFormatOptions(content.photos, cdnDomain)
-  return formatWechatArticleHtml({ ...content, title: '' }, {
-    ...options,
-    decorate(root) {
-      options.decorate(root)
-      for (const span of root.querySelectorAll<HTMLElement>('p > span:only-child')) {
-        if (span.textContent === '.' && span.style.color === 'transparent' && span.style.fontSize === '1px' && span.style.lineHeight === '1px') {
-          span.replaceWith(root.ownerDocument.createElement('br'))
-        }
-      }
-    },
-  })
+  return formatWechatArticleHtml({ ...content, title: '' }, getFormatOptions(content.photos, cdnDomain))
 }

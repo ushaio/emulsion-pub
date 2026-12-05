@@ -116,12 +116,14 @@ func TestWechatDraftImages(t *testing.T) {
 			session := official.WeChatWebSession{Token: "fixture", Cookies: map[string]string{"sid": "fixture"}, Ticket: "fixture", UserName: "fixture"}
 			body := fmt.Sprintf(`<p>A&amp;B</p><img src="%[1]s/cover.png"><img src="%[1]s/cover.png"><img src="%[1]s/body.png">`, srv.URL)
 			var steps []string
-			id, err := createWechatArticleDraft(context.Background(), client, session, wechatWebPublishInput{Title: "文章", CoverURL: srv.URL + "/cover.png", ContentHTML: body}, func(step string) { steps = append(steps, step) })
-			want := []string{"正在上传公众号封面"}
+			id, err := createWechatArticleDraft(context.Background(), client, session, wechatWebPublishInput{Title: "文章", CoverURL: srv.URL + "/cover.png", ContentHTML: body}, func(stage int, message string) {
+				steps = append(steps, fmt.Sprintf("%d:%s", stage, message))
+			})
+			want := []string{"1:正在上传公众号封面"}
 			if !test.denyCover {
-				want = append(want, "正在处理正文第 1 张图片", "正在处理正文第 2 张图片", "正在处理正文第 3 张图片")
+				want = append(want, "1:正在处理正文第 1 张图片", "1:正在处理正文第 2 张图片", "1:正在处理正文第 3 张图片")
 				if !test.denyBody {
-					want = append(want, "正在将图文保存到微信草稿箱")
+					want = append(want, "2:正在将图文保存到微信草稿箱")
 				}
 			}
 			if strings.Join(steps, "|") != strings.Join(want, "|") {

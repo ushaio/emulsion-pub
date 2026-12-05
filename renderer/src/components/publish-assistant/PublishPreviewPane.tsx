@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Eye, FilePenLine, Info, MoreHorizontal, RotateCw, Send, Undo2 } from 'lucide-react'
 
 import { plainWechatBody, replaceWechatImages } from '@/lib/article-sync/wechat-publication'
-import { WechatArticlePreview } from '@/components/wechat-preview/WechatArticlePreview'
+import { WechatPreviewBody } from '@/components/wechat-preview/WechatPreviewBody'
 import {
   XHS_BODY_LIMIT,
   XHS_IMAGE_LIMIT,
@@ -236,23 +236,21 @@ export function PublishPreviewPane({
 
       {/* 预览本体：两个平台垫同一层浅底，让它像一张独立卡片 —— 公众号是文章页，
           小红书是笔记详情页。 */}
-      <ScrollArea className="min-h-0 flex-1 bg-muted/40" contentClassName="p-4 flex flex-col" scrollable={!fillsHeight}>
-        {isWechat ? (
-          <WechatArticlePreview
-            variant="bare"
-            width="fluid"
-            title={fields?.title ?? title}
-            authorName={fields?.author ?? ''}
-            accountName={accountName}
-            accountAvatarUrl={accountAvatarUrl}
-            editorType={fields?.bodyText ? 'tiptap' : content.editorType}
-            tiptapContent={fields?.bodyText ? plainWechatBody(fields.bodyText) : replaceWechatImages(tiptapContent, fields?.imageUrls)}
-            imageUrls={fields?.imageUrls}
-            milkContent={milkContent}
-            photos={draftPhotosOf(record)}
-            publishedAt={snapshot.savedAt || undefined}
-          />
-        ) : (
+      {isWechat ? (
+        <WechatPreviewBody
+          title={fields?.title ?? title}
+          authorName={fields?.author ?? ''}
+          accountName={accountName}
+          accountAvatarUrl={accountAvatarUrl}
+          editorType={fields?.bodyText ? 'tiptap' : content.editorType}
+          tiptapContent={fields?.bodyText ? plainWechatBody(fields.bodyText) : replaceWechatImages(tiptapContent, fields?.imageUrls)}
+          imageUrls={fields?.imageUrls}
+          milkContent={milkContent}
+          photos={draftPhotosOf(record)}
+          publishedAt={snapshot.savedAt || undefined}
+        />
+      ) : (
+        <ScrollArea className="min-h-0 flex-1 bg-muted/40" contentClassName="p-4 flex flex-col" scrollable={!fillsHeight}>
           <XhsNotePreview
             className={fillsHeight ? 'h-full' : undefined}
             title={title}
@@ -263,8 +261,8 @@ export function PublishPreviewPane({
             accountAvatarUrl={accountAvatarUrl}
             metaLabel={snapshot.savedAt ? formatSavedAt(snapshot.savedAt) : undefined}
           />
-        )}
-      </ScrollArea>
+        </ScrollArea>
+      )}
 
       {/* 公众号封面已收进表头的「封面」入口（Popover）；小红书没有开放接口，留下的
           是上限提示 + 一句怎么发。 */}

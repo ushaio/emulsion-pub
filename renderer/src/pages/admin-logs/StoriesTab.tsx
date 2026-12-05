@@ -17,8 +17,9 @@ import { ImageUploadSettingsModal, type UploadSettings } from '@/components/admi
 import { SimpleDeleteDialog } from '@/components/admin/SimpleDeleteDialog'
 import { UnsavedChangesDialog } from '@/components/admin/UnsavedChangesDialog'
 import { DraftRestoreDialog } from '@/components/admin/DraftRestoreDialog'
-import { StoryPreviewModal } from '@/components/admin/StoryPreviewModal'
-import { WechatPreviewModal } from '@/pages/admin-logs/shared/WechatPreviewModal'
+import { StoryPreviewContent } from '@/components/admin/StoryPreviewContent'
+import { ArticlePreviewFloat } from '@/pages/admin-logs/shared/ArticlePreviewFloat'
+import { WechatPreviewBody } from '@/components/wechat-preview/WechatPreviewBody'
 import { StoryCoverCropModal } from '@/components/admin/StoryCoverCropModal'
 import { PhotoLibraryDialog, type LibrarySource } from '@/components/zine/PhotoLibraryDialog'
 import { StoryPhotoPanel, type PendingImage } from '@/components/admin/StoryPhotoPanel'
@@ -944,6 +945,38 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
            ) : null}
             </CollapsibleSidePane>
           }
+          previewOverlay={showPreview && currentStory ? (
+            previewMode === 'wechat' ? (
+              <ArticlePreviewFloat title={t('admin.preview_wechat')} variant="wechat" onClose={() => setShowPreview(false)} t={t}>
+                <WechatPreviewBody
+                  title={currentStory.title}
+                  editorType={currentStory.editorType}
+                  tiptapContent={currentStory.tiptapContent}
+                  milkContent={currentStory.milkContent}
+                  photos={currentStory.photos}
+                  pendingPhotos={previewPendingPhotos}
+                  cdnDomain={settings?.cdn_domain}
+                  publishedAt={new Date(currentStory.storyDate || currentStory.createdAt).getTime()}
+                />
+              </ArticlePreviewFloat>
+            ) : (
+              <ArticlePreviewFloat title={t('admin.preview_web')} variant="web" onClose={() => setShowPreview(false)} t={t}>
+                <StoryPreviewContent
+                  story={currentStory}
+                  cdnDomain={settings?.cdn_domain}
+                  pendingPhotos={previewPendingPhotos}
+                  pendingCoverId={pendingCoverId}
+                  previewPhotoIndex={previewPhotoIndex}
+                  onClose={() => setShowPreview(false)}
+                  onPhotoClick={setPreviewPhotoIndex}
+                  onPhotoClose={() => setPreviewPhotoIndex(null)}
+                  onPrevPhoto={handlePrevPhoto}
+                  onNextPhoto={handleNextPhoto}
+                  t={t}
+                />
+              </ArticlePreviewFloat>
+            )
+          ) : null}
 
           token={token}
           currentStory={currentStory}
@@ -1070,36 +1103,6 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
         onCancel={() => setEditorLeaveOpen(false)}
       />
       <DraftRestoreDialog isOpen={draftRestoreDialog.isOpen} draftTime={draftRestoreDialog.draft?.savedAt || 0} onRestore={handleDraftRestoreWithRevision} onDiscard={handleDraftDiscardWithRevision} onCancel={handleDraftCancel} t={t} />
-      {showPreview && currentStory ? (
-        previewMode === 'wechat' ? (
-          <WechatPreviewModal
-            title={currentStory.title}
-            editorType={currentStory.editorType}
-            tiptapContent={currentStory.tiptapContent}
-            milkContent={currentStory.milkContent}
-            photos={currentStory.photos}
-            pendingPhotos={previewPendingPhotos}
-            cdnDomain={settings?.cdn_domain}
-            publishedAt={new Date(currentStory.storyDate || currentStory.createdAt).getTime()}
-            t={t}
-            onClose={() => setShowPreview(false)}
-          />
-        ) : (
-          <StoryPreviewModal
-            story={currentStory}
-            cdnDomain={settings?.cdn_domain}
-            pendingPhotos={previewPendingPhotos}
-            pendingCoverId={pendingCoverId}
-            previewPhotoIndex={previewPhotoIndex}
-            onClose={() => setShowPreview(false)}
-            onPhotoClick={setPreviewPhotoIndex}
-            onPhotoClose={() => setPreviewPhotoIndex(null)}
-            onPrevPhoto={handlePrevPhoto}
-            onNextPhoto={handleNextPhoto}
-            t={t}
-          />
-        )
-      ) : null}
       {showCoverCropEditor && currentCoverPhoto ? (
         <StoryCoverCropModal
           photo={currentCoverPhoto}

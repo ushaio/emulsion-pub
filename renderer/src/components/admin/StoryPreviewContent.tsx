@@ -1,15 +1,12 @@
 'use client'
 
 /**
- * 叙事预览弹窗：只读复刻发布页（web src/app/story/[id]/page.tsx）的浏览效果。
+ * 叙事 Web 端预览浮窗里的正文：只读复刻发布页（web src/app/story/[id]/page.tsx）的浏览效果。
  * 深色头图（标签胶囊 + 标题 + 摘要 + 元信息）+ 正文 + 画廊，点击照片进入预览灯箱。
  * 地图与评论区为发布页的站点级能力，预览中不渲染。
  *
- * 外壳是 Nova 的 Dialog（Radix）：整页预览由 DialogContent 撑满视口承担，
- * portal / Escape 关闭 / 焦点陷阱 / 滚动锁定交给 Radix，原先手写的
- * `fixed inset-0` 全屏层已删除。内部保留的 motion 动画只是发布页同款的入场动效
- * 与照片灯箱的淡入，不再是弹窗脚手架。照片灯箱是本组件内部的全屏看图层
- * （由调用方的 previewPhotoIndex 控制），不属于弹窗外壳，故保持原样。
+ * 只保留内容本体，浮窗外壳（定位、层级、关闭）由 ArticlePreviewFloat 提供；
+ * 内部保留的 motion 动画只是发布页同款的入场动效与照片灯箱的淡入。
  */
 import { useCallback, useMemo, useState } from 'react'
 import { getEditorContent, hasEditorContent } from '@mo-gallery/api-client'
@@ -31,10 +28,9 @@ import { StoryRichContent } from '@/components/StoryRichContent'
 import { getMilkdownText } from '@mo-gallery/milkdown/media'
 import { getStoryCoverImageStyle, getStoryCoverPhoto } from '@/lib/content/story-cover'
 import { prepareStoryContentForPreview, stripStoryContentToPlainText } from '@/lib/content/story-rich-content'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 
-interface StoryPreviewModalProps {
+interface StoryPreviewContentProps {
   story: StoryDto
   cdnDomain?: string
   /**
@@ -64,7 +60,7 @@ interface PreviewGalleryItem {
 /** 稳定空数组：避免调用方不传 pendingPhotos 时每次渲染都新建引用，打散下游 memo */
 const EMPTY_PENDING_PHOTOS: PendingImage[] = []
 
-export function StoryPreviewModal({
+export function StoryPreviewContent({
   story,
   cdnDomain,
   pendingPhotos,
@@ -76,7 +72,7 @@ export function StoryPreviewModal({
   onPrevPhoto,
   onNextPhoto,
   t,
-}: StoryPreviewModalProps) {
+}: StoryPreviewContentProps) {
   const [activePhotoIndex, setActivePhotoIndex] = useState(0)
   // 故事切换时在渲染期重置当前照片（React 官方推荐的派生状态重置模式）
   const [prevStoryId, setPrevStoryId] = useState<string | undefined>(story.id)
@@ -159,28 +155,7 @@ export function StoryPreviewModal({
   }
 
   return (
-    <Dialog
-      open
-      onOpenChange={(next) => {
-        if (!next) onClose()
-      }}
-    >
-      <DialogContent scrollable
-        showCloseButton={false}
-        aria-describedby={undefined}
-        aria-label={story.title || t('story.untitled')}
-        className="z-[100] block h-screen w-screen sm:max-w-none rounded-none bg-background p-0 ring-0 border-0 shadow-none"
-      >
-      {/* Close Button */}
-      <Button
-        onClick={onClose}
-        variant="ghost"
-        size="none"
-        className="fixed top-6 right-6 z-[110] p-3 bg-background/80 backdrop-blur-sm border border-border rounded-full text-muted-foreground hover:text-foreground"
-      >
-        <X className="w-5 h-5" />
-      </Button>
-
+    <div className="h-full min-h-0 overflow-y-auto bg-background">
       {/* Hero — 对齐发布页：深色头图 + 底部左对齐内容 */}
       <header className="relative isolate overflow-hidden bg-zinc-950 text-white">
         <div className="absolute inset-0">
@@ -224,9 +199,9 @@ export function StoryPreviewModal({
               ) : null}
             </motion.div>
 
-            <DialogTitle className="max-w-5xl font-serif text-4xl font-medium leading-[1.1] tracking-[-0.02em] text-white sm:text-5xl md:text-6xl lg:text-7xl">
+            <h1 className="max-w-5xl font-serif text-4xl font-medium leading-[1.1] tracking-[-0.02em] text-white sm:text-5xl md:text-6xl lg:text-7xl">
               {story.title || t('story.untitled')}
-            </DialogTitle>
+            </h1>
 
             {previewText ? (
               <motion.p
@@ -489,7 +464,6 @@ export function StoryPreviewModal({
           </div>
         </motion.div>
       )}
-      </DialogContent>
-    </Dialog>
+    </div>
   )
 }

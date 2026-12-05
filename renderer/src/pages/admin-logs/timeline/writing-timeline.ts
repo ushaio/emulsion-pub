@@ -1,8 +1,22 @@
+import type { CSSProperties } from 'react'
+import type { ArticlePublicLink } from '@/lib/article-sync/public-links'
+
 export interface WritingTimelineDocument {
   key: string
   title: string
   kind: 'story' | 'blog'
   createdAt?: string
+  /** 悬浮预览卡：与「文章」视图的行预览同源。 */
+  savedAt: number
+  photoCount: number
+  coverUrl?: string
+  coverStyle?: CSSProperties
+  status?: string
+  /** 右键菜单：与「文章」视图的行菜单同源（发布 / 查看 / 定位 / 删除）。 */
+  onPublish?: () => void
+  publicLinks: ArticlePublicLink[]
+  onDelete: () => void
+  onRevealInFolder?: () => void
 }
 
 export interface WritingTimelineEntry {

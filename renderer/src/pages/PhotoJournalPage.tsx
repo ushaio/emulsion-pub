@@ -47,7 +47,9 @@ import { useArticleSync } from '@/store/article-sync'
 import {
   QUICK_STORY_KEY,
   deleteArticle,
+  publishKindForKey,
   remoteRefsList,
+  remoteRefsOf,
   type ArticleDeleteScope,
   type ConflictItem,
   type ConflictResolution,
@@ -61,6 +63,9 @@ import {
 } from 'lucide-react'
 import { BoardTab, type BoardDraftOption } from '@/pages/admin-logs/board/BoardTab'
 import { ArticleSidebar } from '@/pages/admin-logs/shared/ArticleSidebar'
+import { getDraftStoryCover } from '@/pages/admin-logs/drafts/draft-cover'
+import { deriveStatus } from '@/pages/admin-logs/shared/draft-status'
+import { publishedArticleLinks } from '@/lib/article-sync/public-links'
 import type { WritingTimelineDocument } from '@/pages/admin-logs/timeline/writing-timeline'
 
 type JournalSubTab = 'blog' | 'stories' | 'drafts' | 'board'
@@ -161,6 +166,7 @@ function PhotoJournalContent() {
   const articleSyncRevision = useDataRevision('article-sync')
   // 本地 tab 的行内冲突标识：来自 article-sync store 的待裁决队列。
   const conflictKeys = useMemo(() => conflicts.map((item) => item.key), [conflicts])
+  const conflictKeySet = useMemo(() => new Set(conflictKeys), [conflictKeys])
   // 发布弹窗：显式目标 + 可见性（R6）。
   const [publishKey, setPublishKey] = useState<string | null>(null)
   // 公众号发布弹窗（P1-a：应用内登录 + 发到草稿箱）。
@@ -697,20 +703,37 @@ function PhotoJournalContent() {
 
   const cdnDomain = settings?.cdn_domain
 
+  // 时间线的悬浮预览与右键菜单都与「文章」视图同源：动作与预览数据在这里按草稿补齐，
+  // 文件夹归类由菜单自己读同一个 store。
   const timelineDocuments = useMemo<WritingTimelineDocument[]>(() => [
     ...storyEditorDrafts.map(draft => ({
       key: draft.id,
       title: draft.title.trim() || t('story.untitled'),
       kind: 'story' as const,
       createdAt: draft.createdAt,
+      savedAt: draft.savedAt,
+      photoCount: (draft.photoIds?.length || 0) + (draft.files?.length || 0),
+      ...getDraftStoryCover(draft, storyEditorCovers, photos, cdnDomain),
+      status: deriveStatus(draft, remoteRefsOf(draft), conflictKeySet.has(draft.id), t).label,
+      ...(publishKindForKey(draft.id) ? { onPublish: () => handleOpenPublish(draft.id) } : {}),
+      publicLinks: publishedArticleLinks(remoteRefsOf(draft), publicSites),
+      onDelete: () => setDeleteDialog({ isOpen: true, type: 'storyEditor', id: draft.id }),
+      onRevealInFolder: () => void revealInFolder(draft.id),
     })),
     ...blogDrafts.map(draft => ({
       key: draft.id,
       title: draft.title.trim() || t('story.untitled'),
       kind: 'blog' as const,
       createdAt: draft.createdAt,
+      savedAt: draft.savedAt,
+      photoCount: (draft.photoIds?.length ?? 0) + (draft.files?.length ?? 0),
+      status: deriveStatus(draft, remoteRefsOf(draft), conflictKeySet.has(draft.id), t).label,
+      ...(publishKindForKey(draft.id) ? { onPublish: () => handleOpenPublish(draft.id) } : {}),
+      publicLinks: publishedArticleLinks(remoteRefsOf(draft), publicSites),
+      onDelete: () => setDeleteDialog({ isOpen: true, type: 'blog', id: draft.blogId }),
+      onRevealInFolder: () => void revealInFolder(draft.id),
     })),
-  ], [storyEditorDrafts, blogDrafts, t])
+  ], [storyEditorDrafts, blogDrafts, t, publicSites, handleOpenPublish, revealInFolder, storyEditorCovers, photos, cdnDomain, conflictKeySet])
 
   /**
    * 看板卡片「关联本地文章」的候选项。

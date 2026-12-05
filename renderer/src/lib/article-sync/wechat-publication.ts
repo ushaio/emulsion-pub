@@ -45,7 +45,7 @@ export function prepareWechatPublication(record: Record<string, unknown>, mount:
   const digest = fields.digest?.trim() ?? ''
   const bodyText = fields.bodyText?.trim()
   const article = bodyText ? { editorType: 'tiptap', tiptapContent: plainWechatBody(bodyText) } : record
-  const html = draftWechatHtmlOf(article, title)
+  const html = draftWechatHtmlOf(article)
   const template = document.createElement('template')
   template.innerHTML = html
   const sources = Array.from(template.content.querySelectorAll('img'), img => img.getAttribute('src') ?? '')

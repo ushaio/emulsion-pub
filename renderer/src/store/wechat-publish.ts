@@ -12,6 +12,7 @@ import type { wechatWebPublishInput } from '@/lib/wechat-web'
 /** 与 Go 侧 `wechatPublishSnapshot.state` 对齐；后四个是终态。 */
 export type WeChatPublishState =
   | 'draft_created'
+  | 'draft_saved'
   | 'publishing'
   | 'scanning'
   | 'published'
@@ -20,6 +21,7 @@ export type WeChatPublishState =
   | 'timeout'
 
 const TERMINAL_STATES: ReadonlySet<string> = new Set([
+  'draft_saved',
   'published',
   'failed',
   'canceled',
@@ -49,6 +51,7 @@ export function isSilentPublishFailure(cause: unknown): boolean {
 
 interface WeChatPublishStore {
   session: wechatPublishSnapshot | null
+  draftOnly: boolean
   accountName: string
   articleTitle: string
   stopping: boolean
@@ -65,6 +68,13 @@ interface WeChatPublishStore {
     editFields?: () => void,
     continuePublish?: () => void,
   ) => Promise<wechatPublishSnapshot>
+  saveDraft: (
+    accountId: string,
+    articleTitle: string,
+    accountName: string,
+    save: () => Promise<Pick<wechatWebPublishInput, 'appMsgId' | 'title'> | null>,
+    editFields: () => void,
+  ) => Promise<boolean>
   /** 用户关掉弹窗。 */
   cancel: () => Promise<void>
   /** 兜底：拉一次权威状态。 */
@@ -111,10 +121,10 @@ function settle(snapshot: wechatPublishSnapshot): void {
 function ensureEventSubscription(): void {
   if (unsubscribe) return
   Events.On('wechat:draft-progress', (event) => {
-    const update = event.data as { accountId: string; message: string }
-    const session = useWeChatPublish.getState().session
+    const update = event.data as { accountId: string; stage: number; message: string }
+    const { session, draftOnly } = useWeChatPublish.getState()
     if (session?.state === 'preparing' && session.accountId === update.accountId) {
-      useWeChatPublish.setState({ session: { ...session, stage: 1, message: update.message } })
+      useWeChatPublish.setState({ session: { ...session, stage: draftOnly ? update.stage : Math.min(update.stage, 1), message: update.message } })
     }
   })
   unsubscribe = Events.On('wechat:publish', (event) => {
@@ -129,6 +139,7 @@ function ensureEventSubscription(): void {
 
 export const useWeChatPublish = create<WeChatPublishStore>((set, get) => ({
   session: null,
+  draftOnly: false,
   accountName: '',
   articleTitle: '',
   stopping: false,
@@ -140,7 +151,7 @@ export const useWeChatPublish = create<WeChatPublishStore>((set, get) => ({
       throw new Error('已有公众号文章正在发布，请等待本次发布结束')
     }
     const initial = { sessionId: '', accountId, appMsgId: '', state: 'preparing', stage: 0, message: '正在核对文章的发布资料', preview: false, updatedAt: 0 }
-    set({ session: initial, articleTitle, accountName, editFields, continuePublish, stopping: false, connectionError: '' })
+    set({ session: initial, draftOnly: false, articleTitle, accountName, editFields, continuePublish, stopping: false, connectionError: '' })
     let first: wechatPublishSnapshot
     try {
       ensureEventSubscription()
@@ -169,9 +180,36 @@ export const useWeChatPublish = create<WeChatPublishStore>((set, get) => ({
     })
   },
 
+  saveDraft: async (accountId, articleTitle, accountName, save, editFields) => {
+    const active = get().session
+    if (active && !isTerminalPublishState(active.state)) {
+      throw new Error('已有公众号文章正在处理，请等待完成')
+    }
+    const initial = { sessionId: '', accountId, appMsgId: '', state: 'preparing', stage: 0, message: '正在核对文章的发布资料', preview: false, updatedAt: 0 }
+    set({ session: initial, draftOnly: true, articleTitle, accountName, editFields, continuePublish: undefined, stopping: false, connectionError: '' })
+    try {
+      ensureEventSubscription()
+      const saved = await save()
+      if (!saved) {
+        set({ session: null })
+        return false
+      }
+      if (!saved.appMsgId) throw new Error('微信未返回草稿编号，请到公众号草稿箱核对')
+      set({
+        articleTitle: saved.title,
+        session: { ...initial, appMsgId: saved.appMsgId, state: 'draft_saved', stage: 2, message: '文章已保存到微信草稿箱' },
+      })
+      return true
+    } catch (cause) {
+      const error = new WeChatPublishError('failed', cause instanceof Error ? cause.message : String(cause))
+      set({ session: { ...(get().session ?? initial), state: error.state, message: error.message } })
+      throw error
+    }
+  },
+
   cancel: async () => {
     const session = get().session
-    if (!session || isTerminalPublishState(session.state)) return
+    if (!session || get().draftOnly || isTerminalPublishState(session.state)) return
     set({ stopping: true })
     if (!session.sessionId) return
     try {
@@ -205,6 +243,6 @@ export const useWeChatPublish = create<WeChatPublishStore>((set, get) => ({
     const session = get().session
     if (session && !isTerminalPublishState(session.state)) return
     waiter = null
-    set({ session: null, accountName: '', articleTitle: '', stopping: false, connectionError: '', editFields: undefined, continuePublish: undefined })
+    set({ session: null, draftOnly: false, accountName: '', articleTitle: '', stopping: false, connectionError: '', editFields: undefined, continuePublish: undefined })
   },
 }))

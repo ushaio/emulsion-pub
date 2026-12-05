@@ -1,6 +1,6 @@
 // ⚠️ 此文件由 `pnpm gen:agent-tools` 生成，不要手改。
 //
-// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 2a0178eaa025cc95d94fb4167db522e9b22a110b20588191fd0afdb899a7aed2）
+// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 6b081ebe33bd05664af9a2cda4a30682a759badef720f1953ec7bca10eec9901）
 // 生成脚本：scripts/gen-agent-tools-catalog.mjs
 //
 // 为什么要这份副本：渲染层跑在 Vite 里，不适合跨根引用 backend-src 下的文件；
@@ -224,13 +224,17 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "list_articles",
-    description: "List the articles in the user's local article workspace, newest first. Each item carries the stable key, title, kind (story/blog/quick_story), category, tags, content date, word count, asset count, the absolute path of its on-disk folder, and a short excerpt. Pass query to filter by keyword — it matches the title, category, tags, content date and the body text, and the excerpt then centers on the hit. Call this instead of asking the user to paste an article: it is how you find out what they have written. Only when the request actually refers to their articles; a stray word or a fragment with no task in it is not a search. Then call read_article with one of the returned keys to read an actual body.",
+    description: "List the articles in the user's local article workspace, newest first. Each item carries the stable key, title, kind (story/blog/quick_story), category, tags, content date, isPublished, word count, asset count, the absolute path of its on-disk folder, and a short excerpt. count is the number returned, not the total number of articles in the workspace. isPublished === false means the article has not been published. Pass published: false to get only unpublished articles, true for only published ones; omit for both. When the user asks to publish, work from the exact list returned by published: false. story, blog and quick_story are all articles: include every returned unpublished item, not only story drafts. Never claim two articles are duplicates from their titles alone; compare their excerpts or read both with read_article. Pass query to filter by keyword — it matches the title, category, tags, content date and the body text, and the excerpt then centers on the hit. Call this instead of asking the user to paste an article: it is how you find out what they have written. Only when the request actually refers to their articles. A bare number, a stray word or a fragment with no task in it is not a search: ask the user what they want instead of guessing. Then call read_article with one of the returned keys to read an actual body.",
     inputSchema: {
       "type": "object",
       "properties": {
         "query": {
           "type": "string",
           "description": "Optional keyword to filter by, e.g. \"山谷\" or \"十月\". Matches title, category, tags and body text."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Only return articles by publish state: false for unpublished drafts, true for published ones. Omit for both."
         },
         "limit": {
           "type": "integer",
@@ -1052,4 +1056,4 @@ export const AGENT_TOOL_CATALOG: Record<AgentToolScene, readonly AgentToolSpec[]
   editor: EDITOR_TOOLS,
 }
 
-export const AGENT_TOOL_CATALOG_SHA256 = "2a0178eaa025cc95d94fb4167db522e9b22a110b20588191fd0afdb899a7aed2"
+export const AGENT_TOOL_CATALOG_SHA256 = "6b081ebe33bd05664af9a2cda4a30682a759badef720f1953ec7bca10eec9901"

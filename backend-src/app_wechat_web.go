@@ -279,6 +279,7 @@ func (c *wechatWebController) publish(accountID string, input wechatWebPublishIn
 	defer c.publishMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
+	c.emitDraftProgress(accountID, wechatStageCheck, "正在核对公众号登录状态")
 	if electronCallbackBase != "" {
 		id, err := c.pythonDraftOrPublish(ctx, accountID, input, nil)
 		if err != nil {
@@ -290,14 +291,22 @@ func (c *wechatWebController) publish(accountID string, input wechatWebPublishIn
 	if err != nil {
 		return nil, err
 	}
-	id, err := createWechatArticleDraft(ctx, client, session, input, nil)
+	id, err := createWechatArticleDraft(ctx, client, session, input, func(stage int, message string) {
+		c.emitDraftProgress(accountID, stage, message)
+	})
 	if err != nil {
 		return nil, err
 	}
 	return &wechatWebPublishResult{AppMsgID: id}, nil
 }
 
-func createWechatArticleDraft(ctx context.Context, client *official.WeChatWebClient, session official.WeChatWebSession, input wechatWebPublishInput, progress func(string)) (string, error) {
+func (c *wechatWebController) emitDraftProgress(accountID string, stage int, message string) {
+	if c.app != nil {
+		c.app.emitEvent("wechat:draft-progress", map[string]any{"accountId": accountID, "stage": stage, "message": message})
+	}
+}
+
+func createWechatArticleDraft(ctx context.Context, client *official.WeChatWebClient, session official.WeChatWebSession, input wechatWebPublishInput, progress func(int, string)) (string, error) {
 	art := official.WeChatWebArticle{
 		AppMsgID: input.AppMsgID,
 		Title:    input.Title,
@@ -319,7 +328,7 @@ func createWechatArticleDraft(ctx context.Context, client *official.WeChatWebCli
 	}
 	if cover := strings.TrimSpace(input.CoverURL); cover != "" {
 		if progress != nil {
-			progress("正在上传公众号封面")
+			progress(wechatStageDraft, "正在上传公众号封面")
 		}
 		material, err := upload(cover)
 		if err != nil {
@@ -333,7 +342,7 @@ func createWechatArticleDraft(ctx context.Context, client *official.WeChatWebCli
 	}
 	body, err := wechatBodyImages(input.ContentHTML, func(src string, position int) (*official.WeChatImageMaterial, error) {
 		if progress != nil {
-			progress(fmt.Sprintf("正在处理正文第 %d 张图片", position))
+			progress(wechatStageDraft, fmt.Sprintf("正在处理正文第 %d 张图片", position))
 		}
 		return upload(src)
 	})
@@ -346,7 +355,7 @@ func createWechatArticleDraft(ctx context.Context, client *official.WeChatWebCli
 	}
 	art.ContentHTML = body
 	if progress != nil {
-		progress("正在将图文保存到微信草稿箱")
+		progress(wechatStageSubmit, "正在将图文保存到微信草稿箱")
 	}
 	return client.PublishDraft(ctx, session, art)
 }
