@@ -64,7 +64,7 @@ func TestXhsUploadImagesBrowser(t *testing.T) {
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
-	conn, _, err := xhsWaitPageConn(ctx, "http://127.0.0.1:"+port)
+	conn, _, err := xhsWaitPageConn(ctx, "http://127.0.0.1:"+port, "")
 	if err != nil {
 		t.Fatal(err)
 	}

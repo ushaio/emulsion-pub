@@ -49,19 +49,7 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (result *ops.OpsPla
 	// 类型要同时接受 page 和 webview：Wails 版内嵌网页是 WebView2 的 page，而 Electron 版内嵌账号
 	// 网页是 DOM 里的 <webview>，在 CDP 里 type 是 "webview"。只认 "page" 会找不到已打开的账号网页，
 	// 报「没有找到该平台的网页页面」。域名过滤保留，主窗口（127.0.0.1）仍被排除。
-	var dt *wechatCDPTarget
-	for j := range targets {
-		if base == "wechat_mp" && electronCallbackBase != "" && targets[j].ID != key {
-			continue
-		}
-		if (targets[j].Type != "page" && targets[j].Type != "webview") || strings.HasPrefix(targets[j].URL, "devtools://") {
-			continue
-		}
-		if platformPageURLMatches(base, targets[j].URL) {
-			dt = &targets[j]
-			break
-		}
-	}
+	dt := pickRefreshTarget(targets, base, key, platformweb.ElectronDebugPort != nil)
 	if dt == nil || dt.WebSocketDebuggerURL == "" {
 		return nil, errors.New("没有找到该平台的网页页面，请先打开该账号的网页再点「信息更新」")
 	}
@@ -161,4 +149,22 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (result *ops.OpsPla
 		return saved, nil
 	}
 	return nil, fmt.Errorf("账号不存在: %s", accountId)
+}
+
+// pickRefreshTarget 选出该账号实例自己的平台网页 target。
+// Electron 的调试桥共用一份全平台列表，必须再按 target.ID（实例 key）限定到当前账号；
+// 否则同平台两个账号都同域时会把第一个账号的页面当成第二个账号的。
+func pickRefreshTarget(targets []wechatCDPTarget, base, key string, electron bool) *wechatCDPTarget {
+	for j := range targets {
+		if !platformTargetMatchesAccount(targets[j], key, electron) {
+			continue
+		}
+		if (targets[j].Type != "page" && targets[j].Type != "webview") || strings.HasPrefix(targets[j].URL, "devtools://") {
+			continue
+		}
+		if platformPageURLMatches(base, targets[j].URL) {
+			return &targets[j]
+		}
+	}
+	return nil
 }

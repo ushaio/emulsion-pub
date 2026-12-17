@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"mo-gallery-desktop/platformweb"
 )
 
 func TestXhsComposeConnWaitsForStartupAndNavigatesOnce(t *testing.T) {
@@ -87,7 +89,7 @@ func TestXhsComposeConnWaitsForStartupAndNavigatesOnce(t *testing.T) {
 	}()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, err := xhsComposeConn(ctx, port)
+	conn, err := xhsComposeConn(ctx, port, "")
 	startErr := <-started
 	if startErr == nil {
 		defer server.Close()
@@ -117,7 +119,7 @@ func TestXhsWaitPageConnTimesOutWithoutTarget(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	conn, _, err := xhsWaitPageConn(ctx, server.URL)
+	conn, _, err := xhsWaitPageConn(ctx, server.URL, "")
 	if conn != nil || !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "尚无可连接") {
 		t.Fatalf("expected bounded wait with target diagnostic, conn=%v err=%v", conn, err)
 	}
@@ -134,7 +136,7 @@ func TestXhsWaitPageConnCancellationInterruptsRequest(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := xhsWaitPageConn(ctx, server.URL)
+		_, _, err := xhsWaitPageConn(ctx, server.URL, "")
 		done <- err
 	}()
 	select {
@@ -168,7 +170,7 @@ func TestXhsPickPageTargetSkipsIncompleteTargets(t *testing.T) {
 		count int
 		want  string
 	}{{3, ""}, {4, ""}, {5, "creator"}, {6, "compose"}} {
-		got := xhsPickPageTarget(targets[:tc.count])
+		got := xhsPickPageTarget(targets[:tc.count], "")
 		if tc.want == "" {
 			if got != nil {
 				t.Fatalf("expected no usable target, got %+v", got)
@@ -184,8 +186,26 @@ func TestXhsPickPageTargetAcceptsHomepage(t *testing.T) {
 		{ID: "evil", Type: "page", URL: "https://www.xiaohongshu.com.evil.example/", WebSocketDebuggerURL: "ws://evil"},
 		{ID: "homepage", Type: "page", URL: "https://www.xiaohongshu.com/explore", WebSocketDebuggerURL: "ws://home"},
 	}
-	got := xhsPickPageTarget(targets)
+	got := xhsPickPageTarget(targets, "")
 	if got == nil || got.ID != "homepage" {
 		t.Fatalf("应接受 www.xiaohongshu.com 首页 target，实际 %+v", got)
+	}
+}
+
+func TestXhsPickPageTargetFiltersByAccountKeyInElectron(t *testing.T) {
+	old := platformweb.ElectronDebugPort
+	platformweb.ElectronDebugPort = func(string) (int, error) { return 1, nil }
+	t.Cleanup(func() { platformweb.ElectronDebugPort = old })
+
+	targets := []wechatCDPTarget{
+		{ID: "xiaohongshu#account-1", Type: "page", URL: "https://www.xiaohongshu.com/explore", WebSocketDebuggerURL: "electron:xiaohongshu#account-1"},
+		{ID: "xiaohongshu#account-2", Type: "page", URL: "https://www.xiaohongshu.com/explore", WebSocketDebuggerURL: "electron:xiaohongshu#account-2"},
+	}
+	got := xhsPickPageTarget(targets, "xiaohongshu#account-2")
+	if got == nil || got.ID != "xiaohongshu#account-2" {
+		t.Fatalf("应选当前账号的 target，实际 %+v", got)
+	}
+	if got := xhsPickPageTarget(targets, "xiaohongshu#missing"); got != nil {
+		t.Fatalf("没有当前账号的 target 时不能拿别的账号顶替，实际 %+v", got)
 	}
 }

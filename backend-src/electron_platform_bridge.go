@@ -107,6 +107,13 @@ func loginListTargets(ctx context.Context, key, origin string) ([]wechatCDPTarge
 	return listCDPTargetsAt(ctx, origin)
 }
 
+// platformTargetMatchesAccount 判断一个平台调试目标是否属于当前账号实例。
+// Electron 的 /platform-debug-targets 是全进程共用的一份列表，target.ID 就是实例 key；
+// Wails 模式每个实例独立端口，不需要按 key 过滤。
+func platformTargetMatchesAccount(target wechatCDPTarget, key string, electron bool) bool {
+	return !electron || target.ID == key
+}
+
 // parseCDPCookies 解析 Network.getAllCookies / Storage.getCookies 的返回。
 func parseCDPCookies(raw json.RawMessage, onlyWeixin bool) (map[string]string, error) {
 	type cookieList struct {

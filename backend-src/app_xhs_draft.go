@@ -164,7 +164,7 @@ func (a *App) PublishXhsDraft(accountId string, input xhsDraftInput) (result *xh
 		}
 	}()
 
-	conn, err := xhsComposeConn(ctx, port)
+	conn, err := xhsComposeConn(ctx, port, key)
 	if err != nil {
 		return nil, err
 	}
@@ -385,14 +385,14 @@ func xhsEnsurePortWithOwnership(key string) (int, bool, error) {
 		// Electron（全局 CDP 端口）/ 已分配端口：已有小红书页面就直接用；没有就让 Electron
 		// 用该账号的持久分区开一个「应用内平台窗口」——它与内嵌 pane 共用登录态，其
 		// webContents 会成为新的 CDP target。这样发布助手标签页里没有挂载网页时也能发布。
-		if xhsTargetReady(port) {
+		if xhsTargetReady(port, key) {
 			return port, false, nil
 		}
 		if platformweb.ElectronDebugPort != nil {
 			electronOpenPlatform(key, xhsComposeURL, "小红书 · 图文草稿 · Emulsion", key, false)
 			deadline := time.Now().Add(25 * time.Second)
 			for time.Now().Before(deadline) {
-				if xhsTargetReady(port) {
+				if xhsTargetReady(port, key) {
 					return port, true, nil
 				}
 				time.Sleep(300 * time.Millisecond)
@@ -428,7 +428,7 @@ func xhsEnsurePortWithOwnership(key string) (int, bool, error) {
 }
 
 // xhsTargetReady 判断指定的 CDP 端口上是否已出现小红书创作平台的页面 target。
-func xhsTargetReady(port int) bool {
+func xhsTargetReady(port int, key string) bool {
 	if port <= 0 {
 		return false
 	}
@@ -438,7 +438,7 @@ func xhsTargetReady(port int) bool {
 	if err != nil {
 		return false
 	}
-	return xhsPickPageTarget(targets) != nil
+	return xhsPickPageTarget(targets, key) != nil
 }
 
 func xhsCloseOwnedWindow(key string, port int) {
@@ -456,11 +456,11 @@ func xhsCloseOwnedWindow(key string, port int) {
 
 // xhsComposeConn 等待该账号的 CDP 服务与 page target 就绪，再导航到图文发布页。
 // 只重试建连：导航及后续上传、存草稿或发布都不重放。
-func xhsComposeConn(ctx context.Context, port int) (PlatformConn, error) {
+func xhsComposeConn(ctx context.Context, port int, key string) (PlatformConn, error) {
 	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
 	readyCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	conn, target, err := xhsWaitPageConn(readyCtx, origin)
+	conn, target, err := xhsWaitPageConn(readyCtx, origin, key)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +476,7 @@ func xhsComposeConn(ctx context.Context, port int) (PlatformConn, error) {
 
 // xhsWaitPageConn 覆盖 WebView2 异步启动的三个阶段：端口未监听、target 未出现、
 // target 已公布但 WebSocket 尚不可连接。等待受调用方取消与就绪超时共同约束。
-func xhsWaitPageConn(ctx context.Context, origin string) (PlatformConn, wechatCDPTarget, error) {
+func xhsWaitPageConn(ctx context.Context, origin, key string) (PlatformConn, wechatCDPTarget, error) {
 	var lastErr error
 	waitError := func() error {
 		if lastErr != nil {
@@ -492,7 +492,7 @@ func xhsWaitPageConn(ctx context.Context, origin string) (PlatformConn, wechatCD
 		attemptCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 		targets, err := listCDPTargetsAt(attemptCtx, origin)
 		if err == nil {
-			target := xhsPickPageTarget(targets)
+			target := xhsPickPageTarget(targets, key)
 			if target == nil {
 				err = errors.New("尚无可连接的网页调试目标")
 			} else {
@@ -523,12 +523,15 @@ func xhsWaitPageConn(ctx context.Context, origin string) (PlatformConn, wechatCD
 // 所有页面共用同一个 CDP 端口，那个“第一个 page”就是主窗口自己，把整个应用导航到
 // 小红书登录页就是这么来的。这里只认小红书账号的页面（www 首页或 creator 创作页），
 // 找不到就返回 nil。
-func xhsPickPageTarget(targets []wechatCDPTarget) *wechatCDPTarget {
+func xhsPickPageTarget(targets []wechatCDPTarget, key string) *wechatCDPTarget {
 	var compose *wechatCDPTarget
 	var page *wechatCDPTarget
 	for i := range targets {
 		t := &targets[i]
 		if t.Type != "page" || strings.HasPrefix(t.URL, "devtools://") || t.WebSocketDebuggerURL == "" {
+			continue
+		}
+		if !platformTargetMatchesAccount(*t, key, platformweb.ElectronDebugPort != nil) {
 			continue
 		}
 		if !platformPageURLMatches("xiaohongshu", t.URL) {

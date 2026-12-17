@@ -80,6 +80,8 @@
 
 ### fix
 
+1. **修复小红书多账号「信息更新」读到第一个账号**（`backend-src/electron_platform_bridge.go`、`backend-src/app_platform_refresh.go`、`backend-src/app_xhs_draft.go`、`backend-src/app_xhs_read.go`、`backend-src/app_xhs_api.go`）：Electron 的 `/platform-debug-targets` 是全进程共用的平台网页列表，原 `RefreshAccountInfo` 只按域名选 target，同平台两个小红书账号同为 `www.xiaohongshu.com` 时会命中列表里第一个账号。现新增 `platformTargetMatchesAccount`，Electron 下按 `target.ID`（实例 key）限定到当前账号；小红书 CDP 取数的 `xhsPickPageTarget` / `xhsWaitPageConn` / `xhsComposeConn` / `xhsReadConn` 也全程传账号 key 过滤。验证：`go test . -run 'TestXhs|TestPickRefreshTarget'` 通过。
+
 1. 修复 Windows 后端构建安装 Mastra 依赖时写死 `pnpm.cmd`，误命中失效启动器而报「系统找不到指定的路径」；改为按 PATH 解析 `pnpm`，支持当前使用的可执行文件入口。
 
 1. 「复制到微信公众号」与草稿提交共用正文格式化，统一处理空行、媒体卡和图片地址。手动复制带文章标题，自动存草稿与发表通过独立字段提交标题。

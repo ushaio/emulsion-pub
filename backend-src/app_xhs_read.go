@@ -89,11 +89,12 @@ type xhsPostedNote struct {
 // xhsReadConn 拿到该账号可用的创作页连接；没有实例时按既有策略开一个。
 // 只读接口不导航页面，避免用户正在编辑的内容被刷掉。
 func xhsReadConn(ctx context.Context, accountId string) (PlatformConn, error) {
-	port, _, err := xhsEnsurePortWithOwnership("xiaohongshu#" + accountId)
+	key := "xiaohongshu#" + accountId
+	port, _, err := xhsEnsurePortWithOwnership(key)
 	if err != nil {
 		return nil, err
 	}
-	conn, _, err := xhsWaitPageConn(ctx, fmt.Sprintf("http://127.0.0.1:%d", port))
+	conn, _, err := xhsWaitPageConn(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), key)
 	if err != nil {
 		return nil, err
 	}

@@ -189,7 +189,7 @@ func (a *App) ProbeXhsApi(accountId string) (xhsApiProbe, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 
-	conn, err := xhsComposeConn(ctx, port)
+	conn, err := xhsComposeConn(ctx, port, key)
 	if err != nil {
 		return probe, err
 	}
@@ -425,7 +425,7 @@ func (a *App) PublishXhsNoteViaApi(accountId string, input xhsDraftInput) (*xhsD
 	if err != nil {
 		return nil, err
 	}
-	conn, err := xhsComposeConn(ctx, port)
+	conn, err := xhsComposeConn(ctx, port, key)
 	if err != nil {
 		return nil, err
 	}
