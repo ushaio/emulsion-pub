@@ -21,6 +21,7 @@ import {
   describeAgentToolRegistryGaps,
   resolveAgentToolExecutor,
 } from './registry'
+import { BRIDGE_AGENT_TOOL_APPROVAL_TIMEOUT_MS, authorizeAgentTool } from '@/lib/agent/permission'
 import type { AgentToolInvocation } from './types'
 
 export * from './types'
@@ -54,6 +55,16 @@ export async function runAgentTool(invocation: AgentToolInvocation): Promise<str
       `工具 ${invocation.tool} 属于${agentToolSceneLabel(resolved.scene)}场景，不能在这条桥上执行`,
     )
   }
+  // 权限闸门在**执行之前**：只读档拒绝、确认档挂起等审批、完全访问放行。
+  // 放在这里而不是每个执行器里，是为了让三条桥与内建循环共用一个判断（内建循环
+  // 见 `guardAgentRuntimeTools`）。
+  const authorization = await authorizeAgentTool({
+    tool: invocation.tool,
+    args: invocation.arguments,
+    toolCallId: invocation.id,
+    timeoutMs: BRIDGE_AGENT_TOOL_APPROVAL_TIMEOUT_MS,
+  })
+  if (!authorization.ok) return errorEnvelope(authorization.error)
   return await resolved.run(invocation)
 }
 

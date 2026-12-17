@@ -28,7 +28,6 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
   // 跨工具调用的多段思考必须各用各的 id：共用一个 id 会被 reducer 追加成一整块，
   // 分段丢失、句子粘连，计时也只算到第一次工具调用。
   let lastVisibleKind: 'text' | 'reasoning' | 'tool' | null = null
-  let textSegment = 0
   let reasoningSegment = 0
   handlers.onEvent({ type: 'response-start', id: responseId })
   const dispatch = (line: string) => {
@@ -47,25 +46,22 @@ export async function consumeAgentStream(response: Response, handlers: AgentStre
         if (typeof event.text !== 'string') throw new Error('Invalid Agent text event')
         const kind = event.kind === 'message_chunk' ? 'text' : 'reasoning'
         if (kind === 'reasoning' && lastVisibleKind !== 'reasoning') reasoningSegment += 1
-        if (kind === 'text' && lastVisibleKind !== 'text') textSegment += 1
         lastVisibleKind = kind
-        const type = kind === 'text' ? 'text-delta' : 'reasoning-delta'
-        const segment = kind === 'text' ? textSegment : reasoningSegment
-        handlers.onEvent({ type, id: `${responseId}-${type}-${segment}`, text: event.text })
+        if (kind === 'text') {
+          if (typeof event.messageId !== 'string' || !event.messageId) throw new Error('Agent message is missing its ID')
+          handlers.onEvent({ type: 'text-delta', id: `${responseId}-text-${event.messageId}`, text: event.text })
+        } else {
+          handlers.onEvent({ type: 'reasoning-delta', id: `${responseId}-reasoning-${reasoningSegment}`, text: event.text })
+        }
         if (kind === 'text') { content += event.text; handlers.onChunk(event.text) }
         break
       }
       case 'message_final': {
         if (typeof event.text !== 'string') throw new Error('Invalid Agent final event')
-        if (event.text.startsWith(content)) {
-          const suffix = event.text.slice(content.length)
-          if (suffix) {
-            if (lastVisibleKind !== 'text') textSegment += 1
-            lastVisibleKind = 'text'
-            handlers.onChunk(suffix)
-            handlers.onEvent({ type: 'text-delta', id: `${responseId}-text-delta-${textSegment}`, text: suffix })
-          }
-        }
+        const id = typeof event.messageId === 'string' && event.messageId
+          ? `${responseId}-text-${event.messageId}`
+          : `${responseId}-final`
+        handlers.onEvent({ type: 'text-final', id, text: event.text })
         content = event.text
         handlers.onContent?.(content)
         break

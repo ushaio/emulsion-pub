@@ -178,6 +178,7 @@ export function MobileTransferDialog({ transfer, copy, folders, librarySessionId
   const duplicate = state?.items.filter(item => item.status === 'duplicate').length ?? 0
   const failed = state?.items.filter(item => item.status === 'failed').length ?? 0
   const limitMb = state ? Math.round(state.maxBytes / 1024 / 1024) : 0
+  const warningsText = state?.warnings.join('；') ?? ''
 
   let displayAddress = ''
   try {
@@ -253,30 +254,32 @@ export function MobileTransferDialog({ transfer, copy, folders, librarySessionId
                 </div>
               </div>
 
-              {(state.addresses.length > 1 || state.warnings.length > 0) && (
+              {state.addresses.length > 1 ? (
                 <details className="group rounded-lg border px-3 text-xs">
                   <summary className="flex cursor-pointer list-none items-center gap-2 py-2.5 font-medium focus-visible:outline-ring">
-                    {state.warnings.length > 0 ? <TriangleAlert size={14} className="text-amber-600 dark:text-amber-400" /> : <Wifi size={14} />}
-                    {copy.mobileTransferNetwork}
-                    <ChevronRight size={14} className="ml-auto text-muted-foreground group-open:rotate-90" />
+                    {warningsText ? <TriangleAlert size={14} className="shrink-0 text-amber-600 dark:text-amber-400" /> : <Wifi size={14} className="shrink-0" />}
+                    <span className="shrink-0">{copy.mobileTransferNetwork}</span>
+                    {warningsText && <span className="min-w-0 flex-1 truncate font-normal text-muted-foreground" title={warningsText}>{warningsText}</span>}
+                    <ChevronRight size={14} className="ml-auto shrink-0 text-muted-foreground group-open:rotate-90" />
                   </summary>
                   <div className="grid gap-2 pb-3 text-muted-foreground">
-                    {state.warnings.map(warning => <p key={warning} className="break-words">{warning}</p>)}
-                    {state.addresses.length > 1 && (
-                      <>
-                        <p>{copy.mobileTransferNicHint}</p>
-                        <div className="flex flex-wrap gap-2">
-                          {state.addresses.map((ip, index) => (
-                            <Button key={ip} type="button" size="sm" variant={index === nicIndex ? 'secondary' : 'outline'}
-                              className="gap-1.5 font-mono text-xs" aria-pressed={index === nicIndex} onClick={() => setNicIndex(index)}>
-                              {index === nicIndex && <Check />}{ip}
-                            </Button>
-                          ))}
-                        </div>
-                      </>
-                    )}
+                    <p>{copy.mobileTransferNicHint}</p>
+                    <div className="flex flex-wrap gap-2">
+                      {state.addresses.map((ip, index) => (
+                        <Button key={ip} type="button" size="sm" variant={index === nicIndex ? 'secondary' : 'outline'}
+                          className="gap-1.5 font-mono text-xs" aria-pressed={index === nicIndex} onClick={() => setNicIndex(index)}>
+                          {index === nicIndex && <Check />}{ip}
+                        </Button>
+                      ))}
+                    </div>
                   </div>
                 </details>
+              ) : warningsText && (
+                <div className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-xs">
+                  <TriangleAlert size={14} className="shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span className="shrink-0 font-medium">{copy.mobileTransferNetwork}</span>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground" title={warningsText}>{warningsText}</span>
+                </div>
               )}
 
               <section className="min-w-0 space-y-2 border-t pt-4">

@@ -1,11 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
 import { Check, CircleAlert, Clock3, Send } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Spinner } from '@/components/ui/spinner'
+import { EASE_OUT_EXPO } from '@/lib/ui/motion-presets'
 import { webviewPartition, type WebviewElement } from '@/lib/desktop/webview-registry'
 import { isTerminalPublishState, useWeChatPublish } from '@/store/wechat-publish'
 
@@ -40,23 +42,61 @@ const draftStages = ['核对资料与账号', '准备封面与正文', '保存�
 function PublishSteps({ labels, label, stage, complete, problem, message }: {
   labels: readonly string[]; label: string; stage: number; complete: boolean; problem: boolean; message: string
 }) {
+  const reduceMotion = useReducedMotion()
   return <ol aria-label={label} className="mx-auto mt-5 w-full max-w-64">
     {labels.map((step, index) => {
       const done = complete || index < stage
       const current = !complete && index === stage
-      return <li key={step} aria-current={current ? 'step' : undefined} className="relative flex gap-3 pb-3 last:pb-0">
-        {index < labels.length - 1 && <span aria-hidden className={`absolute bottom-0 left-[7px] top-4 w-px ${done ? 'bg-emerald-500/45' : 'bg-border'}`} />}
-        <span aria-hidden className={`relative mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${done
-          ? 'border-transparent bg-emerald-600 text-white' : current
-          ? problem ? 'border-amber-600 text-amber-700 dark:text-amber-400' : 'border-emerald-600 text-emerald-600'
-          : 'border-border bg-background'}`}>
+      const state = done ? 'done' : current ? (problem ? 'problem' : 'current') : 'pending'
+      return <motion.li
+        key={step}
+        aria-current={current ? 'step' : undefined}
+        initial={reduceMotion ? false : { opacity: 0, y: 4 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={reduceMotion ? { duration: 0 } : { duration: 0.22, delay: index * 0.045, ease: EASE_OUT_EXPO }}
+        className="relative flex gap-3 pb-3 last:pb-0"
+      >
+        {index < labels.length - 1 && <>
+          <span aria-hidden className="absolute bottom-0 left-[7px] top-4 w-px bg-border" />
+          <motion.span
+            aria-hidden
+            className="absolute bottom-0 left-[7px] top-4 w-px origin-top bg-emerald-500/45"
+            initial={false}
+            animate={{ scaleY: done ? 1 : 0 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.32, ease: EASE_OUT_EXPO }}
+          />
+        </>}
+        <motion.span
+          key={state}
+          aria-hidden
+          initial={reduceMotion ? false : { scale: 0.6, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 26, mass: 0.6 }}
+          className={`relative mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border ${done
+            ? 'border-transparent bg-emerald-600 text-white' : current
+            ? problem ? 'border-amber-600 text-amber-700 dark:text-amber-400' : 'border-emerald-600 text-emerald-600'
+            : 'border-border bg-background'}`}>
           {done ? <Check className="size-3" strokeWidth={3} /> : current && <span className="size-1.5 rounded-full bg-current" />}
-        </span>
+          {current && !reduceMotion && <motion.span
+            aria-hidden
+            className={`absolute inset-0 rounded-full border ${problem ? 'border-amber-600/50 dark:border-amber-400/50' : 'border-emerald-600/50 dark:border-emerald-400/50'}`}
+            initial={{ scale: 1, opacity: 0.6 }}
+            animate={{ scale: 2, opacity: 0 }}
+            transition={{ duration: 1.8, repeat: Infinity, ease: 'easeOut' }}
+          />}
+        </motion.span>
         <div className="min-w-0">
-          <p className={`text-ui-sm ${current ? 'font-semibold' : done ? 'text-foreground' : 'text-muted-foreground'}`}>{step}</p>
-          {current && <p role={problem ? 'alert' : 'status'} aria-atomic="true" className="mt-1 break-words text-label leading-relaxed text-muted-foreground">{message}</p>}
+          <p className={`text-ui-sm transition-colors duration-300 ${current ? 'font-semibold' : done ? 'text-foreground' : 'text-muted-foreground'}`}>{step}</p>
+          {current && <motion.p
+            role={problem ? 'alert' : 'status'}
+            aria-atomic="true"
+            className="mt-1 break-words text-label leading-relaxed text-muted-foreground"
+            initial={reduceMotion ? false : { opacity: 0, y: -2 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: EASE_OUT_EXPO }}
+          >{message}</motion.p>}
         </div>
-      </li>
+      </motion.li>
     })}
   </ol>
 }

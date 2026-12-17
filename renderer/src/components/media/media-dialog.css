@@ -1,0 +1,33 @@
+/* 媒体弹窗在 Desktop 的位置：在自绘窗口栏（h-9 = 2.25rem）下方居中。
+   视口居中会压住窗口按钮，这里把 top 下移半个标题栏高，并给高度扣掉标题栏。 */
+.milkdown-media-dialog.media-dialog {
+  top: calc(50dvh + 1.125rem);
+  display: block;
+  width: min(960px, calc(100vw - 64px));
+  max-width: calc(100vw - 32px);
+  max-height: min(760px, calc(100dvh - 2.25rem - 48px));
+  margin: 0;
+  padding: 0;
+  gap: 0;
+}
+
+.milkdown-media-dialog.media-dialog > form {
+  max-height: min(760px, calc(100dvh - 2.25rem - 50px));
+}
+
+/* 沉浸 / 全屏预览没有窗口栏，回到整个视口居中。 */
+body:is(.mo-immersive, .mo-fullscreen-preview) .milkdown-media-dialog.media-dialog {
+  top: 50dvh;
+  max-height: min(760px, calc(100dvh - 48px));
+}
+
+body:is(.mo-immersive, .mo-fullscreen-preview) .milkdown-media-dialog.media-dialog > form {
+  max-height: min(760px, calc(100dvh - 50px));
+}
+
+/* 窄窗沿用共享包的上下排列，宽度收窄到同一档。 */
+@media (max-width: 780px) {
+  .milkdown-media-dialog.media-dialog {
+    width: min(560px, calc(100vw - 32px));
+  }
+}

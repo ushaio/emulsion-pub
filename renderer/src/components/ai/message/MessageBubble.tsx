@@ -149,6 +149,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
   const saveMessageId = persistedMessageId || message.id
   const traceBlocks = trace ?? readEditorAiAssistantTrace(message.metadata)
   const processTraceBlocks = traceBlocks.filter(block => block.type !== 'text')
+  const hasTraceText = traceBlocks.some(block => block.type === 'text' && block.text.length > 0)
   // 回复里可能只写 P1130924 这种主干；从本轮工具结果里把完整文件名找出来，供悬浮预览认名。
   // 工具块按对象缓存：流式期间 reasoning 每来一段都会换一次 trace 数组，但工具块本身没变。
   const knownImageFileNames = useMemo(() => {
@@ -310,7 +311,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
           </div>
         ) : (
           <>
-            {processTraceBlocks.length > 0 && (
+            {traceBlocks.length > 0 && (
               <div className="ai-message__trace">
                 <AssistantTrace
                   blocks={traceBlocks}
@@ -318,6 +319,10 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
                   status={message.status === 'streaming' ? 'running' : message.status === 'failed' || message.status === 'stopped' ? message.status : 'completed'}
                   skills={skills ?? []}
                   reasoningTokens={generationUsage?.reasoningTokens}
+                  renderText={(block, streaming) => <div className="ai-message__assistant-content ai-markdown break-words">
+                    <MessageContent content={block.text} streaming={streaming} t={t} fileNames={knownImageFileNames} />
+                    {streaming && <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-sm bg-foreground align-middle motion-reduce:animate-none" aria-hidden="true" />}
+                  </div>}
                   t={t}
                 />
               </div>
@@ -326,7 +331,7 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
             <div className="ai-message__assistant-content">
               {imageMetadata ? (
                 <ImagePreview message={message} messageId={saveMessageId} metadata={imageMetadata} t={t} />
-              ) : message.content ? (
+              ) : hasTraceText ? null : message.content ? (
                 <div className="ai-markdown break-words">
                   <MessageContent content={message.content} streaming={message.status === 'streaming'} t={t} fileNames={knownImageFileNames} />
                   {message.status === 'streaming' && (

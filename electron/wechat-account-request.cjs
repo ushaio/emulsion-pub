@@ -42,22 +42,24 @@ function handleWechatAccountRequest(req, res, token, resolvePage) {
   }
   upstream.setHeader('Referer', origin + '/')
   if (req.method === 'POST') upstream.setHeader('Origin', origin)
-  const fail = (status) => {
-    if (!res.headersSent && !res.destroyed) res.writeHead(status).end()
+  const fail = (status, reason) => {
+    if (!res.headersSent && !res.destroyed) res.writeHead(status, { 'X-Wechat-Bridge-Error': reason }).end()
     else if (!res.writableEnded) res.destroy()
     upstream.abort()
   }
-  upstream.on('redirect', (_status, method, location) => {
+  upstream.on('redirect', (status, method, location) => {
     const url = new URL(location, target)
-    if (req.method === 'GET' && url.origin === origin && url.pathname === '/cgi-bin/loginpage') return fail(401)
-    if (req.method !== 'GET' || method !== 'GET' || !allowed(url, 'GET')) return fail(502)
+    res.setHeader('X-Wechat-Upstream-Status', status)
+    res.setHeader('X-Wechat-Redirect-Path', url.pathname)
+    if (req.method === 'GET' && url.origin === origin && url.pathname === '/cgi-bin/loginpage') return fail(401, 'login_required')
+    if (req.method !== 'GET' || method !== 'GET' || !allowed(url, 'GET')) return fail(502, 'redirect_rejected')
     upstream.followRedirect()
   })
   upstream.on('response', response => {
     res.writeHead(response.statusCode, { 'Content-Type': 'application/octet-stream' })
     pipeline(response, res, () => {})
   })
-  upstream.on('error', () => fail(502))
+  upstream.on('error', error => fail(502, String(error.code || 'network_error').replace(/[^A-Za-z0-9_-]/g, '')))
   res.on('close', () => { if (!res.writableEnded) upstream.abort() })
   req.on('error', () => upstream.abort())
   req.pipe(upstream)

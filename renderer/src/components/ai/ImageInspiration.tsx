@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { ArrowUpRight, ChevronLeft, ChevronRight, Sparkles } from 'lucide-react'
 import type { OfficialAiSkill } from '@/lib/official/ai'
 import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { observeLayoutSize } from '@/lib/ui/observe-layout-size'
 
 /** 卡面上的玩法标签，与设计台 `generationModeTag` 同一套口径：
@@ -22,11 +23,6 @@ function toneHue(seed: string) {
   for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) % 1_000_000_007
   return TONE_HUES[hash % TONE_HUES.length]
 }
-
-// 一张卡 + 一个间距。翻页按「一屏能看全几张」整卡跳，免得停在一半。
-const CARD_WIDTH = 186
-const CARD_GAP = 12
-const CARD_STEP = CARD_WIDTH + CARD_GAP
 
 /** 生图模式下的空状态灵感条：一排带底色的卡片，数据就是设计台
     「AI 创作灵感」那份官方目录（`fetchOfficialAiCatalog`）。 */
@@ -78,9 +74,14 @@ export function ImageInspiration({ skills, isChinese, onPick }: {
   const nudge = (direction: 1 | -1) => {
     const rail = railRef.current
     if (!rail) return
-    // 折成「这一屏能看全几张」再乘回去，一按翻一屏，且总停在卡边界上。
-    const perScreen = Math.max(1, Math.floor(rail.clientWidth / CARD_STEP))
-    rail.scrollBy({ left: direction * perScreen * CARD_STEP, behavior: 'smooth' })
+    const cards = rail.querySelectorAll<HTMLElement>('.ai-inspiration__slot')
+    if (cards.length < 2) return
+    const step = cards[1].offsetLeft - cards[0].offsetLeft
+    const perScreen = Math.max(1, Math.floor(rail.clientWidth / step))
+    rail.scrollBy({
+      left: direction * perScreen * step,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    })
   }
 
   return (
@@ -105,15 +106,27 @@ export function ImageInspiration({ skills, isChinese, onPick }: {
         )}
       </header>
 
-      <div className="ai-inspiration__viewport">
-        <div ref={railRef} className="ai-inspiration__rail" role="group"
-          aria-label={isChinese ? '灵感预设' : 'Preset inspirations'} onScroll={syncEdges}>
-          {skills.map(skill => (
+      <ScrollArea
+        className="ai-inspiration__viewport"
+        viewportRef={railRef}
+        viewportClassName="ai-inspiration__scroll"
+        contentClassName="ai-inspiration__rail"
+        orientation="horizontal"
+        role="group"
+        aria-label={isChinese ? '灵感预设' : 'Preset inspirations'}
+        onScroll={syncEdges}
+      >
+        {skills.map((skill, index) => (
+          <div
+            key={skill.id}
+            className="ai-inspiration__slot"
+            style={{ animationDelay: `${Math.min(index, 5) * 55}ms` }}
+          >
             <Button
-              key={skill.id}
               type="button"
-              variant="ghost"
-              className="ai-inspiration-card h-auto w-[186px] justify-start whitespace-normal"
+              variant="unstyled"
+              size="none"
+              className="ai-inspiration-card h-auto justify-start whitespace-normal"
               title={skill.description || skill.name}
               style={{ '--tone-hue': toneHue(skill.id) } as CSSProperties}
               onClick={() => onPick(skill)}
@@ -138,9 +151,9 @@ export function ImageInspiration({ skills, isChinese, onPick }: {
                 <ArrowUpRight className="size-3" strokeWidth={2} />
               </span>
             </Button>
-          ))}
-        </div>
-      </div>
+          </div>
+        ))}
+      </ScrollArea>
     </section>
   )
 }

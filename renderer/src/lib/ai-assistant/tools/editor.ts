@@ -5,8 +5,9 @@
  * 事件可等，所以这里直接调用同一个执行体（`executeEditorMcpTool`）。工具名、入参与
  * 返回结构必须与 `services/mcp/editor_mcp.go` 的目录保持一致。
  *
- * 这些工具作用在「当前挂载的编辑器实例」上，没有逐次确认：改正文请优先用
- * `page_apply_edit`（有差异确认），只有格式 / 选区 / 实时状态才走这里。没有编辑器
+ * 这些工具作用在「当前挂载的编辑器实例」上。业务写入受 Agent 权限档位约束
+ * （只读拒绝 / 用户确认等待审批 / 完全访问直接执行）；改正文请优先用
+ * `page_apply_edit`（有差异确认），格式 / 选区 / 实时状态才走这里。没有编辑器
  * 打开时工具会回一句可读的原因，或者用 editor_open_document 让应用打开一篇。
  */
 import type { EditorAiRuntimeTool } from '@mo-gallery/ai-agent'
@@ -93,7 +94,7 @@ const TOOL_DEFINITIONS: Record<string, { description: string; inputSchema: Recor
     description: [
       'Replace the whole body of the target editor in one call.',
       'Read editor_get_state first to learn whether the target expects Markdown or HTML.',
-      'This is a committed write with no confirmation step; prefer page_apply_edit when the job is rewriting text for the user to review.',
+      'This is a business write: Milkdown shows a diff, TipTap shows an approval card, and nothing is written until the user confirms; read-only mode refuses it. Prefer page_apply_edit when the job is rewriting text for the user to review.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -160,7 +161,7 @@ const TOOL_DEFINITIONS: Record<string, { description: string; inputSchema: Recor
     description: [
       "Run exactly one formatting command on the current selection, straight through the editor's own command layer.",
       'Commands: toggleMark (with mark), setParagraph, setHeading (with level 1-6), setAlign (with align), toggleList (with list), toggleBlockquote, clearFormatting, setFontSize / setFontFamily / setTextColor / setBackgroundColor (with value), undo, redo.',
-      'There is no confirmation step; read editor_get_format_state afterwards to confirm.',
+      'It is a business write: in confirm mode the app asks the user first and in read-only mode it is refused; read editor_get_format_state afterwards to confirm what landed.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -218,7 +219,7 @@ const TOOL_DEFINITIONS: Record<string, { description: string; inputSchema: Recor
   [DRAFT_RESTORE_TOOL]: {
     description: [
       'Write a complete draft snapshot back to the local drafts database.',
-      'Pass the whole data object a previous draft_get returned — a partial payload corrupts the draft. There is no confirmation step.',
+      'Pass the whole data object a previous draft_get returned — a partial payload corrupts the draft. It is a business write: confirm mode asks the user first and read-only refuses it.',
     ].join(' '),
     inputSchema: {
       type: 'object',
@@ -277,7 +278,7 @@ export function buildEditorToolsHint(): string {
   return [
     'You have the live-editor tools (editor_status, editor_open_document, editor_get_state, editor_get_format_state, editor_set_content, editor_type_text, editor_press_key, editor_set_selection, editor_apply_format, editor_list_metrics, draft_get, draft_wait_saved, draft_restore, editor_compare_draft).',
     state,
-    'Text rewrites ("polish this", "shorten this") belong to page_apply_edit, which shows the user a diff and writes only after they confirm. The editor tools are for formatting, selection, live state and drafts, and they have no per-call confirmation — treat every mutating call as committed.',
+    'Text rewrites ("polish this", "shorten this") belong to page_apply_edit, which shows the user a diff and writes only after they confirm. The editor tools are for formatting, selection, live state and drafts; their business writes follow the Agent permission mode — confirm mode waits for the user, read-only refuses, full-access applies immediately. Read the tool result before assuming anything landed.',
     'If the user is talking about a zine layout or an article that is not the mounted editor, use those capabilities instead.',
   ].join(' ')
 }

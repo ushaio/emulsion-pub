@@ -5,7 +5,7 @@
 // 会话历史仍由渲染层拼进 task，本服务不碰 memory / storage。
 import { Agent } from '@mastra/core/agent'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { DEFAULT_INSTRUCTIONS, type RunRequest } from '../protocol/run-request.js'
+import { COMMUNICATION_INSTRUCTIONS, DEFAULT_INSTRUCTIONS, type RunRequest } from '../protocol/run-request.js'
 import { mapChunk } from '../protocol/stream-map.js'
 import { errorEvent, messageFinal, stopEvent, type Event } from '../protocol/event.js'
 import { toolsFor } from '../mcp/client.js'
@@ -69,6 +69,10 @@ export async function* runTurn(request: RunRequest, options: RunTurnOptions): As
   const { signal, log } = options
   const serverNames = request.mcpServers.map((server) => server.name)
   let text = ''
+  let step = 0
+  let textSegment = 0
+  let continuingText = false
+  let finishReason: unknown
   let cancelled = false
   let releaseTools: (() => Promise<void>) | undefined
 
@@ -82,7 +86,7 @@ export async function* runTurn(request: RunRequest, options: RunTurnOptions): As
       // id 是 Mastra 1.79 的必填项（用于 registry 与 trace）；name 才是给人看的。
       id: PROVIDER_NAME,
       name: PROVIDER_NAME,
-      instructions: request.instructions.trim().length > 0 ? request.instructions : DEFAULT_INSTRUCTIONS,
+      instructions: [request.instructions.trim().length > 0 ? request.instructions : DEFAULT_INSTRUCTIONS, COMMUNICATION_INSTRUCTIONS].join('\n\n'),
       model: (options.model ?? createModel(request)) as never,
       // MCP 工具的运行时类型由 @mastra/mcp 决定，这里只做交接。
       tools: (Object.keys(tools).length > 0 ? tools : undefined) as never,
@@ -104,8 +108,24 @@ export async function* runTurn(request: RunRequest, options: RunTurnOptions): As
         cancelled = true
         break
       }
+      const part = chunk as { type: string; payload?: { stepResult?: { reason?: unknown } } }
+      if (part.type === 'step-start') {
+        step += 1
+        text = ''
+        continuingText = false
+      }
+      if (part.type === 'finish') finishReason = part.payload?.stepResult?.reason
       for (const event of mapChunk(chunk, { serverNames })) {
-        if (event.kind === 'message_chunk') text += event.text ?? ''
+        if (event.kind === 'message_chunk') {
+          if (!continuingText) {
+            textSegment += 1
+            text = ''
+            continuingText = true
+          }
+          event.messageId = `step-${step}-text-${textSegment}`
+          text += event.text ?? ''
+        }
+        if (event.kind === 'thought_chunk' || event.kind === 'tool_call' || event.kind === 'tool_call_update') continuingText = false
         if (event.kind === 'error') {
           // error 是终止事件：交给调用方判失败，不再补 completed。
           yield event
@@ -126,10 +146,14 @@ export async function* runTurn(request: RunRequest, options: RunTurnOptions): As
     await releaseTools?.()
   }
 
-  if (cancelled) {
+  if (cancelled || signal.aborted) {
     yield stopEvent('cancelled')
     return
   }
-  yield messageFinal(text)
+  if (finishReason !== 'stop') {
+    yield errorEvent(`Agent 未完成答复（${String(finishReason)}），已保留执行过程。`)
+    return
+  }
+  yield messageFinal(text, `step-${step}-text-${textSegment}`)
   yield stopEvent('completed')
 }

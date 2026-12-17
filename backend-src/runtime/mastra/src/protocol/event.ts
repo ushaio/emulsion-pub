@@ -23,6 +23,7 @@ export interface Usage {
 export interface Event {
   kind: EventKind
   text?: string
+  messageId?: string
   toolCallId?: string
   toolTitle?: string
   toolKind?: 'mcp'
@@ -34,8 +35,8 @@ export interface Event {
   error?: string
 }
 
-export function messageChunk(text: string): Event {
-  return { kind: 'message_chunk', text: String(text ?? '') }
+export function messageChunk(text: string, messageId: string): Event {
+  return { kind: 'message_chunk', text: String(text ?? ''), messageId }
 }
 
 export function thoughtChunk(text: string): Event {
@@ -84,8 +85,8 @@ export function usageEvent(usage: Usage): Event {
   }
 }
 
-export function messageFinal(text: string): Event {
-  return { kind: 'message_final', text: String(text ?? '') }
+export function messageFinal(text: string, messageId: string): Event {
+  return { kind: 'message_final', text: String(text ?? ''), messageId }
 }
 
 export function stopEvent(stopReason: 'completed' | 'cancelled'): Event {

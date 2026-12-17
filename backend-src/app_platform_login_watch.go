@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,29 @@ import (
 )
 
 var authCookieRe = regexp.MustCompile(`(?i)(session|sess|token|sid|ticket|auth|login|passport|sso|userid|web_session|sessdata)`)
+
+//go:embed wechat_login_page.js
+var wechatLoginPage string
+
+func observeWechatLoginPage(ctx context.Context, conn PlatformConn) {
+	var probe struct {
+		Official  bool
+		PagePath  string
+		Notice    string
+		QRPresent bool
+		Scanned   bool
+		Expired   bool
+	}
+	value, err := xhsEvalString(ctx, conn, "("+wechatLoginPage+")()")
+	if err == nil {
+		err = json.Unmarshal([]byte(value), &probe)
+	}
+	fields := map[string]any{"official": probe.Official, "pagePath": probe.PagePath, "notice": probe.Notice, "qrPresent": probe.QRPresent, "scanned": probe.Scanned, "expired": probe.Expired}
+	if err != nil {
+		fields["error"] = err
+	}
+	core.ObserveWeChat(ctx, "login.page", fields)
+}
 
 func isLoginURL(u string) bool {
 	l := strings.ToLower(u)
@@ -117,6 +141,7 @@ func readPlatformProfile(ctx context.Context, adapter *platformLoginAdapter, con
 // 过去没人能观测，现在过程态进会话状态机、终态经 `ops:platform-login` 广播，
 // 调用方（任一入口的弹窗）据此关窗、提示并选中新账号。
 func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
+	core.LogWeChat(ctx, "login.start", nil)
 	logLW("login session start sid=%s key=%s platform=%s account=%s", s.id, s.key, s.platform, s.accountID)
 	adapter := adapterFor(s.platform)
 	// 各平台登录方式不同（微信系扫码 / 小红书抖音短信验证码 / Instagram X 账号密码），
@@ -149,6 +174,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			// 连续几次取不到端口 = 窗口被用户关掉了。我们在成功 / 取消 / 超时后
 			// 都已先写终态再关窗，所以这里不会误伤正常收尾。
 			portMisses++
+			core.ObserveWeChat(ctx, "login.connection", map[string]any{"step": "debugport", "error": err})
 			if portMisses >= platformLoginPortMissLimit {
 				if s.finish(platformLoginCanceled, "登录窗口已关闭") {
 					a.emitPlatformLogin(s)
@@ -163,6 +189,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 		targets, err := loginListTargets(ctx, s.key, origin)
 		if err != nil {
 			logLW("targets err port=%d: %v", port, err)
+			core.ObserveWeChat(ctx, "login.connection", map[string]any{"step": "targets", "error": err})
 			continue
 		}
 		var dt *wechatCDPTarget
@@ -183,6 +210,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			}
 		}
 		if dt == nil || dt.WebSocketDebuggerURL == "" {
+			core.ObserveWeChat(ctx, "login.connection", map[string]any{"step": "no_target", "targetCount": len(targets)})
 			logLW("no target port=%d targets=%d", port, len(targets))
 			scan(hint)
 			continue
@@ -190,16 +218,19 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 		conn, err := dialWeChatCDP(ctx, dt.WebSocketDebuggerURL)
 		if err != nil {
 			logLW("dial err: %v", err)
+			core.ObserveWeChat(ctx, "login.connection", map[string]any{"step": "connect", "error": err})
 			continue
 		}
 		var cookies map[string]string
 		var cerr error
 		if s.platform == "wechat_mp" {
+			observeWechatLoginPage(ctx, conn)
 			cookies, cerr = conn.getAllCookies(ctx)
 		} else {
 			cookies, cerr = conn.getAllCookiesAll(ctx)
 		}
 		if cerr != nil || len(cookies) == 0 {
+			core.ObserveWeChat(ctx, "login.cookies", map[string]any{"count": len(cookies), "error": cerr})
 			logLW("cookies=%d err=%v", len(cookies), cerr)
 			conn.Close()
 			scan(hint)
@@ -214,6 +245,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			final, e := client.CheckAuth(ctx, official.WeChatWebSession{Cookies: cookies})
 			conn.Close()
 			if e != nil || final.UserName == "" {
+				core.ObserveWeChat(ctx, "login.auth", map[string]any{"verified": false, "error": e, "hasIdentity": final.UserName != ""})
 				if e != nil && electronCallbackBase != "" {
 					scan(e.Error())
 				} else {
@@ -223,10 +255,12 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			}
 			// 会话按账号落盘：发布矩阵 / 内嵌网页都从这份会话取，与账号记录一一对应。
 			if final.Valid() {
-				_ = getWeChatWeb(a).vault.SaveFor(s.accountID, final)
+				err := getWeChatWeb(a).vault.SaveFor(s.accountID, final)
+				core.LogWeChat(ctx, "login.session_saved", map[string]any{"success": err == nil, "error": err})
 			}
+			core.LogWeChat(ctx, "login.auth", map[string]any{"verified": true})
 			s.setProfile(final.NickName, final.UserName, final.AvatarURL)
-			a.applyWechatLoginResult(s.accountID, final.NickName, final.UserName, final.AvatarURL)
+			a.applyWechatLoginResult(ctx, s.accountID, final.NickName, final.UserName, final.AvatarURL)
 			s.finish(platformLoginSuccess, "")
 			a.emitPlatformLogin(s)
 			a.closePlatformWindow(s.key)
@@ -324,8 +358,9 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 }
 
 // applyWechatLoginResult 把登录拿到的公众号信息回写到该账号记录（不存在则创建）。
-func (a *App) applyWechatLoginResult(accountId, nick, user, avatar string) {
+func (a *App) applyWechatLoginResult(ctx context.Context, accountId, nick, user, avatar string) {
 	if a.OpsAccounts == nil || accountId == "" {
+		core.LogWeChat(ctx, "login.account_saved", map[string]any{"success": false, "error": "account service or account ID unavailable"})
 		return
 	}
 	name := nick
@@ -346,15 +381,19 @@ func (a *App) applyWechatLoginResult(accountId, nick, user, avatar string) {
 			acc.AvatarURL = avatar
 		}
 		acc.Connected = true
-		if _, err := a.OpsAccounts.Save(acc); err == nil {
+		_, err := a.OpsAccounts.Save(acc)
+		core.LogWeChat(ctx, "login.account_saved", map[string]any{"success": err == nil, "error": err})
+		if err == nil {
 			a.emitEvent("ops:accounts-changed", nil)
 		}
 		return
 	}
-	if _, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
+	_, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
 		ID: accountId, Platform: "wechat_mp", DisplayName: name, Handle: user,
 		AvatarURL: avatar, BindMethod: "login", Connected: true,
-	}); err == nil {
+	})
+	core.LogWeChat(ctx, "login.account_saved", map[string]any{"success": err == nil, "error": err})
+	if err == nil {
 		a.emitEvent("ops:accounts-changed", nil)
 	}
 }

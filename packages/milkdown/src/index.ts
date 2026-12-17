@@ -21,3 +21,4 @@ export type { BlockDiff, BlockRow, BlockRowType, ContentBlock, DiffRow } from '.
 export { buildMediaMarkdown, getMilkdownPhotoIds, getMilkdownText, getMilkdownUploadIds, hasPendingMilkdownUploads } from './media'
 export type { MediaCardData, MediaImage, MediaKind, MediaUrlResolver } from './media'
 export type { MediaDialogSelectProps, MediaDialogSelectRenderer } from './media-dialog-select'
+export type { MediaDialogFrameProps } from './MediaDialog'

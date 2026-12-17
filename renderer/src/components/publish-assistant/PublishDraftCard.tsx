@@ -9,6 +9,7 @@ import {
   CircleAlert,
   Clock,
   Eye,
+  FilePenLine,
   Image as ImageIcon,
   MoreHorizontal,
   RotateCw,
@@ -71,6 +72,8 @@ export interface PublishDraftCardProps {
   busy: boolean
   /** 是否正在右侧预览这一篇。 */
   selected: boolean
+  /** 这篇文章在该账号下已经成功发出去过的次数（平台回执），用于提示「这是重发」。 */
+  publishedCount?: number
   onSelect: () => void
   onPublish: () => void
   /** 重新把当前内容发送到平台草稿（可重复；公众号走只建草稿、小红书重填编辑页）。 */
@@ -79,6 +82,8 @@ export interface PublishDraftCardProps {
   onPublishNow: () => void
   /** 小红书「接口直连自检」：探测签名/接口是否可用。 */
   onProbeApi: () => void
+  /** 小红书「发布资料」：话题 / 地点 / 合集 / 活动。 */
+  onEditXhs: () => void
   /** 公众号：打开微信扫码预览。 */
   onPreview: () => void
   onMarkPublished: () => void
@@ -125,10 +130,12 @@ export function PublishDraftCard({
   accountReady,
   busy,
   selected,
+  publishedCount = 0,
   onSelect,
   onResendDraft,
   onPublishNow,
   onProbeApi,
+  onEditXhs,
   onPreview,
   onMarkPublished,
   onUndoPublished,
@@ -199,6 +206,40 @@ export function PublishDraftCard({
               <span>{snapshot.characters} 字</span>
               <span aria-hidden>·</span>
               <span>{snapshot.images.length} 图</span>
+              {!isWechat && mount.xhsFields ? (
+                <>
+                  {(mount.xhsFields.topics?.length ?? 0) > 0 ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span>话题 {mount.xhsFields.topics?.length}</span>
+                    </>
+                  ) : null}
+                  {mount.xhsFields.location?.name ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="truncate">地点 {mount.xhsFields.location.name}</span>
+                    </>
+                  ) : null}
+                  {mount.xhsFields.collection?.name ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="truncate">合集 {mount.xhsFields.collection.name}</span>
+                    </>
+                  ) : null}
+                  {mount.xhsFields.activity?.activityName ? (
+                    <>
+                      <span aria-hidden>·</span>
+                      <span className="truncate">活动 {mount.xhsFields.activity.activityName}</span>
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+              {publishedCount > 0 ? (
+                <>
+                  <span aria-hidden>·</span>
+                  <span>已发布过 {publishedCount} 次</span>
+                </>
+              ) : null}
               {mount.remoteId ? (
                 <>
                   <span aria-hidden>·</span>
@@ -295,10 +336,22 @@ export function PublishDraftCard({
                   预览
                 </DropdownMenuItem>
               ) : null}
+              {!isWechat ? (
+                <DropdownMenuItem onSelect={onEditXhs}>
+                  <FilePenLine aria-hidden />
+                  发布资料（话题 / 地点 / 合集 / 活动）
+                </DropdownMenuItem>
+              ) : null}
               <DropdownMenuItem onSelect={onCopyText}>复制标题与正文</DropdownMenuItem>
               <DropdownMenuItem onSelect={onOpenBackend}>
                 {isWechat ? '去后台确认' : '去创作页'}（{MOUNT_PLATFORM_LABEL[platform]}）
               </DropdownMenuItem>
+              {isWechat && status === 'published' ? (
+                <DropdownMenuItem onSelect={onPublishNow}>
+                  <RotateCw aria-hidden />
+                  重新发布（新建草稿）
+                </DropdownMenuItem>
+              ) : null}
               {isWechat && (needsPush || awaiting || status === 'published') ? (
                 <>
                   <DropdownMenuSeparator />

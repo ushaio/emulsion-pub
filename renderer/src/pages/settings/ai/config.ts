@@ -3,6 +3,7 @@
 import { isRecord } from '@/pages/settings/shared'
 import { findAiPrompt } from '@/lib/ai/prompts'
 import { normalizeExpertSkillIds } from '@/lib/agent/required-skills'
+import { normalizeAgentPermissionMode, type AgentPermissionMode } from '@/lib/agent/permission-mode'
 
 /** 模型配置页左栏的视图切换：模型源 / Agent / 网络搜索 */
 export type AiSettingsView = 'providers' | 'agents' | 'search'
@@ -179,6 +180,8 @@ export interface AiConfig {
   scene_models: Record<string, string>
   /** 网络搜索通道：AI 需要查事实时走哪一家；provider 为空即「关闭」（见 Go 侧 config.AISearchConfig） */
   search: AiSearchConfig
+  /** Agent 业务操作权限：read-only / confirm / full-access，见 AiAgentPermissionMode */
+  agent_permission_mode: AgentPermissionMode
 }
 
 /**
@@ -312,6 +315,13 @@ export type AiExternalKind = 'claude-code' | 'codex' | 'opencode'
 
 export type AiExternalPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
+/**
+ * Agent 业务操作权限：应用自己执行的写入闸门，管所有 Agent（内建 / Mastra / 外部 CLI）
+ * 在应用内的业务写入。与外部 CLI 自己的沙箱档位分开：后者只管 CLI 对文件系统的访问。
+ */
+export type { AgentPermissionMode as AiAgentPermissionMode } from '@/lib/agent/permission-mode'
+export { normalizeAgentPermissionMode } from '@/lib/agent/permission-mode'
+
 /** 外部 Agent 预设清单：必须在界面上按行列出，未知预设一律回退到 claude-code */
 export const AI_EXTERNAL_KINDS: { kind: AiExternalKind; label: string }[] = [
   { kind: 'claude-code', label: 'Claude Code' },
@@ -399,6 +409,7 @@ export const emptyAiConfig: AiConfig = {
   default_model: '', default_image_model: '', default_agent_id: '', default_expert_id: '',
   providers: {}, agents: [], experts: [], prompts: {}, scene_models: {},
   search: emptyAiSearchConfig(),
+  agent_permission_mode: 'confirm',
 }
 
 /** 未知通道一律按「关闭」处理：宁可少一个工具，也不要把用户配了一半的通道当可用 */
@@ -612,6 +623,7 @@ export function normalizeAiConfig(value: unknown): AiConfig {
       ? Object.fromEntries(Object.entries(config.scene_models).filter((entry): entry is [string, string] => typeof entry[1] === 'string'))
       : {},
     search: normalizeAiSearch(config.search),
+    agent_permission_mode: normalizeAgentPermissionMode(getString(config.agent_permission_mode)),
   }
 }
 
@@ -686,6 +698,7 @@ export function buildAiConfigPayload(aiConfig: AiConfig): AiConfig {
     prompts: normalizePrompts(aiConfig.prompts),
     // 搜索通道没有「失效引用」问题，只需再夹一次条数：输入框里敲进来的可能是 '0' 或 '99'。
     search: normalizeAiSearch(aiConfig.search),
+    agent_permission_mode: normalizeAgentPermissionMode(aiConfig.agent_permission_mode),
   }
 }
 

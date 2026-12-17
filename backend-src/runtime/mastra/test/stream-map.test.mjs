@@ -6,7 +6,7 @@ import { mapChunk, normalizeUsage, stripServerPrefix } from '../dist/protocol/st
 const servers = ['emulsion-desktop', 'emulsion']
 
 test('text-delta becomes a message_chunk', () => {
-  assert.deepEqual(mapChunk({ type: 'text-delta', payload: { id: 't1', text: 'hello' } }), [{ kind: 'message_chunk', text: 'hello' }])
+  assert.deepEqual(mapChunk({ type: 'text-delta', payload: { id: 't1', text: 'hello' } }), [{ kind: 'message_chunk', messageId: 't1', text: 'hello' }])
   assert.deepEqual(mapChunk({ type: 'text-delta', payload: { id: 't1', text: '' } }), [])
 })
 

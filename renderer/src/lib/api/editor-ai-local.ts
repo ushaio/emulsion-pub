@@ -73,6 +73,7 @@ import { USER_QUESTION_HINT, buildUserQuestionTools } from '@/lib/ai-assistant/t
 import { ARTICLE_DRAFT_TOOL_HINT, buildArticleDraftTools } from '@/lib/ai-assistant/tools/article-draft'
 import { buildZineTools, buildZineToolsHint } from '@/lib/ai-assistant/tools/zine'
 import { buildEditorTools, buildEditorToolsHint } from '@/lib/ai-assistant/tools/editor'
+import { guardAgentRuntimeTools } from '@/lib/agent/permission'
 import { hasArticleDraftSurface } from '@/lib/ai-assistant/draft/article'
 import { buildBuiltinSkillContext } from '@/lib/ai-assistant/chat/builtin-skills'
 import type { AiSceneId } from '@/lib/ai-assistant/scene'
@@ -1170,8 +1171,6 @@ async function streamStoryAiGenerateForTarget(
         onChunk: chunk => { partialContent += chunk; handlers.onChunk(chunk) },
         onContent: content => {
           partialContent = content
-          traceBlocks = traceBlocks.filter(block => block.type !== 'text')
-          onEvent({ type: 'text-delta', id: 'agent-final', text: content })
           handlers.onContent?.(content)
         },
         onUsage: usage => { generationUsage = usage; handlers.onUsage?.(usage) },
@@ -1414,7 +1413,11 @@ async function streamStoryAiGenerateForTarget(
       model,
       messages,
       signal: handlers.signal,
-      tools: runtimeTools,
+      // 内建循环直接执行工具，不走 MCP 注册表；业务写入的权限闸门在这里统一套上，
+      // 保证与三条桥（Mastra / 外部 CLI）同一档权限、同一套确认语义。
+      tools: runtimeTools
+        ? guardAgentRuntimeTools(runtimeTools, { conversationId: input.conversationId })
+        : runtimeTools,
       reasoningEffort: input.reasoningEffort,
       onEvent,
       onUsage: (usage) => {
@@ -1426,6 +1429,8 @@ async function streamStoryAiGenerateForTarget(
         handlers.onChunk(chunk)
       },
     })
+    partialContent = fullContent
+    handlers.onContent?.(fullContent)
     const traceMetadata = buildTraceMetadata()
     await FinishEditorAiMessage({
       messageId: assistantMessage.id,

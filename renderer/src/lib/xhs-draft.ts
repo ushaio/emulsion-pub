@@ -6,15 +6,50 @@
  * 传图、填标题与正文、点「暂存离开」。前端只负责把「要发的那一篇」交过去，
  * 再按返回结果写挂载状态；**不碰文件系统、不碰 cookie**。
  *
- * 图片传草稿里的文章素材地址或 HTTP(S) 图片：Go 侧先直读原文件或下载到文章工作区
- * `.tmp`，准备好 `<input type=file>` 所需的路径后才开窗口，结束清理下载文件。
+ * 发布资料（话题 / 地点 / 合集 / 活动）的只读选项也走 Go 侧：借账号页面里的
+ * 签名函数调创作平台接口（`app_xhs_read.go`），cookie 同样不出本机。
  */
-import { ProbeXhsApi, PublishXhsDraft, PublishXhsNoteViaApi } from '@/../bindings/mo-gallery-desktop/app'
+import {
+  ListXhsActivities,
+  ListXhsCollections,
+  ListXhsPostedNotes,
+  ListXhsTopics,
+  ProbeXhsApi,
+  PublishXhsDraft,
+  PublishXhsNoteViaApi,
+  SearchXhsPoi,
+} from '@/../bindings/mo-gallery-desktop/app'
 import { xhsDraftInput } from '@/../bindings/mo-gallery-desktop/models'
-import type { xhsApiProbe, xhsDraftResult } from '@/../bindings/mo-gallery-desktop/models'
+import type {
+  xhsActivityOption,
+  xhsApiProbe,
+  xhsCollectionOption,
+  xhsDraftResult,
+  xhsPoiOption,
+  xhsPostedNote,
+  xhsTopicOption,
+} from '@/../bindings/mo-gallery-desktop/models'
 
-export type { xhsDraftResult, xhsApiProbe }
-export { PublishXhsDraft, PublishXhsNoteViaApi, ProbeXhsApi, xhsDraftInput }
+export type {
+  xhsActivityOption,
+  xhsApiProbe,
+  xhsCollectionOption,
+  xhsDraftResult,
+  xhsPoiOption,
+  xhsPostedNote,
+  xhsTopicOption,
+}
+export {
+  ListXhsActivities,
+  ListXhsCollections,
+  ListXhsPostedNotes,
+  ListXhsTopics,
+  ProbeXhsApi,
+  PublishXhsDraft,
+  PublishXhsNoteViaApi,
+  SearchXhsPoi,
+  xhsDraftInput,
+}
 
 /** 一次「填入草稿」的入参（与 Go 侧 `xhsDraftInput` 一一对应）。 */
 export interface XhsDraftPayload {

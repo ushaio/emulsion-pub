@@ -2,8 +2,6 @@ import { ArrowUpRight, Compass, Image as ImageIcon, Sparkles } from 'lucide-reac
 import { useLanguage } from '@/contexts/LanguageContext'
 import { ImageInspiration } from './ImageInspiration'
 import { Button } from '@/components/ui/button'
-import { motion } from 'motion/react'
-import { useRiseIn } from '@/lib/ui/motion-presets'
 import type { OfficialAiSkill } from '@/lib/official/ai'
 import type { ComposerInputHandle } from '@/lib/ai-assistant/chat/composer-editable'
 import { SCENE_EMPTY_STATE_COPY, SCENE_MARK_ICON, type EmptyStateCopy, type EmptyStateScene } from './conversation-scene-copy'
@@ -83,8 +81,6 @@ export function DesktopEmptyState({ inputRef, setInput, imageMode, context = 'pa
 }) {
   const { locale } = useLanguage()
   const isChinese = locale === 'zh'
-  // 空态引导卡首次出现时淡入上移；逐张 40ms 错峰（原 CSS 用 animationDelay 实现）。
-  const rise = useRiseIn(0.24)
   const copy = (context === 'floating' && scene ? SCENE_EMPTY_STATE_COPY[scene] : EMPTY_STATE_COPY[context])[isChinese ? 'zh' : 'en']
   // 生图模式（只在整页对话出现）单独一套说法：这时候开场是「念头」而不是「照片」。
   const eyebrow = imageMode ? (isChinese ? '视觉工坊' : 'Visual Studio') : copy.eyebrow
@@ -108,7 +104,7 @@ export function DesktopEmptyState({ inputRef, setInput, imageMode, context = 'pa
   return (
     <section
       data-ai-no-select=""
-      className={`ai-empty-state ${context === 'floating' ? 'ai-empty-state--floating' : ''} ${showInspiration ? 'ai-empty-state--image' : ''}`}
+      className={`ai-empty-state ${context === 'floating' ? 'ai-empty-state--floating' : !imageMode ? 'ai-empty-state--deck' : ''} ${showInspiration ? 'ai-empty-state--image' : ''}`}
       aria-labelledby={showInspiration ? 'ai-inspiration-title' : 'ai-empty-title'}
     >
       {/* 空态是背景板：CSS 已经 user-select: none，这里再给消息区的剪藏工具栏一个
@@ -143,12 +139,10 @@ export function DesktopEmptyState({ inputRef, setInput, imageMode, context = 'pa
             </div>
             <div className="ai-empty-prompts" role="list">
               {copy.prompts.map((p, idx) => (
-                <motion.div
+                <div
                   key={p.text}
                   role="listitem"
-                  initial={rise.initial}
-                  animate={rise.animate}
-                  transition={{ ...rise.transition, delay: idx * 0.04 }}
+                  className="ai-empty-prompt-slot"
                 >
                   <Button
                     type="button"
@@ -159,15 +153,15 @@ export function DesktopEmptyState({ inputRef, setInput, imageMode, context = 'pa
                     <span className="ai-empty-prompt__index" aria-hidden="true">
                       0{idx + 1}
                     </span>
-                    <div className="ai-empty-prompt__body">
+                    <span className="ai-empty-prompt__body">
                       <span className="ai-empty-prompt__tag">{p.tag}</span>
                       <span className="ai-empty-prompt__text">{p.text}</span>
-                    </div>
+                    </span>
                     <span className="ai-empty-prompt__arrow-box" aria-hidden="true">
                       <ArrowUpRight className="size-[13px]" strokeWidth={1.75} />
                     </span>
                   </Button>
-                </motion.div>
+                </div>
               ))}
             </div>
           </div>

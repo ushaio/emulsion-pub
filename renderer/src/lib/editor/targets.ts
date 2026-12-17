@@ -24,6 +24,8 @@
 import type { MilkdownEditorHandle } from '@mo-gallery/milkdown'
 import type { NarrativeTipTapEditorHandle } from '@mo-gallery/tiptap-editor'
 
+import { requestDirectWriteConfirmation } from '@/lib/agent/permission'
+
 export type EditorKindName = 'milkdown' | 'tiptap' | 'mo-editor'
 export type EditorDocumentKind = 'story' | 'blog'
 
@@ -145,7 +147,8 @@ export interface EditorAutomationAdapter {
   /** 读正文。返回 Markdown 或 HTML，由 `format` 说明。 */
   getValue?: () => { content: string; format: 'markdown' | 'html' }
   getJson?: () => unknown
-  setContent?: (content: string) => boolean
+  /** 整体替换正文。Milkdown 要等用户处理差异浮窗，所以允许返回 Promise。 */
+  setContent?: (content: string) => boolean | Promise<boolean>
   typeText?: (text: string) => boolean
   pressKey?: (input: EditorKeyInput) => boolean
   setSelection?: (from: number, to?: number) => boolean
@@ -244,11 +247,13 @@ export function createMilkdownAdapter(handle: MilkdownEditorHandle, kind: Editor
     kind,
     capability: FULL_EDITOR_CAPABILITY,
     getValue: () => ({ content: handle.getValue(), format: 'markdown' }),
-    setContent: (content) => {
-      // Milkdown 的 handle 没有 setValue：整篇替换走 insertMarkdown 之前必须先清空，
-      // 所以这里通过 applyTextEdit 的整篇语义完成（它自带一次事务与撤销）。
-      void handle.applyTextEdit({ replace: content, scope: 'document' })
-      return true
+    setContent: async (content) => {
+      // Milkdown 的 handle 没有 setValue：整篇替换走 applyTextEdit 的整篇语义，
+      // 它自带一次事务与撤销，并会挂出字级差异等用户接受。必须等 Promise 落地：
+      // 提前回 true 会让模型以为已经改过，实际用户还在看差异、甚至可能拒绝。
+      const result = await handle.applyTextEdit({ replace: content, scope: 'document' })
+      if (result.ok) return true
+      throw new Error(result.reason ?? '编辑器没有写入这次整体替换。')
     },
     setSelection: (from, to) => handle.setSelection(from, to),
     getFormatState: () => {
@@ -271,7 +276,14 @@ export function createTipTapAdapter(handle: NarrativeTipTapEditorHandle, kind: E
     capability: FULL_EDITOR_CAPABILITY,
     getValue: () => ({ content: handle.getValue(), format: 'html' }),
     getJson: () => handle.getJsonValue(),
-    setContent: (content) => {
+    setContent: async (content) => {
+      // TipTap 没有差异浮窗：按当前业务权限档位补一次确认。只读拒绝、完全访问直接写、
+      // 用户确认档等审批卡。这样 `editor_set_content` 在两种编辑器上都不会绕过用户。
+      const confirmed = await requestDirectWriteConfirmation({
+        tool: 'editor_set_content',
+        parameterSummary: `整体替换正文（${content.length} 字符）`,
+      })
+      if (!confirmed.ok) throw new Error(confirmed.error)
       handle.setValue(content)
       return true
     },

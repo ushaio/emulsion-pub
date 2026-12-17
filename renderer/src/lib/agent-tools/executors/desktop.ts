@@ -199,6 +199,8 @@ registerAgentTools('desktop', {
   [ARTICLE_PROPOSE_DRAFT_TOOL]: 'user-confirmed',
   // 命令执行按「每次都要用户点允许」对待：审批条对 execute 不提供记住。
   [RUN_COMMAND_TOOL]: 'user-confirmed',
+  // 添加运营素材会抓取网页、生成摘要并写进当前批次，调用即提交。
+  [OPS_ADD_LINK_TOOL]: 'commits-directly',
   // 生图要花钱，且图片以独立消息落库：内建那边是「工具调用即提交」，这里同口径。
   [GENERATE_IMAGE_TOOL]: 'commits-directly',
 })

@@ -89,6 +89,112 @@ func TestListPublishedRecordEncoding(t *testing.T) {
 	}
 }
 
+func TestUpdateWechatWebDraftStaleID(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		body     string
+		appMsgID string
+		stale    bool
+	}{
+		{"update 320002", `{"base_resp":{"ret":320002}}`, "987", true},
+		{"update 320003", `{"base_resp":{"ret":"320003"}}`, "987", true},
+		{"create 320003 is not stale", `{"base_resp":{"ret":320003}}`, "", false},
+		{"update other ret", `{"base_resp":{"ret":200002}}`, "987", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Write([]byte(tc.body))
+			}))
+			client := &WeChatWebClient{BaseURL: server.URL, HTTP: server.Client()}
+			_, err := client.PublishDraft(context.Background(), WeChatWebSession{Token: "fixture", Cookies: map[string]string{"session": "fixture"}},
+				WeChatWebArticle{AppMsgID: tc.appMsgID, Title: "标题"})
+			server.Close()
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if IsWeChatDraftStale(err) != tc.stale {
+				t.Fatalf("stale=%v, want %v (err=%v)", IsWeChatDraftStale(err), tc.stale, err)
+			}
+		})
+	}
+}
+
+func draftListFixture() string {
+	return `{"base_resp":{"ret":0},"app_msg_info":{` +
+		`"file_cnt":{"draft_count":2,"app_msg_cnt":1,"app_msg_sent_cnt":1,"img_cnt":3,"total":4},` +
+		`"item":[` +
+		`{"app_id":100002263,"title":"旧草稿","img_url":"https://example.org/cover.jpg","update_time":"1796000000","multi_item":[{"title":"旧草稿"}]},` +
+		`{"app_id":"100002343","title":"","create_time":"1796000100","multi_item":[{"title":"新草稿"}]}` +
+		`],"next_offset":0,"search_cnt":0}}`
+}
+
+func TestListWechatDrafts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("action") != "list" || q.Get("type") != "77" || q.Get("item_show_type") != "0" {
+			t.Errorf("unexpected draft list query: %s", r.URL.RawQuery)
+		}
+		if q.Get("query") != "" {
+			t.Errorf("list request should not search: %s", r.URL.RawQuery)
+		}
+		if r.Header.Get("X-Requested-With") != "XMLHttpRequest" || !strings.Contains(r.Header.Get("Referer"), "action=list_card") {
+			t.Errorf("unexpected draft list headers: %+v", r.Header)
+		}
+		w.Write([]byte(draftListFixture()))
+	}))
+	defer server.Close()
+	client := &WeChatWebClient{BaseURL: server.URL, HTTP: server.Client()}
+	session := WeChatWebSession{Token: "fixture", Cookies: map[string]string{"session": "fixture"}}
+
+	drafts, total, err := client.ListDrafts(context.Background(), session, 0, 10)
+	if err != nil || total != 2 || len(drafts) != 2 {
+		t.Fatalf("drafts=%+v total=%d err=%v", drafts, total, err)
+	}
+	if drafts[0].AppMsgID != 100002263 || drafts[0].Title != "旧草稿" || drafts[0].UpdateTime != 1796000000 ||
+		drafts[0].Cover != "https://example.org/cover.jpg" || drafts[0].ItemCount != 1 {
+		t.Fatalf("unexpected first draft: %+v", drafts[0])
+	}
+	if drafts[1].AppMsgID != 100002343 || drafts[1].Title != "新草稿" || drafts[1].UpdateTime != 1796000100 {
+		t.Fatalf("unexpected second draft: %+v", drafts[1])
+	}
+
+	exists, draft, err := client.DraftExists(context.Background(), session, "100002343")
+	if err != nil || !exists || draft.AppMsgID != 100002343 {
+		t.Fatalf("exists=%v draft=%+v err=%v", exists, draft, err)
+	}
+	exists, _, err = client.DraftExists(context.Background(), session, "999")
+	if err != nil || exists {
+		t.Fatalf("missing draft exists=%v err=%v", exists, err)
+	}
+}
+
+func TestSearchWechatDrafts(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("action") != "list" || q.Get("type") != "77" || q.Get("query") != "编辑器测试" || q.Get("isFromOldMsg") != "" {
+			t.Errorf("unexpected draft search query: %s", r.URL.RawQuery)
+		}
+		w.Write([]byte(`{"base_resp":{"ret":0},"app_msg_info":{` +
+			`"file_cnt":{"draft_count":26},` +
+			`"item":[{"app_id":100002185,"title":"编辑器测试","update_time":"1796000000","multi_item":[{"title":"编辑器测试"}]}],` +
+			`"next_offset":20,"search_cnt":1}}`))
+	}))
+	defer server.Close()
+	client := &WeChatWebClient{BaseURL: server.URL, HTTP: server.Client()}
+	session := WeChatWebSession{Token: "fixture", Cookies: map[string]string{"session": "fixture"}}
+
+	page, err := client.SearchDrafts(context.Background(), session, " 编辑器测试 ", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Title != "编辑器测试" || page.Items[0].AppMsgID != 100002185 {
+		t.Fatalf("unexpected search items: %+v", page.Items)
+	}
+	if page.DraftCount != 26 || page.SearchCount != 1 || page.NextOffset != 20 {
+		t.Fatalf("unexpected search page: %+v", page)
+	}
+}
+
 func TestUpdateWechatWebDraft(t *testing.T) {
 	for _, test := range []struct {
 		body    string

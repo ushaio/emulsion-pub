@@ -102,7 +102,7 @@ export function mapChunk(chunk: unknown, context: { serverNames?: string[] } = {
   switch (typed.type) {
     case 'text-delta': {
       const text = typeof payload.text === 'string' ? payload.text : ''
-      return text.length > 0 ? [messageChunk(text)] : []
+      return text.length > 0 ? [messageChunk(text, String(payload.id ?? ''))] : []
     }
     case 'reasoning-delta': {
       const text = typeof payload.text === 'string' ? payload.text : ''

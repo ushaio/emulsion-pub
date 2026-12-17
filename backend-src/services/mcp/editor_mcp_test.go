@@ -90,13 +90,13 @@ func TestEditorMCPToolSchemasAreClosedObjects(t *testing.T) {
 	}
 }
 
-// 会改动文档或落盘的工具必须把自己标成「没有二次确认」，否则模型会以为调用一次
-// 只是提案。
-func TestEditorMCPMutatingToolsDiscloseTheyCommitDirectly(t *testing.T) {
+// 会改动文档或落盘的工具必须说明它们受 Agent 业务权限档位约束，不能写成「直接提交」，
+// 否则模型会把等待审批 / 只读拒绝误当成已经落盘。
+func TestEditorMCPMutatingToolsDisclosePermissionBehavior(t *testing.T) {
 	committing := map[string]string{
-		EditorMCPEditorSetContent:  "This is a committed write with no confirmation step",
-		EditorMCPDraftRestore:      "There is no confirmation step",
-		EditorMCPEditorApplyFormat: "There is no confirmation step",
+		EditorMCPEditorSetContent:  "writes only after the user confirms",
+		EditorMCPDraftRestore:      "follows the Agent permission mode",
+		EditorMCPEditorApplyFormat: "asks the user first in confirm mode",
 	}
 	byName := map[string]MCPTool{}
 	for _, tool := range EditorMCPTools() {
@@ -108,7 +108,7 @@ func TestEditorMCPMutatingToolsDiscloseTheyCommitDirectly(t *testing.T) {
 			t.Fatalf("missing tool %s", name)
 		}
 		if !strings.Contains(tool.Description, phrase) {
-			t.Fatalf("%s must state that it writes without confirmation: %s", name, tool.Description)
+			t.Fatalf("%s must state its permission behavior: %s", name, tool.Description)
 		}
 	}
 }

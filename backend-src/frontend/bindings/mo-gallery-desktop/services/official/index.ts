@@ -9,6 +9,7 @@ export {
     OfficialUser,
     UserInfo,
     WeChatBindingDTO,
+    WeChatDraft,
     WeChatMaterialCapability,
     WeChatMaterialItem,
     WeChatMaterialPage,

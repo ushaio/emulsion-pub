@@ -12,6 +12,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"mo-gallery-desktop/platformweb"
+	"mo-gallery-desktop/services/core"
 )
 
 // 平台登录会话：把「打开登录窗口 → 等扫码 → 读会话/取资料 → 落库 → 关窗」从一段
@@ -76,6 +77,7 @@ type platformLoginSession struct {
 	platform  string
 	accountID string
 	title     string
+	logCtx    context.Context
 
 	mu        sync.Mutex
 	state     string
@@ -101,7 +103,7 @@ func init() {
 }
 
 func newPlatformLoginSession(key, platform, accountID, title string) *platformLoginSession {
-	return &platformLoginSession{
+	s := &platformLoginSession{
 		id:        newPlatformAccountID(),
 		key:       key,
 		platform:  platform,
@@ -110,6 +112,11 @@ func newPlatformLoginSession(key, platform, accountID, title string) *platformLo
 		state:     platformLoginPending,
 		updatedAt: time.Now(),
 	}
+	s.logCtx = context.Background()
+	if platform == "wechat_mp" {
+		s.logCtx = core.WithWeChatTrace(s.logCtx, s.id, accountID, "login")
+	}
+	return s
 }
 
 // newPlatformAccountID 生成账号 ID（同时充当该账号独立 profile 的键）。
@@ -224,7 +231,9 @@ func (a *App) emitPlatformLogin(s *platformLoginSession) {
 	if a == nil || s == nil {
 		return
 	}
-	a.emitEvent(platformLoginEvent, s.snapshot())
+	snapshot := s.snapshot()
+	core.ObserveWeChat(s.logCtx, "login.state", map[string]any{"state": snapshot.State, "message": snapshot.Message})
+	a.emitEvent(platformLoginEvent, snapshot)
 }
 
 // StartPlatformLogin 为某个平台开一次登录：分配新的账号 ID（新账号 = 新 profile = 与
@@ -330,7 +339,7 @@ func (a *App) startPlatformLogin(base, accountID string) (*platformLoginSession,
 	s := newPlatformLoginSession(key, base, accountID, title)
 	registerPlatformLogin(s)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(s.logCtx)
 	s.mu.Lock()
 	s.cancel = cancel
 	s.mu.Unlock()

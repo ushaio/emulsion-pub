@@ -25,8 +25,10 @@ def read_profile(page, expected):
     }
 
 
-def run(mode, expected, current, host, sleep=time.sleep, draft_id=""):
-    if not expected or current != expected:
+def run(mode, expected, current, host, sleep=time.sleep, draft_id="", skip_identity=False):
+    # 账号身份校验是一个独立步骤：Go 侧把 skipIdentity 传进来时只跳过这一步，
+    # 会话与后续建草稿/发表流程继续执行（实现不删除，恢复时不再传这个参数即可）。
+    if not skip_identity and (not expected or current != expected):
         raise ValueError("后台当前账号与所选公众号不一致，请核对账号")
     if mode == "draft":
         return host("draft")
@@ -77,7 +79,14 @@ def main():
     if params["mode"] == "profile":
         result = read_profile(params["page"], params.get("expected", ""))
     else:
-        result = run(params["mode"], params["expected"], params["current"], call_host, draft_id=params["draftId"])
+        result = run(
+            params["mode"],
+            params["expected"],
+            params["current"],
+            call_host,
+            draft_id=params["draftId"],
+            skip_identity=params.get("skipIdentity") == "1",
+        )
     send({"action": "done", "result": result})
 
 

@@ -1,6 +1,6 @@
 // ⚠️ 此文件由 `pnpm gen:agent-tools` 生成，不要手改。
 //
-// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 6b081ebe33bd05664af9a2cda4a30682a759badef720f1953ec7bca10eec9901）
+// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 9abf2beb124dff345dc9c34ae1e109f37d0cc7f4f6c11c1695228cd79e9f7d7d）
 // 生成脚本：scripts/gen-agent-tools-catalog.mjs
 //
 // 为什么要这份副本：渲染层跑在 Vite 里，不适合跨根引用 backend-src 下的文件；
@@ -713,7 +713,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "editor_set_content",
-    description: "Replace the whole body of the target editor in one call. Read editor_get_state first to learn whether the target expects Markdown or HTML, and to keep any part of the current body you need. This is a committed write with no confirmation step.",
+    description: "Replace the whole body of the target editor in one call. Read editor_get_state first to learn whether the target expects Markdown or HTML, and to keep any part of the current body you need. The app shows a diff or an approval card and writes only after the user confirms; read-only mode refuses it.",
     inputSchema: {
       "type": "object",
       "properties": {
@@ -850,7 +850,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "editor_apply_format",
-    description: "Run exactly one formatting command on the current selection. It goes straight to the editor's own command layer, so it works whether or not the toolbar is visible and does not depend on clicking rendered controls. Pass `command` plus its own field: `toggleMark` with `mark` (bold | italic | underline | strike | code); `setParagraph`; `setHeading` with `level` (1-6); `setAlign` with `align` (left | center | right); `toggleList` with `list` (bulletList | orderedList); `toggleBlockquote`; `clearFormatting`; `setFontSize` / `setFontFamily` with `value` (omit or null to clear); `setTextColor` / `setBackgroundColor` with `value` (hex, or null to clear); `undo`; `redo`. Returns the applied command plus the resulting format state, or a failure with a reason (no selection, unsupported block, nothing to undo). There is no confirmation step.",
+    description: "Run exactly one formatting command on the current selection. It goes straight to the editor's own command layer, so it works whether or not the toolbar is visible and does not depend on clicking rendered controls. Pass `command` plus its own field: `toggleMark` with `mark` (bold | italic | underline | strike | code); `setParagraph`; `setHeading` with `level` (1-6); `setAlign` with `align` (left | center | right); `toggleList` with `list` (bulletList | orderedList); `toggleBlockquote`; `clearFormatting`; `setFontSize` / `setFontFamily` with `value` (omit or null to clear); `setTextColor` / `setBackgroundColor` with `value` (hex, or null to clear); `undo`; `redo`. Returns the applied command plus the resulting format state, or a failure with a reason (no selection, unsupported block, nothing to undo). The app asks the user first in confirm mode and refuses it in read-only mode.",
     inputSchema: {
       "type": "object",
       "properties": {
@@ -1000,7 +1000,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "draft_restore",
-    description: "Write a complete draft snapshot back to the local drafts database. Pass the whole `data` object a previous draft_get returned — a partial payload corrupts the draft. There is no confirmation step, so only use it to undo a change you made yourself.",
+    description: "Write a complete draft snapshot back to the local drafts database. Pass the whole `data` object a previous draft_get returned — a partial payload corrupts the draft. It follows the Agent permission mode (confirm asks first, read-only refuses), so only use it to undo a change you made yourself.",
     inputSchema: {
       "type": "object",
       "properties": {
@@ -1056,4 +1056,4 @@ export const AGENT_TOOL_CATALOG: Record<AgentToolScene, readonly AgentToolSpec[]
   editor: EDITOR_TOOLS,
 }
 
-export const AGENT_TOOL_CATALOG_SHA256 = "6b081ebe33bd05664af9a2cda4a30682a759badef720f1953ec7bca10eec9901"
+export const AGENT_TOOL_CATALOG_SHA256 = "9abf2beb124dff345dc9c34ae1e109f37d0cc7f4f6c11c1695228cd79e9f7d7d"

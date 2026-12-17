@@ -18,6 +18,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"mo-gallery-desktop/db"
+	"mo-gallery-desktop/services/core"
 	"mo-gallery-desktop/services/official"
 	"mo-gallery-desktop/services/ops"
 )
@@ -267,8 +268,17 @@ func (c *wechatWebController) publishSession(ctx context.Context, accountID stri
 	return client, current, nil
 }
 
-func (c *wechatWebController) publish(accountID string, input wechatWebPublishInput) (*wechatWebPublishResult, error) {
+func (c *wechatWebController) publish(accountID string, input wechatWebPublishInput) (result *wechatWebPublishResult, resultErr error) {
 	accountID = strings.TrimSpace(accountID)
+	ctx := core.WithWeChatTrace(context.Background(), newPlatformAccountID(), accountID, "draft")
+	core.SetWeChatTraceDraft(ctx, input.AppMsgID)
+	core.LogWeChat(ctx, "draft.start", nil)
+	defer func() {
+		if result != nil {
+			core.SetWeChatTraceDraft(ctx, result.AppMsgID)
+		}
+		core.LogWeChat(ctx, "draft.end", map[string]any{"success": resultErr == nil, "error": resultErr})
+	}()
 	if accountID == "" {
 		return nil, errors.New("请先选择要发布的公众号账号")
 	}
@@ -277,9 +287,9 @@ func (c *wechatWebController) publish(accountID string, input wechatWebPublishIn
 	}
 	c.publishMu.Lock()
 	defer c.publishMu.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	c.emitDraftProgress(accountID, wechatStageCheck, "正在核对公众号登录状态")
+	c.emitDraftProgress(ctx, accountID, wechatStageCheck, "正在核对公众号登录状态")
 	if electronCallbackBase != "" {
 		id, err := c.pythonDraftOrPublish(ctx, accountID, input, nil)
 		if err != nil {
@@ -292,7 +302,7 @@ func (c *wechatWebController) publish(accountID string, input wechatWebPublishIn
 		return nil, err
 	}
 	id, err := createWechatArticleDraft(ctx, client, session, input, func(stage int, message string) {
-		c.emitDraftProgress(accountID, stage, message)
+		c.emitDraftProgress(ctx, accountID, stage, message)
 	})
 	if err != nil {
 		return nil, err
@@ -300,7 +310,8 @@ func (c *wechatWebController) publish(accountID string, input wechatWebPublishIn
 	return &wechatWebPublishResult{AppMsgID: id}, nil
 }
 
-func (c *wechatWebController) emitDraftProgress(accountID string, stage int, message string) {
+func (c *wechatWebController) emitDraftProgress(ctx context.Context, accountID string, stage int, message string) {
+	core.LogWeChat(ctx, "draft.progress", map[string]any{"stage": stage, "message": message})
 	if c.app != nil {
 		c.app.emitEvent("wechat:draft-progress", map[string]any{"accountId": accountID, "stage": stage, "message": message})
 	}
@@ -427,6 +438,95 @@ func (a *App) PublishWeChatWebDraft(accountId string, input wechatWebPublishInpu
 	return getWeChatWeb(a).publish(accountId, input)
 }
 
+// wechatDraftCheck 是发布前「草稿还在不在」的只读检查结果。
+type wechatDraftCheck struct {
+	Exists     bool   `json:"exists"`
+	AppMsgID   string `json:"appMsgId,omitempty"`
+	Title      string `json:"title,omitempty"`
+	UpdateTime int64  `json:"updateTime,omitempty"`
+}
+
+// CheckWechatDraft 检查指定草稿是否还在公众号草稿箱。
+//
+// 只读，不改草稿；发布助手拿到结果后先向用户确认（是否重新创建草稿），
+// 不在 Go 侧自动新建或删除。
+func (a *App) CheckWechatDraft(accountId string, appMsgId string) (*wechatDraftCheck, error) {
+	accountId = strings.TrimSpace(accountId)
+	appMsgId = strings.TrimSpace(appMsgId)
+	if accountId == "" {
+		return nil, errors.New("请先选择要检查的公众号账号")
+	}
+	if appMsgId == "" {
+		return &wechatDraftCheck{}, nil
+	}
+	c := getWeChatWeb(a)
+	ctx, cancel := context.WithTimeout(core.WithWeChatTrace(context.Background(), newPlatformAccountID(), accountId, "draft_check"), 30*time.Second)
+	defer cancel()
+	client, session, err := c.publishSession(ctx, accountId)
+	if err != nil {
+		return nil, err
+	}
+	exists, draft, err := client.DraftExists(ctx, session, appMsgId)
+	if err != nil {
+		return nil, err
+	}
+	result := &wechatDraftCheck{Exists: exists}
+	if exists {
+		result.AppMsgID = strconv.FormatInt(draft.AppMsgID, 10)
+		result.Title = draft.Title
+		result.UpdateTime = draft.UpdateTime
+	}
+	return result, nil
+}
+
+// wechatDraftPage 是公众号草稿箱的一页（列表或标题搜索）。
+type wechatDraftPage struct {
+	Items       []official.WeChatDraft `json:"items"`
+	DraftCount  int                    `json:"draftCount"`
+	SearchCount int                    `json:"searchCount,omitempty"`
+	NextOffset  int                    `json:"nextOffset"`
+	HasMore     bool                   `json:"hasMore"`
+}
+
+// ListWechatDrafts 拉取指定公众号账号的一页草稿箱（只读，不打开窗口）。
+func (a *App) ListWechatDrafts(accountId string, begin int, count int) (*wechatDraftPage, error) {
+	return a.wechatDrafts(accountId, "", begin, count, "list_drafts")
+}
+
+// SearchWechatDrafts 按标题搜索指定公众号账号的草稿箱。
+func (a *App) SearchWechatDrafts(accountId string, query string, begin int, count int) (*wechatDraftPage, error) {
+	query = strings.TrimSpace(query)
+	if query == "" {
+		return nil, errors.New("请输入要搜索的草稿关键词")
+	}
+	return a.wechatDrafts(accountId, query, begin, count, "search_drafts")
+}
+
+func (a *App) wechatDrafts(accountId string, query string, begin int, count int, operation string) (*wechatDraftPage, error) {
+	accountId = strings.TrimSpace(accountId)
+	if accountId == "" {
+		return nil, errors.New("请先选择要查看的公众号账号")
+	}
+	c := getWeChatWeb(a)
+	ctx, cancel := context.WithTimeout(core.WithWeChatTrace(context.Background(), newPlatformAccountID(), accountId, operation), 30*time.Second)
+	defer cancel()
+	client, session, err := c.publishSession(ctx, accountId)
+	if err != nil {
+		return nil, err
+	}
+	page, err := client.ListDraftPage(ctx, session, query, begin, count)
+	if err != nil {
+		return nil, err
+	}
+	return &wechatDraftPage{
+		Items:       page.Items,
+		DraftCount:  page.DraftCount,
+		SearchCount: page.SearchCount,
+		NextOffset:  page.NextOffset,
+		HasMore:     page.NextOffset > 0,
+	}, nil
+}
+
 // ListWechatPublishedArticles 拉取指定公众号账号的「已发表」文章列表（只读，不打开窗口）。
 func (a *App) ListWechatPublishedArticles(accountId string, begin int, count int) ([]official.WeChatPublishedArticle, error) {
 	accountId = strings.TrimSpace(accountId)
@@ -434,7 +534,7 @@ func (a *App) ListWechatPublishedArticles(accountId string, begin int, count int
 		return nil, errors.New("请先选择要查看的公众号账号")
 	}
 	c := getWeChatWeb(a)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(core.WithWeChatTrace(context.Background(), newPlatformAccountID(), accountId, "list_published"), 30*time.Second)
 	defer cancel()
 
 	client, session, err := c.publishSession(ctx, accountId)

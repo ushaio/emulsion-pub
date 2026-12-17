@@ -229,11 +229,13 @@ func (c *WeChatWebClient) canUseSession(session WeChatWebSession) bool {
 }
 
 func (c *WeChatWebClient) doAccount(req *http.Request, session WeChatWebSession) (*http.Response, error) {
-	if c.accountRequest != nil {
-		return c.accountRequest(req)
-	}
-	applySession(req, session)
-	return c.httpClient().Do(req)
+	return logWechatRequest(req, func() (*http.Response, error) {
+		if c.accountRequest != nil {
+			return c.accountRequest(req)
+		}
+		applySession(req, session)
+		return c.httpClient().Do(req)
+	})
 }
 
 // CheckAuth 用会话去拉后台首页，能解析出 token 即视为登录有效。
@@ -391,10 +393,10 @@ func (c *WeChatWebClient) PublishDraft(ctx context.Context, session WeChatWebSes
 		return "", fmt.Errorf("解析公众号返回失败（可能登录态失效或被风控拦截）：%w", err)
 	}
 	if s := string(parsed.BaseResp.Ret); s != "" && s != "0" {
-		return "", fmt.Errorf("公众号拒绝保存草稿：ret=%s %s", s, string(parsed.BaseResp.ErrMsg))
+		return "", weChatDraftSaveError(s, string(parsed.BaseResp.ErrMsg), art.AppMsgID)
 	}
 	if s := string(parsed.Ret); s != "" && s != "0" {
-		return "", fmt.Errorf("公众号拒绝保存草稿：ret=%s %s", s, string(parsed.ErrMsg))
+		return "", weChatDraftSaveError(s, string(parsed.ErrMsg), art.AppMsgID)
 	}
 	if art.AppMsgID != "" {
 		if parsed.AppMsgID != "" && string(parsed.AppMsgID) != art.AppMsgID {
@@ -673,6 +675,32 @@ func IsWeChatFreqControl(err error) bool {
 	return errors.Is(err, ErrWeChatFreqControl)
 }
 
+// ErrWeChatDraftStale 表示网页后台拒绝继续更新这份草稿：320002/320003 是后台
+// operate_appmsg 的内部码，常见于草稿已被发表、被删除，或后台认为它不能再改。
+// 这时继续 update 同一 appmsgid 没有意义，需要新建一份草稿。
+var ErrWeChatDraftStale = errors.New("微信草稿已失效或已发表，需要重新创建草稿")
+
+// IsWeChatDraftStale 判断错误是否表示原草稿不能再更新。
+func IsWeChatDraftStale(err error) bool {
+	return errors.Is(err, ErrWeChatDraftStale)
+}
+
+func weChatDraftStaleRet(ret string) bool {
+	return ret == "320002" || ret == "320003"
+}
+
+// weChatDraftSaveError 把草稿保存接口的 ret 翻成调用方可以识别的错误。
+// 320002/320003 只在更新已有草稿时视为「草稿失效」；新建草稿遇到它们仍是普通失败。
+func weChatDraftSaveError(ret, errMsg, appMsgID string) error {
+	if ret == "200013" {
+		return ErrWeChatFreqControl
+	}
+	if appMsgID != "" && weChatDraftStaleRet(ret) {
+		return fmt.Errorf("%w（ret=%s）", ErrWeChatDraftStale, ret)
+	}
+	return fmt.Errorf("公众号拒绝保存草稿：ret=%s %s", ret, errMsg)
+}
+
 // ListAccountArticles 用公众号后台的「超链接 → 查找文章」接口按 fakeid 列出某个公众号的文章。
 //
 // 这是微信自己的文章索引：覆盖各号的近期文章；更早的历史只有该号公开主页才有（见
@@ -748,6 +776,224 @@ func (c *WeChatWebClient) ListAccountArticles(ctx context.Context, session WeCha
 	}
 	total, _ := strconv.Atoi(string(parsed.Total))
 	return out, total, nil
+}
+
+// WeChatDraft 是公众号草稿箱里的一条草稿（网页后台 type=77）。
+type WeChatDraft struct {
+	AppMsgID   int64  `json:"appMsgId"`
+	Title      string `json:"title"`
+	Cover      string `json:"cover,omitempty"`
+	ItemCount  int    `json:"itemCount"`
+	CreateTime int64  `json:"createTime,omitempty"`
+	UpdateTime int64  `json:"updateTime,omitempty"`
+}
+
+// WeChatDraftCounts 是草稿箱页头的素材统计。
+type WeChatDraftCounts struct {
+	DraftCount  int `json:"draftCount"`
+	AppMsgCount int `json:"appMsgCount"`
+	SentCount   int `json:"sentCount"`
+	ImageCount  int `json:"imageCount"`
+	Total       int `json:"total"`
+}
+
+// WeChatDraftPage 是一页草稿列表。
+type WeChatDraftPage struct {
+	Items       []WeChatDraft     `json:"items"`
+	DraftCount  int               `json:"draftCount"`
+	SearchCount int               `json:"searchCount"`
+	NextOffset  int               `json:"nextOffset"`
+	Counts      WeChatDraftCounts `json:"counts"`
+}
+
+// ListDraftPage 拉取一页公众号草稿箱（网页后台 cgi-bin/appmsg?action=list&type=77）。
+//
+// query 非空时按标题搜索；begin/count 与网页后台一致，next_offset 是下一页起点，
+// 0 表示没有更多。只读，不改草稿。
+func (c *WeChatWebClient) ListDraftPage(ctx context.Context, session WeChatWebSession, query string, begin, count int) (WeChatDraftPage, error) {
+	if !c.canUseSession(session) {
+		return WeChatDraftPage{}, errors.New("会话缺少 token 或 cookie")
+	}
+	if begin < 0 {
+		begin = 0
+	}
+	if count <= 0 || count > 50 {
+		count = 10
+	}
+	query = strings.TrimSpace(query)
+
+	values := url.Values{}
+	values.Set("action", "list")
+	values.Set("type", "77")
+	values.Set("begin", strconv.Itoa(begin))
+	values.Set("count", strconv.Itoa(count))
+	values.Set("item_show_type", "0")
+	if query != "" {
+		values.Set("query", query)
+		values.Set("isFromOldMsg", "")
+	}
+	values.Set("token", session.Token)
+	values.Set("lang", "zh_CN")
+	values.Set("f", "json")
+	values.Set("ajax", "1")
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base()+"/cgi-bin/appmsg?"+values.Encode(), nil)
+	if err != nil {
+		return WeChatDraftPage{}, err
+	}
+	// 与草稿箱页面（list_card）一致：XHR + 列表页 Referer，后台才返回 JSON。
+	req.Header.Set("Referer", c.base()+"/cgi-bin/appmsg?begin=0&count=10&type=77&action=list_card&token="+url.QueryEscape(session.Token)+"&lang=zh_CN")
+	req.Header.Set("X-Requested-With", "XMLHttpRequest")
+	req.Header.Set("Accept", "application/json, text/javascript, */*; q=0.01")
+
+	resp, err := c.doAccount(req, session)
+	if err != nil {
+		return WeChatDraftPage{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return WeChatDraftPage{}, fmt.Errorf("读取公众号草稿箱返回 HTTP %d", resp.StatusCode)
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+
+	var parsed struct {
+		BaseResp weChatBaseResp `json:"base_resp"`
+		Info     struct {
+			FileCount struct {
+				DraftCount  int `json:"draft_count"`
+				AppMsgCount int `json:"app_msg_cnt"`
+				SentCount   int `json:"app_msg_sent_cnt"`
+				ImageCount  int `json:"img_cnt"`
+				Total       int `json:"total"`
+			} `json:"file_cnt"`
+			Item []struct {
+				AppID      flexString `json:"app_id"`
+				Title      string     `json:"title"`
+				ImgURL     string     `json:"img_url"`
+				CreateTime flexString `json:"create_time"`
+				UpdateTime flexString `json:"update_time"`
+				MultiItem  []struct {
+					Title string `json:"title"`
+				} `json:"multi_item"`
+			} `json:"item"`
+			NextOffset  flexString `json:"next_offset"`
+			SearchCount flexString `json:"search_cnt"`
+		} `json:"app_msg_info"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return WeChatDraftPage{}, fmt.Errorf("解析公众号草稿箱失败（登录态可能已失效）：%w", err)
+	}
+	if ret := string(parsed.BaseResp.Ret); ret != "" && ret != "0" {
+		if ret == "200013" {
+			return WeChatDraftPage{}, ErrWeChatFreqControl
+		}
+		return WeChatDraftPage{}, fmt.Errorf("读取公众号草稿箱被拒绝：ret=%s %s", ret, string(parsed.BaseResp.ErrMsg))
+	}
+
+	page := WeChatDraftPage{
+		Items:       make([]WeChatDraft, 0, len(parsed.Info.Item)),
+		DraftCount:  parsed.Info.FileCount.DraftCount,
+		SearchCount: parseFlexInt(parsed.Info.SearchCount),
+		NextOffset:  parseFlexInt(parsed.Info.NextOffset),
+		Counts: WeChatDraftCounts{
+			DraftCount:  parsed.Info.FileCount.DraftCount,
+			AppMsgCount: parsed.Info.FileCount.AppMsgCount,
+			SentCount:   parsed.Info.FileCount.SentCount,
+			ImageCount:  parsed.Info.FileCount.ImageCount,
+			Total:       parsed.Info.FileCount.Total,
+		},
+	}
+	for _, item := range parsed.Info.Item {
+		id, err := strconv.ParseInt(strings.TrimSpace(string(item.AppID)), 10, 64)
+		if err != nil || id == 0 {
+			continue
+		}
+		title := item.Title
+		if title == "" && len(item.MultiItem) > 0 {
+			title = item.MultiItem[0].Title
+		}
+		updateTime := parseWeChatEpoch(string(item.UpdateTime))
+		if updateTime == 0 {
+			updateTime = parseWeChatEpoch(string(item.CreateTime))
+		}
+		page.Items = append(page.Items, WeChatDraft{
+			AppMsgID:   id,
+			Title:      html.UnescapeString(title),
+			Cover:      html.UnescapeString(item.ImgURL),
+			ItemCount:  len(item.MultiItem),
+			CreateTime: parseWeChatEpoch(string(item.CreateTime)),
+			UpdateTime: updateTime,
+		})
+	}
+	return page, nil
+}
+
+// ListDrafts 拉取一页公众号草稿箱，只返回条目和草稿总数。
+func (c *WeChatWebClient) ListDrafts(ctx context.Context, session WeChatWebSession, begin, count int) ([]WeChatDraft, int, error) {
+	page, err := c.ListDraftPage(ctx, session, "", begin, count)
+	if err != nil {
+		return nil, 0, err
+	}
+	return page.Items, page.DraftCount, nil
+}
+
+// SearchDrafts 按标题搜索公众号草稿箱。
+func (c *WeChatWebClient) SearchDrafts(ctx context.Context, session WeChatWebSession, query string, begin, count int) (WeChatDraftPage, error) {
+	return c.ListDraftPage(ctx, session, query, begin, count)
+}
+
+// DraftExists 判断一个 appmsgid 是否还在草稿箱里。
+//
+// 只用于发布前的提示，不替用户做决定：草稿可能已经被发表（发表后原草稿不可再更新）
+// 或手动删除，这时发布流程应当先问用户是否新建草稿。
+func (c *WeChatWebClient) DraftExists(ctx context.Context, session WeChatWebSession, appMsgID string) (bool, WeChatDraft, error) {
+	want := strings.TrimSpace(appMsgID)
+	if want == "" {
+		return false, WeChatDraft{}, nil
+	}
+	const pageSize = 10
+	seen := make(map[int64]bool)
+	seenBegin := make(map[int]bool)
+	for begin, page := 0, 0; page < 100; page++ {
+		if seenBegin[begin] {
+			break
+		}
+		seenBegin[begin] = true
+		result, err := c.ListDraftPage(ctx, session, "", begin, pageSize)
+		if err != nil {
+			return false, WeChatDraft{}, err
+		}
+		fresh := 0
+		for _, draft := range result.Items {
+			if seen[draft.AppMsgID] {
+				continue
+			}
+			seen[draft.AppMsgID] = true
+			fresh++
+			if strconv.FormatInt(draft.AppMsgID, 10) == want {
+				return true, draft, nil
+			}
+		}
+		if fresh == 0 {
+			break
+		}
+		// 后台给了下一页起点就用它；否则按本页条数推进。
+		if result.NextOffset > begin {
+			begin = result.NextOffset
+			continue
+		}
+		if len(result.Items) < pageSize {
+			break
+		}
+		begin += len(result.Items)
+	}
+	return false, WeChatDraft{}, nil
+}
+
+// parseFlexInt 把接口里可能是字符串或数字的计数字段转成 int；空值对应 0。
+func parseFlexInt(raw flexString) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	return n
 }
 
 // parseWeChatEpoch 把接口里可能以字符串给出的秒级时间戳转成 int64；空值对应 0。

@@ -3,11 +3,9 @@
  *
  * 执行体在 `lib/editor/mcp-tools.ts`——内建模型也走那份实现，这里只按工具名登记。
  *
- * 确认语义：这个场景**没有**二次确认。`editor_set_content` / `editor_type_text` /
- * `editor_press_key` / `editor_set_selection` / `editor_apply_format` / `draft_restore`
- * 都是 `commits-directly`：模型调用即提交，改完要自己回读 `editor_get_format_state` 确认。
- * 这也是 editor 工具目录里反复写「no confirmation step」的原因，声明在这里之后，
- * 代码里也能看出哪些工具是不能撤回的。
+ * 确认语义：`editor_set_content` 标成 `user-confirmed`（Milkdown 的差异浮窗 / TipTap
+ * adapter 补的审批卡），其余写入动作标成 `commits-directly`，由应用级业务权限闸门在
+ * confirm 档弹一次审批；`editor_set_selection` 只动选区，不算业务写入。
  */
 import { registerAgentTools } from '../registry'
 import { EDITOR_TOOL_HANDLERS } from '@/lib/editor/mcp-tools'
@@ -21,10 +19,11 @@ registerAgentTools(
     ]),
   ),
   {
-    editor_set_content: 'commits-directly',
+    // 整体替换在两种编辑器上都自带一次用户确认：Milkdown 是字级差异浮窗，
+    // TipTap 由 adapter 补审批卡（见 targets.ts）；闸门不再叠加第二张卡。
+    editor_set_content: 'user-confirmed',
     editor_type_text: 'commits-directly',
     editor_press_key: 'commits-directly',
-    editor_set_selection: 'commits-directly',
     editor_apply_format: 'commits-directly',
     draft_restore: 'commits-directly',
   },

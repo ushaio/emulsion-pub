@@ -11,6 +11,9 @@ import * as config$0 from "./config/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as aitools$0 from "./services/aitools/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as official$0 from "./services/official/models.js";
 
 /**
  * AiAgentCommandResult 是一条命令的执行结果，前端直接作为工具返回值交给模型。
@@ -1178,6 +1181,74 @@ export class platformLoginSnapshot {
 }
 
 /**
+ * wechatDraftCheck 是发布前「草稿还在不在」的只读检查结果。
+ */
+export class wechatDraftCheck {
+    "exists": boolean;
+    "appMsgId"?: string;
+    "title"?: string;
+    "updateTime"?: number;
+
+    /** Creates a new wechatDraftCheck instance. */
+    constructor($$source: Partial<wechatDraftCheck> = {}) {
+        if (!("exists" in $$source)) {
+            this["exists"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new wechatDraftCheck instance from a string or object.
+     */
+    static createFrom($$source: any = {}): wechatDraftCheck {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new wechatDraftCheck($$parsedSource as Partial<wechatDraftCheck>);
+    }
+}
+
+/**
+ * wechatDraftPage 是公众号草稿箱的一页（列表或标题搜索）。
+ */
+export class wechatDraftPage {
+    "items": official$0.WeChatDraft[];
+    "draftCount": number;
+    "searchCount"?: number;
+    "nextOffset": number;
+    "hasMore": boolean;
+
+    /** Creates a new wechatDraftPage instance. */
+    constructor($$source: Partial<wechatDraftPage> = {}) {
+        if (!("items" in $$source)) {
+            this["items"] = [];
+        }
+        if (!("draftCount" in $$source)) {
+            this["draftCount"] = 0;
+        }
+        if (!("nextOffset" in $$source)) {
+            this["nextOffset"] = 0;
+        }
+        if (!("hasMore" in $$source)) {
+            this["hasMore"] = false;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new wechatDraftPage instance from a string or object.
+     */
+    static createFrom($$source: any = {}): wechatDraftPage {
+        const $$createField0_0 = $$createType20;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("items" in $$parsedSource) {
+            $$parsedSource["items"] = $$createField0_0($$parsedSource["items"]);
+        }
+        return new wechatDraftPage($$parsedSource as Partial<wechatDraftPage>);
+    }
+}
+
+/**
  * wechatPublishSnapshot 是会话的只读快照，直接作为绑定返回值与事件 payload。
  */
 export class wechatPublishSnapshot {
@@ -1363,6 +1434,65 @@ export class wechatWebStatus {
 }
 
 /**
+ * xhsActivityOption 是官方活动中心的一项。
+ */
+export class xhsActivityOption {
+    "activityId": number;
+    "activityName": string;
+    "activityReward"?: string;
+    "pictureLink"?: string;
+    "startTime"?: number;
+    "endTime"?: number;
+    "topicInfos"?: xhsTopicOption[];
+
+    /** Creates a new xhsActivityOption instance. */
+    constructor($$source: Partial<xhsActivityOption> = {}) {
+        if (!("activityId" in $$source)) {
+            this["activityId"] = 0;
+        }
+        if (!("activityName" in $$source)) {
+            this["activityName"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsActivityOption instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsActivityOption {
+        const $$createField6_0 = $$createType22;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("topicInfos" in $$parsedSource) {
+            $$parsedSource["topicInfos"] = $$createField6_0($$parsedSource["topicInfos"]);
+        }
+        return new xhsActivityOption($$parsedSource as Partial<xhsActivityOption>);
+    }
+}
+
+export class xhsActivityRef {
+    "activityId"?: number;
+    "activityName": string;
+
+    /** Creates a new xhsActivityRef instance. */
+    constructor($$source: Partial<xhsActivityRef> = {}) {
+        if (!("activityName" in $$source)) {
+            this["activityName"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsActivityRef instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsActivityRef {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsActivityRef($$parsedSource as Partial<xhsActivityRef>);
+    }
+}
+
+/**
  * xhsApiProbe 是接口直连的「体检」结果，用来校准：签名函数是否存在、cookie 是否读到、
  * 取上传许可接口是否通。不含 cookie 明文与完整签名。
  */
@@ -1424,6 +1554,63 @@ export class xhsApiProbe {
 }
 
 /**
+ * xhsCollectionOption 是账号下的一个合集。
+ */
+export class xhsCollectionOption {
+    "id": string;
+    "name": string;
+    "desc"?: string;
+    "noteNum"?: number;
+    "type"?: number;
+
+    /** Creates a new xhsCollectionOption instance. */
+    constructor($$source: Partial<xhsCollectionOption> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsCollectionOption instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsCollectionOption {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsCollectionOption($$parsedSource as Partial<xhsCollectionOption>);
+    }
+}
+
+export class xhsCollectionRef {
+    /**
+     * ID 为空表示「按名称在创作页里找，找不到就新建」。
+     */
+    "id"?: string;
+    "name": string;
+    "desc"?: string;
+
+    /** Creates a new xhsCollectionRef instance. */
+    constructor($$source: Partial<xhsCollectionRef> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsCollectionRef instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsCollectionRef {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsCollectionRef($$parsedSource as Partial<xhsCollectionRef>);
+    }
+}
+
+/**
  * xhsDraftInput 是「把这篇填进小红书图文编辑页」的入参。
  * 
  * `Images` 给的是草稿里的文章素材地址或 HTTP(S) 图片。**前端不碰文件系统**：
@@ -1440,6 +1627,14 @@ export class xhsDraftInput {
      * 两者都仍在账号自己的 WebView2 里由平台页面完成，不调小红书接口。
      */
     "mode": string;
+
+    /**
+     * 发布资料：正文、图片填好后，按页面自己的交互逐项应用，避免把话题当纯文本塞进去。
+     */
+    "topics"?: xhsTopicRef[];
+    "location"?: xhsLocationRef | null;
+    "collection"?: xhsCollectionRef | null;
+    "activity"?: xhsActivityRef | null;
 
     /** Creates a new xhsDraftInput instance. */
     constructor($$source: Partial<xhsDraftInput> = {}) {
@@ -1464,9 +1659,25 @@ export class xhsDraftInput {
      */
     static createFrom($$source: any = {}): xhsDraftInput {
         const $$createField2_0 = $$createType9;
+        const $$createField4_0 = $$createType24;
+        const $$createField5_0 = $$createType26;
+        const $$createField6_0 = $$createType28;
+        const $$createField7_0 = $$createType30;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("images" in $$parsedSource) {
             $$parsedSource["images"] = $$createField2_0($$parsedSource["images"]);
+        }
+        if ("topics" in $$parsedSource) {
+            $$parsedSource["topics"] = $$createField4_0($$parsedSource["topics"]);
+        }
+        if ("location" in $$parsedSource) {
+            $$parsedSource["location"] = $$createField5_0($$parsedSource["location"]);
+        }
+        if ("collection" in $$parsedSource) {
+            $$parsedSource["collection"] = $$createField6_0($$parsedSource["collection"]);
+        }
+        if ("activity" in $$parsedSource) {
+            $$parsedSource["activity"] = $$createField7_0($$parsedSource["activity"]);
         }
         return new xhsDraftInput($$parsedSource as Partial<xhsDraftInput>);
     }
@@ -1507,6 +1718,12 @@ export class xhsDraftResult {
      * Clipped 表示标题或正文按平台上限被截断过。
      */
     "clipped": boolean;
+
+    /**
+     * Warnings 是发布资料里没能自动应用的项（话题 / 地点 / 合集 / 活动）。
+     * 内容仍然填好了，用户可在窗口里手动补齐；不把整次填入判成失败。
+     */
+    "warnings"?: string[];
 
     /**
      * Message 是可以直接写进挂载记录、给用户看的一句话。
@@ -1550,8 +1767,171 @@ export class xhsDraftResult {
      * Creates a new xhsDraftResult instance from a string or object.
      */
     static createFrom($$source: any = {}): xhsDraftResult {
+        const $$createField8_0 = $$createType9;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("warnings" in $$parsedSource) {
+            $$parsedSource["warnings"] = $$createField8_0($$parsedSource["warnings"]);
+        }
         return new xhsDraftResult($$parsedSource as Partial<xhsDraftResult>);
+    }
+}
+
+export class xhsLocationRef {
+    "poiId"?: string;
+    "poiType"?: number;
+    "name": string;
+    "subname"?: string;
+
+    /** Creates a new xhsLocationRef instance. */
+    constructor($$source: Partial<xhsLocationRef> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsLocationRef instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsLocationRef {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsLocationRef($$parsedSource as Partial<xhsLocationRef>);
+    }
+}
+
+/**
+ * xhsPoiOption 是地点搜索的一项。
+ */
+export class xhsPoiOption {
+    "poiId": string;
+    "poiType"?: number;
+    "name": string;
+    "subname"?: string;
+    "cityName"?: string;
+    "address"?: string;
+    "fullAddress"?: string;
+
+    /** Creates a new xhsPoiOption instance. */
+    constructor($$source: Partial<xhsPoiOption> = {}) {
+        if (!("poiId" in $$source)) {
+            this["poiId"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsPoiOption instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsPoiOption {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsPoiOption($$parsedSource as Partial<xhsPoiOption>);
+    }
+}
+
+/**
+ * xhsPostedNote 是从创作平台「笔记管理」读回的已发布笔记。
+ */
+export class xhsPostedNote {
+    "id": string;
+    "title": string;
+    "time"?: string;
+    "visibleTime"?: number;
+    "viewCount"?: number;
+    "likes"?: number;
+    "commentsCount"?: number;
+    "collectedCount"?: number;
+    "permissionMsg"?: string;
+    "schedulePostTime"?: number;
+    "images"?: string[];
+    "xsecToken"?: string;
+    "link"?: string;
+
+    /** Creates a new xhsPostedNote instance. */
+    constructor($$source: Partial<xhsPostedNote> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsPostedNote instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsPostedNote {
+        const $$createField10_0 = $$createType9;
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("images" in $$parsedSource) {
+            $$parsedSource["images"] = $$createField10_0($$parsedSource["images"]);
+        }
+        return new xhsPostedNote($$parsedSource as Partial<xhsPostedNote>);
+    }
+}
+
+/**
+ * xhsTopicOption 是话题联想/搜索结果里给用户看的一项。
+ */
+export class xhsTopicOption {
+    "id": string;
+    "name": string;
+    "link"?: string;
+    "discussNumDesc"?: string;
+    "hot"?: boolean;
+
+    /** Creates a new xhsTopicOption instance. */
+    constructor($$source: Partial<xhsTopicOption> = {}) {
+        if (!("id" in $$source)) {
+            this["id"] = "";
+        }
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsTopicOption instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsTopicOption {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsTopicOption($$parsedSource as Partial<xhsTopicOption>);
+    }
+}
+
+/**
+ * xhsTopicRef / xhsLocationRef / xhsCollectionRef / xhsActivityRef 是发布资料里
+ * 由用户选中的平台对象。它们只带「在页面上认得出这一项」的最小字段：真正的 id / link
+ * 由创作页自己的联想和设置项校验，我们不在 Go 侧拼接口请求。
+ */
+export class xhsTopicRef {
+    "id"?: string;
+    "name": string;
+    "link"?: string;
+
+    /** Creates a new xhsTopicRef instance. */
+    constructor($$source: Partial<xhsTopicRef> = {}) {
+        if (!("name" in $$source)) {
+            this["name"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new xhsTopicRef instance from a string or object.
+     */
+    static createFrom($$source: any = {}): xhsTopicRef {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new xhsTopicRef($$parsedSource as Partial<xhsTopicRef>);
     }
 }
 
@@ -1575,3 +1955,15 @@ const $$createType15 = PlatformCaptureSelection.createFrom;
 const $$createType16 = $Create.Array($$createType15);
 const $$createType17 = PlatformCaptureTask.createFrom;
 const $$createType18 = $Create.Array($$createType17);
+const $$createType19 = official$0.WeChatDraft.createFrom;
+const $$createType20 = $Create.Array($$createType19);
+const $$createType21 = xhsTopicOption.createFrom;
+const $$createType22 = $Create.Array($$createType21);
+const $$createType23 = xhsTopicRef.createFrom;
+const $$createType24 = $Create.Array($$createType23);
+const $$createType25 = xhsLocationRef.createFrom;
+const $$createType26 = $Create.Nullable($$createType25);
+const $$createType27 = xhsCollectionRef.createFrom;
+const $$createType28 = $Create.Nullable($$createType27);
+const $$createType29 = xhsActivityRef.createFrom;
+const $$createType30 = $Create.Nullable($$createType29);

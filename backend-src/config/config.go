@@ -215,6 +215,10 @@ type AIConfig struct {
 	// Search 是「系统设置 · AI · 网络搜索」的通道配置。Provider 为空表示未启用，
 	// 此时 web_search 工具根本不会挂到模型面前（而不是挂上了再报错）。
 	Search AISearchConfig `json:"search,omitempty"`
+	// AgentPermissionMode 是 Agent 业务操作的统一权限档位（read-only / confirm /
+	// full-access）。它约束的是应用内的业务写入（文章、资源库、影集、发布……），
+	// 与外部 CLI 自己的沙箱档位（AIAgentProfile.ExternalPermissionMode）各管一段。
+	AgentPermissionMode string `json:"agent_permission_mode,omitempty"`
 }
 
 // AISearchConfig 网络搜索通道配置。
@@ -368,6 +372,12 @@ const (
 	AIAgentPermissionWorkspaceWrite   = "workspace-write"
 	AIAgentPermissionDangerFullAccess = "danger-full-access"
 
+	// Agent 业务操作权限：应用自己执行的写入闸门。取值刻意独立于外部 CLI 的沙箱
+	// 档位：CLI 只管它对文件系统的访问，这里管的是应用业务接口。
+	AIAgentOperationPermissionReadOnly   = "read-only"
+	AIAgentOperationPermissionConfirm    = "confirm"
+	AIAgentOperationPermissionFullAccess = "full-access"
+
 	AIAgentVisionOutputVision  = "vision"
 	AIAgentVisionOutputPrimary = "primary"
 
@@ -500,6 +510,19 @@ func NormalizeExternalPermissionMode(kind, mode string) string {
 	return AIAgentPermissionWorkspaceWrite
 }
 
+// NormalizeAgentOperationPermission 把业务操作权限归一成三档；空值与未知值一律回到
+// confirm（用户确认），绝不静默升级成 full-access。
+func NormalizeAgentOperationPermission(mode string) string {
+	switch strings.TrimSpace(mode) {
+	case AIAgentOperationPermissionReadOnly:
+		return AIAgentOperationPermissionReadOnly
+	case AIAgentOperationPermissionFullAccess:
+		return AIAgentOperationPermissionFullAccess
+	default:
+		return AIAgentOperationPermissionConfirm
+	}
+}
+
 // normalizeExternalExecutableArgs 去空白并按原顺序丢弃空项。
 func normalizeExternalExecutableArgs(args []string) []string {
 	normalized := make([]string, 0, len(args))
@@ -573,6 +596,7 @@ func (c *AIConfig) Normalize() {
 	// 必须在 normalizeAgents 之后：迁移要读已经归一好的 agent 列表（名称、id 都以它为准）。
 	c.migrateAgentPromptsToExperts()
 	c.normalizeExperts()
+	c.AgentPermissionMode = NormalizeAgentOperationPermission(c.AgentPermissionMode)
 	c.Search.Normalize()
 }
 

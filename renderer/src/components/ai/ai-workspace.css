@@ -459,6 +459,19 @@
   gap: 8px;
 }
 
+.ai-empty-prompt-slot {
+  min-width: 0;
+  animation: ai-prompt-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.ai-empty-prompt-slot:nth-child(2) { animation-delay: 70ms; }
+.ai-empty-prompt-slot:nth-child(3) { animation-delay: 140ms; }
+
+@keyframes ai-prompt-enter {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
 .ai-empty-prompt {
   position: relative;
   display: grid;
@@ -534,6 +547,152 @@
   color: var(--foreground);
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
   transform: translate(1px, -1px);
+}
+
+.ai-empty-state--deck .ai-empty-state__inner {
+  container: ai-empty-deck / inline-size;
+  width: min(100%, 560px);
+}
+
+.ai-empty-state--deck .ai-empty-state__header {
+  align-items: center;
+  text-align: center;
+}
+
+.ai-empty-state--deck .ai-empty-prompts-label {
+  justify-content: center;
+}
+
+.ai-empty-state--deck .ai-empty-state__mark {
+  position: relative;
+  isolation: isolate;
+  margin-bottom: 22px;
+  rotate: -6deg;
+  transition: rotate 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ai-empty-state--deck .ai-empty-state__mark::before,
+.ai-empty-state--deck .ai-empty-state__mark::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--border);
+  border-radius: inherit;
+  background: var(--card);
+  transform-origin: 50% 85%;
+}
+
+.ai-empty-state--deck .ai-empty-state__mark::before {
+  z-index: -2;
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+  transform: translate(5px, 2px) rotate(16deg);
+}
+
+.ai-empty-state--deck .ai-empty-state__mark::after {
+  transform: rotate(0deg);
+}
+
+.ai-empty-state--deck:has(.ai-empty-prompts:is(:hover, :focus-within)) .ai-empty-state__mark {
+  rotate: 6deg;
+}
+
+.ai-empty-state--deck .ai-empty-prompt {
+  background: color-mix(in srgb, var(--primary) 3%, var(--card));
+  box-shadow: 0 2px 3px rgb(0 0 0 / 3%), 0 10px 24px -16px rgb(0 0 0 / 22%);
+  translate: 0 0;
+  rotate: 0deg;
+  scale: 1;
+  transition: translate 360ms cubic-bezier(0.22, 1, 0.36, 1), rotate 360ms cubic-bezier(0.22, 1, 0.36, 1), scale 160ms ease-out, border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+
+.ai-empty-state--deck .ai-empty-prompt:is(:hover, :focus-visible) {
+  border-color: color-mix(in srgb, var(--primary) 36%, var(--border));
+  box-shadow: 0 4px 8px rgb(0 0 0 / 5%), 0 18px 32px -18px rgb(0 0 0 / 28%);
+  transform: none;
+  translate: 0 -6px;
+  rotate: 0deg;
+}
+
+.ai-empty-state--deck .ai-empty-prompt:active {
+  scale: 0.98;
+}
+
+.ai-empty-state--deck .ai-empty-prompt:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 4px;
+}
+
+.ai-empty-prompt:focus-visible .ai-empty-prompt__arrow-box {
+  opacity: 1;
+  color: var(--foreground);
+}
+
+@container ai-empty-deck (min-width: 460px) {
+  .ai-empty-prompts {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    padding: 26px 12px 20px;
+    isolation: isolate;
+  }
+
+  .ai-empty-prompt-slot {
+    position: relative;
+    margin-inline: -6px;
+    animation-duration: 560ms;
+  }
+
+  .ai-empty-prompt-slot:is(:hover, :focus-within) { z-index: 1; }
+
+  .ai-empty-prompt-slot:nth-child(1) { --card-angle: -6deg; --card-y: 10px; }
+  .ai-empty-prompt-slot:nth-child(2) { --card-angle: -1deg; --card-y: 0px; }
+  .ai-empty-prompt-slot:nth-child(3) { --card-angle: 6deg; --card-y: 12px; }
+
+  .ai-empty-prompt-slot .ai-empty-prompt {
+    height: 100%;
+    min-height: 186px;
+    grid-template-columns: 1fr 24px;
+    grid-template-rows: 24px 1fr;
+    align-items: start;
+    gap: 18px 8px;
+    padding: 18px 22px 24px;
+    border-radius: 14px;
+    rotate: var(--card-angle);
+    translate: 0 var(--card-y);
+  }
+
+  .ai-empty-prompt-slot .ai-empty-prompt:is(:hover, :focus-visible) {
+    translate: 0 -10px;
+    rotate: 0deg;
+  }
+
+  .ai-empty-prompt__index {
+    align-self: center;
+    text-align: left;
+  }
+
+  .ai-empty-prompt__body {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 10px;
+  }
+
+  .ai-empty-prompt__tag {
+    color: var(--foreground);
+    font-size: 14px;
+    opacity: 1;
+  }
+
+  .ai-empty-prompt__text {
+    color: var(--muted-foreground);
+    line-height: 1.65;
+  }
+
+  .ai-empty-prompt__arrow-box {
+    grid-column: 2;
+    grid-row: 1;
+  }
 }
 
 /* ── 生图模式的空状态：灵感条 ──────────────────────────────────────
@@ -619,21 +778,45 @@
   position: relative;
 }
 
-.ai-inspiration__rail {
-  display: flex;
-  gap: 12px;
-  /* 上下留白是给悬停抬起与投影的：overflow-x 会把纵向裁掉，卡片一抬就被切边 */
-  padding: 4px 2px 12px;
-  overflow-x: auto;
+.ai-inspiration__scroll {
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;
-  /* 滚动提示交给右侧露出的半张卡与悬停翻页钮，不铺一条横贯的滚动条 */
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  scroll-padding-inline: 18px;
 }
 
-.ai-inspiration__rail::-webkit-scrollbar {
-  display: none;
+.ai-inspiration__rail {
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  padding: 30px 18px 32px;
+  isolation: isolate;
+}
+
+.ai-inspiration__slot {
+  --inspiration-angle: -4deg;
+  --inspiration-y: 8px;
+  position: relative;
+  flex: 0 0 186px;
+  width: 186px;
+  scroll-snap-align: start;
+  animation: ai-inspiration-enter 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.ai-inspiration__slot + .ai-inspiration__slot {
+  margin-left: -18px;
+}
+
+.ai-inspiration__slot:nth-child(4n + 2) { --inspiration-angle: 2deg; --inspiration-y: 0px; }
+.ai-inspiration__slot:nth-child(4n + 3) { --inspiration-angle: -2deg; --inspiration-y: 10px; }
+.ai-inspiration__slot:nth-child(4n + 4) { --inspiration-angle: 4deg; --inspiration-y: 3px; }
+
+.ai-inspiration__slot:is(:hover, :focus-within) {
+  z-index: 2;
+}
+
+@keyframes ai-inspiration-enter {
+  from { opacity: 0; transform: translate(18px, 18px); }
+  to { opacity: 1; transform: translate(0, 0); }
 }
 
 .ai-inspiration-card {
@@ -646,8 +829,9 @@
   align-items: stretch;
   justify-content: flex-start;
   gap: 8px;
-  width: 186px;
-  padding: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 12px;
   /* 裁掉放大后溢出的模糊底：模糊会把图往外糊出一圈，不裁就在圆角外留毛边 */
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--foreground) 9%, transparent);
@@ -656,10 +840,13 @@
   color: inherit;
   text-align: left;
   cursor: pointer;
-  /* 模糊层要溢出，但又不能被 translateY 之外的合成层裁坏 */
   isolation: isolate;
-  scroll-snap-align: start;
-  transition: transform 160ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
+  transform-origin: 50% 85%;
+  rotate: var(--inspiration-angle);
+  translate: 0 var(--inspiration-y);
+  scale: 1;
+  box-shadow: 0 3px 6px rgb(0 0 0 / 5%), 0 14px 22px -14px rgb(0 0 0 / 24%);
+  transition: translate 360ms cubic-bezier(0.22, 1, 0.36, 1), rotate 360ms cubic-bezier(0.22, 1, 0.36, 1), scale 160ms ease-out, box-shadow 180ms ease-out, border-color 180ms ease-out;
 }
 
 /* 卡面底色：封面本身放大 + 模糊，做成一张虚化的封底。
@@ -724,10 +911,15 @@
   );
 }
 
-.ai-inspiration-card:hover {
+.ai-inspiration-card:is(:hover, :focus-visible) {
   border-color: color-mix(in srgb, var(--foreground) 22%, transparent);
-  transform: translateY(-2px);
-  box-shadow: 0 14px 28px -22px rgba(0, 0, 0, 0.65);
+  translate: 0 -10px;
+  rotate: 0deg;
+  box-shadow: 0 6px 12px rgb(0 0 0 / 8%), 0 24px 30px -18px rgb(0 0 0 / 32%);
+}
+
+.ai-inspiration-card:active {
+  scale: 0.97;
 }
 
 .ai-inspiration-card:focus-visible {
@@ -766,7 +958,7 @@
   transition: transform 320ms cubic-bezier(.16, 1, .3, 1);
 }
 
-.ai-inspiration-card:hover .ai-inspiration-card__cover img {
+.ai-inspiration-card:is(:hover, :focus-visible) .ai-inspiration-card__cover img {
   transform: scale(1.02);
 }
 
@@ -809,7 +1001,7 @@
   transition: background-color 160ms ease-out;
 }
 
-.ai-inspiration-card:hover .ai-inspiration-card__cta {
+.ai-inspiration-card:is(:hover, :focus-visible) .ai-inspiration-card__cta {
   background: var(--foreground);
 }
 
@@ -817,7 +1009,7 @@
   transition: transform 160ms ease-out;
 }
 
-.ai-inspiration-card:hover .ai-inspiration-card__cta svg {
+.ai-inspiration-card:is(:hover, :focus-visible) .ai-inspiration-card__cta svg {
   transform: translate(1px, -1px);
 }
 
@@ -962,6 +1154,13 @@
 
 .ai-message__trace {
   margin-bottom: 12px;
+}
+
+.ai-assistant-flow {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .ai-message__loading {
@@ -1565,12 +1764,16 @@
     padding-top: 20px;
   }
 
-  .ai-inspiration__rail {
-    gap: 10px;
+  .ai-inspiration__slot {
+    flex-basis: 150px;
+    width: 150px;
+  }
+
+  .ai-inspiration__slot + .ai-inspiration__slot {
+    margin-left: -10px;
   }
 
   .ai-inspiration-card {
-    width: 150px;
     padding: 8px;
     border-radius: 12px;
   }
@@ -1579,7 +1782,6 @@
     margin-bottom: 10px;
   }
 }
-/* 入场动效见 src/lib/motion-presets.tsx 的 useRiseIn（Motion 接管）。 */
 
 @media (max-width: 900px) {
   .ai-conversation-sidebar {
@@ -1593,15 +1795,62 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .ai-inspiration__slot {
+    animation-name: ai-prompt-fade;
+    animation-duration: 160ms;
+  }
+
+  .ai-inspiration-card,
+  .ai-inspiration-card:is(:hover, :focus-visible, :active),
+  .ai-inspiration .ai-inspiration-card .ai-inspiration-card__cover img,
+  .ai-inspiration .ai-inspiration-card .ai-inspiration-card__cta svg {
+    transform: none;
+    translate: none;
+    rotate: none;
+    scale: none;
+    transition: opacity 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out, background-color 160ms ease-out;
+  }
+
   .ai-sidebar-new,
   .ai-conversation-item,
   .ai-conversation-actions,
   .ai-conversation-icon-button,
-  .ai-empty-prompt,
   .ai-message__actions,
   .ai-message-action {
     transition-duration: 0.01ms;
   }
+
+  .ai-empty-prompt-slot {
+    animation: ai-prompt-fade 160ms ease-out backwards;
+  }
+
+  .ai-empty-state .ai-empty-prompt,
+  .ai-empty-state .ai-empty-prompt__arrow-box,
+  .ai-empty-state--deck .ai-empty-state__mark {
+    transition: opacity 160ms ease-out, color 160ms ease-out, border-color 160ms ease-out, background-color 160ms ease-out;
+  }
+
+  .ai-empty-state .ai-empty-prompt:is(:hover, :focus-visible, :active),
+  .ai-empty-state .ai-empty-prompt__arrow-box {
+    transform: none;
+    translate: none;
+    scale: none;
+  }
+
+  .ai-empty-state--deck .ai-empty-prompt {
+    rotate: none;
+    translate: none;
+    scale: none;
+  }
+
+  .ai-empty-state--deck:has(.ai-empty-prompts:is(:hover, :focus-within)) .ai-empty-state__mark {
+    rotate: -6deg;
+  }
+}
+
+@keyframes ai-prompt-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 /* Fork 面包屑跳回分叉点、右栏素材「定位到出处」跳回原文时，短暂给那条消息描一圈，

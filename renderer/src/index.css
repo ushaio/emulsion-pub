@@ -352,7 +352,30 @@
     display: none;
   }
 
-  /* Avoid selecting UI labels while clicking or dragging controls, but keep page content and form fields copyable. */
+  /* 全局「不可选中 UI 文本」由 Electron 主进程给应用窗口注入（electron/main.cjs），
+     这里只列出需要保留复制能力的内容。 */
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable='false']),
+  [role='textbox'],
+  .select-text,
+  .select-all,
+  .ai-markdown,
+  .ai-message__user-text,
+  .ai-article-preview__body,
+  .ai-article-preview__source,
+  .draft-article-preview,
+  .milkdown-content,
+  .wechat-page,
+  .wechat-article-content,
+  .story-rich-content,
+  pre,
+  code {
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  /* 控件本身始终保持不可选中，避免正文的 select-text 把按钮文字也放开。 */
   :where(button, [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab']),
   :where(button, [role='button'], [role='menuitem'], [role='menuitemcheckbox'], [role='menuitemradio'], [role='tab']) * {
     user-select: none;
@@ -1340,6 +1363,34 @@ body.mo-fullscreen-preview .desktop-title-bar {
 /* 空行：中文正文靠空行分段，丢掉它段落会黏成一片 */
 .xhs-note__blank-line { height: 0.85em; }
 .xhs-topic { color: var(--xhs-topic); }
+.xhs-note__topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 8px 16px 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.xhs-note__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 16px 0;
+  color: var(--xhs-fg-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.xhs-note__meta span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.xhs-note__meta svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
 .xhs-note__cmts {
   padding: 12px 16px 0;
   color: var(--xhs-fg-2);

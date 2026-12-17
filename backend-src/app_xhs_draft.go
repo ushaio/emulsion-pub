@@ -46,6 +46,34 @@ const (
 	xhsImageLimit = 18
 )
 
+// xhsTopicRef / xhsLocationRef / xhsCollectionRef / xhsActivityRef 是发布资料里
+// 由用户选中的平台对象。它们只带「在页面上认得出这一项」的最小字段：真正的 id / link
+// 由创作页自己的联想和设置项校验，我们不在 Go 侧拼接口请求。
+type xhsTopicRef struct {
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name"`
+	Link string `json:"link,omitempty"`
+}
+
+type xhsLocationRef struct {
+	PoiID   string `json:"poiId,omitempty"`
+	PoiType int    `json:"poiType,omitempty"`
+	Name    string `json:"name"`
+	Subname string `json:"subname,omitempty"`
+}
+
+type xhsCollectionRef struct {
+	// ID 为空表示「按名称在创作页里找，找不到就新建」。
+	ID   string `json:"id,omitempty"`
+	Name string `json:"name"`
+	Desc string `json:"desc,omitempty"`
+}
+
+type xhsActivityRef struct {
+	ActivityID   int64  `json:"activityId,omitempty"`
+	ActivityName string `json:"activityName"`
+}
+
 // xhsDraftInput 是「把这篇填进小红书图文编辑页」的入参。
 //
 // `Images` 给的是草稿里的文章素材地址或 HTTP(S) 图片。**前端不碰文件系统**：
@@ -58,6 +86,11 @@ type xhsDraftInput struct {
 	// Mode 决定收尾动作：空 / "draft" 走「存草稿」，"publish" 直接在创作页点「发布」。
 	// 两者都仍在账号自己的 WebView2 里由平台页面完成，不调小红书接口。
 	Mode string `json:"mode"`
+	// 发布资料：正文、图片填好后，按页面自己的交互逐项应用，避免把话题当纯文本塞进去。
+	Topics     []xhsTopicRef     `json:"topics,omitempty"`
+	Location   *xhsLocationRef   `json:"location,omitempty"`
+	Collection *xhsCollectionRef `json:"collection,omitempty"`
+	Activity   *xhsActivityRef   `json:"activity,omitempty"`
 }
 
 // xhsDraftResult 描述这次填入**实际**发生了什么，前端据此写挂载状态与提示。
@@ -76,6 +109,9 @@ type xhsDraftResult struct {
 	NoteURL string `json:"noteUrl"`
 	// Clipped 表示标题或正文按平台上限被截断过。
 	Clipped bool `json:"clipped"`
+	// Warnings 是发布资料里没能自动应用的项（话题 / 地点 / 合集 / 活动）。
+	// 内容仍然填好了，用户可在窗口里手动补齐；不把整次填入判成失败。
+	Warnings []string `json:"warnings,omitempty"`
 	// Message 是可以直接写进挂载记录、给用户看的一句话。
 	Message string `json:"message"`
 }
@@ -105,8 +141,9 @@ func (a *App) PublishXhsDraft(accountId string, input xhsDraftInput) (result *xh
 	if strings.TrimSpace(body) == "" {
 		return nil, errors.New("正文为空，没有可填入的内容")
 	}
-	// 图片准备也在总时限内；没有图片或下载失败时不打开小红书窗口。
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	// 图片准备与发布资料（话题 / 地点 / 合集 / 活动）都在总时限内；
+	// 页面交互比单纯填字慢，留足时间，避免最后一两项被上下文取消。
+	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
 	defer cancel()
 	files, skipped, cleanup, err := xhsPrepareImages(ctx, input.Images, db.DraftsWorkspaceDir())
 	defer cleanup()
@@ -166,6 +203,10 @@ func (a *App) PublishXhsDraft(accountId string, input xhsDraftInput) (result *xh
 		return nil, err
 	}
 
+	// ④.5 应用发布资料：活动会顺带写入活动话题，所以先关联活动，再补用户选的话题；
+	// 地点 / 合集走页面自己的设置项。任何一项没应用成功都只记 warning，不推翻已填内容。
+	warnings := xhsApplyPublicationFields(ctx, conn, input)
+
 	// ⑤ 收尾：
 	//   - "publish"（一键发布）：点「发布」并等小红书给出成功回执；
 	//   - 其它（存草稿）：尽力点「暂存离开 / 存草稿」，找不到就如实说，不假装已保存。
@@ -177,6 +218,7 @@ func (a *App) PublishXhsDraft(accountId string, input xhsDraftInput) (result *xh
 			Images:    uploaded,
 			Skipped:   skipped,
 			Clipped:   clipped,
+			Warnings:  warnings,
 			Published: published,
 			NoteURL:   noteURL,
 		}
@@ -195,12 +237,13 @@ func (a *App) PublishXhsDraft(accountId string, input xhsDraftInput) (result *xh
 	time.Sleep(1200 * time.Millisecond)
 
 	result = &xhsDraftResult{
-		Title:   title,
-		Body:    body,
-		Images:  uploaded,
-		Skipped: skipped,
-		Saved:   saved,
-		Clipped: clipped,
+		Title:    title,
+		Body:     body,
+		Images:   uploaded,
+		Skipped:  skipped,
+		Saved:    saved,
+		Clipped:  clipped,
+		Warnings: warnings,
 	}
 	result.Message = xhsResultMessage(result, saveLabel)
 	return result, nil
@@ -240,6 +283,9 @@ func xhsResultMessage(result *xhsDraftResult, saveLabel string) string {
 	}
 	if result.Skipped > 0 {
 		b.WriteString(fmt.Sprintf("。另有 %d 张图超过 %d 张上限，没有随草稿上传", result.Skipped, xhsImageLimit))
+	}
+	if len(result.Warnings) > 0 {
+		b.WriteString("。以下发布资料没能自动应用，请在窗口里手动补齐：" + strings.Join(result.Warnings, "；"))
 	}
 	return b.String()
 }
@@ -745,11 +791,8 @@ func xhsFillTitle(ctx context.Context, conn PlatformConn, title string) error {
 // 分成两步：先把光标放到正文编辑区末尾（JS），再用 `Input.insertText` 真正「打字」进去。
 // 直接改 contenteditable 的 innerHTML 不会被富文本编辑器接管（它的内部模型还是空的，
 // 一发布就被覆盖），而 insertText 走的是真实输入事件，编辑器与 React 状态都会跟着更新。
-func xhsFillBody(ctx context.Context, conn PlatformConn, body string) error {
-	if body == "" {
-		return nil
-	}
-	focusExpr := `(function(){
+// xhsFocusBodyEndExpr 把光标放到正文编辑区末尾；发布资料里插入话题时也复用它。
+const xhsFocusBodyEndExpr = `(function(){
   var eds=[].slice.call(document.querySelectorAll('div[contenteditable="true"],[contenteditable="true"],textarea')).filter(function(e){return e.offsetParent !== null;});
   var el=eds[eds.length-1] || null;
   if(!el) return '0';
@@ -766,7 +809,12 @@ func xhsFillBody(ctx context.Context, conn PlatformConn, body string) error {
   }
   return '1';
 })()`
-	value, err := xhsEvalString(ctx, conn, focusExpr)
+
+func xhsFillBody(ctx context.Context, conn PlatformConn, body string) error {
+	if body == "" {
+		return nil
+	}
+	value, err := xhsEvalString(ctx, conn, xhsFocusBodyEndExpr)
 	if err != nil {
 		return fmt.Errorf("定位小红书正文编辑区失败: %w", err)
 	}
@@ -845,6 +893,14 @@ const xhsPublishOutcomeExpr = `(function(){
   if(!ok && /发布成功|提交成功|发布完成/.test(body)) ok=true;
   if(/发布失败|提交失败|违规|异常|请稍后重试|网络错误/.test(toasts)) fail=true;
   var m=href.match(/[?&](?:noteId|note_id)=([^&]+)/); if(m) noteUrl=decodeURIComponent(m[1]);
+  if(!noteUrl){
+    var anchors=[].slice.call(document.querySelectorAll('a[href]'));
+    for(var i=0;i<anchors.length;i++){
+      var link=anchors[i].getAttribute('href')||'';
+      var hit=link.match(/(?:explore|discovery\/item|note-detail)\/([0-9a-f]{16,32})/i);
+      if(hit){ noteUrl=hit[1]; break; }
+    }
+  }
   return JSON.stringify({ok:ok, fail:fail, noteUrl:noteUrl, href:href});
 })()`
 

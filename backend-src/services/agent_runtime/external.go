@@ -212,7 +212,7 @@ func (r *externalRuntime) Prompt(ctx context.Context, sessionID, text string) (<
 			// 一些 CLI 在退出码为 0 时并不给出明确的收尾事件。此时以适配器
 			// 记录的最后一段完整文本补齐回答，避免整轮结果被丢弃。
 			if text := strings.TrimSpace(adapter.FinalText()); text != "" {
-				emitFinal(Event{Kind: EventMessageFinal, Text: text})
+				emitFinal(Event{Kind: EventMessageFinal, MessageID: adapter.FinalMessageID(), Text: text})
 			} else {
 				emitFinal(Event{Kind: EventError, Error: "外部 Agent 未返回任何回答"})
 				return

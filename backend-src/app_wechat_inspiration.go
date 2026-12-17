@@ -25,6 +25,7 @@ func (a *App) wechatChannelSession(ctx context.Context, wechat *wechatWebControl
 	if accountID == "" {
 		return official.WeChatWebSession{}, "", errors.New("请先登录一个公众号账号，作为查询公众号的通道")
 	}
+	core.SetWeChatTraceAccount(ctx, accountID)
 	cookies, err := electronPlatformCookies(ctx, wechat.accountKey(accountID))
 	if err != nil || len(cookies) == 0 {
 		return official.WeChatWebSession{}, "", errors.New("读不到公众号登录 cookie，请先打开公众号后台或重新登录该账号")
@@ -46,7 +47,7 @@ func (a *App) SearchWechatAccounts(query string) ([]official.WeChatOfficialAccou
 	if query == "" {
 		return []official.WeChatOfficialAccount{}, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(core.WithWeChatTrace(context.Background(), newPlatformAccountID(), "", "search_accounts"), 30*time.Second)
 	defer cancel()
 	wechat := getWeChatWeb(a)
 	session, _, err := a.wechatChannelSession(ctx, wechat)
@@ -198,7 +199,7 @@ func (a *App) RefreshInspirationSource(id string) ([]content.InspirationFeedItem
 	if target.Kind != "wechat" {
 		return a.Inspiration.RefreshSource(id)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(core.WithWeChatTrace(context.Background(), newPlatformAccountID(), "", "refresh_subscription"), 40*time.Second)
 	defer cancel()
 	if err := a.wechatLimitBlocked(); err != nil {
 		return nil, err

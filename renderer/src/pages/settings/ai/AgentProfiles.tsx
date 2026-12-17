@@ -2,7 +2,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useRef, useState } from 'react'
 import {
   Bot, CircleAlert, CircleCheck, FileText, LoaderCircle, MessageSquareText, Pencil, PlugZap, Plus,
-  RefreshCw, Save, SlidersHorizontal, Sparkles, SquareTerminal, Trash2,
+  RefreshCw, Save, ShieldCheck, SlidersHorizontal, Sparkles, SquareTerminal, Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { DetectExternalAgents, ListExternalModels } from '@/../bindings/mo-gallery-desktop/app'
@@ -22,7 +22,7 @@ import {
   externalKindLabel, externalPermissionModes, normalizeAgentBackend, normalizeExternalKind, normalizeExternalPermissionMode,
 } from './config'
 import type {
-  AiAgentBackend, AiAgentProfile, AiConfig, AiExternalKind, AiExternalModelList, AiExternalPermissionMode, AiSettingsView,
+  AiAgentBackend, AiAgentPermissionMode, AiAgentProfile, AiConfig, AiExternalKind, AiExternalModelList, AiExternalPermissionMode, AiSettingsView,
 } from './config'
 
 /** 左栏副标题：每种后端用它自己最有辨识度的信息 */
@@ -55,6 +55,17 @@ const PERMISSION_HINTS: Record<AiExternalPermissionMode, string> = {
   'danger-full-access': '跳过沙箱与审批',
 }
 
+/**
+ * 业务操作权限的三档。文案刻意用「只读 / 用户确认 / 完全访问」，与外部 CLI 沙箱档位
+ * 区分开：这一档管的是应用业务接口（文章、资源库、影集、发布……），CLI 那档只决定
+ * CLI 自己能不能写文件系统。
+ */
+const AGENT_PERMISSION_CHOICES: ChoiceOption<AiAgentPermissionMode>[] = [
+  { value: 'read-only', label: '只读', description: '可以查询与分析，写入一律拒绝' },
+  { value: 'confirm', label: '用户确认', description: '写入前展示审批卡，确认后才执行' },
+  { value: 'full-access', label: '完全访问', description: '授权范围内直接写入，不再逐次确认' },
+]
+
 export function AgentProfiles({
   aiConfig,
   selectedAgentId,
@@ -62,6 +73,8 @@ export function AgentProfiles({
   onAdd,
   onRemove,
   onUpdate,
+  agentPermissionMode,
+  onUpdatePermission,
   dirty,
   saving,
   onSave,
@@ -74,6 +87,9 @@ export function AgentProfiles({
   onAdd: () => void
   onRemove: (id: string) => void
   onUpdate: (id: string, patch: Partial<AiAgentProfile>) => void
+  /** 业务操作权限是应用级设置：所有 Agent 共用同一档，不跟着选中项走。 */
+  agentPermissionMode: AiAgentPermissionMode
+  onUpdatePermission: (mode: AiAgentPermissionMode) => void
   dirty: boolean
   saving: boolean
   onSave: () => void
@@ -349,6 +365,25 @@ export function AgentProfiles({
 
             <ScrollArea className="min-h-0 flex-1" orientation="both">
               <div className="space-y-4 px-6 py-6">
+                <Panel
+                  icon={ShieldCheck}
+                  title="业务操作权限"
+                  subtitle="对所有 Agent 生效"
+                  hint="约束 Agent 在应用内的业务写入：文章、资源库、影集、发布等。外部 CLI 自己的沙箱档位在下方「运行 · 权限模式」里单独设置；两者各管一段，互不替代。执行命令（run_command）不属于业务接口，任何档位下都单独审批。"
+                >
+                  <Row
+                    label="写入权限"
+                    hint="只读：拒绝一切业务写入；用户确认（默认）：写入前展示审批卡，拒绝、取消或超时都不执行；完全访问：在授权范围内直接执行，不再额外弹业务审批（原有的差异浮窗 / 预览卡仍保留）。"
+                  >
+                    <Choice<AiAgentPermissionMode>
+                      ariaLabel="Agent 业务操作权限"
+                      value={agentPermissionMode}
+                      onChange={onUpdatePermission}
+                      options={AGENT_PERMISSION_CHOICES}
+                    />
+                  </Row>
+                </Panel>
+
                 <Panel icon={backendIcon(agent.backend, agent.external_kind)} title="身份与后端">
                   <Row
                     label="Agent 后端"

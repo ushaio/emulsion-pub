@@ -1,42 +1,60 @@
 import type { EditorAiTraceBlock } from '@mo-gallery/ai-agent'
+import type { ReactNode } from 'react'
 import type { AgentSkill } from '@/lib/agent/extensions'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { processSummary, processValue, type ProcessStatus, type ProcessStep } from '@/lib/ai-assistant/chat/process'
 import { LIBRARY_LIST_RESULT_KIND, LIBRARY_SEARCH_RESULT_KIND, describeLibrarySearchStep, readLibraryListToolResult } from '@/lib/ai-assistant/tools/library-result'
 import { ProcessTimeline } from './ProcessTimeline'
 import { ThinkingBlock } from './ThinkingBlock'
+import { groupAssistantTrace } from '@/lib/ai-assistant/chat/trace-groups'
 
-export function AssistantTrace({ blocks, streaming, status, skills, reasoningTokens, t }: {
+export function AssistantTrace({ blocks, streaming, status, skills, reasoningTokens, renderText, t }: {
   blocks: EditorAiTraceBlock[]
   streaming: boolean
   status?: ProcessStatus
   skills: AgentSkill[]
   /** 本轮 reasoning tokens（usage.reasoningTokens），挂在「思考过程」标题右侧。 */
   reasoningTokens?: number
+  renderText: (block: Extract<EditorAiTraceBlock, { type: 'text' }>, streaming: boolean) => ReactNode
   t: (key: string) => string
 }) {
   const { locale } = useLanguage()
   const language = locale === 'zh' ? 'zh' : 'en'
-  const last = blocks.at(-1)
-  // 思考与工具分开：DeepSeek 那条路是「先看它想了什么，再看它动了什么」，
-  // 两者混进同一列时，一串工具卡片会把思考挤得只剩一行标题。
-  const reasoningText = blocks
-    .flatMap(block => block.type === 'reasoning' ? [block.text] : [])
-    .join('\n\n')
-    .trim()
-  const reasoningStreaming = streaming && last?.type === 'reasoning'
-  // 用时来自 trace 块上的 startedAt / endedAt（见 reduceEditorAiTrace）：多段思考各封各的口，
-  // 这里只把已封口的加起来；还开着的那段把起点交给思考卡自己走表。
-  let reasoningDurationMs = 0
-  let reasoningStartedAt: number | undefined
-  for (const block of blocks) {
-    if (block.type !== 'reasoning' || block.startedAt === undefined) continue
-    if (block.endedAt === undefined) {
-      reasoningStartedAt = block.startedAt
-      continue
-    }
-    reasoningDurationMs += Math.max(0, block.endedAt - block.startedAt)
-  }
+  const groups = groupAssistantTrace(blocks)
+  const reasoningCount = blocks.filter(block => block.type === 'reasoning').length
+  const hasProgress = blocks.some(block => block.type === 'text' && block.phase !== 'final')
+  return <div className="ai-assistant-flow">
+    {groups.map((group, index) => {
+      const block = group[0]
+      const active = streaming && index === groups.length - 1
+      if (block.type === 'text') return <div key={block.id} data-ai-trace-kind="text" data-phase={block.phase ?? 'progress'}>
+        {block.phase === 'final' && hasProgress && <div className="mb-2 text-caption font-medium text-muted-foreground">{language === 'zh' ? '最终答复' : 'Final answer'}</div>}
+        {renderText(block, active && block.phase !== 'final')}
+      </div>
+      if (block.type === 'reasoning') return <ThinkingBlock
+        key={block.id}
+        text={block.text}
+        streaming={active}
+        tokens={reasoningCount === 1 ? reasoningTokens : undefined}
+        durationMs={block.startedAt !== undefined && block.endedAt !== undefined ? Math.max(0, block.endedAt - block.startedAt) : undefined}
+        startedAt={block.endedAt === undefined ? block.startedAt : undefined}
+        language={language}
+      />
+      const pending = group.some(item => item.type === 'activity' || item.type === 'tool' && (item.status === 'preparing' || item.status === 'running'))
+      const failed = group.some(item => item.type === 'tool' && item.status === 'failed')
+      return <TraceTools key={block.id} blocks={group} streaming={streaming && pending} status={streaming && pending ? 'running' : failed ? 'failed' : pending ? status : 'completed'} skills={skills} language={language} t={t} />
+    })}
+  </div>
+}
+
+function TraceTools({ blocks, streaming, status, skills, language, t }: {
+  blocks: EditorAiTraceBlock[]
+  streaming: boolean
+  status?: ProcessStatus
+  skills: AgentSkill[]
+  language: 'zh' | 'en'
+  t: (key: string) => string
+}) {
   const steps: ProcessStep[] = blocks.flatMap((block): ProcessStep[] => {
     if (block.type === 'text' || block.type === 'reasoning') return [] // 正文归消息体，思考归 ThinkingBlock。
     if (block.type === 'activity') return streaming ? [{ id: block.id, kind: 'phase', label: language === 'zh' ? '等待模型响应' : 'Waiting for model', status: 'running' }] : []
@@ -77,17 +95,5 @@ export function AssistantTrace({ blocks, streaming, status, skills, reasoningTok
       ...(block.error ? { detail: block.error } : {}),
     }]
   })
-  return <>
-    {reasoningText && (
-      <ThinkingBlock
-        text={reasoningText}
-        streaming={reasoningStreaming}
-        tokens={reasoningTokens}
-        durationMs={reasoningDurationMs > 0 ? reasoningDurationMs : undefined}
-        startedAt={reasoningStartedAt}
-        language={language}
-      />
-    )}
-    <ProcessTimeline steps={steps} status={status ?? (streaming ? 'running' : 'completed')} language={language} />
-  </>
+  return <ProcessTimeline steps={steps} status={status ?? (streaming ? 'running' : 'completed')} language={language} />
 }

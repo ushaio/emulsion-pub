@@ -1942,8 +1942,6 @@ export function AiAssistantPage() {
         }, {
           onContent: content => {
             accumulated = content
-            liveTraceRef.current = liveTraceRef.current.filter(block => block.type !== 'text' || block.id === 'agent-final')
-            setLiveTrace(liveTraceRef.current)
             updateAssistant(accumulated, 'streaming')
           },
           onChunk: (chunk) => {
@@ -2666,6 +2664,7 @@ export function AiAssistantPage() {
                       streaming={activeThinking.streaming}
                       status={activeThinking.streaming ? 'running' : 'completed'}
                       skills={agentExtensionSnapshot?.skills ?? []}
+                      renderText={block => <p className="whitespace-pre-wrap break-words text-ui-sm leading-relaxed">{block.text}</p>}
                       t={t}
                     />
                   ) : (

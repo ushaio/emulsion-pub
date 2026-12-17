@@ -32,11 +32,14 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, type CSSProperties } from 'react'
 import {
+  CalendarDays,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  FolderOpen,
   Heart,
   Image as ImageIcon,
+  MapPin,
   Menu,
   MessageCircle,
   Pencil,
@@ -108,6 +111,12 @@ export interface XhsNotePreviewProps {
   accountAvatarUrl?: string
   /** 「编辑于」后面的时间文案（如「3 小时前」）；不传则不显示该行。仅笔记预览使用 */
   metaLabel?: string
+  /** 真正随笔记发布的话题（平台话题实体，不是正文里的 # 文本）。 */
+  topics?: { name: string }[]
+  /** 发布地点 / 合集 / 活动：笔记详情页底部的附加信息。 */
+  location?: string
+  collection?: string
+  activity?: string
   view?: XhsPreviewView
   className?: string
 }
@@ -194,6 +203,10 @@ export function XhsNotePreview({
   images,
   accountName,
   accountAvatarUrl,
+  topics = [],
+  location,
+  collection,
+  activity,
   view = 'note',
   className,
 }: XhsNotePreviewProps) {
@@ -342,6 +355,22 @@ export function XhsNotePreview({
           {lines.map((line, lineIndex) => (
             <BodyLine key={lineIndex} line={line} />
           ))}
+        </div>
+      ) : null}
+
+      {topics.length > 0 ? (
+        <div className="xhs-note__topics">
+          {topics.map((topic) => (
+            <span key={topic.name} className="xhs-topic">#{topic.name}</span>
+          ))}
+        </div>
+      ) : null}
+
+      {location || collection || activity ? (
+        <div className="xhs-note__meta">
+          {location ? <span><MapPin aria-hidden />{location}</span> : null}
+          {collection ? <span><FolderOpen aria-hidden />合集 · {collection}</span> : null}
+          {activity ? <span><CalendarDays aria-hidden />活动 · {activity}</span> : null}
         </div>
       ) : null}
 

@@ -54,7 +54,10 @@ export function ArticleWebPane({
     const onDomReady = () => {
       try {
         const id = el.getWebContentsId ? el.getWebContentsId() : undefined
-        if (id != null) onReadyRef.current?.(id)
+        if (id != null) {
+          window.__EMULSION__?.platformCapture?.trackGuest?.(id, instanceKey, 'article')
+          onReadyRef.current?.(id)
+        }
       } catch {}
     }
     el.addEventListener('dom-ready', onDomReady)

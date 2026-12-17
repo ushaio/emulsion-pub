@@ -1,7 +1,7 @@
 'use client'
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { Check, Code2, RotateCcw, Sparkles, X } from 'lucide-react'
 import { Crepe } from '@milkdown/crepe'
 import type { AIProvider } from '@milkdown/crepe/feature/ai'
@@ -25,6 +25,7 @@ import { persistEmptyLineStyles, textStyleBlockRemark, textStyleBlockSchema } fr
 import { ColorPalette } from './color-palette'
 import { blockStyleSchema } from './block-style-plugin'
 import { MediaDialog } from './MediaDialog'
+import type { MediaDialogFrameProps } from './MediaDialog'
 import { ImageEditDialog } from './ImageEditDialog'
 import type { ImageEditOptions, ImageEditReference, ImageEditResult } from './ImageEditDialog'
 import { buildMediaMarkdown, normalizeMedia, safeMediaUrl } from './media'
@@ -179,6 +180,11 @@ export interface MilkdownEditorProps {
   onUpload?: (file: File) => Promise<string>
   resolveMediaUrl?: MediaUrlResolver
   renderMediaDialogSelect?: MediaDialogSelectRenderer
+  /**
+   * 媒体弹窗的外壳。不传时用浏览器原生 modal dialog；Desktop 换成它自己的弹窗外壳，
+   * 让遮罩从自绘窗口栏下方开始、窗口按钮保持可见可点。
+   */
+  mediaDialogFrame?: ComponentType<MediaDialogFrameProps>
   /**
    * 按 uploadId 取占位卡的本地预览图（blob: / 本地资源库缩略图）。
    *
@@ -964,7 +970,7 @@ const EditorInstance = forwardRef<MilkdownEditorHandle, MilkdownEditorProps>(fun
         </button>
       </div>
     </div>
-    {mediaRequest && <MediaDialog initial={mediaRequest.initial} language={props.language ?? 'zh'} resolveUploadPreview={props.resolveUploadPreview} resolveLinkPreview={props.resolveLinkPreview} resolveMediaUrl={props.resolveMediaUrl} renderSelect={props.renderMediaDialogSelect} onClose={closeMedia} onSubmit={(media) => {
+    {mediaRequest && <MediaDialog initial={mediaRequest.initial} language={props.language ?? 'zh'} frame={props.mediaDialogFrame} resolveUploadPreview={props.resolveUploadPreview} resolveLinkPreview={props.resolveLinkPreview} resolveMediaUrl={props.resolveMediaUrl} renderSelect={props.renderMediaDialogSelect} onClose={closeMedia} onSubmit={(media) => {
       const editor = get()
       if (editor?.status !== EditorStatus.Created) return
       const view = editor.ctx.get(editorViewCtx)

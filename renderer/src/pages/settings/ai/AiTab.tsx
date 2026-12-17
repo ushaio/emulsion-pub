@@ -50,6 +50,8 @@ export function AiTab() {
             onAdd={ai.addAgent}
             onRemove={ai.removeAgent}
             onUpdate={ai.updateAgent}
+            agentPermissionMode={aiConfig.agent_permission_mode}
+            onUpdatePermission={ai.setAgentPermission}
             dirty={ai.dirty}
             saving={ai.saving}
             onSave={() => void ai.save()}

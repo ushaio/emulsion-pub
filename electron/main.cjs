@@ -122,6 +122,7 @@ let captureEnabledInMain = false
 /** webview guest 的 webContents.id → 账号根键（平台#账号ID），用于 new-tab 归组。 */
 const webviewAccounts = new Map()
 const { isWechatPublishKey, registerWechatPublishGuest, getWechatPublishGuest } = require('./wechat-confirmation.cjs')
+const platformCapture = require('./platform-capture.cjs')
 /** @type {import('child_process').ChildProcess | null} */
 let sidecar = null
 let sidecarPort = 0
@@ -215,6 +216,10 @@ function joinPageUrl(pathAndHash) {
   return pageOrigin() + (p.startsWith('/') ? p : '/' + p)
 }
 
+// 应用窗口的全局文本选中策略：桌面 UI 默认不可选中，避免拖动卡片、点击标签时
+// 带出选区。输入框、编辑器、正文和代码由 renderer/src/index.css 显式恢复。
+const APP_TEXT_SELECTION_CSS = 'html, body { user-select: none; -webkit-user-select: none; }'
+
 async function waitHealth(port, timeoutMs = 20000) {
   const start = Date.now()
   while (Date.now() - start < timeoutMs) {
@@ -250,6 +255,10 @@ function broadcastEvent(evt) {
     } catch {}
   }
 }
+
+platformCapture.configure({
+  onStatusChange: (status) => broadcastEvent({ name: 'platform-web:capture', data: status }),
+})
 
 function startCallbackServer() {
   callbackServer = http.createServer((req, res) => {
@@ -462,6 +471,7 @@ function listPlatformDebugTargets() {
 async function platformDebugSend(key, method, params) {
   const wc = resolvePlatformWebContents(key)
   if (!wc) throw new Error(`平台网页不存在或已关闭: ${key}`)
+  platformCapture.track(key, wc, 'debug')
   if (!wc.debugger.isAttached()) wc.debugger.attach('1.3')
   return await wc.debugger.sendCommand(method, params || {})
 }
@@ -540,6 +550,7 @@ function openPlatformWindow(spec) {
   win.once('ready-to-show', () => win.show())
   win.loadURL(String(spec.url))
   platformWindows.set(key, win)
+  platformCapture.track(key, win.webContents, 'window')
   win.on('closed', () => {
     if (platformWindows.get(key) === win) platformWindows.delete(key)
   })
@@ -630,6 +641,7 @@ function openLoginView(key, spec) {
   view.webContents.loadURL(String(spec.url))
   const entry = { view, win: owner, key, onResize: null }
   loginViews.set(key, entry)
+  platformCapture.track(key, view.webContents, 'login')
   if (accountId) loginKeyByAccount.set(accountId, key)
   view.webContents.on('destroyed', () => {
     if ((loginViews.get(key) || {}).view === view) loginViews.delete(key)
@@ -1297,6 +1309,16 @@ ipcMain.handle('emulsion:capture:set-enabled', (event, enabled) => {
   return true
 })
 
+for (const action of ['status', 'start', 'stop', 'export']) {
+  ipcMain.handle(`emulsion:platform-capture:${action}`, async (event) => {
+    if (!isTrustedSender(event)) throw new Error('untrusted sender')
+    if (action === 'status') return platformCapture.status()
+    if (action === 'start') return platformCapture.start()
+    if (action === 'stop') return platformCapture.stop()
+    return platformCapture.exportLast()
+  })
+}
+
 // 渲染层在 webview dom-ready 后登记它的 webContents.id → 账号根键，供 new-tab 归组。
 let platformBrowserLibrary
 const webviewPageKeys = new Map()
@@ -1346,6 +1368,7 @@ ipcMain.on('emulsion:pane:register', (event, payload) => {
     if (!key || !guest || guest.getType() !== 'webview' || guest.hostWebContents !== event.sender) return
     const accountKey = key.split('/')[0]
     if (guest.session !== session.fromPartition(`persist:platform-${accountKey}`)) return
+    platformCapture.track(key, guest, isWechatPublishKey(key) ? 'publish' : 'pane')
     if (isWechatPublishKey(key)) {
       registerWechatPublishGuest(key, guest)
       return
@@ -1358,6 +1381,19 @@ ipcMain.on('emulsion:pane:register', (event, payload) => {
   } catch (error) {
     broadcastEvent({ name: 'platform-web:pages-changed', data: { kind: 'error', message: String(error.message || error) } })
   }
+})
+
+// 只用于诊断捕获的内嵌页（例如右侧文章只读视图）：不参与平台页签登记与 CDP target 解析。
+ipcMain.on('emulsion:platform-capture:track', (event, payload) => {
+  if (!isTrustedSender(event)) return
+  try {
+    const id = payload && payload.webContentsId
+    const key = String((payload && payload.instanceKey) || '')
+    const kind = String((payload && payload.kind) || 'webview')
+    const guest = webContents.fromId(Number(id))
+    if (!key || !guest || guest.getType() !== 'webview' || guest.hostWebContents !== event.sender) return
+    platformCapture.track(key, guest, kind)
+  } catch {}
 })
 
 // ── 文章文档：正文提取 + 导出 PDF ─────────────────────────────────────────────
@@ -1737,6 +1773,11 @@ app.on('web-contents-created', (_event, contents) => {
     const { blockPluginNavigation } = require('./plugin-frame.cjs')
     contents.on('will-frame-navigate', event => blockPluginNavigation(event, isAppOrigin))
     contents.on('will-redirect', event => blockPluginNavigation(event, isAppOrigin))
+    // 只给应用自己的页面注入；平台网页窗口（isAppOrigin=false）保持原生可选。
+    contents.on('dom-ready', () => {
+      if (!isAppOrigin(contents.getURL())) return
+      void contents.insertCSS(APP_TEXT_SELECTION_CSS).catch(() => {})
+    })
   }
   try {
     // 应用自己的窗口（不是内嵌网页）只在开发模式下补右键菜单与调试快捷键。
@@ -1767,6 +1808,10 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => {
     showMainWindow()
+  })
+
+  app.on('before-quit', () => {
+    platformCapture.stop('app-quit')
   })
 
   app.whenReady().then(async () => {

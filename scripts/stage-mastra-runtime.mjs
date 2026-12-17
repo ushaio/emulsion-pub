@@ -16,7 +16,7 @@ function run(program, args, cwd = source) {
 }
 
 function install() {
-  const result = spawnSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+  const result = spawnSync('pnpm',
     ['install', '--frozen-lockfile', '--prod=false'],
     { cwd: source, stdio: 'inherit', windowsHide: true, shell: process.platform === 'win32' })
   if (result.error) throw result.error

@@ -2,6 +2,7 @@ package agent_runtime
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 )
 
@@ -13,6 +14,7 @@ type externalAdapter interface {
 	Handle(line []byte) []Event
 	// FinalText 返回最后一段完整回答，用作缺少明确收尾事件时的兜底。
 	FinalText() string
+	FinalMessageID() string
 }
 
 func newExternalAdapter(kind string) externalAdapter {
@@ -33,6 +35,7 @@ type unknownAdapter struct{}
 
 func (a *unknownAdapter) Handle(_ []byte) []Event { return nil }
 func (a *unknownAdapter) FinalText() string       { return "" }
+func (a *unknownAdapter) FinalMessageID() string  { return "" }
 
 // ---------------------------------------------------------------------------
 // Claude Code — `claude -p --output-format stream-json --verbose`
@@ -42,7 +45,9 @@ func (a *unknownAdapter) FinalText() string       { return "" }
 // ---------------------------------------------------------------------------
 
 type claudeAdapter struct {
-	final string
+	final        string
+	messageID    string
+	messageCount int
 }
 
 type claudeContentBlock struct {
@@ -80,6 +85,8 @@ func (a *claudeAdapter) Handle(line []byte) []Event {
 	}
 	switch wire.Type {
 	case "assistant":
+		a.final = ""
+		continuingText := false
 		events := make([]Event, 0, len(wire.Message.Content))
 		for _, block := range wire.Message.Content {
 			switch block.Type {
@@ -87,9 +94,16 @@ func (a *claudeAdapter) Handle(line []byte) []Event {
 				if strings.TrimSpace(block.Text) == "" {
 					continue
 				}
-				a.final = block.Text
-				events = append(events, Event{Kind: EventMessageChunk, Text: block.Text})
+				if !continuingText {
+					a.messageCount++
+					a.messageID = "claude-" + strconv.Itoa(a.messageCount)
+					continuingText = true
+				}
+				a.final += block.Text
+				events = append(events, Event{Kind: EventMessageChunk, MessageID: a.messageID, Text: block.Text})
 			case "tool_use":
+				continuingText = false
+				a.final = ""
 				events = append(events, Event{
 					Kind:       EventToolCall,
 					ToolCallID: block.ID,
@@ -135,6 +149,9 @@ func (a *claudeAdapter) Handle(line []byte) []Event {
 		if strings.TrimSpace(text) == "" {
 			text = a.final
 		}
+		if a.final == "" {
+			a.messageID = "claude-result"
+		}
 		a.final = text
 		return []Event{
 			{Kind: EventUsage, Usage: &Usage{
@@ -142,13 +159,14 @@ func (a *claudeAdapter) Handle(line []byte) []Event {
 				OutputTokens:    wire.Usage.OutputTokens,
 				CacheReadTokens: wire.Usage.CacheReadInputTokens,
 			}},
-			{Kind: EventMessageFinal, Text: text},
+			{Kind: EventMessageFinal, MessageID: a.messageID, Text: text},
 		}
 	}
 	return nil
 }
 
-func (a *claudeAdapter) FinalText() string { return a.final }
+func (a *claudeAdapter) FinalText() string      { return a.final }
+func (a *claudeAdapter) FinalMessageID() string { return a.messageID }
 
 // claudeToolResultValue 归一化 tool_result 的 content：可能是字符串，也可能是
 // 文本块数组。
@@ -182,13 +200,15 @@ func claudeToolResultValue(raw json.RawMessage) any {
 // ---------------------------------------------------------------------------
 
 type codexAdapter struct {
-	final string
+	final     string
+	messageID string
 }
 
 type codexItem struct {
 	ID               string          `json:"id"`
 	Type             string          `json:"type"`
 	Text             string          `json:"text"`
+	Phase            string          `json:"phase"`
 	Command          string          `json:"command"`
 	AggregatedOutput string          `json:"aggregated_output"`
 	ExitCode         *int            `json:"exit_code"`
@@ -225,6 +245,9 @@ func (a *codexAdapter) Handle(line []byte) []Event {
 	}
 	switch wire.Type {
 	case "item.started":
+		if wire.Item.Type == "agent_message" || wire.Item.Type == "reasoning" {
+			return nil
+		}
 		return []Event{codexToolEvent(wire.Item, false, "running")}
 	case "item.completed":
 		switch wire.Item.Type {
@@ -232,8 +255,11 @@ func (a *codexAdapter) Handle(line []byte) []Event {
 			if strings.TrimSpace(wire.Item.Text) == "" {
 				return nil
 			}
-			a.final = wire.Item.Text
-			return []Event{{Kind: EventMessageChunk, Text: wire.Item.Text}}
+			if wire.Item.Phase != "commentary" {
+				a.final = wire.Item.Text
+				a.messageID = wire.Item.ID
+			}
+			return []Event{{Kind: EventMessageChunk, MessageID: wire.Item.ID, Text: wire.Item.Text}}
 		case "error":
 			// 实测 Codex 会把 "\<key\> is ignored" 这类配置告警作为 item 错误
 			// 重复吐两次，但它并不影响本轮。降级成诊断文本，绝不当失败。
@@ -257,7 +283,7 @@ func (a *codexAdapter) Handle(line []byte) []Event {
 			CacheReadTokens: wire.Usage.CachedInputTokens,
 		}}}
 		if strings.TrimSpace(a.final) != "" {
-			events = append(events, Event{Kind: EventMessageFinal, Text: a.final})
+			events = append(events, Event{Kind: EventMessageFinal, MessageID: a.messageID, Text: a.final})
 		}
 		return events
 	case "turn.failed":
@@ -276,7 +302,8 @@ func (a *codexAdapter) Handle(line []byte) []Event {
 	return nil
 }
 
-func (a *codexAdapter) FinalText() string { return a.final }
+func (a *codexAdapter) FinalText() string      { return a.final }
+func (a *codexAdapter) FinalMessageID() string { return a.messageID }
 
 func codexToolStatus(status string) string {
 	switch status {
@@ -346,7 +373,8 @@ func codexToolEvent(item codexItem, update bool, status string) Event {
 // ---------------------------------------------------------------------------
 
 type openCodeAdapter struct {
-	final string
+	final     string
+	messageID string
 }
 
 type openCodeWireEvent struct {
@@ -392,7 +420,8 @@ func (a *openCodeAdapter) Handle(line []byte) []Event {
 			return nil
 		}
 		a.final = wire.Part.Text
-		return []Event{{Kind: EventMessageChunk, Text: wire.Part.Text}}
+		a.messageID = wire.Part.ID
+		return []Event{{Kind: EventMessageChunk, MessageID: wire.Part.ID, Text: wire.Part.Text}}
 	case "tool_use":
 		state := wire.Part.State
 		title := state.Title
@@ -435,7 +464,7 @@ func (a *openCodeAdapter) Handle(line []byte) []Event {
 			CacheReadTokens: tokens.Cache.Read,
 		}}}
 		if strings.TrimSpace(a.final) != "" {
-			events = append(events, Event{Kind: EventMessageFinal, Text: a.final})
+			events = append(events, Event{Kind: EventMessageFinal, MessageID: a.messageID, Text: a.final})
 		}
 		return events
 	case "error":
@@ -451,7 +480,8 @@ func (a *openCodeAdapter) Handle(line []byte) []Event {
 	return nil
 }
 
-func (a *openCodeAdapter) FinalText() string { return a.final }
+func (a *openCodeAdapter) FinalText() string      { return a.final }
+func (a *openCodeAdapter) FinalMessageID() string { return a.messageID }
 
 func openCodeToolStatus(status string) string {
 	switch status {

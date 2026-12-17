@@ -25,11 +25,13 @@ import {
   emptyAiConfig,
   findAiSearchProvider,
   isModelUnconfigured,
+  normalizeAgentPermissionMode,
   normalizeAiConfig,
   readSelectedAiProvider,
   writeSelectedAiProvider,
   type AiCapabilityKey,
   type AiConfig,
+  type AiAgentPermissionMode,
   type AiAgentProfile,
   type AiProviderConfig,
   type AiSearchConfig,
@@ -356,6 +358,11 @@ export function useAiConfig() {
     setAiConfig(previous => ({ ...previous, search: { ...previous.search, ...patch } }))
   }
 
+  /** Agent 业务操作权限：整份配置一起保存（与模型源 / Agent 档案同一次落盘）。 */
+  const setAgentPermission = (mode: AiAgentPermissionMode) => {
+    setAiConfig(previous => ({ ...previous, agent_permission_mode: normalizeAgentPermissionMode(mode) }))
+  }
+
   const [enablingSearch, setEnablingSearch] = useState(false)
 
   /**
@@ -520,6 +527,7 @@ export function useAiConfig() {
     selectedAgentId,
     selectAgent,
     updateAgent,
+    setAgentPermission,
     setSearch,
     setSearchEnabled,
     enablingSearch,

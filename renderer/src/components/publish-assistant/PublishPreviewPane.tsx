@@ -3,7 +3,7 @@
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState } from 'react'
 
-import { Eye, FilePenLine, Info, MoreHorizontal, RotateCw, Send, Undo2 } from 'lucide-react'
+import { Eye, FilePenLine, History, Info, MoreHorizontal, RotateCw, Send, Undo2 } from 'lucide-react'
 
 import { plainWechatBody, replaceWechatImages } from '@/lib/article-sync/wechat-publication'
 import { WechatPreviewBody } from '@/components/wechat-preview/WechatPreviewBody'
@@ -26,7 +26,14 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
-import { canUndoManualPublished, type MountPlatform, type PlatformMount } from '@/lib/article-sync/platform-mounts'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { MOUNT_STATUS_TEXT, canUndoManualPublished, type MountPlatform, type PlatformMount, type PublishRecord } from '@/lib/article-sync/platform-mounts'
 import { draftPhotosOf, formatSavedAt, type DraftPublishSnapshot } from '@/lib/article-sync/publish-draft'
 import { publishContentOf } from '@/lib/article-sync/platform-content'
 import { cn } from '@/lib/utils'
@@ -36,6 +43,13 @@ const XHS_VIEW_OPTIONS: SegmentedTabOption<XhsPreviewView>[] = [
   { value: 'note', label: '笔记预览' },
   { value: 'cover', label: '封面预览' },
 ]
+
+function formatPublishTime(ms: number): string {
+  if (!ms) return ''
+  const date = new Date(ms)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 /**
  * 发布助手的右侧预览：点左边哪一篇，这里就显示它**发出去的样子**。
@@ -65,6 +79,8 @@ export interface PublishPreviewPaneProps {
   accountName: string
   accountAvatarUrl?: string
   accountReady: boolean
+  /** 这篇文章发出去过的记录（历史 + 当前挂载）。 */
+  publishRecords?: readonly PublishRecord[]
   busy: boolean
   onPublish: () => void
   /** 公众号发表时是否打开微信「群发通知」开关。 */
@@ -72,8 +88,12 @@ export interface PublishPreviewPaneProps {
   /** 公众号：打开微信扫码预览。 */
   onPreview: () => void
   onResendDraft: () => void
+  /** 公众号已发布后的「重新发布」：新建草稿并继续发表。 */
+  onPublishNow?: () => void
   onUndoPublished: () => void
   onEditWechat: () => void
+  /** 小红书：打开发布资料（话题 / 地点 / 合集 / 活动）。 */
+  onEditXhs?: () => void
 }
 
 export function PublishPreviewPane({
@@ -85,14 +105,18 @@ export function PublishPreviewPane({
   onGroupSendChange,
   onPreview,
   onResendDraft,
+  onPublishNow,
   onUndoPublished,
   accountName,
   accountAvatarUrl,
+  publishRecords = [],
   onEditWechat,
+  onEditXhs,
 }: PublishPreviewPaneProps) {
   // 小红书用哪种视图（笔记预览 / 封面预览）属于「这一列怎么看」，与选中哪一篇无关：
   // 放在组件内、不落 URL，换文章时保持当前视图。钩子必须在 !draft 的早返回之前。
   const [xhsView, setXhsView] = useState<XhsPreviewView>('note')
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   if (!draft) {
     return (
@@ -113,6 +137,7 @@ export function PublishPreviewPane({
   const { title, record, snapshot, mount } = draft
   const isWechat = platform === 'wechat_mp'
   const fields = mount.wechatFields
+  const xhsFields = mount.xhsFields
   // 正文按平台分别转化，和「复制正文」、真正的发布取同一份结果
   const content = publishContentOf(platform, record, title)
   // 封面预览是「手机外壳」，要撑满整列；笔记预览与公众号文章按内容滚动
@@ -125,8 +150,8 @@ export function PublishPreviewPane({
   const PushIcon = status === 'failed' ? RotateCw : Send
 
   // 小红书的平台上限：复制粘贴流里超限只能在创作页被截断，提前看到才好回头精简。
-  const titleChars = title.trim().length
-  const bodyChars = snapshot.characters
+  const titleChars = (xhsFields?.title?.trim() || title).trim().length
+  const bodyChars = (xhsFields?.body?.trim() || content.body).replace(/\s/g, '').length
   const overLimit =
     !isWechat &&
     (titleChars > XHS_TITLE_LIMIT || bodyChars > XHS_BODY_LIMIT || snapshot.images.length > XHS_IMAGE_LIMIT)
@@ -181,6 +206,16 @@ export function PublishPreviewPane({
               {busy ? '处理中…' : status === 'failed' ? '重试填入' : '填入草稿'}
             </Button>
           ) : null}
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            className="text-muted-foreground"
+            aria-label="发布记录"
+            title="发布记录"
+            onClick={() => setHistoryOpen(true)}
+          >
+            <History aria-hidden />
+          </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -204,6 +239,17 @@ export function PublishPreviewPane({
                 <DropdownMenuItem onSelect={onEditWechat}>
                   <FilePenLine aria-hidden />
                   发布资料
+                </DropdownMenuItem>
+              ) : onEditXhs ? (
+                <DropdownMenuItem onSelect={onEditXhs}>
+                  <FilePenLine aria-hidden />
+                  发布资料（话题 / 地点 / 合集 / 活动）
+                </DropdownMenuItem>
+              ) : null}
+              {isWechat && status === 'published' && onPublishNow ? (
+                <DropdownMenuItem onSelect={onPublishNow}>
+                  <RotateCw aria-hidden />
+                  重新发布（新建草稿）
                 </DropdownMenuItem>
               ) : null}
               {isWechat && (needsPush || awaiting || status === 'published') ? (
@@ -253,13 +299,17 @@ export function PublishPreviewPane({
         <ScrollArea className="min-h-0 flex-1 bg-muted/40" contentClassName="p-4 flex flex-col" scrollable={!fillsHeight}>
           <XhsNotePreview
             className={fillsHeight ? 'h-full' : undefined}
-            title={title}
+            title={xhsFields?.title?.trim() || title}
             view={xhsView}
-            body={content.body}
+            body={xhsFields?.body?.trim() || content.body}
             images={snapshot.images.map((image) => image.displayUrl)}
             accountName={accountName}
             accountAvatarUrl={accountAvatarUrl}
             metaLabel={snapshot.savedAt ? formatSavedAt(snapshot.savedAt) : undefined}
+            topics={mount.xhsFields?.topics}
+            location={mount.xhsFields?.location?.name}
+            collection={mount.xhsFields?.collection?.name}
+            activity={mount.xhsFields?.activity?.activityName}
           />
         </ScrollArea>
       )}
@@ -273,15 +323,75 @@ export function PublishPreviewPane({
             {snapshot.images.length}/{XHS_IMAGE_LIMIT} 张图
             {overLimit ? '：超出的部分填入时会按上限截断，建议先精简' : ''}
           </p>
+          <p className="text-label-sm text-muted-foreground">
+            话题 {mount.xhsFields?.topics?.length ?? 0} 个
+            {mount.xhsFields?.location?.name ? ` · 地点 ${mount.xhsFields.location.name}` : ''}
+            {mount.xhsFields?.collection?.name ? ` · 合集 ${mount.xhsFields.collection.name}` : ''}
+            {mount.xhsFields?.activity?.activityName ? ` · 活动 ${mount.xhsFields.activity.activityName}` : ''}
+            {onEditXhs ? (
+              <Button type="button" size="sm" variant="link" className="ml-1 h-auto p-0 text-label-sm" onClick={onEditXhs}>
+                编辑发布资料
+              </Button>
+            ) : null}
+          </p>
           <div className="flex gap-2 rounded-md bg-muted/50 px-2.5 py-2 text-label-sm leading-relaxed text-muted-foreground">
             <Info className="mt-0.5 size-3.5 shrink-0 opacity-70" aria-hidden />
             <span>
-              小红书没有开放发布接口：点「填入草稿」会把图片、标题与正文填进该账号的创作页（应用内网页），
+              小红书没有开放发布接口：点「填入草稿」会把图片、标题、正文与发布资料（话题 / 地点 / 合集 / 活动）填进该账号的创作页（应用内网页），
               你再手动点「发布」；完成后回来点「已发布」。想再存一次，随时点「重新发送到草稿」。
             </span>
           </div>
         </div>
       )}
+      <Dialog open={historyOpen} onOpenChange={setHistoryOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>发布记录</DialogTitle>
+            <DialogDescription className="break-words">{title}</DialogDescription>
+          </DialogHeader>
+          <div className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto">
+            <div className="rounded-md border border-border p-3">
+              <div className="flex items-center justify-between gap-2 text-label">
+                <span className="font-medium">当前挂载</span>
+                <span className="text-muted-foreground">{MOUNT_STATUS_TEXT[status]}</span>
+              </div>
+              <p className="mt-1 text-label-sm text-muted-foreground">
+                {accountName}
+                {mount.remoteId ? ` · 草稿 ${mount.remoteId}` : ''}
+                {mount.publishedAt ? ` · ${formatPublishTime(mount.publishedAt)}` : ''}
+              </p>
+            </div>
+            {publishRecords.length === 0 ? (
+              <p className="px-1 py-4 text-center text-label text-muted-foreground">
+                还没有发布记录。通过 Emulsion 发布成功，或在发布助手里点「已发布」后会记在这里。
+              </p>
+            ) : (
+              [...publishRecords]
+                .sort((a, b) => b.publishedAt - a.publishedAt)
+                .map((record) => (
+                  <div key={record.id} className="rounded-md border border-border p-3">
+                    <div className="flex items-center justify-between gap-2 text-label">
+                      <span className="font-medium">
+                        {record.source === 'platform' ? '平台回执' : '手动确认'}
+                      </span>
+                      <span className="text-muted-foreground">{formatPublishTime(record.publishedAt)}</span>
+                    </div>
+                    <p className="mt-1 truncate text-label-sm text-muted-foreground">
+                      {record.accountName || record.accountHandle}
+                      {record.title ? ` · ${record.title}` : ''}
+                      {record.draftId ? ` · 草稿 ${record.draftId}` : ''}
+                    </p>
+                    {record.link ? (
+                      <Button asChild size="sm" variant="outline" className="mt-2">
+                        <a href={record.link} target="_blank" rel="noreferrer">打开文章</a>
+                      </Button>
+                    ) : null}
+                  </div>
+                ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </aside>
   )
 }

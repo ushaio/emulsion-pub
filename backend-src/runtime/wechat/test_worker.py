@@ -26,6 +26,11 @@ class WechatWorkflowTest(unittest.TestCase):
             run("publish", "first", "other", host)
         host.assert_not_called()
 
+    def test_identity_check_can_be_skipped_without_removing_it(self):
+        host = Mock(side_effect=["draft-1"])
+        self.assertEqual(run("draft", "expected", "other", host, skip_identity=True), "draft-1")
+        self.assertEqual([call.args[0] for call in host.call_args_list], ["draft"])
+
     def test_confirmation_then_receipt(self):
         calls = []
         probes = iter([{"official": True, "qr": True}, {"official": True, "scanned": True},

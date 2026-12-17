@@ -35,6 +35,10 @@ export const DEFAULT_MAX_STEPS = 12
 export const DEFAULT_INSTRUCTIONS =
   '你是 Emulsion Desktop 内置的图片库助手，用简体中文回答，必要时调用工具获取真实数据。'
 
+export const COMMUNICATION_INSTRUCTIONS = `执行需要多步操作的任务时，先用一两句话说明接下来要做什么，再调用工具。取得实质发现、调整方向或遇到阻碍时，用面向用户的简短正文说明进展和下一步，然后继续执行；不要把这些说明只放在思考中，也不要逐个工具播报或重复计划。
+工具返回后检查结果，完成已授权且必要的后续步骤；在权限、信息或能力不足时说明具体阻碍，不虚构执行或成功。结束前核验结果，最终答复说明完成了什么、核验依据和未完成部分。
+简单问题直接回答，不强制规划、工具调用或进度说明。用户要求只输出正文、代码或特定格式时遵守该格式。`
+
 const REASONING_EFFORTS = new Set(['low', 'medium', 'high'])
 
 export interface ImagePart {

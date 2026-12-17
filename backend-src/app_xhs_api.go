@@ -147,6 +147,17 @@ func xhsHTTP(ctx context.Context, method, url string, body []byte, cookies map[s
 
 // xhsSignedRequest 签名后再发请求：签名函数在页面里算，HTTP 由 Go 发。
 func xhsSignedRequest(ctx context.Context, conn PlatformConn, method, pathWithQuery, bodyJSON string, cookies map[string]string) (int, []byte, error) {
+	origin := xhsEdithOrigin
+	if strings.HasPrefix(pathWithQuery, "/api/media/") {
+		origin = xhsCreatorOrigin
+	}
+	return xhsSignedRequestAt(ctx, conn, origin, method, pathWithQuery, bodyJSON, cookies)
+}
+
+// xhsSignedRequestAt 与 xhsSignedRequest 相同，但由调用方指定 origin。
+// 创作平台的接口分散在 creator / edith / www 三个域名上（见项目抓包），
+// 不能只按路径前缀猜。
+func xhsSignedRequestAt(ctx context.Context, conn PlatformConn, origin, method, pathWithQuery, bodyJSON string, cookies map[string]string) (int, []byte, error) {
 	headers, err := xhsPageSign(ctx, conn, pathWithQuery, bodyJSON)
 	if err != nil {
 		return 0, nil, err
@@ -156,11 +167,7 @@ func xhsSignedRequest(ctx context.Context, conn PlatformConn, method, pathWithQu
 		payload = []byte(bodyJSON)
 		headers["Content-Type"] = "application/json"
 	}
-	url := xhsEdithOrigin + pathWithQuery
-	if strings.HasPrefix(pathWithQuery, "/api/media/") {
-		url = xhsCreatorOrigin + pathWithQuery
-	}
-	return xhsHTTP(ctx, method, url, payload, cookies, headers)
+	return xhsHTTP(ctx, method, origin+pathWithQuery, payload, cookies, headers)
 }
 
 // ProbeXhsApi 体检：签名函数在不在、cookie 读到几条、取上传许可接口返回什么。

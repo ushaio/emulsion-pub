@@ -16,6 +16,20 @@
 
 ### feat
 
+1. **桌面 UI 默认不可选中文本**（`electron/main.cjs`、`renderer/src/index.css`）：Electron 主进程在应用窗口 `dom-ready` 时注入全局 `user-select: none`，拖动卡片、点击标签不会带出选区；输入框、编辑器、AI 回复、公众号预览/草稿正文和代码块仍可正常选中复制。内嵌平台网页（webview）不受影响。验证：`pnpm --filter mo-gallery-desktop-frontend build` 通过。
+
+1. **公众号草稿箱支持分页列表与标题搜索**（`backend-src/services/official/wechat_web.go`、`backend-src/app_wechat_web.go`、`renderer/src/lib/wechat-web.ts`）：按微信后台当前草稿箱接口 `cgi-bin/appmsg?action=list&type=77&item_show_type=0` 补齐分页与 `query` 搜索，解析 `app_msg_info.item[]` 的草稿 id、标题、封面、多图文条数与创建/更新时间，并带回 `file_cnt` 统计和 `next_offset`；新增只读 `ListWechatDrafts` / `SearchWechatDrafts` 绑定，`CheckWechatDraft` 的草稿箱检查也改用同一接口。验证：`go build ./...`、`go test ./services/official/`、`tsc --noEmit` 通过。
+
+1. **Agent 业务操作新增三档权限**（`backend-src/config/config.go`、`renderer/src/pages/settings/ai/config.ts`、`renderer/src/lib/agent/permission.ts`、`renderer/src/lib/agent-tools/`）：设置 · AI · Agent 新增「业务操作权限」，分为只读 / 用户确认（默认）/ 完全访问。闸门按工具注册表的变更声明执行：只读拒绝所有业务写入；用户确认在写入前弹审批卡，拒绝、取消、超时都不执行；完全访问直接执行，既有差异浮窗 / 预览卡保留。内建直连循环与 desktop / editor / zine 三条 MCP 桥共用同一判断，外部 CLI 自身沙箱档位保持不变。补齐 `ops_add_link`、生图、编辑器直写、草稿恢复与影集批次的确认缺口；`editor_set_content` 在 Milkdown 上等待差异窗口的真实结果，TipTap 路径补审批卡，纯导航按键与选区调整不触发审批。编辑器工具目录与内置工具说明同步改为权限档位语义，不再声称「无确认直接提交」。
+
+1. AI 对话按发生顺序展示进度说明、思考与工具动作，最终答复独立确认并保留此前过程；内置 Agent 增加关键节点沟通和结果核验要求，简单问答直接回复。
+
+1. AI 生图「灵感预设」改为交叠卡片，加入错峰入场、悬停与键盘聚焦抬起转正、按压反馈；横向浏览复用公共滚动容器，翻页按实际卡距计算，并尊重减少动态效果设置。
+
+1. 微信公众号新增 `data/logs/wechat.log` 诊断日志，按会话关联请求、登录、草稿、扫码确认与 Python 异常；记录状态变化和脱敏页面提示，过滤登录凭据与二维码内容。
+
+1. AI 助手空状态的任务建议改为错落堆叠卡片，加入依次入场、悬停抬起和按压反馈；窄栏保持完整可读，支持键盘聚焦与减少动态效果。
+
 - 微信公众号接入随桌面端分发的 Python，复用已登录账号核对身份、保存草稿和跟踪扫码发表回执。保留原 Go 实现。
 
 1. 发布助手手动标记「已发布」后，可直接点击提示中的「撤销」，恢复该账号下文章原来的状态和提示。
@@ -23,6 +37,8 @@
 1. 公众号发布助手支持按文章和账号保存发布资料，可补标题、作者、摘要和正文，选择封面或替换正文图片地址。存微信草稿与扫码发表分别校验必填项，批量保存遇到缺项时打开对应文章。
 
 1. 公众号的「保存草稿」与「发布」各有独立进度弹窗。保存草稿显示资料与账号核对、封面和正文准备、提交草稿的进度，并显示结果。发表时，二维码下方的四个节点按实际进度更新，微信返回确认码后原位扫码，失败或超时的原因留在对应节点下。
+
+1. 公众号进度弹窗的步骤节点加入动效：打开时四个节点依次淡入；节点完成时勾选弹起，连接线自上而下填充；当前节点带缓慢脉冲，步骤说明随阶段切换淡入；遵循系统「减少动态效果」设置。
 
 1. **文章预览改为浮窗**：博客、叙事与公众号预览共用同一层外壳与正文渲染，压在素材库上方而不铺遮罩，点浮窗外或按 Esc 关闭；写作时间线的文章行补齐封面、发布状态、悬浮预览与右键菜单，与「文章」视图同源，并新增月份选择器。
 
@@ -42,6 +58,14 @@
 
 1. 公众号「更多」新增「预览」：打开当前草稿的微信扫码预览二维码，预览弹窗可直接转去发布；发布助手文章行与预览栏收敛按钮，重复动作收进「更多」菜单。
 
+1. **公众号发布记录与重发保护**（`renderer/src/lib/article-sync/platform-mounts.ts`、`renderer/src/components/publish-assistant/`、`backend-src/services/official/wechat_web.go`、`backend-src/app_wechat_web.go`）：发布成功（Emulsion 扫码回执）或手动确认「已发布」时写入文章级 `publishRecords`（平台 / 账号 / 标题 / 时间 / 草稿 id / 能匹配到的文章链接），重新发布不删除历史；预览栏右上角新增「发布记录」入口，可查看当前挂载和历史发布。点保存草稿 / 发布前先检查当前草稿：已有平台回执时提示「已发布，是否重新发布」，草稿在微信侧不存在或内容 hash 与微信草稿不一致时提示是否新建草稿；统一由用户确认后再清掉旧草稿 id 新建，不自动处理。微信以 320002/320003 拒绝更新草稿时映射为「草稿已失效或已发表」并提示新建。Go 侧新增只读 `CheckWechatDraft`（网页后台 `appmsg?action=list_ex&type=77`）检查草稿箱；发布流程按步骤注释组装，账号身份校验保留开关（`wechat_python.go` / `runtime/wechat/worker.py` 的 `skipIdentity`）。验证：`go build ./...`、`go test ./services/official/`、`runtime/wechat` 单测、`tsc --noEmit` 通过。
+
+1. **内嵌平台网页诊断捕获**（`electron/platform-capture.cjs`、`electron/main.cjs`、`electron/preload.cjs`、`renderer/src/pages/OpsAccountPage.tsx`）：社媒平台页「账号打码」右侧新增「更多」菜单，可开始 / 停止「网页诊断捕获」并导出诊断日志；发布助手页头也保留同一个入口。主进程通过 `webContents.debugger` 监听 `Network` / `Runtime` / `Log` / `Page`，覆盖所有内嵌平台网页（登录页、平台 pane、公众号发布隐藏页、文章只读页），记录请求 / 响应元数据、脱敏截断后的 JSON / text / form 请求体与响应体、控制台错误与页面导航；Cookie、token、ticket、sessionid、fakeid、`__biz` 等统一打码，图片 / 视频 / 二维码不落盘。日志按会话写入 `data/logs/platform-web/*.jsonl`，单次上限 20MB，默认关闭；导出走系统保存对话框，文件可直接交给 AI 分析。Go 侧未新增依赖或数据库字段。验证：`node --check`、捕获模块 smoke test（含脱敏断言）、`tsc --noEmit`、`pnpm --filter mo-gallery-desktop-frontend build` 通过。
+
+### docs
+
+1. **新增社媒平台排查 skill**（`.claude/skills/emulsion-platform-diagnostics/`）：把 `wechat.log`、`platform-web` 捕获、本地挂载 / 发布记录与代码路径整理成可复用的排查流程；附 `scripts/scan_wechat_log.py`（按时间 / 账号 / 草稿汇总错误与关键事件）和 `scripts/summarize_capture.py`（按 `requestId` 合并请求 / 响应 / 响应体，识别 4xx 与业务 ret）。供后续公众号、小红书等平台通信问题与接口改版分析使用。
+
 ### perf
 
 1. 社媒平台的单平台账号宫格、全部平台的分组宫格与平台分栏接入公共 Muuri 网格。窗口尺寸停稳约 150ms 后重新排列，分栏视图按整个平台移动。
@@ -53,6 +77,8 @@
 2. **资源库侧栏与瓦片同步过渡**：主侧栏及详情栏开合采用 220ms 线性过渡，本地与云端照片网格在开合开始时一次计算目标布局，再按实际宽度进度同步插值瓦片的位置与尺寸，覆盖裁切、完整比例和瀑布流；消除逐帧重启动画的抖动及侧栏结束后才换行的拖尾，快速反向操作延续当前位置，减少动态效果时直接更新布局。
 
 ### fix
+
+1. 修复 Windows 后端构建安装 Mastra 依赖时写死 `pnpm.cmd`，误命中失效启动器而报「系统找不到指定的路径」；改为按 PATH 解析 `pnpm`，支持当前使用的可执行文件入口。
 
 1. 「复制到微信公众号」与草稿提交共用正文格式化，统一处理空行、媒体卡和图片地址。手动复制带文章标题，自动存草稿与发表通过独立字段提交标题。
 

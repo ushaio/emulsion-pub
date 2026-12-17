@@ -410,3 +410,12 @@ body.is-media-card-dragging { cursor: grabbing; }
 .milkdown-inline-diff-bar .milkdown-inline-diff-accept { background: var(--primary, #475569); color: var(--primary-foreground, #fff); }
 .milkdown-inline-diff-bar .milkdown-inline-diff-accept:hover:not(:disabled) { filter: brightness(1.08); background: var(--primary, #475569); }
 .milkdown-diff-added { white-space: pre-wrap; }
+
+/* Slash menu: keep Crepe's structure, tighten the vertical rhythm and icons a little. */
+.milkdown-editor .milkdown .milkdown-slash-menu .tab-group { padding: 10px 10px 0; }
+.milkdown-editor .milkdown .milkdown-slash-menu .tab-group ul { padding: 4px 6px; gap: 6px; }
+.milkdown-editor .milkdown .milkdown-slash-menu .tab-group li { padding: 5px 9px; }
+.milkdown-editor .milkdown .milkdown-slash-menu .menu-groups { padding: 0 10px 10px; }
+.milkdown-editor .milkdown .milkdown-slash-menu .menu-group h6 { padding: 10px 10px 6px; }
+.milkdown-editor .milkdown .milkdown-slash-menu .menu-group li { gap: 12px; padding: 10px; }
+.milkdown-editor .milkdown .milkdown-slash-menu .menu-group li svg { width: 20px; height: 20px; }

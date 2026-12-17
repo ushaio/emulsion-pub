@@ -14,6 +14,18 @@
 import { setTransport } from '@wailsio/runtime'
 import type { PlatformBrowserSnapshot, PlatformBrowserOpenResult } from './platform-browser'
 
+export type PlatformCaptureStatus = {
+  active: boolean
+  startedAt?: number
+  file?: string
+  bytes?: number
+  events?: number
+  lastFile?: string
+  lastBytes?: number
+  lastEvents?: number
+  lastReason?: string
+}
+
 type EmulsionBridge = {
   isElectron: true
   platform: string
@@ -37,6 +49,14 @@ type EmulsionBridge = {
   /** Electron 网页采集：开启后主进程在内嵌 webview 右键菜单提供「采集」。 */
   capture?: {
     setEnabled: (enabled: boolean) => Promise<unknown>
+  }
+  /** 网页诊断捕获：所有内嵌平台网页的网络 / 控制台 / 页面日志，仅本机落盘。 */
+  platformCapture?: {
+    status: () => Promise<PlatformCaptureStatus>
+    start: () => Promise<PlatformCaptureStatus>
+    stop: () => Promise<PlatformCaptureStatus>
+    export: () => Promise<{ path: string } | null>
+    trackGuest: (webContentsId: number, instanceKey: string, kind?: string) => void
   }
   /** 内嵌平台页：new-tab 归组登记 + 接收开新标签页通知。 */
   pane?: {

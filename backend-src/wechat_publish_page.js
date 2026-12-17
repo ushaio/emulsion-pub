@@ -1,8 +1,9 @@
 function inspectWechatPublication(draftID, step, groupSend) {
   const url = new URL(location.href)
-  if (url.origin !== 'https://mp.weixin.qq.com') return '{}'
-  if (!draftID) return JSON.stringify({ official: true })
-  if (url.pathname !== '/cgi-bin/appmsg' || url.searchParams.get('appmsgid') !== draftID) return '{}'
+  const result = { pagePath: url.pathname }
+  if (url.origin !== 'https://mp.weixin.qq.com') return JSON.stringify(result)
+  if (!draftID) return JSON.stringify({ ...result, official: true })
+  if (url.pathname !== '/cgi-bin/appmsg' || url.searchParams.get('appmsgid') !== draftID) return JSON.stringify(result)
 
   const shown = element => {
     if (!element || element.getClientRects().length === 0) return false
@@ -26,6 +27,7 @@ function inspectWechatPublication(draftID, step, groupSend) {
   const press = (element, action) => {
     if (!element || !mark(element, action)) return false
     element.click()
+    result.action = action
     return true
   }
   const readQr = root => {
@@ -105,7 +107,12 @@ function inspectWechatPublication(draftID, step, groupSend) {
   const genericDialog = dialogs.filter(element => element.matches('.weui-desktop-dialog')).at(-1)
   const hasDialog = dialogs.length > 0
 
-  const result = { official: true, publishReady: Boolean(sendButton) && !hasDialog }
+  Object.assign(result, {
+    official: true,
+    publishReady: Boolean(sendButton) && !hasDialog,
+    dialog: verifyDialog ? 'verification' : doubleDialog ? 'double_confirm' : massDialog ? 'group_send' : hasDialog ? 'unknown' : 'none',
+    dialogText: text(verifyDialog || doubleDialog || massDialog || dialogs.at(-1)).slice(0, 1024),
+  })
   if (step === 'ready') return JSON.stringify(result)
   if (step === 'start') {
     if (result.publishReady && press(sendButton, 'Send')) result.clicked = true
@@ -119,6 +126,7 @@ function inspectWechatPublication(draftID, step, groupSend) {
     const previewDialog = dialogs.find(element =>
       /微信扫码预览|扫码后可将预览消息转发|扫描.{0,8}二维码预览/.test(text(element)))
     if (previewDialog) {
+      result.dialog = 'preview'
       const image = previewDialog.querySelector('img.preview_qrcode_img')
       const source = image ? (image.currentSrc || image.src || '') : ''
       result.confirmationPng = source || readQr(previewDialog)
@@ -128,6 +136,7 @@ function inspectWechatPublication(draftID, step, groupSend) {
 
   const notices = visible('[role="alert"],.weui-desktop-toast,.weui-desktop-toast__content,.weui-desktop-tips,.mass_send_success')
     .map(text)
+  result.notice = notices.join(' | ').slice(0, 1024)
   if (notices.some(notice => /(?:已成功发表|发表成功|已发表成功|发布成功)/.test(notice))) {
     return JSON.stringify({ ...result, published: true })
   }
@@ -170,6 +179,7 @@ function inspectWechatPublication(draftID, step, groupSend) {
           section.dataset.emulsionSwitchAt = String(Date.now())
           section.dataset.emulsionSwitchTries = String(tries + 1)
           switchLabel.click()
+          result.action = groupSend ? 'GroupSendOn' : 'GroupSendOff'
         }
         return JSON.stringify(result)
       }

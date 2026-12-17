@@ -76,13 +76,104 @@ export interface PlatformMount {
     /** 发表时是否打开微信的「群发通知」开关；缺省为关闭，只发表不推送关注者。 */
     groupSend?: boolean
   }
+  /** 小红书发布资料：与文章内容分开存，预览、重发和填入草稿取同一份。 */
+  xhsFields?: XhsFields
   mountedAt: number
   updatedAt: number
+}
+
+/**
+ * 小红书发布资料。
+ *
+ * 标题 / 正文是可选覆盖：不填时用文章自己的内容；填了之后预览与填入都用这一份，
+ * 避免「改了资料但发出去还是旧标题」。话题是平台话题实体（不是正文里的 # 文本），
+ * 地点 / 合集 / 活动是创作页设置项。
+ */
+export interface XhsFields {
+  title?: string
+  body?: string
+  topics?: XhsTopicRef[]
+  location?: XhsLocationRef
+  collection?: XhsCollectionRef
+  activity?: XhsActivityRef
+}
+
+export interface XhsTopicRef {
+  id?: string
+  name: string
+  link?: string
+}
+
+export interface XhsLocationRef {
+  poiId?: string
+  poiType?: number
+  name: string
+  subname?: string
+}
+
+export interface XhsCollectionRef {
+  /** 为空表示按名称在创作页里找，找不到就新建。 */
+  id?: string
+  name: string
+  desc?: string
+}
+
+export interface XhsActivityRef {
+  activityId?: number
+  activityName: string
 }
 
 /** 平台已确认的发表结果不作为人工误点撤销；旧记录允许回退到待确认。 */
 export function canUndoManualPublished(mount: PlatformMount): boolean {
   return mount.status === 'published' && mount.publishedSource !== 'platform'
+}
+
+/**
+ * 一次「已经发出去」的发布记录。
+ *
+ * 它和挂载是两层：挂载回答「这篇现在要发到哪」，记录回答「这篇以前发出去过几次」。
+ * 重新发布要新建草稿、覆盖当前挂载，但历史记录不能跟着丢，否则用户无法核对
+ * 「上次到底是什么时候发的、发的哪一版、链接在哪」。
+ *
+ * 落点：草稿 JSON 顶层 `publishRecords`，与 `platformMounts` 一样经 Go 侧
+ * `articles.Meta.Extra` 原样往返。
+ */
+export interface PublishRecord {
+  /** 稳定 id：同一平台 + 账号 + 发布时间 + 来源只应有一条。 */
+  id: string
+  platform: MountPlatform
+  accountHandle: string
+  accountName?: string
+  title: string
+  coverUrl?: string
+  publishedAt: number
+  source: 'platform' | 'manual'
+  /** 这次发布用的公众号草稿 id / 小红书远端标识。 */
+  draftId?: string
+  /** 能从已发布列表匹配到时的公众号发表 id 与文章链接。 */
+  publishedAppMsgId?: number
+  link?: string
+}
+
+export function publishRecordId(record: Pick<PublishRecord, 'platform' | 'accountHandle' | 'publishedAt' | 'source'>): string {
+  return `${record.platform}#${record.accountHandle.trim()}#${record.publishedAt}#${record.source}`
+}
+
+/** 同一平台同账号、同一份草稿的「平台回执」记录：只有它能证明这篇已经发出去过。 */
+export function platformPublishedRecord(
+  records: readonly PublishRecord[],
+  platform: MountPlatform,
+  accountHandle: string,
+  draftId?: string,
+): PublishRecord | undefined {
+  if (!draftId) return undefined
+  const handle = accountHandle.trim()
+  return records.find((record) =>
+    record.source === 'platform' &&
+    record.platform === platform &&
+    record.accountHandle === handle &&
+    record.draftId === draftId,
+  )
 }
 
 /** 只改变人工工作流状态，保留远端 ID、封面和账号资料。重复点击不得覆盖回退点。 */
@@ -198,6 +289,78 @@ export async function updateDraftMounts(
   const record = (await load(key)) ?? { id: key }
   const next = mutate(platformMountsOf(record))
   await save(key, withPlatformMounts(record, next))
+  return next
+}
+
+function isPublishRecord(value: unknown): value is PublishRecord {
+  if (!value || typeof value !== 'object') return false
+  const candidate = value as Partial<PublishRecord>
+  return (
+    (candidate.platform === 'wechat_mp' || candidate.platform === 'xiaohongshu') &&
+    typeof candidate.accountHandle === 'string' &&
+    candidate.accountHandle.trim() !== '' &&
+    typeof candidate.publishedAt === 'number' &&
+    (candidate.source === 'platform' || candidate.source === 'manual')
+  )
+}
+
+export function publishRecordsOf(draft: unknown): PublishRecord[] {
+  if (!draft || typeof draft !== 'object') return []
+  const raw = (draft as { publishRecords?: unknown }).publishRecords
+  if (!Array.isArray(raw)) return []
+  return raw.filter(isPublishRecord).map((record) => ({
+    ...record,
+    id: record.id || publishRecordId(record),
+    accountHandle: record.accountHandle.trim(),
+    title: typeof record.title === 'string' ? record.title : '',
+  }))
+}
+
+export function withPublishRecords(
+  record: Record<string, unknown>,
+  records: readonly PublishRecord[],
+): Record<string, unknown> {
+  return { ...record, publishRecords: records }
+}
+
+/** 追加一条发布记录；同 id 已存在时覆盖，不重复堆叠。 */
+export function appendPublishRecord(
+  records: readonly PublishRecord[],
+  next: PublishRecord,
+): PublishRecord[] {
+  const withId = { ...next, id: next.id || publishRecordId(next) }
+  const exists = records.some((record) => record.id === withId.id)
+  return exists
+    ? records.map((record) => record.id === withId.id ? withId : record)
+    : [...records, withId]
+}
+
+export function removePublishRecord(
+  records: readonly PublishRecord[],
+  id: string,
+): PublishRecord[] {
+  return records.filter((record) => record.id !== id)
+}
+
+/**
+ * 同时改挂载与发布记录：发表成功 / 撤销已发布 / 重新发布前重置都走它，
+ * 避免两次写入之间出现「挂载已变、历史没跟上」的中间态。
+ */
+export async function updateDraftPublishState(
+  key: string,
+  load: (key: string) => Promise<Record<string, unknown> | undefined>,
+  save: (key: string, record: Record<string, unknown>) => Promise<void>,
+  mutate: (state: { mounts: PlatformMount[]; records: PublishRecord[] }) => {
+    mounts: PlatformMount[]
+    records: PublishRecord[]
+  },
+): Promise<{ mounts: PlatformMount[]; records: PublishRecord[] }> {
+  const record = (await load(key)) ?? { id: key }
+  const next = mutate({
+    mounts: platformMountsOf(record),
+    records: publishRecordsOf(record),
+  })
+  await save(key, withPublishRecords(withPlatformMounts(record, next.mounts), next.records))
   return next
 }
 

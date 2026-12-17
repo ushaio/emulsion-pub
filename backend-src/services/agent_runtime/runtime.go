@@ -97,7 +97,8 @@ type Event struct {
 	Kind EventKind `json:"kind"`
 
 	// Text carries message and thought chunks.
-	Text string `json:"text"`
+	Text      string `json:"text"`
+	MessageID string `json:"messageId,omitempty"`
 
 	// Tool call fields. ToolInput and ToolOutput are the backend's raw payloads
 	// and may contain full file contents; callers apply their own redaction

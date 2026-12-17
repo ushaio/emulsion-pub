@@ -161,7 +161,7 @@ test('parseRunRequest parses a JSON body and reports syntax errors as ProtocolEr
 })
 
 test('event builders use the Go Event json tags', () => {
-  assert.deepEqual(messageChunk('a'), { kind: 'message_chunk', text: 'a' })
+  assert.deepEqual(messageChunk('a', 'm1'), { kind: 'message_chunk', messageId: 'm1', text: 'a' })
   assert.deepEqual(thoughtChunk('think'), { kind: 'thought_chunk', text: 'think' })
   assert.deepEqual(toolCall({ toolCallId: 'c1', toolTitle: 'page_read_context', toolInput: { id: 1 } }), {
     kind: 'tool_call',
@@ -183,7 +183,7 @@ test('event builders use the Go Event json tags', () => {
     kind: 'usage',
     usage: { inputTokens: 1, outputTokens: 2, reasoningTokens: 3, cacheReadTokens: 4 },
   })
-  assert.deepEqual(messageFinal('all'), { kind: 'message_final', text: 'all' })
+  assert.deepEqual(messageFinal('all', 'm1'), { kind: 'message_final', messageId: 'm1', text: 'all' })
   assert.deepEqual(stopEvent('completed'), { kind: 'stop', stopReason: 'completed' })
   assert.deepEqual(errorEvent(new Error('boom').message), { kind: 'error', error: 'boom' })
 })
@@ -191,6 +191,6 @@ test('event builders use the Go Event json tags', () => {
 test('isTerminal only accepts stop and error', () => {
   assert.equal(isTerminal(stopEvent('completed')), true)
   assert.equal(isTerminal(errorEvent('boom')), true)
-  assert.equal(isTerminal(messageChunk('hi')), false)
+  assert.equal(isTerminal(messageChunk('hi', 'm1')), false)
   assert.equal(isTerminal(usageEvent({})), false)
 })

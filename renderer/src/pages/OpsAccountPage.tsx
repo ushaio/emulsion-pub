@@ -24,7 +24,7 @@ import { Activity, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 
 import { useSearchParams } from 'react-router-dom'
-import { Columns3, Ellipsis, Eye, EyeOff, LayoutGrid, Loader2, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Columns3, Download, Ellipsis, Eye, EyeOff, LayoutGrid, Loader2, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Browser, Events } from '@wailsio/runtime'
 import { toast } from 'sonner'
 
@@ -35,6 +35,7 @@ import { PlatformWebPane } from '@/components/wechat-web/PlatformWebPane'
 import { PlatformWebToolbar } from '@/components/wechat-web/PlatformWebToolbar'
 import { PlatformBrowserActions, PlatformBookmarkButton } from '@/components/wechat-web/PlatformBrowserActions'
 import type { PlatformBrowserOpenResult } from '@/lib/desktop/platform-browser'
+import type { PlatformCaptureStatus } from '@/lib/desktop/electron-transport'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -66,7 +67,7 @@ import { PLATFORM_ACCENT, PlatformMark } from '@/components/ui/PlatformMark'
 import { SegmentedTabs } from '@/components/ui/SegmentedTabs'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { Skeleton } from '@/components/ui/skeleton'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { LibraryToolbar } from '@/components/ui/library/LibraryToolbar'
 import { LibraryViewToggle } from '@/components/ui/library/LibraryViewToggle'
 import { MuuriGrid } from '@/components/ui/MuuriGrid'
@@ -266,6 +267,9 @@ export function OpsAccountPage() {
   // 「检测登录状态」的结果（按账号 ID）。用一次性检测写入，不做轮询。
   const [loginStatuses, setLoginStatuses] = useState<Record<string, OpsAccountLoginStatus>>({})
   const [checkingLogins, setCheckingLogins] = useState(false)
+  /** 平台网页诊断捕获（Electron 主进程 webContents.debugger，仅本机落盘）。 */
+  const [captureStatus, setCaptureStatus] = useState<PlatformCaptureStatus | null>(null)
+  const [captureBusy, setCaptureBusy] = useState(false)
   const [loginDialogOpen, setLoginDialogOpen] = useState(false)
 
   const [draft, setDraft] = useState<DraftState | null>(null)
@@ -553,6 +557,68 @@ export function OpsAccountPage() {
     const timer = window.setInterval(() => void refreshWechatStatuses(), 4000)
     return () => window.clearInterval(timer)
   }, [refreshWechatStatuses])
+
+  // 诊断捕获状态由主进程维护；开始/停止/达到大小上限都会广播一次。
+  useEffect(() => {
+    const api = window.__EMULSION__?.platformCapture
+    if (!api) return
+    let cancelled = false
+    void api.status().then((status) => {
+      if (!cancelled) setCaptureStatus(status)
+    }).catch(() => {})
+    const off = Events.On('platform-web:capture', (event) => {
+      const status = event.data as PlatformCaptureStatus | undefined
+      if (status) setCaptureStatus(status)
+    })
+    return () => {
+      cancelled = true
+      off()
+    }
+  }, [])
+
+  const exportWebCapture = useCallback(async () => {
+    const api = window.__EMULSION__?.platformCapture
+    if (!api) return
+    try {
+      const result = await api.export()
+      if (result?.path) {
+        toast.success(isZh ? '诊断日志已导出' : 'Diagnostics exported', {
+          description: isZh ? `${result.path}\n可直接交给 AI 分析。` : `${result.path}\nReady to share with AI.`,
+        })
+      }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause))
+    }
+  }, [isZh])
+
+  const toggleWebCapture = useCallback(async (on: boolean) => {
+    const api = window.__EMULSION__?.platformCapture
+    if (!api || captureBusy) return
+    setCaptureBusy(true)
+    try {
+      const status = on ? await api.start() : await api.stop()
+      setCaptureStatus(status)
+      if (on) {
+        toast.success(isZh ? '已开始网页诊断捕获' : 'Web diagnostics capture started', {
+          description: isZh
+            ? '仅记录在本机（已脱敏、截断）。操作完成后停止并导出，交给 AI 分析。'
+            : 'Recorded on this device only (redacted and truncated). Stop and export when done.',
+        })
+      } else {
+        toast.success(isZh ? '已停止网页诊断捕获' : 'Web diagnostics capture stopped', {
+          description: status.lastFile,
+          action: status.lastFile ? {
+            label: isZh ? '导出' : 'Export',
+            onClick: () => void exportWebCapture(),
+          } : undefined,
+        })
+      }
+    } catch (cause) {
+      toast.error(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setCaptureBusy(false)
+    }
+  }, [captureBusy, exportWebCapture, isZh])
 
   // 一键检测所有平台账号的登录态：Go 侧逐账号读取其持久化分区的登录 cookie 判定，不开窗口。
   // 先显示检测动画，检测结束（且动画至少可见一小段）后再切换到结果弹窗。
@@ -990,6 +1056,44 @@ export function OpsAccountPage() {
     />
   )
 
+  const captureMenu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button
+          type="button"
+          size="sm"
+          variant={captureStatus?.active ? 'secondary' : 'outline'}
+          className="relative"
+          aria-label={isZh ? '更多' : 'More'}
+          title={isZh ? '更多' : 'More'}
+        >
+          <Ellipsis />
+          {captureStatus?.active ? (
+            <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-destructive" aria-hidden />
+          ) : null}
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-64">
+        <DropdownMenuLabel>{isZh ? '诊断' : 'Diagnostics'}</DropdownMenuLabel>
+        <DropdownMenuCheckboxItem
+          checked={captureStatus?.active === true}
+          disabled={captureBusy || !window.__EMULSION__?.platformCapture}
+          onCheckedChange={(value) => void toggleWebCapture(value === true)}
+        >
+          {isZh ? '网页诊断捕获' : 'Web diagnostics capture'}
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          disabled={captureStatus?.active === true || !captureStatus?.lastFile || captureBusy}
+          onSelect={() => void exportWebCapture()}
+        >
+          <Download />
+          {isZh ? '导出网页诊断日志' : 'Export web diagnostics'}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
   const headerActions = (
     <>
     <Button
@@ -1016,13 +1120,14 @@ export function OpsAccountPage() {
       {accountsMasked ? <Eye /> : <EyeOff />}
       <span>{accountsMasked ? (isZh ? '取消打码' : 'Show accounts') : (isZh ? '账号打码' : 'Mask accounts')}</span>
     </Button>
+    {captureMenu}
     </>
   )
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
       {/* 页头不再挂「添加账号」：分栏后每个平台表头右侧自带 + 按钮，页头那颗是重复入口。 */}
-      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={activeTab === 'accounts' ? headerActions : undefined}>{tabSwitcher}</PageHeader>
+      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={activeTab === 'accounts' ? headerActions : captureMenu}>{tabSwitcher}</PageHeader>
 
       <Activity mode={activeTab === 'accounts' ? 'visible' : 'hidden'}>
       <div className="flex min-h-0 flex-1">

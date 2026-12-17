@@ -244,7 +244,7 @@ async function executeCommand(command: AutomationCommand) {
       if (!content.trim()) throw new Error('content must be a non-empty string')
       const adapter = requireAdapter(params, 'replaceContent')
       if (!adapter.setContent) throw new Error(`当前编辑器（${adapter.kind}）不支持整体替换。`)
-      if (!adapter.setContent(content)) throw new Error('编辑器拒绝了这次整体替换。')
+      if (!await adapter.setContent(content)) throw new Error('编辑器拒绝了这次整体替换。')
       return { target: targetDescriptor(params), editor: editorBody(adapter) }
     }
     case 'type_text': {

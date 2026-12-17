@@ -8,16 +8,25 @@ import (
 	"time"
 
 	"mo-gallery-desktop/platformweb"
+	"mo-gallery-desktop/services/core"
 	"mo-gallery-desktop/services/official"
 	"mo-gallery-desktop/services/ops"
 )
 
 // RefreshAccountInfo 读取「当前已打开网页」里的账号信息并回写运营账号（用于自动抓取不准时手动刷新）。
 // 需要该账号的窗口/pane 已打开（内嵌 pane 或登录窗口都带 CDP 调试端口）。
-func (a *App) RefreshAccountInfo(platform, accountId string) (*ops.OpsPlatformAccount, error) {
+func (a *App) RefreshAccountInfo(platform, accountId string) (result *ops.OpsPlatformAccount, resultErr error) {
 	base := platform
 	if i := strings.IndexByte(platform, '#'); i >= 0 {
 		base = platform[:i]
+	}
+	ctx := context.Background()
+	if base == "wechat_mp" {
+		ctx = core.WithWeChatTrace(ctx, newPlatformAccountID(), accountId, "refresh_account")
+		core.LogWeChat(ctx, "account.refresh_start", nil)
+		defer func() {
+			core.LogWeChat(ctx, "account.refresh_end", map[string]any{"success": resultErr == nil, "error": resultErr})
+		}()
 	}
 	key := base
 	if accountId != "" {
@@ -27,7 +36,7 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (*ops.OpsPlatformAc
 	if err != nil {
 		return nil, errors.New("请先打开该账号的网页，再点“信息更新”")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	origin := fmt.Sprintf("http://127.0.0.1:%d", port)
 	targets, err := listCDPTargetsAt(ctx, origin)

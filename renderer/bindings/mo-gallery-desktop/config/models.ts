@@ -128,6 +128,13 @@ export class AIConfig {
      */
     "search"?: AISearchConfig;
 
+    /**
+     * AgentPermissionMode 是 Agent 业务操作的统一权限档位（read-only / confirm /
+     * full-access）。它约束的是应用内的业务写入（文章、资源库、影集、发布……），
+     * 与外部 CLI 自己的沙箱档位（AIAgentProfile.ExternalPermissionMode）各管一段。
+     */
+    "agent_permission_mode"?: string;
+
     /** Creates a new AIConfig instance. */
     constructor($$source: Partial<AIConfig> = {}) {
         if (!("default_model" in $$source)) {

@@ -255,6 +255,41 @@ export class WeChatBindingDTO {
 }
 
 /**
+ * WeChatDraft 是公众号草稿箱里的一条草稿（网页后台 type=77）。
+ */
+export class WeChatDraft {
+    "appMsgId": number;
+    "title": string;
+    "cover"?: string;
+    "itemCount": number;
+    "createTime"?: number;
+    "updateTime"?: number;
+
+    /** Creates a new WeChatDraft instance. */
+    constructor($$source: Partial<WeChatDraft> = {}) {
+        if (!("appMsgId" in $$source)) {
+            this["appMsgId"] = 0;
+        }
+        if (!("title" in $$source)) {
+            this["title"] = "";
+        }
+        if (!("itemCount" in $$source)) {
+            this["itemCount"] = 0;
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WeChatDraft instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WeChatDraft {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WeChatDraft($$parsedSource as Partial<WeChatDraft>);
+    }
+}
+
+/**
  * WeChatMaterialCapability 能力自检结果（微信业务错误也原样下发，便于 UI 直显）
  */
 export class WeChatMaterialCapability {

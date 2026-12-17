@@ -74,6 +74,16 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
   capture: {
     setEnabled: (enabled) => ipcRenderer.invoke('emulsion:capture:set-enabled', enabled),
   },
+  /** 网页诊断捕获：所有内嵌平台网页的网络 / 控制台 / 页面日志，仅本机落盘。 */
+  platformCapture: {
+    status: () => ipcRenderer.invoke('emulsion:platform-capture:status'),
+    start: () => ipcRenderer.invoke('emulsion:platform-capture:start'),
+    stop: () => ipcRenderer.invoke('emulsion:platform-capture:stop'),
+    export: () => ipcRenderer.invoke('emulsion:platform-capture:export'),
+    /** 文章只读 webview 等不参与平台页签登记的内嵌页，只登记给诊断捕获。 */
+    trackGuest: (webContentsId, instanceKey, kind) =>
+      ipcRenderer.send('emulsion:platform-capture:track', { webContentsId, instanceKey, kind }),
+  },
   /** 内嵌平台页：登记 webview guest（供 new-tab 归组）与接收「开新标签页」通知。 */
   pane: {
     registerGuest: (webContentsId, instanceKey) =>

@@ -7,6 +7,7 @@ import type { MediaDialogSelectProps } from '@mo-gallery/milkdown'
 import type { MediaLinkPreviewResolver } from '@mo-gallery/milkdown/media'
 import { FetchURLMetadata } from '@/../bindings/mo-gallery-desktop/app'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
+import { MediaDialogFrame } from '@/components/media/MediaDialogFrame'
 import { uploadPhoto } from '@/lib/api/photos'
 import { resolveAssetUrl } from '@/lib/api/core'
 import type { PhotoDto } from '@/lib/api/types'
@@ -146,7 +147,7 @@ const NarrativeMilkdownEditor = forwardRef<MilkdownEditorHandle, NarrativeMilkdo
     }
   }, [target?.documentId, target?.documentKind, registerHostTarget])
 
-  return <MilkdownEditor {...props} ref={mergedRef} renderMediaDialogSelect={renderMediaDialogSelect} language={language} resolveMediaUrl={resolveMediaUrl} resolveUploadPreview={resolveUploadPreview} resolveLinkPreview={resolveLinkPreview} onUpload={onUpload} aiProvider={props.aiProvider ?? localAiProvider} aiPolish={props.aiPolish ?? DEFAULT_AI_POLISH} imageEdit={props.imageEdit ?? imageEdit} showInlineError={props.showInlineError ?? false} />
+  return <MilkdownEditor {...props} ref={mergedRef} mediaDialogFrame={MediaDialogFrame} renderMediaDialogSelect={renderMediaDialogSelect} language={language} resolveMediaUrl={resolveMediaUrl} resolveUploadPreview={resolveUploadPreview} resolveLinkPreview={resolveLinkPreview} onUpload={onUpload} aiProvider={props.aiProvider ?? localAiProvider} aiPolish={props.aiPolish ?? DEFAULT_AI_POLISH} imageEdit={props.imageEdit ?? imageEdit} showInlineError={props.showInlineError ?? false} />
 })
 
 export default NarrativeMilkdownEditor

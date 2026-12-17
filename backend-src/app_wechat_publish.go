@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"mo-gallery-desktop/services/core"
 )
 
 const (
@@ -54,6 +56,7 @@ type wechatPublishSession struct {
 	key       string // platformweb 实例键：`wechat_mp#账号ID`
 	accountID string
 	preview   bool
+	logCtx    context.Context
 
 	mu              sync.Mutex
 	state           string
@@ -72,7 +75,7 @@ var wechatPublishes = struct {
 }{list: map[string]*wechatPublishSession{}}
 
 func newWechatPublishSession(key, accountID string) *wechatPublishSession {
-	return &wechatPublishSession{
+	s := &wechatPublishSession{
 		id:        newPlatformAccountID(),
 		key:       key,
 		accountID: accountID,
@@ -81,6 +84,8 @@ func newWechatPublishSession(key, accountID string) *wechatPublishSession {
 		message:   "正在校验公众号登录状态与账号身份",
 		updatedAt: time.Now(),
 	}
+	s.logCtx = core.WithWeChatTrace(context.Background(), s.id, accountID, "publish")
+	return s
 }
 
 func (s *wechatPublishSession) snapshot() wechatPublishSnapshot {
@@ -122,6 +127,8 @@ func (s *wechatPublishSession) setAppMsgID(id string) {
 	defer s.mu.Unlock()
 	if id != "" {
 		s.appMsgID = id
+		core.SetWeChatTraceDraft(s.logCtx, id)
+		core.LogWeChat(s.logCtx, "draft.ready", nil)
 	}
 	s.updatedAt = time.Now()
 }
@@ -183,6 +190,7 @@ func (a *App) emitWeChatPublish(s *wechatPublishSession) {
 		return
 	}
 	snapshot := s.snapshot()
+	core.ObserveWeChat(s.logCtx, "publish.state", map[string]any{"state": snapshot.State, "stage": snapshot.Stage, "message": snapshot.Message, "preview": snapshot.Preview, "qrPresent": snapshot.ConfirmationPNG != ""})
 	snapshot.ConfirmationPNG = ""
 	a.emitEvent(wechatPublishEvent, snapshot)
 }
@@ -200,13 +208,18 @@ func (a *App) StartWeChatPublish(accountId string, input wechatWebPublishInput) 
 	key := "wechat_mp#" + accountId
 	s := newWechatPublishSession(key, accountId)
 	s.preview = input.Preview
+	if input.Preview {
+		s.logCtx = core.WithWeChatTrace(context.Background(), s.id, accountId, "preview")
+	}
 	s.setAppMsgID(input.AppMsgID)
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(s.logCtx, 4*time.Minute)
 	s.cancel = cancel
 	if err := registerWechatPublish(s); err != nil {
+		core.LogWeChat(ctx, "publish.rejected", map[string]any{"error": err})
 		cancel()
 		return wechatPublishSnapshot{}, err
 	}
+	core.LogWeChat(ctx, "publish.start", map[string]any{"groupSend": input.GroupSend, "preview": input.Preview})
 	a.emitWeChatPublish(s)
 	go a.runWeChatPublish(ctx, s, input)
 	return s.snapshot(), nil
@@ -476,6 +489,11 @@ type wechatPublishProbe struct {
 	Clicked         bool
 	ConfirmationPNG string
 	Failure         string
+	PagePath        string
+	Dialog          string
+	DialogText      string
+	Action          string
+	Notice          string
 }
 
 //go:embed wechat_publish_page.js
@@ -489,6 +507,11 @@ func wechatReadProbe(ctx context.Context, conn PlatformConn, draftID, step strin
 	if err == nil {
 		err = json.Unmarshal([]byte(value), &probe)
 	}
+	fields := map[string]any{"step": step, "official": probe.Official, "publishReady": probe.PublishReady, "published": probe.Published, "scanned": probe.Scanned, "clicked": probe.Clicked, "qrPresent": probe.ConfirmationPNG != "", "failure": probe.Failure, "pagePath": probe.PagePath, "dialog": probe.Dialog, "dialogText": probe.DialogText, "action": probe.Action, "notice": probe.Notice}
+	if err != nil {
+		fields["error"] = err
+	}
+	core.ObserveWeChat(ctx, "publish.probe", fields)
 	return probe, err
 }
 

@@ -341,11 +341,11 @@ func TestClaudeAdapter(t *testing.T) {
 		`{"type":"result","subtype":"success","is_error":false,"result":"done","usage":{"input_tokens":11,"output_tokens":3,"cache_read_input_tokens":7}}`,
 	)
 	want := []Event{
-		{Kind: EventMessageChunk, Text: "checking"},
+		{Kind: EventMessageChunk, MessageID: "claude-1", Text: "checking"},
 		{Kind: EventToolCall, ToolCallID: "toolu_1", ToolTitle: "Bash", ToolKind: "Bash", ToolStatus: "running", ToolInput: map[string]any{"command": "ls"}},
 		{Kind: EventToolCallUpdate, ToolCallID: "toolu_1", ToolStatus: "completed", ToolOutput: "a.txt"},
 		{Kind: EventUsage, Usage: &Usage{InputTokens: 11, OutputTokens: 3, CacheReadTokens: 7}},
-		{Kind: EventMessageFinal, Text: "done"},
+		{Kind: EventMessageFinal, MessageID: "claude-result", Text: "done"},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("claude events mismatch\n got: %#v\nwant: %#v", events, want)
@@ -375,11 +375,11 @@ func TestCodexAdapter(t *testing.T) {
 		`{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":40,"output_tokens":9,"reasoning_output_tokens":5}}`,
 	)
 	want := []Event{
-		{Kind: EventMessageChunk, Text: "hello"},
+		{Kind: EventMessageChunk, MessageID: "item_0", Text: "hello"},
 		{Kind: EventToolCall, ToolCallID: "item_1", ToolTitle: "ls", ToolKind: "command_execution", ToolStatus: "running", ToolInput: map[string]any{"command": "ls"}},
 		{Kind: EventToolCallUpdate, ToolCallID: "item_1", ToolTitle: "ls", ToolKind: "command_execution", ToolStatus: "completed", ToolOutput: map[string]any{"command": "ls", "output": "a.txt", "exitCode": 0}},
 		{Kind: EventUsage, Usage: &Usage{InputTokens: 100, OutputTokens: 9, ReasoningTokens: 5, CacheReadTokens: 40}},
-		{Kind: EventMessageFinal, Text: "hello"},
+		{Kind: EventMessageFinal, MessageID: "item_0", Text: "hello"},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("codex events mismatch\n got: %#v\nwant: %#v", events, want)
@@ -396,7 +396,7 @@ func TestCodexAdapterDowngradesIgnoredKeyWarnings(t *testing.T) {
 	)
 	want := []Event{
 		{Kind: EventThoughtChunk, Text: "model_provider is ignored"},
-		{Kind: EventMessageChunk, Text: "ok"},
+		{Kind: EventMessageChunk, MessageID: "item_1", Text: "ok"},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("codex warning events mismatch\n got: %#v\nwant: %#v", events, want)
@@ -423,9 +423,9 @@ func TestOpenCodeAdapter(t *testing.T) {
 	want := []Event{
 		{Kind: EventToolCall, ToolCallID: "call_1", ToolTitle: "Read a.txt", ToolKind: "read", ToolStatus: "running", ToolInput: map[string]any{"filePath": "a.txt"}},
 		{Kind: EventToolCallUpdate, ToolCallID: "call_1", ToolTitle: "Read a.txt", ToolKind: "read", ToolStatus: "completed", ToolOutput: "hello"},
-		{Kind: EventMessageChunk, Text: "all done"},
+		{Kind: EventMessageChunk, MessageID: "p2", Text: "all done"},
 		{Kind: EventUsage, Usage: &Usage{Used: 130, InputTokens: 120, OutputTokens: 8, ReasoningTokens: 2, CacheReadTokens: 50}},
-		{Kind: EventMessageFinal, Text: "all done"},
+		{Kind: EventMessageFinal, MessageID: "p2", Text: "all done"},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("opencode events mismatch\n got: %#v\nwant: %#v", events, want)
