@@ -80,6 +80,8 @@
 
 ### fix
 
+1. **修复抖音登录页还没操作就自动建号**（`backend-src/app_platform_adapter_douyin.go`）：登录页在用户操作前就下发并轮换 `passport_csrf_token` / `passport_csrf_token_default` / `csrf_session_id` 等风控 cookie，它们命中通用 `authCookieRe` 的 token/session 规则，被误判为「认证 cookie 变化 = 已登录」并建出「抖音创作服务平台账号」占位账号。抖音适配器改为只认登录成功后才出现的会话 cookie（`sessionid` / `sessionid_ss` / `sid_tt` / `uid_tt` / `uid_tt_ss` / `sid_guard` / `passport_auth_status` / `passport_auth_status_ss`）。验证：`go test . -run 'TestDouyin|TestPlatformLogin'` 通过。
+
 1. **修复小红书多账号「信息更新」读到第一个账号**（`backend-src/electron_platform_bridge.go`、`backend-src/app_platform_refresh.go`、`backend-src/app_xhs_draft.go`、`backend-src/app_xhs_read.go`、`backend-src/app_xhs_api.go`）：Electron 的 `/platform-debug-targets` 是全进程共用的平台网页列表，原 `RefreshAccountInfo` 只按域名选 target，同平台两个小红书账号同为 `www.xiaohongshu.com` 时会命中列表里第一个账号。现新增 `platformTargetMatchesAccount`，Electron 下按 `target.ID`（实例 key）限定到当前账号；小红书 CDP 取数的 `xhsPickPageTarget` / `xhsWaitPageConn` / `xhsComposeConn` / `xhsReadConn` 也全程传账号 key 过滤。验证：`go test . -run 'TestXhs|TestPickRefreshTarget'` 通过。
 
 1. 修复 Windows 后端构建安装 Mastra 依赖时写死 `pnpm.cmd`，误命中失效启动器而报「系统找不到指定的路径」；改为按 PATH 解析 `pnpm`，支持当前使用的可执行文件入口。
