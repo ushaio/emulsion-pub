@@ -521,7 +521,8 @@ func xhsWaitPageConn(ctx context.Context, origin string) (PlatformConn, wechatCD
 // 优先挑 URL 里已经是 creator.xiaohongshu.com 的 target（用户可能正开着后台）。
 // 注意：**不能**像以前那样「没有小红书页面就挑第一个 page 兜底」——Electron sidecar 下
 // 所有页面共用同一个 CDP 端口，那个“第一个 page”就是主窗口自己，把整个应用导航到
-// 小红书登录页就是这么来的。这里只认小红书创作平台的页面，找不到就返回 nil。
+// 小红书登录页就是这么来的。这里只认小红书账号的页面（www 首页或 creator 创作页），
+// 找不到就返回 nil。
 func xhsPickPageTarget(targets []wechatCDPTarget) *wechatCDPTarget {
 	var compose *wechatCDPTarget
 	var page *wechatCDPTarget
@@ -530,7 +531,7 @@ func xhsPickPageTarget(targets []wechatCDPTarget) *wechatCDPTarget {
 		if t.Type != "page" || strings.HasPrefix(t.URL, "devtools://") || t.WebSocketDebuggerURL == "" {
 			continue
 		}
-		if !strings.Contains(t.URL, "creator.xiaohongshu.com") {
+		if !platformPageURLMatches("xiaohongshu", t.URL) {
 			continue
 		}
 		if strings.Contains(t.URL, "/publish/publish") {

@@ -1,6 +1,11 @@
 package main
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+)
 
 // 小红书「我的信息」接口返回里，ID 必须取小红书号(redId)，而不是位置路径。
 func TestParseXhsProfile_PrefersRedId(t *testing.T) {
@@ -76,5 +81,39 @@ func TestXhsAdapter_HasNoPageFallback(t *testing.T) {
 	}
 	if ad.expr() != "" {
 		t.Fatalf("小红书不应有页面表达式，实际 %q", ad.expr())
+	}
+}
+
+type xhsProfileStateConn struct {
+	profile platformProfile
+	calls   int
+}
+
+func (c *xhsProfileStateConn) Close() {}
+func (c *xhsProfileStateConn) call(context.Context, string, any) (json.RawMessage, error) {
+	c.calls++
+	return nil, errors.New("首页资料读取不应调用创作页接口")
+}
+func (c *xhsProfileStateConn) getAllCookies(context.Context) (map[string]string, error) {
+	return map[string]string{"web_session": "x"}, nil
+}
+func (c *xhsProfileStateConn) getAllCookiesAll(context.Context) (map[string]string, error) {
+	return map[string]string{"web_session": "x"}, nil
+}
+func (c *xhsProfileStateConn) evalExpr(_ context.Context, expr string) platformProfile {
+	if expr != xhsLoginProfileExpr {
+		return platformProfile{}
+	}
+	return c.profile
+}
+
+func TestFetchXhsProfile_PrefersHomepageState(t *testing.T) {
+	conn := &xhsProfileStateConn{profile: platformProfile{Name: "官网昵称", ID: "123456", Avatar: "https://example.test/a.jpg"}}
+	got, ok := fetchXhsProfile(context.Background(), conn, map[string]string{"web_session": "x"})
+	if !ok || got != conn.profile {
+		t.Fatalf("应直接读取官网页面用户状态: ok=%v got=%+v", ok, got)
+	}
+	if conn.calls != 0 {
+		t.Fatalf("首页用户状态已有时不应再请求创作页接口: calls=%d", conn.calls)
 	}
 }

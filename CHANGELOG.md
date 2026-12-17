@@ -16,6 +16,8 @@
 
 ### feat
 
+1. **小红书账号首页改为官网首页**（`backend-src/app_platform_web.go`、`backend-src/app_platform_refresh.go`、`backend-src/app_platform_login_watch.go`、`backend-src/app_platform_adapter_xiaohongshu.go`、`backend-src/app_xhs_draft.go`、`renderer/src/pages/OpsAccountPage.tsx`）：社媒平台小红书账号的内嵌网页与平台窗口从 `https://creator.xiaohongshu.com/` 改为 `https://www.xiaohongshu.com/`，窗口标题改为「小红书」。页面域名匹配统一走 `platformPageURLMatches`，同时接受官网首页与 `creator.xiaohongshu.com` 创作页/图文发布页（创作页仍用于发布与编辑）；`RefreshAccountInfo` 先读官网首页已加载的 `window.__INITIAL_STATE__.user` 用户状态（与登录判定同一个表达式），不再为该次信息更新请求创作中心「我的信息」接口；创作页仍保留原页面签名接口路径。
+
 1. **桌面 UI 默认不可选中文本**（`electron/main.cjs`、`renderer/src/index.css`）：Electron 主进程在应用窗口 `dom-ready` 时注入全局 `user-select: none`，拖动卡片、点击标签不会带出选区；输入框、编辑器、AI 回复、公众号预览/草稿正文和代码块仍可正常选中复制。内嵌平台网页（webview）不受影响。验证：`pnpm --filter mo-gallery-desktop-frontend build` 通过。
 
 1. **公众号草稿箱支持分页列表与标题搜索**（`backend-src/services/official/wechat_web.go`、`backend-src/app_wechat_web.go`、`renderer/src/lib/wechat-web.ts`）：按微信后台当前草稿箱接口 `cgi-bin/appmsg?action=list&type=77&item_show_type=0` 补齐分页与 `query` 搜索，解析 `app_msg_info.item[]` 的草稿 id、标题、封面、多图文条数与创建/更新时间，并带回 `file_cnt` 统计和 `next_offset`；新增只读 `ListWechatDrafts` / `SearchWechatDrafts` 绑定，`CheckWechatDraft` 的草稿箱检查也改用同一接口。验证：`go build ./...`、`go test ./services/official/`、`tsc --noEmit` 通过。

@@ -178,3 +178,14 @@ func TestXhsPickPageTargetSkipsIncompleteTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestXhsPickPageTargetAcceptsHomepage(t *testing.T) {
+	targets := []wechatCDPTarget{
+		{ID: "evil", Type: "page", URL: "https://www.xiaohongshu.com.evil.example/", WebSocketDebuggerURL: "ws://evil"},
+		{ID: "homepage", Type: "page", URL: "https://www.xiaohongshu.com/explore", WebSocketDebuggerURL: "ws://home"},
+	}
+	got := xhsPickPageTarget(targets)
+	if got == nil || got.ID != "homepage" {
+		t.Fatalf("应接受 www.xiaohongshu.com 首页 target，实际 %+v", got)
+	}
+}

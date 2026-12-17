@@ -107,10 +107,10 @@ function AccountText({ value, masked, label }: { value: string; masked: boolean;
   )
 }
 
-/** 每个平台对应的网页版后台；右侧内容区直接嵌入它，复用应用 WebView 里的登录态。 */
+/** 每个平台对应的网页版首页；右侧内容区直接嵌入它，复用应用 WebView 里的登录态。 */
 const PLATFORM_WEB_URL: Record<string, string> = {
   wechat_mp: 'https://mp.weixin.qq.com/',
-  xiaohongshu: 'https://creator.xiaohongshu.com/',
+  xiaohongshu: 'https://www.xiaohongshu.com/',
   weibo: 'https://weibo.com/',
   bilibili: 'https://member.bilibili.com/',
   douyin: 'https://creator.douyin.com/',

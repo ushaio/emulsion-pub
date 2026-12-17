@@ -49,11 +49,6 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (result *ops.OpsPla
 	// 类型要同时接受 page 和 webview：Wails 版内嵌网页是 WebView2 的 page，而 Electron 版内嵌账号
 	// 网页是 DOM 里的 <webview>，在 CDP 里 type 是 "webview"。只认 "page" 会找不到已打开的账号网页，
 	// 报「没有找到该平台的网页页面」。域名过滤保留，主窗口（127.0.0.1）仍被排除。
-	expectedHost := strings.TrimPrefix(strings.TrimPrefix(platformWebURLs[base], "https://"), "http://")
-	if i := strings.IndexByte(expectedHost, '/'); i >= 0 {
-		expectedHost = expectedHost[:i]
-	}
-	expectedHost = strings.ToLower(expectedHost)
 	var dt *wechatCDPTarget
 	for j := range targets {
 		if base == "wechat_mp" && electronCallbackBase != "" && targets[j].ID != key {
@@ -62,7 +57,7 @@ func (a *App) RefreshAccountInfo(platform, accountId string) (result *ops.OpsPla
 		if (targets[j].Type != "page" && targets[j].Type != "webview") || strings.HasPrefix(targets[j].URL, "devtools://") {
 			continue
 		}
-		if expectedHost != "" && strings.Contains(strings.ToLower(targets[j].URL), expectedHost) {
+		if platformPageURLMatches(base, targets[j].URL) {
 			dt = &targets[j]
 			break
 		}

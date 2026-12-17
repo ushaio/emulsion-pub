@@ -43,7 +43,7 @@ func TestPlatformLoginTarget_PrefersLoginURL(t *testing.T) {
 
 func TestXhsLoginUsesHomepageAndOwnWindow(t *testing.T) {
 	entry, _, err := platformLoginTarget("xiaohongshu")
-	if err != nil || entry != "https://www.xiaohongshu.com/" || platformWebURLs["xiaohongshu"] != "https://creator.xiaohongshu.com/" {
+	if err != nil || entry != "https://www.xiaohongshu.com/" || platformWebURLs["xiaohongshu"] != "https://www.xiaohongshu.com/" {
 		t.Fatalf("unexpected login and workspace URLs: %q, %q, %v", entry, platformWebURLs["xiaohongshu"], err)
 	}
 	const key = "xiaohongshu#new"
@@ -53,12 +53,37 @@ func TestXhsLoginUsesHomepageAndOwnWindow(t *testing.T) {
 	}{
 		{key, entry + "explore", true},
 		{key, entry + "login?redirectPath=%2Fexplore", true},
+		{key, "https://creator.xiaohongshu.com/new/home", true},
 		{"xiaohongshu#other", entry, false},
 		{"xiaohongshu#other", platformWebURLs["xiaohongshu"], false},
 		{key, "https://example.invalid/?next=" + entry, false},
 	} {
 		if got := matchesLoginPage(wechatCDPTarget{Type: "page", ID: tc.key, URL: tc.address}, "xiaohongshu", key, true); got != tc.want {
 			t.Errorf("match(%q, %q) = %t, want %t", tc.key, tc.address, got, tc.want)
+		}
+	}
+}
+
+func TestPlatformPageURLMatches_LimitedToPlatformHosts(t *testing.T) {
+	for _, url := range []string{
+		"https://www.xiaohongshu.com/",
+		"https://www.xiaohongshu.com/explore?channel_id=homefeed.fashion_v3",
+		"https://creator.xiaohongshu.com/new/home",
+		"https://creator.xiaohongshu.com/publish/publish?target=image",
+	} {
+		if !platformPageURLMatches("xiaohongshu", url) {
+			t.Errorf("应接受小红书账号页面: %s", url)
+		}
+	}
+	for _, url := range []string{
+		"https://edith.xiaohongshu.com/api/sns/web/v1/user/selfinfo",
+		"https://xiaohongshu.com.evil.example/",
+		"https://example.com/?next=https://www.xiaohongshu.com/",
+		"about:blank",
+		"",
+	} {
+		if platformPageURLMatches("xiaohongshu", url) {
+			t.Errorf("不应接受非小红书页面: %s", url)
 		}
 	}
 }

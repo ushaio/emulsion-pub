@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -55,17 +54,7 @@ func matchesLoginPage(target wechatCDPTarget, platform, key string, electron boo
 	if target.Type != "page" || (electron && target.ID != key) {
 		return false
 	}
-	page, err := url.Parse(target.URL)
-	if err != nil || page.Hostname() == "" {
-		return false
-	}
-	for _, address := range []string{platformWebLoginURLs[platform], platformWebURLs[platform]} {
-		entry, err := url.Parse(address)
-		if err == nil && strings.EqualFold(page.Hostname(), entry.Hostname()) {
-			return true
-		}
-	}
-	return false
+	return platformPageURLMatches(platform, target.URL)
 }
 
 func logLW(format string, args ...any) {

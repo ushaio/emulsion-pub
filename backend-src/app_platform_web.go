@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"net/url"
 	"strings"
 	"sync"
 
@@ -17,7 +18,7 @@ import (
 
 var platformWebURLs = map[string]string{
 	"wechat_mp":   "https://mp.weixin.qq.com/",
-	"xiaohongshu": "https://creator.xiaohongshu.com/",
+	"xiaohongshu": "https://www.xiaohongshu.com/",
 	"weibo":       "https://weibo.com/",
 	"bilibili":    "https://member.bilibili.com/",
 	"douyin":      "https://creator.douyin.com/",
@@ -31,7 +32,6 @@ var platformWebURLs = map[string]string{
 // platformWebLoginURLs 是「登录窗口」专用的登录页地址（覆盖内嵌后台首页 URL）。
 // 有些平台主页是公开的、不强制登录，直接开主页会“看不到登录框”，故单独指定登录页。
 var platformWebLoginURLs = map[string]string{
-	"xiaohongshu": "https://www.xiaohongshu.com/",
 	// 直接指到 passport 的登录 SPA（标题「登录 - 微博」，进来就是账号密码/扫码登录表单）。
 	// 不要再走 https://weibo.com/login.php：它现在 302 到 passport 的 visitor 页，再被
 	// 跳回 https://weibo.com/newlogin?…&openLoginLayer=0 —— 那是「微博首页 + 登录/注册按钮」，
@@ -39,8 +39,32 @@ var platformWebLoginURLs = map[string]string{
 	"weibo": "https://passport.weibo.com/sso/signin?entry=miniblog&source=miniblog&url=https%3A%2F%2Fweibo.com%2F",
 }
 
+// platformWebExtraURLs 是一个平台除首页与登录页之外，仍属于该账号网页的域名。
+// 小红书首页改为 www.xiaohongshu.com 后，图文发布 / 创作中心仍在 creator.xiaohongshu.com。
+var platformWebExtraURLs = map[string][]string{
+	"xiaohongshu": {"https://creator.xiaohongshu.com/"},
+}
+
+// platformPageURLMatches 判断网页 URL 的 host 是否属于该平台的账号页面（首页 / 登录入口 / 额外域名）。
+func platformPageURLMatches(platform, rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	candidates := []string{platformWebURLs[platform], platformWebLoginURLs[platform]}
+	candidates = append(candidates, platformWebExtraURLs[platform]...)
+	for _, raw := range candidates {
+		entry, err := url.Parse(raw)
+		if err == nil && entry.Hostname() != "" && strings.EqualFold(host, entry.Hostname()) {
+			return true
+		}
+	}
+	return false
+}
+
 var platformWebTitles = map[string]string{"wechat_mp": "微信公众号",
-	"xiaohongshu": "小红书创作平台",
+	"xiaohongshu": "小红书",
 	"weibo":       "微博",
 	"bilibili":    "哔哩哔哩创作中心",
 	"douyin":      "抖音创作服务平台",

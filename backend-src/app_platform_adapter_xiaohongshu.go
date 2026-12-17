@@ -8,6 +8,8 @@ import (
 	"strings"
 )
 
+// xhsLoginProfileExpr 读取小红书官网（www.xiaohongshu.com）页面已加载的本人用户状态。
+// 登录判定和「信息更新」都先读这份页面状态，不为此额外请求资料接口。
 const xhsLoginProfileExpr = `(() => {
   if (location.hostname !== 'www.xiaohongshu.com') return '{}';
   const user = window.__INITIAL_STATE__?.user;
@@ -30,8 +32,8 @@ func init() {
 		FetchProfileWithConn: fetchXhsProfile,
 		// 禁用通用页面表达式兜底（那会把 location.pathname 当成 ID）。
 		NoPageFallback: true,
-		AuthCookie: func(name string) bool { return strings.EqualFold(name, "web_session") },
-		LoginHint:  "请用手机号验证码或扫码登录",
+		AuthCookie:     func(name string) bool { return strings.EqualFold(name, "web_session") },
+		LoginHint:      "请用手机号验证码或扫码登录",
 	}
 }
 
@@ -40,10 +42,14 @@ func init() {
 const xhsSelfInfoPath = "/api/galaxy/user/info"
 
 // fetchXhsProfile 借创作页签名后 GET 「我的信息」，得到昵称 / 小红书号 / 头像。
-// 任何一步失败都返回 ok=false（不提供兜底假数据）。
+// 首页改为 www.xiaohongshu.com 后，先读官网页面已有的用户状态；用户正在创作页时，
+// 再沿用原来的页面签名 + 「我的信息」接口。任何一步失败都返回 ok=false（不提供兜底假数据）。
 func fetchXhsProfile(ctx context.Context, conn PlatformConn, cookies map[string]string) (platformProfile, bool) {
 	if conn == nil || len(cookies) == 0 {
 		return platformProfile{}, false
+	}
+	if p := conn.evalExpr(ctx, xhsLoginProfileExpr); p.Name != "" {
+		return p, true
 	}
 	headers, err := xhsPageSign(ctx, conn, xhsSelfInfoPath, "")
 	if err != nil {
