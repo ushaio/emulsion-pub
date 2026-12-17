@@ -3,6 +3,7 @@ import { Events } from '@wailsio/runtime'
 
 import {
   CancelPlatformLogin,
+  ConfirmPlatformLogin,
   GetPlatformLoginState,
   StartPlatformLogin,
 } from '@/../bindings/mo-gallery-desktop/app'
@@ -25,6 +26,7 @@ import type { platformLoginSnapshot } from '@/../bindings/mo-gallery-desktop/mod
 export type PlatformLoginState =
   | 'pending'
   | 'scanning'
+  | 'confirming'
   | 'success'
   | 'failed'
   | 'canceled'
@@ -62,6 +64,8 @@ interface PlatformLoginStore {
   start: (platform: string) => Promise<platformLoginSnapshot>
   /** 用户关掉弹窗（× / 取消 / Esc）。 */
   cancel: () => Promise<void>
+  /** 登录识别的资料经用户确认（可修改账号名称 / 账号 ID）后才创建账号。 */
+  confirm: (displayName: string, handle: string) => Promise<void>
   /** 兜底：拉一次权威状态（事件漏收或刚打开时用）。 */
   sync: () => Promise<void>
   /** 清掉会话（弹窗关闭动画之后）。 */
@@ -132,6 +136,12 @@ export const usePlatformLogin = create<PlatformLoginStore>((set, get) => ({
       // 会话已过期 / 已被回收：本地直接收尾，别让用户卡在弹窗里。
       settle({ ...session, state: 'canceled', message: '已取消登录' })
     }
+  },
+
+  confirm: async (displayName, handle) => {
+    const session = get().session
+    if (!session || session.state !== 'confirming') return
+    settle(await ConfirmPlatformLogin(session.sessionId, displayName, handle))
   },
 
   sync: async () => {

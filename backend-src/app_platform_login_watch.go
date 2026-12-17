@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -242,18 +243,13 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 				}
 				continue
 			}
-			// 会话按账号落盘：发布矩阵 / 内嵌网页都从这份会话取，与账号记录一一对应。
-			if final.Valid() {
-				err := getWeChatWeb(a).vault.SaveFor(s.accountID, final)
-				core.LogWeChat(ctx, "login.session_saved", map[string]any{"success": err == nil, "error": err})
-			}
 			core.LogWeChat(ctx, "login.auth", map[string]any{"verified": true})
 			s.setProfile(final.NickName, final.UserName, final.AvatarURL)
-			a.applyWechatLoginResult(ctx, s.accountID, final.NickName, final.UserName, final.AvatarURL)
-			s.finish(platformLoginSuccess, "")
+			s.setWechatSession(final)
+			s.setState(platformLoginConfirming, "已识别账号，请确认后创建")
 			a.emitPlatformLogin(s)
 			a.closePlatformWindow(s.key)
-			logLW("login success sid=%s account=%s user=%s", s.id, s.accountID, final.UserName)
+			logLW("login pending confirm sid=%s account=%s user=%s", s.id, s.accountID, final.UserName)
 			return
 		}
 		// 通用平台：第一次拿到 cookie 作为基线；之后「认证类 cookie 值变化」即认为登录成功。
@@ -273,8 +269,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 				logLW("profile login platform=%s url=%s name=%q id=%q", s.platform, curURL, info.Name, info.ID)
 				conn.Close()
 				s.setProfile(info.Name, info.ID, info.Avatar)
-				a.createPlatformAccount(s.accountID, s.platform, info.Name, info.ID, info.Avatar)
-				s.finish(platformLoginSuccess, "")
+				s.setState(platformLoginConfirming, "已识别账号，请确认后创建")
 				a.emitPlatformLogin(s)
 				a.closePlatformWindow(s.key)
 				return
@@ -333,8 +328,7 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 			name += "账号"
 		}
 		s.setProfile(name, info.ID, info.Avatar)
-		a.createPlatformAccount(s.accountID, s.platform, name, info.ID, info.Avatar)
-		s.finish(platformLoginSuccess, "")
+		s.setState(platformLoginConfirming, "已识别账号，请确认后创建")
 		a.emitPlatformLogin(s)
 		a.closePlatformWindow(s.key)
 		return
@@ -346,56 +340,17 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 	}
 }
 
-// applyWechatLoginResult 把登录拿到的公众号信息回写到该账号记录（不存在则创建）。
-func (a *App) applyWechatLoginResult(ctx context.Context, accountId, nick, user, avatar string) {
+// createPlatformAccount 在用户确认后为登录账号创建记录（ID 与 profile 目录一致）。
+func (a *App) createPlatformAccount(accountId, platform, name, handle, avatar string) error {
 	if a.OpsAccounts == nil || accountId == "" {
-		core.LogWeChat(ctx, "login.account_saved", map[string]any{"success": false, "error": "account service or account ID unavailable"})
-		return
-	}
-	name := nick
-	if name == "" {
-		name = "公众号账号"
-	}
-	for _, acc := range a.OpsAccounts.List() {
-		if acc.ID != accountId {
-			continue
-		}
-		if nick != "" {
-			acc.DisplayName = nick
-		}
-		if user != "" {
-			acc.Handle = user
-		}
-		if avatar != "" {
-			acc.AvatarURL = avatar
-		}
-		acc.Connected = true
-		_, err := a.OpsAccounts.Save(acc)
-		core.LogWeChat(ctx, "login.account_saved", map[string]any{"success": err == nil, "error": err})
-		if err == nil {
-			a.emitEvent("ops:accounts-changed", nil)
-		}
-		return
-	}
-	_, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
-		ID: accountId, Platform: "wechat_mp", DisplayName: name, Handle: user,
-		AvatarURL: avatar, BindMethod: "login", Connected: true,
-	})
-	core.LogWeChat(ctx, "login.account_saved", map[string]any{"success": err == nil, "error": err})
-	if err == nil {
-		a.emitEvent("ops:accounts-changed", nil)
-	}
-}
-
-// createPlatformAccount 登录成功后为通用平台创建账号记录（ID 与 profile 目录一致）。
-func (a *App) createPlatformAccount(accountId, platform, name, handle, avatar string) {
-	if a.OpsAccounts == nil || accountId == "" {
-		return
+		return errors.New("账号服务未初始化")
 	}
 	if _, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
 		ID: accountId, Platform: platform, DisplayName: name, Handle: handle,
 		AvatarURL: avatar, BindMethod: "login", Connected: true,
-	}); err == nil {
-		a.emitEvent("ops:accounts-changed", nil)
+	}); err != nil {
+		return err
 	}
+	a.emitEvent("ops:accounts-changed", nil)
+	return nil
 }

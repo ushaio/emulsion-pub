@@ -183,6 +183,28 @@ func TestPlatformLoginBindings_UnknownSession(t *testing.T) {
 	}
 }
 
+// 登录识别只是到 confirming，未经用户确认不能调用创建。
+func TestConfirmPlatformLoginRequiresConfirmingState(t *testing.T) {
+	s := newPlatformLoginSession("p#a", "p", "a", "t")
+	registerPlatformLogin(s)
+	app := &App{}
+	if _, err := app.ConfirmPlatformLogin(s.id, "账号名称", "账号ID"); err == nil {
+		t.Fatal("pending 状态不能确认创建账号")
+	}
+	if s.snapshot().State != platformLoginPending {
+		t.Fatalf("失败的确认不应改变状态: %+v", s.snapshot())
+	}
+
+	s.setProfile("识别到的名称", "识别到的ID", "")
+	s.setState(platformLoginConfirming, "已识别账号，请确认后创建")
+	if _, err := app.ConfirmPlatformLogin(s.id, "  ", "账号ID"); err == nil {
+		t.Fatal("空账号名称应被拒绝")
+	}
+	if s.snapshot().State != platformLoginConfirming {
+		t.Fatalf("校验失败应留在确认态: %+v", s.snapshot())
+	}
+}
+
 // 登录提示必须按平台给：微信系是扫码，小红书/抖音是短信验证码，Instagram/X 是账号密码。
 // 全都写「等待扫码登录」会让没有二维码的平台看起来像坏了。
 func TestPlatformLoginHint_PerPlatform(t *testing.T) {

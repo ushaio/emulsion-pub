@@ -104,15 +104,34 @@ func TestXhsLoginWatcherWaitsForIdentity(t *testing.T) {
 	platformweb.ElectronDebugPort = func(string) (int, error) { return 1, nil }
 	platformweb.ElectronCloseWindow = func(string) { closed.Store(true) }
 	session := newPlatformLoginSession(instanceKey, "xiaohongshu", accountID, "test")
+	registerPlatformLogin(session)
 	app.runPlatformLogin(ctx, session)
+	snapshot := session.snapshot()
+	if evaluations.Load() != 6 || snapshot.State != platformLoginConfirming || len(app.OpsAccounts.List()) != 0 {
+		t.Fatalf("登录识别后应等待确认，不能先建账号: evaluations=%d snapshot=%+v accounts=%+v", evaluations.Load(), snapshot, app.OpsAccounts.List())
+	}
+	if snapshot.Name != "模拟账号" || snapshot.Handle != "123456789" || !closed.Load() {
+		t.Fatalf("确认前应带出识别到的资料并关闭登录窗口: %+v closed=%v", snapshot, closed.Load())
+	}
+
+	confirmed, err := app.ConfirmPlatformLogin(session.id, "确认昵称", "654321")
+	if err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	if confirmed.State != platformLoginSuccess || confirmed.Name != "确认昵称" || confirmed.Handle != "654321" {
+		t.Fatalf("确认后应成功并采用表单资料: %+v", confirmed)
+	}
 	accounts := app.OpsAccounts.List()
-	if evaluations.Load() != 6 || len(accounts) != 1 || accounts[0].ID != accountID || accounts[0].Handle != "123456789" {
-		t.Fatalf("unexpected login result: evaluations=%d accounts=%+v", evaluations.Load(), accounts)
+	if len(accounts) != 1 || accounts[0].ID != accountID || accounts[0].DisplayName != "确认昵称" || accounts[0].Handle != "654321" {
+		t.Fatalf("账号应在确认后才创建: %+v", accounts)
 	}
-	if session.snapshot().State != platformLoginSuccess || !closed.Load() {
-		t.Fatalf("login did not finish: %+v", session.snapshot())
-	}
-	if persisted := ops.NewOpsAccountService().List(); len(persisted) != 1 || persisted[0].Handle != "123456789" {
+	if persisted := ops.NewOpsAccountService().List(); len(persisted) != 1 || persisted[0].Handle != "654321" {
 		t.Fatalf("account not persisted: %+v", persisted)
+	}
+	if _, err := app.ConfirmPlatformLogin(session.id, "重复确认", "000"); err == nil {
+		t.Fatal("已确认的会话不能再次创建账号")
+	}
+	if len(app.OpsAccounts.List()) != 1 {
+		t.Fatalf("重复确认不能多建账号: %+v", app.OpsAccounts.List())
 	}
 }

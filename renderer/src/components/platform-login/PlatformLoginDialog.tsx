@@ -9,6 +9,8 @@ import {
 } from '@/../bindings/mo-gallery-desktop/app'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { isTerminalLoginState, usePlatformLogin } from '@/store/platform-login'
 
 /**
@@ -33,6 +35,7 @@ import { isTerminalLoginState, usePlatformLogin } from '@/store/platform-login'
 const FALLBACK_STATE_TEXT: Record<string, string> = {
   pending: '正在打开登录页…',
   scanning: '请在网页里完成登录',
+  confirming: '请确认账号信息',
   success: '登录成功',
   failed: '登录失败',
   canceled: '已取消',
@@ -43,12 +46,19 @@ export function PlatformLoginDialog() {
   const session = usePlatformLogin((state) => state.session)
   const cancel = usePlatformLogin((state) => state.cancel)
   const sync = usePlatformLogin((state) => state.sync)
+  const confirm = usePlatformLogin((state) => state.confirm)
   const dismiss = usePlatformLogin((state) => state.dismiss)
 
   const holeRef = useRef<HTMLDivElement | null>(null)
   const [platformNames, setPlatformNames] = useState<Record<string, string>>({})
+  const [confirmName, setConfirmName] = useState('')
+  const [confirmHandle, setConfirmHandle] = useState('')
+  const [confirmError, setConfirmError] = useState('')
+  const [confirmBusy, setConfirmBusy] = useState(false)
 
   const open = Boolean(session) && !isTerminalLoginState(session?.state)
+  const confirming = session?.state === 'confirming'
+  const showLoginWeb = Boolean(session) && (session?.state === 'pending' || session?.state === 'scanning')
   const platformTitle = useMemo(() => {
     const slug = session?.platform ?? ''
     return platformNames[slug] || slug
@@ -68,9 +78,9 @@ export function PlatformLoginDialog() {
 
   // 内嵌网页是原生子窗口，会盖住遮罩与卡片：弹窗期间先让位（关闭后由各 pane 自己恢复）。
   useEffect(() => {
-    if (!open) return
+    if (!showLoginWeb) return
     HideAllPlatformWebViews()
-  }, [open])
+  }, [showLoginWeb])
 
   // 兜底轮询：事件漏收时一秒半内也能纠正；本地 IPC，代价可忽略。
   useEffect(() => {
@@ -97,7 +107,7 @@ export function PlatformLoginDialog() {
   }, [session?.sessionId])
 
   useEffect(() => {
-    if (!open) return
+    if (!showLoginWeb) return
     let raf = 0
     const schedule = () => {
       if (raf) cancelAnimationFrame(raf)
@@ -115,7 +125,33 @@ export function PlatformLoginDialog() {
       window.removeEventListener('resize', schedule)
       window.clearInterval(timer)
     }
-  }, [open, place])
+  }, [showLoginWeb, place])
+
+  useEffect(() => {
+    if (!confirming) return
+    setConfirmName(session?.name ?? '')
+    setConfirmHandle(session?.handle ?? '')
+    setConfirmError('')
+    setConfirmBusy(false)
+    // 只在进入确认态（或换了一次会话）时用识别资料初始化表单，不能覆盖用户正在改的输入。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [confirming, session?.sessionId])
+
+  const handleConfirm = useCallback(async () => {
+    if (confirmBusy) return
+    if (!confirmName.trim()) {
+      setConfirmError('请填写账号名称')
+      return
+    }
+    setConfirmBusy(true)
+    setConfirmError('')
+    try {
+      await confirm(confirmName, confirmHandle)
+    } catch (err) {
+      setConfirmError(err instanceof Error ? err.message : String(err))
+      setConfirmBusy(false)
+    }
+  }, [confirm, confirmBusy, confirmHandle, confirmName])
 
   // 终态：原生网页已在 Go 侧关掉，这里立刻收掉弹窗（等待方在 store 里已经结算）。
   useEffect(() => {
@@ -140,12 +176,22 @@ export function PlatformLoginDialog() {
     >
       <DialogContent
         showCloseButton={false}
-        className="flex h-[min(780px,86vh)] w-[min(1080px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+        className={
+          confirming
+            ? 'flex w-[min(520px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none'
+            : 'flex h-[min(780px,86vh)] w-[min(1080px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none'
+        }
       >
         <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
           <Globe className="size-4 text-muted-foreground" aria-hidden />
           <DialogTitle>
-            {platformTitle ? `${platformTitle} · 登录` : '登录平台账号'}
+            {confirming
+              ? platformTitle
+                ? `${platformTitle} · 确认账号`
+                : '确认创建账号'
+              : platformTitle
+                ? `${platformTitle} · 登录`
+                : '登录平台账号'}
           </DialogTitle>
           <span className="ml-1 flex items-center gap-1.5 text-label-sm text-muted-foreground">
             {working ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
@@ -163,21 +209,75 @@ export function PlatformLoginDialog() {
           </Button>
         </header>
 
-        {/* 这块空白由原生网页窗口覆盖，见文件头的说明。 */}
-        <div ref={holeRef} className="min-h-0 flex-1 bg-white" />
-
-        <footer className="flex h-11 shrink-0 items-center gap-2 border-t bg-muted/30 px-4 text-label-sm text-muted-foreground">
-          <span>登录成功后自动关闭；账号只在登录成功时创建，同平台可并存多个账号。</span>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="ml-auto"
-            onClick={() => void cancel()}
+        {confirming ? (
+          <form
+            className="flex flex-col gap-4 px-4 py-4"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void handleConfirm()
+            }}
           >
-            取消
-          </Button>
-        </footer>
+            <p className="text-caption leading-relaxed text-muted-foreground">
+              登录已完成。请确认下面的账号信息，点击「确认创建」后才会创建账号。
+            </p>
+            <div className="space-y-1.5">
+              <Label htmlFor="platform-login-confirm-name">账号名称</Label>
+              <Input
+                id="platform-login-confirm-name"
+                value={confirmName}
+                onChange={(event) => {
+                  setConfirmName(event.target.value)
+                  if (confirmError) setConfirmError('')
+                }}
+                disabled={confirmBusy}
+                autoFocus
+                placeholder="社媒平台上的账号名称"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="platform-login-confirm-handle">账号 ID（可选）</Label>
+              <Input
+                id="platform-login-confirm-handle"
+                value={confirmHandle}
+                onChange={(event) => setConfirmHandle(event.target.value)}
+                disabled={confirmBusy}
+                placeholder="平台账号 ID"
+              />
+            </div>
+            {confirmError ? (
+              <p role="alert" className="text-caption text-destructive">
+                {confirmError}
+              </p>
+            ) : null}
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <Button type="button" variant="outline" size="sm" onClick={() => void cancel()} disabled={confirmBusy}>
+                取消
+              </Button>
+              <Button type="submit" size="sm" disabled={confirmBusy}>
+                {confirmBusy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+                确认创建
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <>
+            {/* 这块空白由原生网页窗口覆盖，见文件头的说明。 */}
+            <div ref={holeRef} className="min-h-0 flex-1 bg-white" />
+
+            <footer className="flex h-11 shrink-0 items-center gap-2 border-t bg-muted/30 px-4 text-label-sm text-muted-foreground">
+              <span>登录后请确认账号信息；确认创建后才会写入账号列表，同平台可并存多个账号。</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="ml-auto"
+                onClick={() => void cancel()}
+              >
+                取消
+              </Button>
+            </footer>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   )

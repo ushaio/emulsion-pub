@@ -13,6 +13,7 @@ import (
 
 	"mo-gallery-desktop/platformweb"
 	"mo-gallery-desktop/services/core"
+	"mo-gallery-desktop/services/official"
 )
 
 // 平台登录会话：把「打开登录窗口 → 等扫码 → 读会话/取资料 → 落库 → 关窗」从一段
@@ -28,18 +29,19 @@ import (
 // 边界：会话只负责「这一次登录」的状态与收尾；登录态本身仍按账号落在独立的
 // platformweb profile（`instanceKey(key)`）与 `WeChatWebSessionVault` 里，与承载 UI 无关。
 //
-// 绑定：StartPlatformLogin / GetPlatformLoginState / CancelPlatformLogin。
+// 绑定：StartPlatformLogin / GetPlatformLoginState / ConfirmPlatformLogin / CancelPlatformLogin。
 // 状态变化通过 `ops:platform-login` 事件广播，payload 是 platformLoginSnapshot；
 // 事件只是通知，权威值始终可用 GetPlatformLoginState 重新取（前端漏事件不会卡死）。
 
 const (
-	// 会话状态。前三个是过程态，后三个是终态（终态一旦写入不再变化）。
-	platformLoginPending  = "pending"
-	platformLoginScanning = "scanning"
-	platformLoginSuccess  = "success"
-	platformLoginFailed   = "failed"
-	platformLoginCanceled = "canceled"
-	platformLoginTimeout  = "timeout"
+	// 会话状态。pending / scanning / confirming 是过程态，success / failed / canceled / timeout 是终态。
+	platformLoginPending    = "pending"
+	platformLoginScanning   = "scanning"
+	platformLoginConfirming = "confirming"
+	platformLoginSuccess    = "success"
+	platformLoginFailed     = "failed"
+	platformLoginCanceled   = "canceled"
+	platformLoginTimeout    = "timeout"
 
 	platformLoginEvent = "ops:platform-login"
 
@@ -88,6 +90,9 @@ type platformLoginSession struct {
 	updatedAt time.Time
 	done      bool
 	cancel    context.CancelFunc
+
+	confirmBusy   bool
+	wechatSession *official.WeChatWebSession
 }
 
 var platformLogins = struct {
@@ -179,6 +184,13 @@ func (s *platformLoginSession) setProfile(name, handle, avatar string) {
 	s.updatedAt = time.Now()
 }
 
+// setWechatSession 暂存公众号登录凭据，等用户在确认弹窗确认后再写入 vault 并创建账号。
+func (s *platformLoginSession) setWechatSession(session official.WeChatWebSession) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wechatSession = &session
+}
+
 // finish 写入终态并停止轮询。返回是否写入成功（重复调用只有第一次生效）。
 func (s *platformLoginSession) finish(state, message string) bool {
 	s.mu.Lock()
@@ -239,7 +251,8 @@ func (a *App) emitPlatformLogin(s *platformLoginSession) {
 // StartPlatformLogin 为某个平台开一次登录：分配新的账号 ID（新账号 = 新 profile = 与
 // 其它账号互不串号），打开登录窗口并开始等待扫码。
 //
-// 账号只在**登录成功**时落库（见 runPlatformLogin），所以「取消」不会留下空账号。
+// 账号只在**登录成功且用户在确认弹窗点「确认创建」后**落库（见 runPlatformLogin / ConfirmPlatformLogin），
+// 所以「取消」不会留下空账号。
 func (a *App) StartPlatformLogin(platform string) (platformLoginSnapshot, error) {
 	base := platform
 	if i := strings.IndexByte(platform, '#'); i >= 0 {
@@ -258,6 +271,59 @@ func (a *App) GetPlatformLoginState(sessionID string) (platformLoginSnapshot, er
 	if s == nil {
 		return platformLoginSnapshot{}, errors.New("登录会话不存在或已过期")
 	}
+	return s.snapshot(), nil
+}
+
+// ConfirmPlatformLogin 确认账号信息后才创建账号记录。
+// 登录检测命中后会话停在 confirming，由用户在弹窗里确认（可修改账号名称 / 账号 ID）。
+func (a *App) ConfirmPlatformLogin(sessionID, displayName, handle string) (platformLoginSnapshot, error) {
+	s := platformLoginByID(strings.TrimSpace(sessionID))
+	if s == nil {
+		return platformLoginSnapshot{}, errors.New("登录会话不存在或已过期")
+	}
+	displayName = strings.TrimSpace(displayName)
+	handle = strings.TrimSpace(handle)
+	if displayName == "" {
+		return s.snapshot(), errors.New("请填写账号名称")
+	}
+
+	s.mu.Lock()
+	if s.done || s.state != platformLoginConfirming {
+		s.mu.Unlock()
+		return s.snapshot(), errors.New("当前登录会话没有待确认的账号")
+	}
+	if s.confirmBusy {
+		s.mu.Unlock()
+		return s.snapshot(), errors.New("账号正在创建，请稍候")
+	}
+	s.confirmBusy = true
+	oldName, oldHandle := s.name, s.handle
+	s.name, s.handle = displayName, handle
+	avatar, wechatSession := s.avatar, s.wechatSession
+	s.updatedAt = time.Now()
+	s.mu.Unlock()
+
+	if s.platform == "wechat_mp" && wechatSession != nil && wechatSession.Valid() {
+		err := getWeChatWeb(a).vault.SaveFor(s.accountID, *wechatSession)
+		core.LogWeChat(s.logCtx, "login.session_saved", map[string]any{"success": err == nil, "error": err})
+	}
+
+	if err := a.createPlatformAccount(s.accountID, s.platform, displayName, handle, avatar); err != nil {
+		s.mu.Lock()
+		s.confirmBusy = false
+		s.name, s.handle = oldName, oldHandle
+		s.updatedAt = time.Now()
+		s.mu.Unlock()
+		return s.snapshot(), err
+	}
+
+	s.mu.Lock()
+	s.confirmBusy = false
+	s.mu.Unlock()
+	if s.finish(platformLoginSuccess, "") {
+		a.emitPlatformLogin(s)
+	}
+	logLW("login success sid=%s account=%s platform=%s name=%q", s.id, s.accountID, s.platform, displayName)
 	return s.snapshot(), nil
 }
 

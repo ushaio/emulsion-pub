@@ -529,7 +529,7 @@ export function OpsAccountPage() {
     setSearchParams(next, { replace: true })
   }, [accounts, searchParams, setSearchParams])
 
-  // 公众号登录窗口登录成功后，Go 侧回写账号并 emit 该事件，这里刷新列表。
+  // 公众号登录窗口登录并确认创建后，Go 侧回写账号并 emit 该事件，这里刷新列表。
   useEffect(() => {
     const off = Events.On('ops:accounts-changed', () => {
       void load()
@@ -538,7 +538,7 @@ export function OpsAccountPage() {
   }, [load])
 
   // 公众号账号的会话状态（按账号ID）。公众号登录窗口与其它平台共用同一条链路，
-  // 登录成功后 Go 侧写入会话并 emit `ops:accounts-changed`，这里只负责把状态取回来展示。
+  // 登录并确认创建后 Go 侧写入会话并 emit `ops:accounts-changed`，这里只负责把状态取回来展示。
   const refreshWechatStatuses = useCallback(async () => {
     try {
       const list = await ListWeChatWebAccounts()
@@ -668,7 +668,7 @@ export function OpsAccountPage() {
   }
 
   // 「退出账号」：清空该账号的登录态（销毁内嵌实例 + 删 profile 目录 + 公众号会话），
-  // 然后把账号记录一并移除。账号本来就是「登录成功才创建」的，留着一条没有登录态的记录
+  // 然后把账号记录一并移除。账号本来就是「登录并确认后才创建」的，留着一条没有登录态的记录
   // 只会变成列表里的垃圾条目；要再用这个号，重新「添加账号」登录一次即可。
   const handleLogoutAccount = async (account: Account) => {
     try {
@@ -704,7 +704,7 @@ export function OpsAccountPage() {
   }
 
   // 「添加账号」对所有有网页版的平台（含公众号）走同一条链路：开该账号独立 profile 的应用内登录窗口，
-  // 登录成功后才由 Go 侧创建账号记录 —— 同平台再加一个号也不会串 cookie。
+  // 登录并确认后才由 Go 侧创建账号记录 —— 同平台再加一个号也不会串 cookie。
   const handleAddForPlatform = async (platform?: string) => {
     const slug = platform ?? (selectedPlatform === 'all' ? undefined : selectedPlatform)
     if (!slug) {
@@ -863,13 +863,13 @@ export function OpsAccountPage() {
     if (!draft || !canSave || saving) return
     setSaving(true)
     try {
-      // 新建「登录接入」账号：不预先保存空壳，直接开登录窗口，登录成功后才由 Go 侧创建账号。
+      // 新建「登录接入」账号：不预先保存空壳，直接开登录窗口，登录确认后才由 Go 侧创建账号。
       // 「手动登记」不走这里——它只保存一条资料记录，不建立登录态。
       if (!draft.id && isLoginDraft) {
         const plat = draft.platform
         setDraft(null)
         try {
-          // 走统一登录弹窗：账号只在登录成功后由 Go 侧创建，取消不会留下空账号。
+          // 走统一登录弹窗：账号只在登录并确认后由 Go 侧创建，取消不会留下空账号。
           const bound = await usePlatformLogin.getState().start(plat)
           toast.success(
             isZh
@@ -1654,7 +1654,7 @@ export function OpsAccountPage() {
               ) : isWechatDraft ? (
                 <div className="rounded-lg border border-border p-3 text-caption leading-relaxed text-muted-foreground">
                   {isZh
-                    ? '公众号通过应用内登录窗口扫码登录，昵称 / 账号ID / 头像自动获取，无需手动填写。点「保存」即打开登录窗口，登录成功后才会添加账号。'
+                    ? '公众号通过应用内登录窗口扫码登录，昵称 / 账号ID / 头像自动获取，无需手动填写。点「保存」即打开登录窗口，登录并确认账号信息后才会添加账号。'
                     : 'WeChat: sign in via the in-app login window; nickname / account ID / avatar are captured automatically. Saving opens the window; the account is added only after sign-in.'}
                 </div>
               ) : oauthAvailable ? (

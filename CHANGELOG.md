@@ -16,6 +16,8 @@
 
 ### feat
 
+1. **所有社媒平台登录后先确认账号信息再创建**（`backend-src/app_platform_login.go`、`backend-src/app_platform_login_watch.go`、`renderer/src/store/platform-login.ts`、`renderer/src/components/platform-login/PlatformLoginDialog.tsx`、`renderer/bindings/mo-gallery-desktop/app.ts`）：登录判据命中后不再自动创建账号，会话进入 `confirming` 状态并关闭登录窗口；弹窗显示可编辑的账号名称 / 账号 ID 表单，用户点「确认创建」调用新增的 `ConfirmPlatformLogin(sessionID, displayName, handle)` 后才写入账号记录（公众号同时在此刻保存会话保险箱）。取消或关窗不创建账号。验证：Go 登录会话与小红书 watcher 测试、`tsc --noEmit` 通过。
+
 1. **小红书账号首页改为官网首页**（`backend-src/app_platform_web.go`、`backend-src/app_platform_refresh.go`、`backend-src/app_platform_login_watch.go`、`backend-src/app_platform_adapter_xiaohongshu.go`、`backend-src/app_xhs_draft.go`、`renderer/src/pages/OpsAccountPage.tsx`）：社媒平台小红书账号的内嵌网页与平台窗口从 `https://creator.xiaohongshu.com/` 改为 `https://www.xiaohongshu.com/`，窗口标题改为「小红书」。页面域名匹配统一走 `platformPageURLMatches`，同时接受官网首页与 `creator.xiaohongshu.com` 创作页/图文发布页（创作页仍用于发布与编辑）；`RefreshAccountInfo` 先读官网首页已加载的 `window.__INITIAL_STATE__.user` 用户状态（与登录判定同一个表达式），不再为该次信息更新请求创作中心「我的信息」接口；创作页仍保留原页面签名接口路径。
 
 1. **桌面 UI 默认不可选中文本**（`electron/main.cjs`、`renderer/src/index.css`）：Electron 主进程在应用窗口 `dom-ready` 时注入全局 `user-select: none`，拖动卡片、点击标签不会带出选区；输入框、编辑器、AI 回复、公众号预览/草稿正文和代码块仍可正常选中复制。内嵌平台网页（webview）不受影响。验证：`pnpm --filter mo-gallery-desktop-frontend build` 通过。
