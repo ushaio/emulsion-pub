@@ -44,7 +44,6 @@ emulsion/
 │  └─ SIDECAR_MODIFICATIONS.md   与上游的差异清单
 ├─ backend/emulsion-backend.exe   Go sidecar（构建产物，git 忽略）
 ├─ scripts/build-backend.mjs     从 backend-src/ 构建 sidecar（并同步 renderer/dist 到 embed 位）
-└─ docs/                    迁移说明
 ```
 
 ## 应用数据目录
@@ -135,22 +134,6 @@ R2 凭据不进仓库：默认读工作区根的 `../.secrets/r2-download.env`�
 （后两个已无默认兜底，必须提供）。`--merge` 按平台合并清单，**允许各平台版本不一致**
 （每个平台槽位保留最高版本，客户端按本平台资产名里的版本判断更新）。
 
-## 运行截图（Electron 实际运行）
-
-![Emulsion 在 Electron 中运行](docs/assets/window.png)
-
-上图是 Electron 外壳加载原样复制的 React 前端、后端接 Go sidecar 的真实运行结果：左侧导航、
-AI 对话列表（真实历史会话）、AI 资源库、自绘标题栏与窗口按钮全部与现有 Desktop 一致，且
-sidecar 正在真实访问服务器（`/auth/me`、`/admin/settings` 等均 200）。
-
-**多窗口 + 真实缩略图**（`OpenMenuWindow("/library?source=local")` 打开的第二个窗口）：
-
-![资源库独立窗口](docs/assets/library-window.png)
-
-更多页面（文章创作 / 设计台 / 图片上传 / 系统设置）的验证截图与功能矩阵见
-[docs/VERIFICATION.md](docs/VERIFICATION.md)（最近一次 4 页均 0 renderer 错误）。
-完整交付状态与已知限制见 [docs/STATUS.md](docs/STATUS.md)。
-
 ## 已知迁移缺口（当前剩余）
 
 - 社媒平台**内嵌 WebView2（登录/采集 + CDP 自动化）**：原 `platformweb` 约 3.5k 行 WebView2/COM 代码。
@@ -167,3 +150,7 @@ sidecar 正在真实访问服务器（`/auth/me`、`/admin/settings` 等均 200�
 **外壳收敛**（应用图标、系统托盘、关闭到托盘、关闭守卫 `ConfirmAppQuit → /quit` 退出、单实例）；
 **稳定 origin**（生产固定端口 47811，被占用才回退随机；localStorage/偏好/引导状态跨启动保留，
 已实测重启直接进入主界面）。dev（Vite + proxy）与 prod（sidecar 同源）均已验证。
+
+## 许可
+
+本项目以 **GPL-3.0-only** 许可发布，详见 [LICENSE](LICENSE)。

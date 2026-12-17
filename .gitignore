@@ -1,4 +1,6 @@
 node_modules/
+.env
+.env.*
 renderer/dist/
 # backend-src 是 Go 后端源码 fork；只忽略它的构建产物与同步进来的前端静态资源
 backend-src/frontend/dist/
