@@ -12,69 +12,6 @@ import * as json$0 from "../../../encoding/json/models.js";
 // @ts-ignore: Unused imports
 import * as media$0 from "../media/models.js";
 
-export class BlogDTO {
-    "id": string;
-    "title": string;
-    "editorType": string;
-    "contentEditorTypes": string[];
-    "tiptapContent": string;
-    "tiptapContentJson"?: json$0.RawMessage;
-    "milkContent"?: string | null;
-    "category": string;
-    "tags": string;
-    "isPublished": boolean;
-    "createdAt": string;
-    "updatedAt": string;
-
-    /** Creates a new BlogDTO instance. */
-    constructor($$source: Partial<BlogDTO> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("title" in $$source)) {
-            this["title"] = "";
-        }
-        if (!("editorType" in $$source)) {
-            this["editorType"] = "";
-        }
-        if (!("contentEditorTypes" in $$source)) {
-            this["contentEditorTypes"] = [];
-        }
-        if (!("tiptapContent" in $$source)) {
-            this["tiptapContent"] = "";
-        }
-        if (!("category" in $$source)) {
-            this["category"] = "";
-        }
-        if (!("tags" in $$source)) {
-            this["tags"] = "";
-        }
-        if (!("isPublished" in $$source)) {
-            this["isPublished"] = false;
-        }
-        if (!("createdAt" in $$source)) {
-            this["createdAt"] = "0001-01-01T00:00:00.000Z";
-        }
-        if (!("updatedAt" in $$source)) {
-            this["updatedAt"] = "0001-01-01T00:00:00.000Z";
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new BlogDTO instance from a string or object.
-     */
-    static createFrom($$source: any = {}): BlogDTO {
-        const $$createField3_0 = $$createType0;
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        if ("contentEditorTypes" in $$parsedSource) {
-            $$parsedSource["contentEditorTypes"] = $$createField3_0($$parsedSource["contentEditorTypes"]);
-        }
-        return new BlogDTO($$parsedSource as Partial<BlogDTO>);
-    }
-}
-
 export class CommentDTO {
     "id": string;
     "photoId": string;
@@ -120,46 +57,6 @@ export class CommentDTO {
     static createFrom($$source: any = {}): CommentDTO {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new CommentDTO($$parsedSource as Partial<CommentDTO>);
-    }
-}
-
-export class CreateBlogParams {
-    "title": string;
-    "editorType": string;
-    "tiptapContent"?: string | null;
-    "tiptapContentJson"?: json$0.RawMessage;
-    "milkContent"?: string | null;
-    "category": string;
-    "tags": string;
-    "isPublished": boolean;
-
-    /** Creates a new CreateBlogParams instance. */
-    constructor($$source: Partial<CreateBlogParams> = {}) {
-        if (!("title" in $$source)) {
-            this["title"] = "";
-        }
-        if (!("editorType" in $$source)) {
-            this["editorType"] = "";
-        }
-        if (!("category" in $$source)) {
-            this["category"] = "";
-        }
-        if (!("tags" in $$source)) {
-            this["tags"] = "";
-        }
-        if (!("isPublished" in $$source)) {
-            this["isPublished"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new CreateBlogParams instance from a string or object.
-     */
-    static createFrom($$source: any = {}): CreateBlogParams {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new CreateBlogParams($$parsedSource as Partial<CreateBlogParams>);
     }
 }
 
@@ -254,6 +151,8 @@ export class CreateStoryParams {
     "tiptapContent"?: string | null;
     "tiptapContentJson"?: json$0.RawMessage;
     "milkContent"?: string | null;
+    "moContent"?: string | null;
+    "contentUpdatedAt"?: { [_ in string]?: string };
     "isPublished": boolean;
     "photoIds"?: string[];
     "coverPhotoId"?: string | null;
@@ -280,9 +179,13 @@ export class CreateStoryParams {
      */
     static createFrom($$source: any = {}): CreateStoryParams {
         const $$createField6_0 = $$createType0;
+        const $$createField8_0 = $$createType1;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("contentUpdatedAt" in $$parsedSource) {
+            $$parsedSource["contentUpdatedAt"] = $$createField6_0($$parsedSource["contentUpdatedAt"]);
+        }
         if ("photoIds" in $$parsedSource) {
-            $$parsedSource["photoIds"] = $$createField6_0($$parsedSource["photoIds"]);
+            $$parsedSource["photoIds"] = $$createField8_0($$parsedSource["photoIds"]);
         }
         return new CreateStoryParams($$parsedSource as Partial<CreateStoryParams>);
     }
@@ -321,7 +224,7 @@ export class FilmPhotoDTO {
      * Creates a new FilmPhotoDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): FilmPhotoDTO {
-        const $$createField5_0 = $$createType2;
+        const $$createField5_0 = $$createType3;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("photo" in $$parsedSource) {
             $$parsedSource["photo"] = $$createField5_0($$parsedSource["photo"]);
@@ -382,7 +285,7 @@ export class FilmRollDTO {
      * Creates a new FilmRollDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): FilmRollDTO {
-        const $$createField12_0 = $$createType4;
+        const $$createField12_0 = $$createType5;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("filmPhotos" in $$parsedSource) {
             $$parsedSource["filmPhotos"] = $$createField12_0($$parsedSource["filmPhotos"]);
@@ -624,6 +527,8 @@ export class StoryDTO {
     "tiptapContent": string;
     "tiptapContentJson"?: json$0.RawMessage;
     "milkContent"?: string | null;
+    "moContent"?: string | null;
+    "contentUpdatedAt"?: { [_ in string]?: string };
     "coverPhotoId"?: string | null;
     "coverCrop"?: json$0.RawMessage;
     "isPublished": boolean;
@@ -666,41 +571,20 @@ export class StoryDTO {
      * Creates a new StoryDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): StoryDTO {
-        const $$createField3_0 = $$createType0;
-        const $$createField13_0 = $$createType5;
+        const $$createField3_0 = $$createType1;
+        const $$createField8_0 = $$createType0;
+        const $$createField15_0 = $$createType6;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("contentEditorTypes" in $$parsedSource) {
             $$parsedSource["contentEditorTypes"] = $$createField3_0($$parsedSource["contentEditorTypes"]);
         }
+        if ("contentUpdatedAt" in $$parsedSource) {
+            $$parsedSource["contentUpdatedAt"] = $$createField8_0($$parsedSource["contentUpdatedAt"]);
+        }
         if ("photos" in $$parsedSource) {
-            $$parsedSource["photos"] = $$createField13_0($$parsedSource["photos"]);
+            $$parsedSource["photos"] = $$createField15_0($$parsedSource["photos"]);
         }
         return new StoryDTO($$parsedSource as Partial<StoryDTO>);
-    }
-}
-
-export class UpdateBlogParams {
-    "title"?: string | null;
-    "editorType"?: string | null;
-    "tiptapContent"?: string | null;
-    "tiptapContentJson"?: json$0.RawMessage;
-    "milkContent"?: string | null;
-    "category"?: string | null;
-    "tags"?: string | null;
-    "isPublished"?: boolean | null;
-
-    /** Creates a new UpdateBlogParams instance. */
-    constructor($$source: Partial<UpdateBlogParams> = {}) {
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new UpdateBlogParams instance from a string or object.
-     */
-    static createFrom($$source: any = {}): UpdateBlogParams {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new UpdateBlogParams($$parsedSource as Partial<UpdateBlogParams>);
     }
 }
 
@@ -759,6 +643,8 @@ export class UpdateStoryParams {
     "tiptapContent"?: string | null;
     "tiptapContentJson"?: json$0.RawMessage;
     "milkContent"?: string | null;
+    "moContent"?: string | null;
+    "contentUpdatedAt"?: { [_ in string]?: string };
     "isPublished"?: boolean | null;
     "coverPhotoId"?: string | null;
     "coverCrop"?: json$0.RawMessage;
@@ -774,15 +660,20 @@ export class UpdateStoryParams {
      * Creates a new UpdateStoryParams instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateStoryParams {
+        const $$createField6_0 = $$createType0;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        if ("contentUpdatedAt" in $$parsedSource) {
+            $$parsedSource["contentUpdatedAt"] = $$createField6_0($$parsedSource["contentUpdatedAt"]);
+        }
         return new UpdateStoryParams($$parsedSource as Partial<UpdateStoryParams>);
     }
 }
 
 // Private type creation functions
-const $$createType0 = $Create.Array($Create.Any);
-const $$createType1 = media$0.PhotoDTO.createFrom;
-const $$createType2 = $Create.Nullable($$createType1);
-const $$createType3 = FilmPhotoDTO.createFrom;
-const $$createType4 = $Create.Array($$createType3);
-const $$createType5 = $Create.Array($$createType1);
+const $$createType0 = $Create.Map($Create.Any, $Create.Any);
+const $$createType1 = $Create.Array($Create.Any);
+const $$createType2 = media$0.PhotoDTO.createFrom;
+const $$createType3 = $Create.Nullable($$createType2);
+const $$createType4 = FilmPhotoDTO.createFrom;
+const $$createType5 = $Create.Array($$createType4);
+const $$createType6 = $Create.Array($$createType2);

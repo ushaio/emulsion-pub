@@ -71,7 +71,7 @@ export const NarrativeTipTapEditor = forwardRef<NarrativeTipTapEditorHandle, Nar
     }, [ref])
 
     useEffect(() => {
-      if (!editorHandle || !props.documentId || (props.documentKind !== 'story' && props.documentKind !== 'blog')) return
+      if (!editorHandle || !props.documentId || props.documentKind !== 'story') return
       // TipTap 现在只服务历史内容，但它仍以同一个 adapter 契约接入 —— 换编辑器不改
       // 调用方，这正是 targets.ts 存在的理由。
       return registerEditorTarget(props.documentId, props.documentKind, createTipTapAdapter(editorHandle))

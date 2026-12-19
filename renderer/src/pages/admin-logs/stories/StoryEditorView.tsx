@@ -3,7 +3,9 @@
 import { ArticleOpeningState } from '@/pages/admin-logs/shared/ArticleOpeningState'
 
 import type { ReactNode } from 'react'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { hasEditorContent } from '@mo-gallery/api-client'
+import { repairTextStyleDirectives } from '@mo-gallery/mo-editor'
 import { EditorContentPrompt } from '@mo-gallery/milkdown/editor-content'
 import {
   Calendar,
@@ -18,9 +20,19 @@ import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { usePreferences } from '@/store/preferences'
 import { NarrativeMilkdownEditor } from './constants'
+import NarrativeMoEditor from '@/components/NarrativeMoEditor'
+import NarrativeTipTapStoryEditor from '@/components/NarrativeTipTapStoryEditor'
+import {
+  editorRecordMarkdown,
+  moContentToMarkdown,
+  withEditorMarkdown,
+  withSwitchedEditor,
+} from '@/lib/editor/mo-content'
+import { STORY_EDITOR_KINDS } from '@/lib/editor/editor-kind'
+import type { StoryEditorKind } from '@/lib/editor/editor-kind'
 import type { UploadProgressState } from './types'
 import { EditorShell } from '@/pages/admin-logs/shared/EditorShell'
-import { isMilkdownStoryReady } from './utils'
+import { isStoryEditorReady } from './utils'
 
 interface StoryEditorViewProps {
   sidePanel?: ReactNode
@@ -75,6 +87,9 @@ interface StoryEditorViewProps {
    */
   published?: boolean
   onConvertToMilkdown: () => void
+  /** 切换编辑器已完成格式转换、但尚未手动保存：此时禁止自动保存。 */
+  conversionPendingSave?: boolean
+  onConversionPendingSave?: () => void
   onPasteFiles: (files: File[]) => void
   onOpenMaterialLibrary: () => void
   onInsertPhotoMarkdown: (photo: PhotoDto) => void
@@ -144,6 +159,8 @@ export function StoryEditorView({
   publishDisabled,
   published,
   onConvertToMilkdown,
+  conversionPendingSave = false,
+  onConversionPendingSave,
   onPasteFiles,
   onOpenMaterialLibrary,
   onInsertPhotoMarkdown,
@@ -172,7 +189,101 @@ export function StoryEditorView({
 }: StoryEditorViewProps) {
   const materialCount = currentStory.photos?.length || 0
   const language = usePreferences((state) => state.language)
-  const editorReady = isMilkdownStoryReady(currentStory)
+  const editorReady = isStoryEditorReady(currentStory)
+  /** 当前生效的编辑器由文章自己的 editorType 决定（TipTap / Milkdown / mo-editor 三向切换）。 */
+  const editorKind: StoryEditorKind = STORY_EDITOR_KINDS.some((item) => item.kind === currentStory.editorType)
+    ? (currentStory.editorType as StoryEditorKind)
+    : 'milkdown'
+  /** 切换编辑器 / 整篇替换时递增：让 MoEditor 按新的 moContent 记录重新取初始正文（编辑期间 value 保持稳定）。 */
+  const [editorSwitchToken, setEditorSwitchToken] = useState(0)
+
+  /** Milkdown 的正文来自自己的 milkContent 记录（加载时顺带修复旧版写坏的文本样式指令）。 */
+  const milkdownValue = useMemo(
+    () => repairTextStyleDirectives(currentStory.milkContent ?? ''),
+    [currentStory.milkContent],
+  )
+  /** mo-editor 的正文从自己的 moContent 记录转换而来。 */
+  const moEditorInitialValue = useMemo(
+    () => moContentToMarkdown(currentStory.moContent),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentStory.id, editorSessionId, editorRevision, editorSwitchToken],
+  )
+  /** TipTap 的正文是 HTML 记录（编辑期间保持挂载时的初始值，内容变化只经 onChange 回写）。 */
+  const tiptapValue = useMemo(
+    () => currentStory.tiptapContent ?? '',
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [currentStory.id, editorSessionId, editorRevision, editorSwitchToken],
+  )
+
+  /**
+   * 切换编辑器：先按「最近更新的记录」确定唯一真源（当前编辑器打开时，其实时正文
+   * 就是最新版本），转换成目标编辑器的格式写进目标记录，并更新 `editorType` 与
+   * `contentUpdatedAt`。另一个编辑器的记录保留不动。
+   *
+   * 转换结果不会自动落盘：通过 `onConversionPendingSave` 通知宿主禁止自动保存，
+   * 必须由用户手动保存确认。
+   */
+  const handleEditorKindChange = useCallback(
+    (next: StoryEditorKind) => {
+      if (next === editorKind || isAiTaskLocked) return
+      const liveValue = editorRef.current?.getValue()
+        ?? (editorKind === 'tiptap' ? currentStory.tiptapContent ?? '' : editorRecordMarkdown(currentStory))
+      setCurrentStory((prev) => {
+        if (!prev || prev.id !== currentStory.id) return prev
+        return withSwitchedEditor(prev, next, liveValue)
+      })
+      setEditorSwitchToken((token) => token + 1)
+      onConversionPendingSave?.()
+    },
+    [currentStory, editorKind, editorRef, isAiTaskLocked, onConversionPendingSave, setCurrentStory],
+  )
+
+  const editorKindSwitcher = (
+    <div
+      className="inline-flex items-center rounded border border-border/70 bg-muted/40 p-0.5"
+      role="group"
+      aria-label={language === 'zh' ? '切换编辑器' : 'Switch editor'}
+    >
+      {STORY_EDITOR_KINDS.map((item) => {
+        const active = editorKind === item.kind
+        return (
+          <button
+            key={item.kind}
+            type="button"
+            disabled={isAiTaskLocked}
+            title={item.title}
+            aria-pressed={active}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => handleEditorKindChange(item.kind)}
+            className={cn(
+              'h-5 rounded px-1.5 font-mono text-[10px] leading-none transition-colors',
+              active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+              isAiTaskLocked && 'cursor-not-allowed opacity-50',
+            )}
+          >
+            {item.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  const editorStatusTrailing = (
+    <span className="flex items-center gap-2">
+      {conversionPendingSave ? (
+        <span className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
+          {language === 'zh' ? '转换未保存 · 请手动保存' : 'Converted · save manually'}
+        </span>
+      ) : null}
+      {editorKindSwitcher}
+      {draftSaved ? (
+        <span className="flex items-center gap-1 font-mono text-[10px] text-green-600 dark:text-green-400">
+          <Check className="h-3 w-3" />
+          {t('story.draft_saved')}
+        </span>
+      ) : null}
+    </span>
+  )
 
   /**
    * 素材面板拖进正文：面板瓦片 dragstart 写 `text/plain = "<photo|pending>:<id>"`，
@@ -313,13 +424,57 @@ export function StoryEditorView({
             onDropCapture={handleMaterialDrop}
           >
             <div className="article-editor-boundary relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-              {editorReady ? <NarrativeMilkdownEditor
+              {editorReady ? (editorKind === 'mo-editor' ? (
+                <NarrativeMoEditor
+                  contentVersion={`${editorSessionId}-${editorRevision ?? 0}`}
+                  ref={editorRef}
+                  target={{ documentId: currentStory.id, documentKind: 'story' }}
+                  value={moEditorInitialValue}
+                  readOnly={readOnly}
+                  onChange={(markdown) => setCurrentStory((prev) => (prev?.id === currentStory.id ? withEditorMarkdown(prev, markdown) : prev))}
+                  onPasteFiles={onPasteFiles}
+                  token={token}
+                  photos={currentStory.photos}
+                  cdnDomain={settingsCdnDomain}
+                  pendingPreviews={pendingPreviews}
+                  toolbarAfterRedoAction={{
+                    title: isPhotoPanelCollapsed ? t('common.expand') : t('common.collapse'),
+                    onClick: togglePhotoPanelCollapse,
+                  }}
+                  className="overflow-hidden bg-background"
+                  onError={(error) => notify(error.message, 'error')}
+                  statusBar={{
+                    materialCount,
+                    trailing: editorStatusTrailing,
+                  }}
+                  language={language}
+                />
+              ) : editorKind === 'tiptap' ? (
+                <NarrativeTipTapStoryEditor
+                  contentVersion={`${editorSessionId}-${editorRevision ?? 0}-${editorSwitchToken}`}
+                  ref={editorRef}
+                  target={{ documentId: currentStory.id, documentKind: 'story' }}
+                  value={tiptapValue}
+                  onChange={(html) => setCurrentStory((prev) => (prev?.id === currentStory.id ? withEditorMarkdown(prev, html) : prev))}
+                  onPasteFiles={onPasteFiles}
+                  toolbarAfterRedoAction={{
+                    title: isPhotoPanelCollapsed ? t('common.expand') : t('common.collapse'),
+                    onClick: togglePhotoPanelCollapse,
+                  }}
+                  className="overflow-hidden bg-background"
+                  onAiTaskLockChange={onAiTaskLockChange}
+                  statusBar={{
+                    materialCount,
+                    trailing: editorStatusTrailing,
+                  }}
+                />
+              ) : <NarrativeMilkdownEditor
                 contentVersion={`${editorSessionId}-${editorRevision ?? 0}`}
                 ref={editorRef}
                 target={{ documentId: currentStory.id, documentKind: 'story' }}
-                value={currentStory.milkContent ?? ''}
+                value={milkdownValue}
                 readOnly={readOnly}
-                onChange={(milkContent) => setCurrentStory((prev) => (prev?.id === currentStory.id && isMilkdownStoryReady(prev) ? { ...prev, milkContent } : prev))}
+                onChange={(markdown) => setCurrentStory((prev) => (prev?.id === currentStory.id ? withEditorMarkdown(prev, markdown) : prev))}
                 token={token}
                 photos={currentStory.photos}
                 cdnDomain={settingsCdnDomain}
@@ -335,14 +490,9 @@ export function StoryEditorView({
                 onError={(error) => notify(error.message, 'error')}
                 statusBar={{
                   materialCount,
-                  trailing: draftSaved ? (
-                    <span className="flex items-center gap-1 font-mono text-[10px] text-green-600 dark:text-green-400">
-                      <Check className="h-3 w-3" />
-                      {t('story.draft_saved')}
-                    </span>
-                  ) : null,
+                  trailing: editorStatusTrailing,
                 }}
-              /> : <EditorContentPrompt
+              />) : <EditorContentPrompt
                 language={language}
                 targetEditor="Milkdown"
                 sourceEditor="TipTap"

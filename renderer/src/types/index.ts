@@ -111,17 +111,6 @@ export interface Story extends ArticleContentDto {
   photos?: Photo[]
 }
 
-// 博客
-export interface Blog extends ArticleContentDto {
-  id: string
-  title: string
-  category: string
-  tags: string
-  isPublished: boolean
-  createdAt: string
-  updatedAt: string
-}
-
 // 胶卷
 export interface FilmRoll {
   id: string

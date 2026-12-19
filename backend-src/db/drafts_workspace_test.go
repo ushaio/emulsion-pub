@@ -130,7 +130,7 @@ func TestGetLocalDraftReturnsPointerNotBase64(t *testing.T) {
 
 func TestLostDatabaseRebuildsFromFiles(t *testing.T) {
 	configDir, workspace := setupDraftsWorkspace(t)
-	const key = "blog_draft_rebuild"
+	const key = "story_editor_rebuild"
 	payload := fmt.Sprintf(`{"id":%q,"title":"重建","editorType":"tiptap","tiptapContent":"<p>内容</p>","savedAt":1700000000200}`, key)
 	if err := SaveLocalDraft(key, payload); err != nil {
 		t.Fatalf("save local draft: %v", err)
@@ -192,9 +192,9 @@ func TestIndexOnlyDraftIsRestoredIntoFolder(t *testing.T) {
 
 func TestIndexRowWithoutFolderOrBodyIsDropped(t *testing.T) {
 	_, _ = setupDraftsWorkspace(t)
-	const key = "blog_draft_stale"
+	const key = "story_editor_stale"
 	if err := DraftsDB.Create(&LocalDraftRecord{
-		Key: key, Kind: "blog", EditorType: "tiptap", SavedAt: 1, UpdatedAt: 1, MetadataJSON: "{}",
+		Key: key, Kind: "story", EditorType: "tiptap", SavedAt: 1, UpdatedAt: 1, MetadataJSON: "{}",
 	}).Error; err != nil {
 		t.Fatalf("seed stale row: %v", err)
 	}

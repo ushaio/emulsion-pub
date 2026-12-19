@@ -43,7 +43,6 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { AgentToolApprovalBar } from '@/components/ai/AgentToolApprovalBar'
 import { UserQuestionBar } from '@/components/ai/UserQuestionBar'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
-import { ConversationSidebar } from '@/components/ai/ConversationSidebar'
 import { ConversationMessageList } from '@/components/ai/ConversationMessageList'
 import { useConversationIdentity } from '@/components/ai/useConversationIdentity'
 import { DesktopEmptyState } from '@/components/ai/EmptyState'
@@ -60,7 +59,7 @@ import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } 
 import {ClearEditorAiConversation, CreateEditorAiConversation, DeleteEditorAiConversation, GetEditorAiConversationForkSource, GetEditorAiConversationForks, GetEditorAiConversationMessagesPage, GetEditorAiConversationPage, ListExternalModels, UpdateEditorAiConversation} from '@/lib/api/editor-ai-bridge'
 import type { EditorAiConversationForksDTO, EditorAiConversationForkSourceDTO, AiLibraryItemDTO } from '@/types/service-models'
 import { AI_EXTERNAL_MODEL_SOURCE_LABELS, normalizeAiConfig, normalizeExternalKind, type AiExpertProfile, type AiExternalModel } from '@/pages/settings/ai/config'
-import { CornerUpLeft, Eraser, GitBranch, LayoutGrid, Loader2, PanelLeft, PanelLeftClose, PanelRight, PanelRightClose, Settings2, Waypoints, X, ArrowDown, Brain } from 'lucide-react'
+import { ChevronRight, CornerUpLeft, Eraser, GitBranch, LayoutGrid, Loader2, PanelRight, PanelRightClose, Settings2, Waypoints, ArrowDown, Brain } from 'lucide-react'
 import {
   buildAgentMentionCandidates,
   filterAgentMentionCandidates,
@@ -79,6 +78,7 @@ import {
 import { agentExtensions, type AgentExtensionSnapshot } from '@/lib/agent/extensions'
 import { usePreferences } from '@/store/preferences'
 import { useAiConfigStore } from '@/store/ai-config'
+import { useAiConversationSidebar, type AiConversationSidebarCommands } from '@/store/ai-conversation-sidebar'
 import {
   CONVERSATION_PAGE_SIZE,
   IMAGE_EDIT_MIME_TYPES,
@@ -112,6 +112,7 @@ import type { LibrarySearchItem } from '@/lib/ai-assistant/tools/library-result'
 import type { ComposerInputHandle } from '@/lib/ai-assistant/chat/composer-editable'
 import { resolveAssistantRoute } from '@/lib/ai-assistant/chat/routing'
 import { registerActiveAgentConversation } from '@/lib/ai-assistant/chat/active-surface'
+import { readMessageFollowUps } from '@/lib/ai-assistant/chat/follow-ups'
 import { AddEditorAiLibraryItem, DeleteEditorAiMessagesFrom, GetEditorAiConversations, GetEditorAiLibraryItems, ListArticles } from '@/../bindings/mo-gallery-desktop/app'
 import type { AiArticleSummaryDTO } from '@/../bindings/mo-gallery-desktop/models'
 
@@ -129,11 +130,9 @@ const SHOW_AGENT_WORKSPACE = true
 const DELETE_ARM_TIMEOUT_MS = 3000
 
 /**
- * 两侧栏展开 / 收起的抽屉宽度（px）。两栏的定宽写在 CSS 里
- * （.ai-conversation-sidebar、.ai-library-rail 都是 248px），而宽度动画要的是像素值：
- * 这里同步抄一份，改宽度时两处一起改。
+ * 右侧「AI 资源库」抽屉宽度（px）。定宽写在 CSS 里（.ai-library-rail 248px），
+ * 而宽度动画要的是像素值：这里同步抄一份，改宽度时两处一起改。
  */
-const CONVERSATION_PANE_WIDTH = 248
 const LIBRARY_PANE_WIDTH = 248
 
 type AiAgentOption = {
@@ -221,6 +220,17 @@ export function AiAssistantPage() {
   const language = usePreferences(state => state.language)
   /** 输入框状态行用的本会话用量：累计 token / 缓存命中率 / 平均输出速度。 */
   const sessionUsage = useMemo(() => summarizeSessionUsage(messages), [messages])
+  /**
+   * 快捷胶囊只跟着会话最后一条消息走，而且必须是已完成的助手回复：用户一发出下一句，
+   * 上一条的胶囊就自然收起；停止 / 失败的那条也不给。胶囊渲染在输入框正上方
+   * （AssistantComposer 顶部），不挂在消息气泡里。
+   */
+  const followUpSuggestions = useMemo(() => {
+    const last = messages[messages.length - 1]
+    return last && last.role === 'assistant' && last.status === 'completed'
+      ? readMessageFollowUps(last.metadata)
+      : []
+  }, [messages])
   /** 血缘图节点标题查表：列表里已有的会话直接取，省得逐条再拉一次。 */
   const conversationTitles = useMemo(() => {
     const map: Record<string, string> = {}
@@ -259,15 +269,8 @@ export function AiAssistantPage() {
   const [imageMode, setImageMode] = useState(() => searchParams.get('mode') === 'image')
   const [selectedImageModel, setSelectedImageModel] = useState<string>('')
   const [selectedImageSize, setSelectedImageSize] = useState('auto')
-  const [showSidebar, setShowSidebar] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   // 右栏（AI 资源库）默认只在宽屏铺开：窄窗口里它会把对话区挤成一条。
   const [showLibrary, setShowLibrary] = useState(() => window.matchMedia('(min-width: 1280px)').matches)
-  /**
-   * 左栏此刻是「真列」还是「浮层」。两种形态的展开动画不一样：真列占布局宽度，
-   * 用宽度抽屉（对话区跟着让位）；浮层盖在对话区上、旁边还挂着栏外的关闭按钮，
-   * 就用整块平移滑入，别去裁它。
-   */
-  const [sidebarIsColumn, setSidebarIsColumn] = useState(() => window.matchMedia('(min-width: 768px)').matches)
   const [libraryVersion, setLibraryVersion] = useState(0)
   const [copiedId, setCopiedId] = useState<string | null>(null)
   /** 删除武装：行上的垃圾桶被点了一次、正等第二次点击确认（图标同时换成勾）。 */
@@ -334,8 +337,6 @@ export function AiAssistantPage() {
   const defaultAgentIdRef = useRef('')
   const pendingImageIdsRef = useRef(new Set<string>())
   const composerTransitionRef = useRef(false)
-  const sidebarToggleRef = useRef<HTMLButtonElement>(null)
-  const sidebarHostRef = useRef<HTMLDivElement>(null)
   /** 删除武装的自动撤回定时器（与行组件里的两次点击语义配套）。 */
   const deleteArmTimerRef = useRef<number | null>(null)
   /** 文章搜索的请求序号：慢的那次回来时序号已经变了，就直接丢掉，避免结果倒退。 */
@@ -356,36 +357,6 @@ export function AiAssistantPage() {
     pendingImageIdsRef.current.clear()
     if (articleMentionTimerRef.current !== null) window.clearTimeout(articleMentionTimerRef.current)
   }, [])
-
-  useEffect(() => {
-    const media = window.matchMedia('(min-width: 768px)')
-    const onBreakpoint = () => {
-      setSidebarIsColumn(media.matches)
-      setShowSidebar(media.matches)
-    }
-    media.addEventListener('change', onBreakpoint)
-    return () => media.removeEventListener('change', onBreakpoint)
-  }, [])
-
-  useEffect(() => {
-    if (!showSidebar || window.matchMedia('(min-width: 768px)').matches) return
-    const frame = requestAnimationFrame(() => sidebarHostRef.current?.querySelector<HTMLButtonElement>('button')?.focus())
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.isComposing || event.keyCode === 229 || event.defaultPrevented) return
-      if (event.key === 'Escape') {
-        setShowSidebar(false)
-        sidebarToggleRef.current?.focus()
-      } else if (event.key === 'Tab') {
-        const targets = Array.from(sidebarHostRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), [tabindex="0"]') || [])
-        const first = targets[0]
-        const last = targets[targets.length - 1]
-        if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
-        else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
-      }
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => { cancelAnimationFrame(frame); window.removeEventListener('keydown', closeOnEscape) }
-  }, [showSidebar, loading])
 
   const loadingImages = attachedImages.some(image => image.status === 'loading')
   const readyImages = attachedImages.filter(image => image.status === 'ready' && image.url)
@@ -1018,7 +989,6 @@ export function AiAssistantPage() {
       conversationCacheRef.current.set(parked, { messages: [], hasMoreMessages: false, systemPrompt: '' })
       applyComposerDraft(composerDraftsRef.current.get(parked))
       setLoadingConversation(false)
-      if (!window.matchMedia('(min-width: 768px)').matches) setShowSidebar(false)
       composerRef.current?.focus({ preventScroll: true })
       composerTransitionRef.current = false
       return
@@ -1032,7 +1002,6 @@ export function AiAssistantPage() {
     setHasMoreMessages(false)
     setLoadingConversation(false)
     applyComposerDraft(undefined)
-    if (!window.matchMedia('(min-width: 768px)').matches) setShowSidebar(false)
     composerRef.current?.focus({ preventScroll: true })
     composerTransitionRef.current = false
   }
@@ -1060,7 +1029,6 @@ export function AiAssistantPage() {
 
   const switchConversation = (id: string) => {
     if (conversationListLocked()) return
-    if (!window.matchMedia('(min-width: 768px)').matches) setShowSidebar(false)
     clearDeleteArm()
     // 手动切会话一律清掉待定位目标：只有面包屑会在调用本函数之后重新把它设上。
     pendingForkScrollRef.current = null
@@ -1696,7 +1664,15 @@ export function AiAssistantPage() {
         ...(reasoningEffort !== 'default' ? { reasoningEffort } : {}),
       })
       if (!traceMetadata.success) return
-      updateAssistantMessage(message => ({ ...message, metadata: traceMetadata.data }))
+      updateAssistantMessage(message => {
+        // 快捷胶囊（metadata.followUps）是回复落库之后异步补上的：骨架 metadata 重写时
+        // 要把它带上，否则重试 / 重发 / 收尾这几步会把已经挂出来的胶囊抹掉。
+        const followUps = readMessageFollowUps(message.metadata)
+        const metadata = followUps.length > 0
+          ? { ...(traceMetadata.data as Record<string, unknown>), followUps }
+          : traceMetadata.data
+        return { ...message, metadata }
+      })
     }
 
     try {
@@ -1863,6 +1839,14 @@ export function AiAssistantPage() {
               [assistantMessageId]: messageIds.assistantMessageId,
             }))
           },
+          // 回复落地后异步补上的快捷胶囊写回库里：把最新 metadata 合并进本地这条乐观消息，
+          // 本地 id 保持不变（persistedMessageIds 等映射都按它记）。updateAssistantMessage
+          // 自己会同时更新会话缓存，切走再切回来也能看到胶囊。
+          onAssistantMessageUpdated: updated => {
+            updateAssistantMessage(message => message.id === assistantMessageId
+              ? { ...message, content: updated.content, status: updated.status, metadata: updated.metadata }
+              : message)
+          },
           signal: abortController.signal,
         }, conversationWorkspaceOptions)
         updateAssistant(accumulated, 'completed')
@@ -1965,6 +1949,13 @@ export function AiAssistantPage() {
               [assistantMessageId]: messageIds.assistantMessageId,
             }))
           },
+          // 回复落地后异步补上的快捷胶囊写回库里：把最新 metadata 合并进本地这条乐观消息
+          // （updateAssistantMessage 同时更新会话缓存，切走再切回来也能看到胶囊）。
+          onAssistantMessageUpdated: updated => {
+            updateAssistantMessage(message => message.id === assistantMessageId
+              ? { ...message, content: updated.content, status: updated.status, metadata: updated.metadata }
+              : message)
+          },
           signal: abortController.signal,
         }, conversationWorkspaceOptions)
         updateAssistant(accumulated, 'completed')
@@ -2000,6 +1991,18 @@ export function AiAssistantPage() {
     } finally {
       zineTarget.release()
     }
+  }
+
+  /**
+   * 点选回复后的快捷胶囊：把胶囊文案当成下一轮用户消息直接发出。输入框里正在写的草稿、
+   * 引用、附件与技能标签一律原样保留；这一轮只发胶囊这句话本身，不带未发出的附件。
+   * 发送中 / 加载中的门禁由 handleSendForTarget 自己把关，重复点击不会连发。
+   */
+  const handlePickFollowUp = (text: string) => {
+    const prompt = text.trim()
+    if (!prompt) return
+    if (composerBusy || sendInFlightRef.current) return
+    void handleSend({ input: prompt, images: [], preserveDraft: true })
   }
 
   // Two commits: first receive a recoverable draft atomically, then send with fresh state.
@@ -2348,30 +2351,84 @@ export function AiAssistantPage() {
   }
 
   /**
-   * 两侧栏的展开 / 收起动效。真列走宽度（0 ↔ 248px，对话区跟着让位，内层保持定宽被裁切
-   * 而不是一路被挤变形），浮层走整块平移。`initial={false}` 配合 AnimatePresence，
+   * 右栏（AI 资源库）的展开 / 收起动效：走宽度（0 ↔ 248px，对话区跟着让位，
+   * 内层保持定宽被裁切而不是一路被挤变形）。`initial={false}` 配合 AnimatePresence，
    * 首帧（含页面加载、断点切换）不做入场动画，只有用户点开关时才动。
    */
   const paneTransition = reduceMotion ? { duration: 0 } : { duration: 0.24, ease: EASE_OUT_EXPO }
-  const sidebarEnter = reduceMotion
-    ? false
-    : sidebarIsColumn ? { width: 0, opacity: 0 } : { x: '-100%' }
-  const sidebarRest = sidebarIsColumn ? { width: CONVERSATION_PANE_WIDTH, opacity: 1 } : { x: '0%', opacity: 1 }
-  const sidebarLeave = sidebarIsColumn ? { width: 0, opacity: 0 } : { x: '-100%' }
-  /** 顶栏开关的图标切换（PanelLeft ⇄ PanelLeftClose、PanelRight ⇄ PanelRightClose）时的一下轻旋。 */
+  /** 顶栏开关的图标切换（PanelRight ⇄ PanelRightClose）时的一下轻旋。 */
   const toggleIconMotion = {
     initial: reduceMotion ? false : { opacity: 0, scale: 0.72, rotate: -35 },
     animate: { opacity: 1, scale: 1, rotate: 0 },
     transition: reduceMotion ? { duration: 0 } : { duration: 0.24, ease: EASE_OUT_EXPO },
   }
 
+  // ── 全局侧栏的对话区块：快照同步 + 操作登记（方案见 store/ai-conversation-sidebar）──
+  const sidebarRequest = useAiConversationSidebar(state => state.request)
+  const sidebarCommandsRef = useRef<AiConversationSidebarCommands | null>(null)
+  useEffect(() => {
+    const previous = useAiConversationSidebar.getState()
+    // 页面加载（loading）期间不要把侧栏已水合的列表清成空：只有页面自己已经拿到会话、
+    // 或加载结束时才覆盖列表。
+    const keepPreviousList = loading && conversations.length === 0
+    useAiConversationSidebar.getState().setSnapshot({
+      ready: previous.ready || !loading,
+      conversations: keepPreviousList ? previous.conversations : conversations,
+      hasMoreConversations: keepPreviousList ? previous.hasMoreConversations : hasMoreConversations,
+      loadingMoreConversations,
+      loading,
+      activeConversation,
+      deletingConversationId,
+      armedDeleteId: deleteConfirmId,
+      replyingConversationId,
+      renameTarget,
+      conversationTitleDraft,
+      generatingTitleId,
+    })
+  }, [
+    conversations, hasMoreConversations, loadingMoreConversations, loading, activeConversation,
+    deletingConversationId, deleteConfirmId, replyingConversationId, renameTarget,
+    conversationTitleDraft, generatingTitleId,
+  ])
+  sidebarCommandsRef.current = {
+    onNew: () => void handleNewConversation(),
+    onSwitch: switchConversation,
+    onLoadMore: () => void loadMoreConversations(),
+    onStartRename: startRenamingConversation,
+    onCommitTitle: id => void commitConversationTitle(id),
+    onTitleDraftChange: setConversationTitleDraft,
+    onCancelRename: () => setRenameTarget(null),
+    onDeleteClick: handleDeleteClick,
+    onGenerateTitle: id => void handleGenerateConversationTitle(id),
+  }
+  useEffect(() => {
+    // 页面被 `<Activity mode="hidden">` 隐藏时 effect 会销毁并清空命令，重新可见时再登记；
+    // 隐藏期间侧栏发起的「新建 / 切换」走 request 通道，由下面的 effect 在可见后消费。
+    useAiConversationSidebar.getState().setCommands({
+      onNew: () => sidebarCommandsRef.current?.onNew(),
+      onSwitch: id => sidebarCommandsRef.current?.onSwitch(id),
+      onLoadMore: () => sidebarCommandsRef.current?.onLoadMore(),
+      onStartRename: (id, surface) => sidebarCommandsRef.current?.onStartRename(id, surface),
+      onCommitTitle: id => sidebarCommandsRef.current?.onCommitTitle(id),
+      onTitleDraftChange: value => sidebarCommandsRef.current?.onTitleDraftChange(value),
+      onCancelRename: () => sidebarCommandsRef.current?.onCancelRename(),
+      onDeleteClick: id => sidebarCommandsRef.current?.onDeleteClick(id),
+      onGenerateTitle: id => sidebarCommandsRef.current?.onGenerateTitle(id),
+    })
+    return () => useAiConversationSidebar.getState().setCommands(null)
+  }, [])
+  useEffect(() => {
+    if (!sidebarRequest || loading || loadingConversation) return
+    useAiConversationSidebar.getState().setRequest(null)
+    if (sidebarRequest.type === 'new') void handleNewConversation()
+    else switchConversation(sidebarRequest.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sidebarRequest, loading, loadingConversation])
+
   const showWelcome = !loadingConversation && messages.length === 0 && !sending && !imageMode && !showForkMap
 
   if (loading) return (
     <div className="ai-workspace flex-1 min-h-0 flex overflow-hidden">
-      <div className="hidden md:block w-64 border-r p-3 space-y-2 shrink-0" style={{ borderColor: 'var(--border)' }}>
-        {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-9 w-full" />)}
-      </div>
       <div className="flex-1 p-6 space-y-4">
         {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-16 w-3/4" />)}
       </div>
@@ -2381,91 +2438,15 @@ export function AiAssistantPage() {
   return (
     <div className="ai-workspace relative flex-1 min-h-0 flex overflow-hidden">
 
-      {/* ── Conversation Sidebar：宽屏是真列（宽度抽屉），窄屏是浮层（整块滑入） ── */}
-      <AnimatePresence initial={false}>
-        {showSidebar && !sidebarIsColumn && (
-          // 全屏遮罩只是一块点击区域（无文案、无焦点样式），保留原生 button
-          <motion.button
-            key="conversation-sidebar-scrim"
-            type="button"
-            className="absolute inset-0 z-30 md:hidden"
-            style={{ backgroundColor: 'color-mix(in srgb, var(--foreground) 25%, transparent)' }}
-            initial={reduceMotion ? false : { opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.18 }}
-            aria-label={locale === 'zh' ? '收起会话列表' : 'Hide conversations'}
-            onClick={() => { setShowSidebar(false); sidebarToggleRef.current?.focus() }}
-          />
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence initial={false}>
-        {showSidebar && (
-          <motion.div
-            key="conversation-sidebar"
-            ref={sidebarHostRef}
-            initial={sidebarEnter}
-            animate={sidebarRest}
-            exit={sidebarLeave}
-            transition={paneTransition}
-            className={`ai-workspace-sidebar-host absolute inset-y-0 left-0 z-40 flex max-w-[85%] md:static md:z-auto md:max-w-none shrink-0 [&>aside]:max-md:max-w-full ${sidebarIsColumn ? 'overflow-hidden' : ''}`}
-            style={{ backgroundColor: 'var(--background)' }}
-          >
-            <Button type="button" variant="ghost" size="icon" className="absolute left-full ml-2 top-3 z-10 md:hidden" style={{ backgroundColor: 'var(--background)' }}
-              aria-label={locale === 'zh' ? '收起会话列表' : 'Hide conversations'} onClick={() => { setShowSidebar(false); sidebarToggleRef.current?.focus() }}><X size={16} /></Button>
-            <ConversationSidebar
-              conversations={conversations}
-              hasMoreConversations={hasMoreConversations}
-              loadingMoreConversations={loadingMoreConversations}
-              activeConversation={activeConversation}
-              deletingConversationId={deletingConversationId}
-              renameTarget={renameTarget}
-              conversationTitleDraft={conversationTitleDraft}
-              generatingTitleId={generatingTitleId}
-              t={t}
-              busy={loading}
-              replyingConversationId={replyingConversationId}
-              armedDeleteId={deleteConfirmId}
-              onNew={() => void handleNewConversation()}
-              onSwitch={switchConversation}
-              onLoadMore={() => void loadMoreConversations()}
-              onStartRename={startRenamingConversation}
-              onCommitTitle={commitConversationTitle}
-              onTitleDraftChange={setConversationTitleDraft}
-              onCancelRename={() => setRenameTarget(null)}
-              onDeleteClick={handleDeleteClick}
-              onGenerateTitle={id => void handleGenerateConversationTitle(id)}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* ── Main Chat Area ── */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0" style={{ backgroundColor: 'var(--background)' }}>
-        {/* Chat header: compact toolbar */}
-        <div className="ai-workspace-header flex items-center gap-2 px-3 sm:px-6 h-14 border-b shrink-0" style={{ borderColor: 'var(--border)' }}>
-          <Button
-            variant="ghost"
-            size="icon"
-            ref={sidebarToggleRef}
-            aria-expanded={showSidebar}
-            onClick={() => setShowSidebar(!showSidebar)}
-            className="h-8 w-8 rounded-lg text-muted-foreground hover:bg-accent"
-            style={{ color: 'var(--muted-foreground)' }}
-            aria-label={showSidebar ? (locale === 'zh' ? '收起会话列表' : 'Hide conversations') : (locale === 'zh' ? '展开会话列表' : 'Show conversations')}
-          >
-            {/* 图标切换（展开 / 收起）时原地轻旋一下，点下去能立刻看见「它变了」。 */}
-            <motion.span
-              key={showSidebar ? 'open' : 'closed'}
-              {...toggleIconMotion}
-              className="inline-flex items-center justify-center"
-            >
-              {showSidebar ? <PanelLeftClose size={15} className="size-[15px]" /> : <PanelLeft size={15} className="size-[15px]" />}
-            </motion.span>
-          </Button>
-
+        {/* Chat header：面包屑式标题 + 工具，不再带会话列表开关（会话列表已并入全局侧栏） */}
+        <div className="ai-workspace-header flex items-center gap-2 px-4 sm:px-6 h-[52px] shrink-0">
           <div className="flex items-center gap-2 flex-1 min-w-0">
+            <span className="ai-workspace-crumb-root shrink-0">{t('admin.ai_assistant')}</span>
+            {activeConversation && (
+              <ChevronRight size={13} className="ai-workspace-crumb-sep shrink-0" aria-hidden="true" />
+            )}
             {activeConversation && renameTarget?.id === activeConversation && renameTarget.surface === 'header' ? (
               <Input
                 autoFocus
@@ -2482,16 +2463,16 @@ export function AiAssistantPage() {
                 style={{ borderColor: 'var(--border)', color: 'var(--foreground)' }}
                 aria-label={t('admin.ai_rename_conversation')}
               />
-            ) : (
+            ) : activeConversation ? (
               <span
-                className="min-w-0 truncate text-xs font-medium"
+                className="min-w-0 truncate text-[13px] font-medium"
                 style={{ color: 'var(--foreground)' }}
-                onDoubleClick={() => { if (activeConversation) startRenamingConversation(activeConversation, 'header') }}
-                title={activeConversation ? t('admin.ai_rename_conversation') : undefined}
+                onDoubleClick={() => startRenamingConversation(activeConversation, 'header')}
+                title={t('admin.ai_rename_conversation')}
               >
-                {activeConvoData?.title || t('admin.ai_assistant')}
+                {activeConvoData?.title || t('admin.ai_new_chat')}
               </span>
-            )}
+            ) : null}
             {hasCustomPrompt && <span className="w-1.5 h-1.5 rounded-full bg-primary shrink-0" />}
             {activeConversation && forkSource?.sourceConversationId && (
               forkSource.exists ? (
@@ -2707,7 +2688,7 @@ export function AiAssistantPage() {
               <Loader2 size={18} className="animate-spin" />
             </div>
           ) : showWelcome ? (
-            <ConversationWelcome />
+            <ConversationWelcome userName={accountName} />
           ) : messages.length === 0 && !sending ? (
             <div className="flex min-h-full flex-col justify-center"><DesktopEmptyState
               t={t}
@@ -2838,6 +2819,8 @@ export function AiAssistantPage() {
           mentionTokens={composerMentionTokensRef.current}
           mentionIndex={agentMentionActiveIndex} onMentionSelect={selectAgentMention} onDismissMention={() => setAgentMentionContext(null)}
           sessionUsage={sessionUsage}
+          followUps={!composerBusy && !imageMode ? followUpSuggestions : undefined}
+          onPickFollowUp={handlePickFollowUp}
           agentLocked={agentLocked}
           />
         </div>

@@ -24,8 +24,10 @@ type StoryDTO struct {
 	ContentEditorTypes []string         `json:"contentEditorTypes"`
 	TiptapContent      string           `json:"tiptapContent"`
 	TiptapContentJSON  json.RawMessage  `json:"tiptapContentJson,omitempty"`
-	MilkContent        *string          `json:"milkContent,omitempty"`
-	CoverPhotoID       *string          `json:"coverPhotoId,omitempty"`
+	MilkContent        *string           `json:"milkContent,omitempty"`
+	MoContent          *string           `json:"moContent,omitempty"`
+	ContentUpdatedAt   map[string]string `json:"contentUpdatedAt,omitempty"`
+	CoverPhotoID       *string           `json:"coverPhotoId,omitempty"`
 	CoverCrop          json.RawMessage  `json:"coverCrop,omitempty"`
 	IsPublished        bool             `json:"isPublished"`
 	StoryDate          *time.Time       `json:"storyDate,omitempty"`
@@ -39,8 +41,10 @@ type CreateStoryParams struct {
 	EditorType        string          `json:"editorType"`
 	TiptapContent     *string         `json:"tiptapContent,omitempty"`
 	TiptapContentJSON json.RawMessage `json:"tiptapContentJson,omitempty"`
-	MilkContent       *string         `json:"milkContent,omitempty"`
-	IsPublished       bool            `json:"isPublished"`
+	MilkContent       *string           `json:"milkContent,omitempty"`
+	MoContent         *string           `json:"moContent,omitempty"`
+	ContentUpdatedAt  map[string]string `json:"contentUpdatedAt,omitempty"`
+	IsPublished       bool              `json:"isPublished"`
 	PhotoIDs          []string        `json:"photoIds,omitempty"`
 	CoverPhotoID      *string         `json:"coverPhotoId,omitempty"`
 	CoverCrop         json.RawMessage `json:"coverCrop,omitempty"`
@@ -52,8 +56,10 @@ type UpdateStoryParams struct {
 	EditorType        *string         `json:"editorType,omitempty"`
 	TiptapContent     *string         `json:"tiptapContent,omitempty"`
 	TiptapContentJSON json.RawMessage `json:"tiptapContentJson,omitempty"`
-	MilkContent       *string         `json:"milkContent,omitempty"`
-	IsPublished       *bool           `json:"isPublished,omitempty"`
+	MilkContent       *string           `json:"milkContent,omitempty"`
+	MoContent         *string           `json:"moContent,omitempty"`
+	ContentUpdatedAt  map[string]string `json:"contentUpdatedAt,omitempty"`
+	IsPublished       *bool             `json:"isPublished,omitempty"`
 	CoverPhotoID      *string         `json:"coverPhotoId,omitempty"`
 	CoverCrop         json.RawMessage `json:"coverCrop,omitempty"`
 	StoryDate         *time.Time      `json:"storyDate,omitempty"`

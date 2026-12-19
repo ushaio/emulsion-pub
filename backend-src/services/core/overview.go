@@ -19,7 +19,6 @@ type OverviewDTO struct {
 	FilmCount     int64 `json:"filmCount"`
 	AlbumCount    int64 `json:"albumCount"`
 	StoryCount    int64 `json:"storyCount"`
-	BlogCount     int64 `json:"blogCount"`
 	FilmRollCount int64 `json:"filmRollCount"`
 	FriendCount   int64 `json:"friendCount"`
 	CommentCount  int64 `json:"commentCount"`
@@ -40,12 +39,9 @@ type OverviewDTO struct {
 	DraftAlbums      int64 `json:"draftAlbums"`
 	PublishedStories int64 `json:"publishedStories"`
 	DraftStories     int64 `json:"draftStories"`
-	PublishedBlogs   int64 `json:"publishedBlogs"`
-	DraftBlogs       int64 `json:"draftBlogs"`
 
 	RecentPhotos  []RecentPhotoDTO `json:"recentPhotos"`
 	RecentStories []RecentStoryDTO `json:"recentStories"`
-	RecentBlogs   []RecentBlogDTO  `json:"recentBlogs"`
 
 	PhotosThisMonth int64 `json:"photosThisMonth"`
 	PhotosThisYear  int64 `json:"photosThisYear"`
@@ -71,13 +67,6 @@ type RecentPhotoDTO struct {
 }
 
 type RecentStoryDTO struct {
-	ID          string `json:"id"`
-	Title       string `json:"title"`
-	CreatedAt   string `json:"createdAt"`
-	IsPublished bool   `json:"isPublished"`
-}
-
-type RecentBlogDTO struct {
 	ID          string `json:"id"`
 	Title       string `json:"title"`
 	CreatedAt   string `json:"createdAt"`

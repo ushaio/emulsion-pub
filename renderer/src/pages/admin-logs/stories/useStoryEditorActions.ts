@@ -18,7 +18,8 @@ import { STORY_PASTE_UPLOAD_SETTINGS_KEY, STORY_UPLOAD_SETTINGS_KEY } from './co
 import type { UploadProgressState } from './types'
 import { useStoryPasteUploads } from './useStoryPasteUploads'
 import { uploadStoryPhotoFile } from './uploadStoryPhotoFile'
-import { isMilkdownStoryReady } from './utils'
+import { isStoryEditorReady } from './utils'
+import { withEditorMarkdown } from '@/lib/editor/mo-content'
 import {GetAllPhotos} from '@/../bindings/mo-gallery-desktop/app'
 import { useUploadQueue } from '@/contexts/UploadQueueContext'
 import {
@@ -114,7 +115,7 @@ export function useStoryEditorActions({
   t,
   onRequestSave,
 }: UseStoryEditorActionsParams): UseStoryEditorActionsResult {
-  const editorReady = isMilkdownStoryReady(currentStory)
+  const editorReady = isStoryEditorReady(currentStory)
   const pendingPasteFilesRef = useRef<File[] | null>(null)
   // 本地资源库来源的待传项经全局队列上传（UploadLocalAsset 自动写回云关联）
   const { addTasks, getTasks } = useUploadQueue()
@@ -163,15 +164,15 @@ export function useStoryEditorActions({
   const insertDirective = useCallback((markdown: string) => {
     if (!editorReady || !editorRef.current) return false
     editorRef.current.insertMarkdown(markdown)
-    const milkContent = editorRef.current.getValue()
-    setCurrentStory((prev) => (prev && prev.id === currentStory?.id && isMilkdownStoryReady(prev) ? { ...prev, milkContent } : prev))
+    const nextMarkdown = editorRef.current.getValue()
+    setCurrentStory((prev) => (prev && prev.id === currentStory?.id ? withEditorMarkdown(prev, nextMarkdown) : prev))
     return true
   }, [currentStory?.id, editorReady, setCurrentStory])
 
   const syncEditorContent = useCallback(() => {
     if (!editorReady || !editorRef.current) return
-    const milkContent = editorRef.current.getValue()
-    setCurrentStory((prev) => (prev && prev.id === currentStory?.id && isMilkdownStoryReady(prev) ? { ...prev, milkContent } : prev))
+    const nextMarkdown = editorRef.current.getValue()
+    setCurrentStory((prev) => (prev && prev.id === currentStory?.id ? withEditorMarkdown(prev, nextMarkdown) : prev))
   }, [currentStory?.id, editorReady, setCurrentStory])
 
   const insertUploadPlaceholder = useCallback((placeholder: {

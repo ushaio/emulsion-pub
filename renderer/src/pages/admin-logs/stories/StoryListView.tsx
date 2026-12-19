@@ -2,7 +2,8 @@
 
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { getEditorContent, hasEditorContent } from '@mo-gallery/api-client'
+import { hasEditorContent } from '@mo-gallery/api-client'
+import { editorRecordMarkdown } from '@/lib/editor/mo-content'
 import {
   ArrowDown,
   ArrowUp,
@@ -55,8 +56,8 @@ const SORT_PREF_KEY = 'mo-gallery:journal:story-sort'
 
 function getStoryCharacterCount(story: StoryDto): number {
   if (!hasEditorContent(story, story.editorType)) return 0
-  const content = getEditorContent(story)
-  return story.editorType === 'milkdown'
+  const content = editorRecordMarkdown(story)
+  return story.editorType === 'milkdown' || story.editorType === 'mo-editor'
     ? getMilkdownText(content).length
     : countStoryCharacters(content)
 }

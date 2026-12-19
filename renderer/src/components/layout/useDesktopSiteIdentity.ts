@@ -19,13 +19,18 @@ export function useDesktopSiteIdentity(refreshKey?: unknown) {
     let cancelled = false
     GetApiConfig().then((apiRes) => {
       if (cancelled) return
-      setSiteBaseUrl(typeof apiRes?.base_url === 'string' ? apiRes.base_url.replace(/\/+$/, '') : '')
-      const loginUrl = apiRes?.login_url
-      if (typeof loginUrl === 'string' && loginUrl) {
-        setSiteUrl(loginUrl.replace(/\/+$/, ''))
-      } else {
-        setSiteUrl('')
+      const loginUrl = typeof apiRes?.login_url === 'string' ? apiRes.login_url.replace(/\/+$/, '') : ''
+      let baseUrl = typeof apiRes?.base_url === 'string' ? apiRes.base_url.trim().replace(/\/+$/, '') : ''
+      // 兼容只保存了登录地址（含 /login/<后缀>）的旧配置：站点根地址取协议 + 主机。
+      if (!baseUrl && loginUrl) {
+        try {
+          baseUrl = new URL(loginUrl).origin
+        } catch {
+          baseUrl = ''
+        }
       }
+      setSiteBaseUrl(baseUrl)
+      setSiteUrl(loginUrl)
     })
     return () => {
       cancelled = true

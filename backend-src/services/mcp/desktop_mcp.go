@@ -57,6 +57,10 @@ const (
 	// DesktopMCPReadArticle 读取一篇文章的正文与素材（长正文分段返回，只读）。
 	DesktopMCPReadArticle = "read_article"
 
+	// DesktopMCPReadConversation 按 Session ID 读取本地数据库里某条历史会话的原始内容
+	// （只读）。Session ID 即 AiConversation.id，用户在对话列表右键「复制 Session ID」取得。
+	DesktopMCPReadConversation = "read_conversation"
+
 	// DesktopMCPLibrarySearchAssets 在本地资源库里检索素材（默认查全部已登记库，只读）。
 	DesktopMCPLibrarySearchAssets = "library_search_assets"
 

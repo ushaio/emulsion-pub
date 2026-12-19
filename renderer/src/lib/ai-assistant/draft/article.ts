@@ -10,9 +10,7 @@
  */
 import { useMemo, useSyncExternalStore } from 'react'
 import {
-  getBlogDraftFromDB,
   getStoryEditorDraftFromDB,
-  saveBlogDraftToDB,
   saveStoryEditorDraftToDB,
   type DraftFileEntry,
 } from '@/lib/db/client-db'
@@ -110,7 +108,7 @@ export async function confirmArticleDraft(id: string): Promise<{ ok: true; draft
   const pending = pendingById.get(id)
   if (!pending) return { ok: false, reason: '这张卡已经不在了' }
   try {
-    const draftKey = await createLocalBlogDraft(pending.title, pending.markdown)
+    const draftKey = await createLocalStoryDraft(pending.title, pending.markdown)
     pending.settle({ kind: 'created', draftKey })
     return { ok: true, draftKey }
   } catch (error) {
@@ -227,28 +225,30 @@ export async function requestArticleDraft(params: {
 }
 
 /**
- * 创建本地博客草稿（milkdown）。键沿用既有前缀 blog_draft_<uuid>（article-sync 契约：
- * articles.KindFor 与 rekey 都靠前缀识别），发布与否完全是之后用户在文章页的事，
- * 这里只落本地、不写任何远端。
+ * 创建本地叙事草稿（milkdown）。键沿用 story_editor_<uuid>（articles.KindFor 与 rekey
+ * 都靠前缀识别），发布与否完全是之后用户在文章页的事，这里只落本地、不写任何远端。
  *
  * 对话附件（聊天输入图）先复制进这篇的 assets/，正文换成文章内地址再落盘 ——
  * 输入图的回环地址只在本进程有效，留在草稿里发布后就是裂图。
  */
-async function createLocalBlogDraft(title: string, markdown: string): Promise<string> {
-  const blogId = crypto.randomUUID()
-  const key = `blog_draft_${blogId}`
+async function createLocalStoryDraft(title: string, markdown: string): Promise<string> {
+  const storyId = crypto.randomUUID()
+  const key = `story_editor_${storyId}`
   const localized = await localizeDraftAttachments(key, markdown)
-  await saveBlogDraftToDB({
-    blogId,
+  const now = new Date().toISOString()
+  await saveStoryEditorDraftToDB({
+    draftId: key,
     title,
     editorType: 'milkdown',
     contentEditorTypes: ['milkdown'],
     tiptapContent: '',
     milkContent: localized.markdown,
-    category: '',
-    tags: '',
     isPublished: false,
-    ...(localized.files.length > 0 ? { files: localized.files } : {}),
+    createdAt: now,
+    storyDate: now,
+    photoIds: [],
+    files: localized.files,
+    contentUpdatedAt: { milkdown: now },
   })
   return key
 }
@@ -283,30 +283,10 @@ async function overwriteLocalArticle(key: string, markdown: string): Promise<voi
   if (!target) throw new Error('这篇文章不支持覆盖保存，请另存为副本')
   // 附件先落进这篇文章的 assets/：改写后的正文里引用的是聊天输入图，换掉才可长期使用。
   const localized = await localizeDraftAttachments(key, markdown)
-  if (target.kind === 'blog') {
-    const blogId = target.blogId
-    const existing = await getBlogDraftFromDB(blogId)
-    if (!existing) throw new Error('原文章已经不在本地草稿里了')
-    const files = mergeDraftFiles(existing.files, localized.files)
-    await saveBlogDraftToDB({
-      blogId,
-      title: existing.title,
-      editorType: 'milkdown',
-      contentEditorTypes: ['milkdown'],
-      tiptapContent: existing.tiptapContent ?? '',
-      tiptapContentJson: existing.tiptapContentJson ?? null,
-      milkContent: localized.markdown,
-      category: existing.category ?? '',
-      tags: existing.tags ?? '',
-      isPublished: existing.isPublished,
-      cloudSynced: false,
-      ...(files.length > 0 ? { files } : {}),
-    })
-    return
-  }
   const existing = await getStoryEditorDraftFromDB(target.key)
   if (!existing) throw new Error('原文章已经不在本地草稿里了')
   const files = mergeDraftFiles(existing.files, localized.files)
+  const now = new Date().toISOString()
   await saveStoryEditorDraftToDB({
     draftId: target.key,
     storyId: existing.storyId,
@@ -316,6 +296,8 @@ async function overwriteLocalArticle(key: string, markdown: string): Promise<voi
     tiptapContent: existing.tiptapContent ?? '',
     tiptapContentJson: existing.tiptapContentJson ?? null,
     milkContent: localized.markdown,
+    moContent: existing.moContent ?? null,
+    contentUpdatedAt: { ...(existing.contentUpdatedAt ?? {}), milkdown: now },
     isPublished: existing.isPublished,
     createdAt: existing.createdAt,
     storyDate: existing.storyDate,

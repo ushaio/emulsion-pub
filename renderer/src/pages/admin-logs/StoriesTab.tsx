@@ -4,7 +4,7 @@ import { useSetImmersive } from './shared/immersive-context'
  */
 'use client'
 
-import { getEditorContent, hasEditorContent } from '@mo-gallery/api-client'
+import { hasEditorContent } from '@mo-gallery/api-client'
 import { convertToMilkdown } from '@mo-gallery/milkdown/migration'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -40,10 +40,11 @@ import { StoryEditorView } from '@/pages/admin-logs/stories/StoryEditorView'
 import { StoryListView } from '@/pages/admin-logs/stories/StoryListView'
 import type { StoriesTabProps } from '@/pages/admin-logs/stories/types'
 import { useStoryDraftState } from '@/pages/admin-logs/stories/useStoryDraftState'
-import { useStoryPhotoAdoption } from '@/pages/admin-logs/stories/useStoryPhotoAdoption'
+import { collectReferencedPhotoIds, useStoryPhotoAdoption } from '@/pages/admin-logs/stories/useStoryPhotoAdoption'
 import { useStoryEditorActions } from '@/pages/admin-logs/stories/useStoryEditorActions'
 import { useStoryPhotoDnD } from '@/pages/admin-logs/stories/useStoryPhotoDnD'
-import { applySavedOrder, isMilkdownStoryReady } from '@/pages/admin-logs/stories/utils'
+import { applySavedOrder, isStoryEditorReady } from '@/pages/admin-logs/stories/utils'
+import { editorRecordMarkdown, liveContentToMarkdown, withEditorMarkdown } from '@/lib/editor/mo-content'
 import { ArticleOpeningState } from '@/pages/admin-logs/shared/ArticleOpeningState'
 import { CollapsibleListPane } from '@/pages/admin-logs/shared/CollapsibleListPane'
 import { CollapsibleSidePane } from '@/pages/admin-logs/shared/CollapsibleSidePane'
@@ -158,6 +159,8 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
     lastSavedAt,
     initialStory,
     isDirty,
+    conversionPendingSave,
+    markConversionPendingSave,
     draftRestoreDialog,
     createStoryWithDraftCheck,
     editStoryWithDraftCheck,
@@ -273,25 +276,46 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   const handleConvertToMilkdown = useCallback(() => {
     if (!currentStory) return
     const hasMilkdownContent = hasEditorContent(currentStory, 'milkdown')
-    if (!hasMilkdownContent && !hasEditorContent(currentStory, 'tiptap')) return
-
-    try {
-      const milkContent = hasMilkdownContent
-        ? currentStory.milkContent ?? ''
-        : convertToMilkdown(currentStory)
+    if (currentStory.editorType === 'mo-editor') {
+      // 当前生效的是 mo-editor 记录：转换成 Markdown 写进 milkContent
+      const milkContent = editorRef.current?.getValue() ?? editorRecordMarkdown(currentStory)
+      const now = new Date().toISOString()
       setCurrentStory((previous) => previous?.id === currentStory.id ? {
         ...previous,
         editorType: 'milkdown',
         contentEditorTypes: previous.contentEditorTypes.includes('milkdown')
           ? previous.contentEditorTypes
           : [...previous.contentEditorTypes, 'milkdown'],
+        contentUpdatedAt: { ...(previous.contentUpdatedAt ?? {}), milkdown: now },
         milkContent,
       } : previous)
       setEditorRevision((revision) => revision + 1)
+      markConversionPendingSave()
+      return
+    }
+    if (!hasMilkdownContent && !hasEditorContent(currentStory, 'tiptap')) return
+
+    try {
+      const milkContent = hasMilkdownContent
+        ? currentStory.milkContent ?? ''
+        : convertToMilkdown(currentStory)
+      const now = new Date().toISOString()
+      setCurrentStory((previous) => previous?.id === currentStory.id ? {
+        ...previous,
+        editorType: 'milkdown',
+        contentEditorTypes: previous.contentEditorTypes.includes('milkdown')
+          ? previous.contentEditorTypes
+          : [...previous.contentEditorTypes, 'milkdown'],
+        contentUpdatedAt: { ...(previous.contentUpdatedAt ?? {}), milkdown: now },
+        milkContent,
+      } : previous)
+      setEditorRevision((revision) => revision + 1)
+      // 格式转换后的结果需用户手动保存，禁止自动保存兜底
+      markConversionPendingSave()
     } catch (error) {
       notify(error instanceof Error ? error.message : t('story.operation_failed'), 'error')
     }
-  }, [currentStory, notify, t])
+  }, [currentStory, markConversionPendingSave, notify, t])
 
   const handleDraftRestoreWithRevision = useCallback(() => {
     setEditorRevision((r) => r + 1)
@@ -339,6 +363,11 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   }, [isDirty, resetEditorState])
 
   const handleEditorLeaveSave = useCallback(async () => {
+    // 保存必须已设置封面（与保存按钮同一道闸）：缺封面时留在编辑器里并提示。
+    if (currentStory && !currentStory.coverPhotoId && !pendingCoverId) {
+      notify(t('story.cover_required'), 'error')
+      return
+    }
     setEditorLeaveSaving(true)
     try {
       const saved = await saveDraft(undefined, true)
@@ -352,7 +381,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
     } finally {
       setEditorLeaveSaving(false)
     }
-  }, [notify, resetEditorState, saveDraft, t])
+  }, [currentStory, notify, pendingCoverId, resetEditorState, saveDraft, t])
 
   const handleEditorLeaveDiscard = useCallback(() => {
     setEditorLeaveOpen(false)
@@ -394,15 +423,22 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   // 远端只在点「发布」（显式目标 + 可见性）时写。未连接站点也能保存。
   // 素材库里的图片上传仍走既有链路（那是站点图库，不是文章发布）。
   const handleSaveStory = useCallback(async () => {
-    if (!currentStory || !isMilkdownStoryReady(currentStory)) return
+    if (!currentStory || !isStoryEditorReady(currentStory)) return
     if (savingRef.current) return
     if (!currentStory.title.trim()) {
       notify(t('blog.enter_title'), 'error')
       return
     }
+    // 叙事保存必须已设置封面（相册里选一张已上传照片，或待传图片里选一张作封面）。
+    if (!currentStory.coverPhotoId && !pendingCoverId) {
+      notify(t('story.cover_required'), 'error')
+      return
+    }
 
     // 与 doSaveStory 同源：以编辑器实时内容为准，避免刚插入占位就保存时读到旧正文。
-    const milkContent = editorRef.current?.getValue() ?? currentStory.milkContent ?? ''
+    // 编辑器输出：TipTap 是 HTML，Milkdown / mo-editor 是 Markdown；按当前 editorType 写回自己的记录。
+    const liveContent = editorRef.current?.getValue()
+      ?? (currentStory.editorType === 'tiptap' ? currentStory.tiptapContent ?? '' : editorRecordMarkdown(currentStory))
 
     // 保存本地一律放行：未上传的素材不再构成前置条件 —— 编辑时看到什么，存下来就是什么。
     // 正文里的占位卡与素材面板里的待传项都随草稿原样落盘：待传项连字节写进文章文件夹
@@ -418,23 +454,24 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
     // 跨文章复制粘贴正好会走到这里 —— 正文带着源文章的 photoId 过来，本文素材库还没登记
     // 它们，报「未关联的图库图片」其实是误伤。先按正文把素材补齐进素材库，只有图库里真
     // 的查不到（照片被删了）才拦下来。
-    const referencedPhotoIds = getMilkdownPhotoIds(milkContent)
+    const referencedPhotoIds = new Set(collectReferencedPhotoIds(liveContent))
     const availablePhotoIds = new Set((currentStory.photos || []).map((photo) => photo.id))
     const invalidPhotoIds = Array.from(referencedPhotoIds).filter((photoId) => !availablePhotoIds.has(photoId))
 
     savingRef.current = true
     setSaving(true)
     try {
-      let storyToSave = currentStory
+      // 记录当前编辑器实时正文到它自己的字段（tiptapContent / milkContent / moContent），再落盘
+      let storyToSave = withEditorMarkdown(currentStory, liveContent)
       if (invalidPhotoIds.length > 0) {
         // fetchLibrary：编辑器里的图库可能还没加载完（或照片是别处新加的），现取一次
-        const { adopted, missing } = await adoptReferencedPhotos(milkContent, { fetchLibrary: true })
+        const { adopted, missing } = await adoptReferencedPhotos(liveContent, { fetchLibrary: true })
         if (missing.length > 0) {
           notify(`正文中引用了图库里已不存在的图片：${missing.slice(0, 3).join(', ')}`, 'error')
           return
         }
         // 用补齐后的素材库落盘：saveDraft 读的是闭包里的 currentStory，拿不到刚才的 setState
-        storyToSave = { ...currentStory, milkContent, photos: [...(currentStory.photos || []), ...adopted] }
+        storyToSave = { ...storyToSave, photos: [...(currentStory.photos || []), ...adopted] }
       }
       const saved = await saveDraft(storyToSave, true)
       notify(saved ? t('admin.notify_log_saved') : t('story.save_failed'), saved ? 'success' : 'error')
@@ -444,7 +481,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
       savingRef.current = false
       setSaving(false)
     }
-  }, [adoptReferencedPhotos, currentStory, notify, onDraftSaved, pendingImages, saveDraft, setShowUploadSettings, t])
+  }, [adoptReferencedPhotos, currentStory, notify, onDraftSaved, pendingCoverId, pendingImages, saveDraft, setShowUploadSettings, t])
 
   const handleImportMaterials = useCallback((photos: Photo[]) => {
     const importedPhotos: PhotoDto[] = photos.map(toArticlePhoto)
@@ -578,10 +615,11 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   }, [deleteStoryId, loadStories, notify, t])
 
   const handleCreateStory = useCallback(async () => {
-    // 切换选中前先落盘当前草稿
+    // 切换选中前先落盘当前草稿；但切换编辑器后尚未手动保存的转换结果不会被自动落盘
+    if (conversionPendingSave) notify('编辑器切换后的内容尚未手动保存，本次转换结果将不被保留。', 'info')
     if (isDirty) void saveDraft()
     await createStoryWithDraftCheck()
-  }, [createStoryWithDraftCheck, isDirty, saveDraft])
+  }, [conversionPendingSave, createStoryWithDraftCheck, isDirty, notify, saveDraft])
 
   const handledCreateRequestRef = useRef(0)
   useEffect(() => {
@@ -623,10 +661,11 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   }, [newStoryPhotoIds, allPhotos, createStoryWithDraftCheck, isDirty, saveDraft, setCurrentStory, loadAllPhotos])
 
   const handleEditStory = useCallback(async (story: StoryDto) => {
-    // 切换选中前先落盘当前草稿
+    // 切换选中前先落盘当前草稿；未手动保存的编辑器转换结果不会被自动落盘
+    if (conversionPendingSave) notify('编辑器切换后的内容尚未手动保存，本次转换结果将不被保留。', 'info')
     if (isDirty) void saveDraft()
     await editStoryWithDraftCheck(story)
-  }, [editStoryWithDraftCheck, isDirty, saveDraft])
+  }, [conversionPendingSave, editStoryWithDraftCheck, isDirty, notify, saveDraft])
 
   const currentPhotoIds = currentStory?.photos?.map((photo) => photo.id) || []
   const currentCoverPhoto = currentStory ? getStoryCoverPhoto(currentStory) : null
@@ -790,23 +829,36 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
   // publish 从本地磁盘读取正文，必须先落盘再发布，否则会发出尚未保存的旧版本。
   const handlePublishClick = useCallback(() => {
     if (!onPublish || !currentStory) return
+    // 发布前同样要求已设置封面（与保存同一道闸）
+    if (!currentStory.coverPhotoId && !pendingCoverId) {
+      notify(t('story.cover_required'), 'error')
+      return
+    }
+    // 切换编辑器后转换结果尚未手动保存：不允许发布前自动落盘（避免错误转换被带进发布）
+    if (conversionPendingSave) {
+      notify('编辑器切换后的内容尚未保存，请先手动保存再发布。', 'info')
+      return
+    }
     const key = publishKey
     if (!key) return
     void (async () => {
       if (isDirty) await saveDraft()
       onPublish(key)
     })()
-  }, [currentStory, isDirty, onPublish, publishKey, saveDraft])
+  }, [conversionPendingSave, currentStory, isDirty, notify, onPublish, pendingCoverId, publishKey, saveDraft, t])
 
   // 悬浮球「带上当前文章」的上下文：球挂在 App 上（路由之外），读不到这里的编辑器，
   // 所以由本页注册一个「按需取快照」的函数 —— 用户点那一下时才被调用，
   // 拿到的是编辑器里的实时正文，而不是某个渲染时刻的副本。
   useEffect(() => {
     if (readOnly || !publishKey || !currentStory) return
+    const liveRaw = editorRef.current?.getValue()
+      ?? (currentStory.editorType === 'tiptap' ? currentStory.tiptapContent ?? '' : editorRecordMarkdown(currentStory))
     return registerArticlePageContext(async () => ({
       key: publishKey,
       title: currentStory.title ?? '',
-      markdown: editorRef.current?.getValue() ?? currentStory.milkContent ?? '',
+      // AI 上下文统一给 Markdown：TipTap 的实时正文是 HTML，先转换
+      markdown: currentStory.editorType === 'tiptap' ? liveContentToMarkdown('tiptap', liveRaw) : liveRaw,
       // 还没落盘的文章（新建、没保存过）没有文件夹，取到空串时正文里只写「暂时没有对应文件」。
       folderPath: await GetArticleFolderPath(publishKey).catch(() => ''),
       photos: currentStory.photos ?? [],
@@ -902,9 +954,9 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
             >
            {storyEditMode === 'editor' && currentStory ? (
           <StoryPhotoPanel
-            disabled={isAiTaskLocked || !isMilkdownStoryReady(currentStory)}
+            disabled={isAiTaskLocked || !isStoryEditorReady(currentStory)}
             currentStory={currentStory}
-            editorContent={getEditorContent(currentStory)}
+            editorContent={currentStory.editorType === 'tiptap' ? currentStory.tiptapContent ?? '' : editorRecordMarkdown(currentStory)}
             pendingImages={pendingImages}
             pendingCoverId={pendingCoverId}
             cdnDomain={settings?.cdn_domain}
@@ -953,6 +1005,7 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
                   editorType={currentStory.editorType}
                   tiptapContent={currentStory.tiptapContent}
                   milkContent={currentStory.milkContent}
+                  moContent={currentStory.moContent}
                   photos={currentStory.photos}
                   pendingPhotos={previewPendingPhotos}
                   cdnDomain={settings?.cdn_domain}
@@ -1015,6 +1068,8 @@ export function StoriesTab({ token, t, notify, editStoryId, editSource = 'prompt
             published={editorPublished}
           publishDisabled={publishDisabled}
           onConvertToMilkdown={handleConvertToMilkdown}
+          conversionPendingSave={conversionPendingSave}
+          onConversionPendingSave={markConversionPendingSave}
           onPasteFiles={handlePasteFiles}
           onOpenMaterialLibrary={() => setMaterialLibrarySource(token ? 'cloud' : 'local-library')}
           onInsertPhotoMarkdown={handleInsertPhotoMarkdown}

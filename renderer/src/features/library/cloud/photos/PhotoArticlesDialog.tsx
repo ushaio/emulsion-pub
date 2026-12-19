@@ -99,11 +99,9 @@ export function PhotoArticlesDialog({
       </Badge>
     )
 
-  const kindLabel = (kind: LocalArticleRef['kind']) =>
-    t(
-      kind === 'blog' ? 'admin.cloud_photo_articles_kind_blog' : 'admin.cloud_photo_articles_kind_story',
-      language,
-    )
+  const kindLabel = (_kind: LocalArticleRef['kind']) =>
+    t('admin.cloud_photo_articles_kind_story', language)
+  void kindLabel
 
   return (
     // 显隐由调用方的 infoPhoto 控制：Dialog 始终 open，关闭（Esc / 遮罩 / 右上角）一律回调 onClose。

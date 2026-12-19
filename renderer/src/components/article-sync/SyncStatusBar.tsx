@@ -153,7 +153,7 @@ export function SyncStatusBar({ availableTargets, onPull, onOpenConflicts, onCon
             <dt className="text-muted-foreground">{t('admin.articleSync.pull_detail_target')}</dt>
             <dd>{pullProgress ? targetLabel(pullProgress.target) : ''}</dd>
             <dt className="text-muted-foreground">{t('admin.articleSync.pull_detail_kind')}</dt>
-            <dd>{pullProgress?.kind === 'story' ? t('admin.articleSync.pull_kind_story') : t('admin.articleSync.pull_kind_blog')}</dd>
+            <dd>{t('admin.articleSync.pull_kind_story')}</dd>
             <dt className="text-muted-foreground">{t('admin.articleSync.pull_detail_progress')}</dt>
             <dd>{pullProgress && pullProgress.total > 0 ? `${pullProgress.done} / ${pullProgress.total}` : t('admin.articleSync.pulling')}</dd>
           </dl>

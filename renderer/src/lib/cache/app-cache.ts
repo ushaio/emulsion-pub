@@ -284,7 +284,7 @@ const METHOD_MUTATION_RULES: ReadonlyArray<{ match: RegExp; domains: DomainBundl
   { match: /Friend/, domains: FRIEND_MUTATION_DOMAINS },
   { match: /StorageSource/, domains: STORAGE_SOURCE_MUTATION_DOMAINS },
   { match: /Settings/, domains: SETTINGS_MUTATION_DOMAINS },
-  { match: /Blog|Comment/, domains: TEXT_MUTATION_DOMAINS },
+  { match: /Comment/, domains: TEXT_MUTATION_DOMAINS },
 ]
 
 /** 请求路径 → 缓存域，按顺序取首个匹配（服务端契约变更时同步这里）。 */
@@ -296,7 +296,7 @@ const PATH_MUTATION_RULES: ReadonlyArray<{ match: RegExp; domains: DomainBundle 
   { match: /\/friends(?:\/|$)/, domains: FRIEND_MUTATION_DOMAINS },
   { match: /\/storage-sources(?:\/|$)/, domains: STORAGE_SOURCE_MUTATION_DOMAINS },
   { match: /\/settings(?:\/|$)/, domains: SETTINGS_MUTATION_DOMAINS },
-  { match: /\/blogs(?:\/|$)|\/comments(?:\/|$)/, domains: TEXT_MUTATION_DOMAINS },
+  { match: /\/comments(?:\/|$)/, domains: TEXT_MUTATION_DOMAINS },
 ]
 
 /**

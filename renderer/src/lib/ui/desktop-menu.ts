@@ -25,6 +25,9 @@ export const DESKTOP_NAV_GROUPS: NavGroup[] = [
       { path: '/home', icon: Home, key: 'admin.home', menu: 'home' },
       { path: '/ai-assistant', icon: Bot, key: 'admin.ai_assistant', menu: 'ai-assistant' },
       { path: '/library', icon: LibraryBig, key: 'admin.resource_library', menu: 'library' },
+      // 文章创作与社媒平台归入「工作台」：侧栏第一组直接露出，不再埋进「应用」分组。
+      { path: '/photo-journal', icon: BookMarked, key: 'admin.logs', menu: 'photo-journal' },
+      { path: '/accounts', icon: AtSign, key: 'admin.ops_account', menu: 'accounts' },
     ],
   },
   {
@@ -32,13 +35,11 @@ export const DESKTOP_NAV_GROUPS: NavGroup[] = [
     titleKey: 'admin.nav_group_ops',
     items: [
       { path: '/ops', icon: TrendingUp, key: 'admin.ops', menu: 'ops' },
-      { path: '/accounts', icon: AtSign, key: 'admin.ops_account', menu: 'accounts' },
     ],
   },
   {
     titleKey: 'admin.nav_group_create',
     items: [
-      { path: '/photo-journal', icon: BookMarked, key: 'admin.logs', menu: 'photo-journal' },
       { path: '/design', icon: LayoutTemplate, key: 'admin.design_studio', menu: 'design' },
       { path: '/inspiration', icon: Sparkles, key: 'admin.inspiration', menu: 'inspiration' },
     ],

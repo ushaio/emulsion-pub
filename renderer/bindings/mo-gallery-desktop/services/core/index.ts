@@ -9,7 +9,6 @@ export {
     OverviewDTO,
     PaginatedResponse,
     PaginationMeta,
-    RecentBlogDTO,
     RecentPhotoDTO,
     RecentStoryDTO,
     UpdateAsset,

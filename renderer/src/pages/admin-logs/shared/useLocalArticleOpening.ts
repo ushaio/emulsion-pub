@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getBlogDraftFromDB, getStoryEditorDraftFromDB } from '@/lib/db/client-db'
+import { getStoryEditorDraftFromDB } from '@/lib/db/client-db'
 import { getErrorMessage } from '@/lib/session/auth-errors'
 
-type ArticleKind = 'story' | 'blog'
+type ArticleKind = 'story'
 
 export function useLocalArticleOpening(missingMessage: string) {
   const requestId = useRef(0)
@@ -17,19 +17,17 @@ export function useLocalArticleOpening(missingMessage: string) {
 
   useEffect(() => () => { requestId.current++ }, [])
 
-  const open = useCallback(async (key: string, kind: ArticleKind, title?: string) => {
+  const open = useCallback(async (key: string, _kind: ArticleKind, title?: string) => {
     const request = ++requestId.current
-    setOpening({ key, kind, title, phase: 'reading' })
+    setOpening({ key, kind: 'story', title, phase: 'reading' })
     try {
-      const result = kind === 'story'
-        ? { kind, draft: await getStoryEditorDraftFromDB(key) } as const
-        : { kind, draft: await getBlogDraftFromDB(key.replace(/^blog_draft_/, '')) } as const
+      const draft = await getStoryEditorDraftFromDB(key)
       if (request !== requestId.current) return null
-      if (!result.draft) throw new Error(missingMessage)
-      setOpening({ key, kind, title: result.draft.title, phase: 'preparing' })
-      return result
+      if (!draft) throw new Error(missingMessage)
+      setOpening({ key, kind: 'story', title: draft.title, phase: 'preparing' })
+      return { kind: 'story' as const, draft }
     } catch (error) {
-      if (request === requestId.current) setOpening({ key, kind, title, phase: 'reading', error: getErrorMessage(error) })
+      if (request === requestId.current) setOpening({ key, kind: 'story', title, phase: 'reading', error: getErrorMessage(error) })
       return null
     }
   }, [missingMessage])

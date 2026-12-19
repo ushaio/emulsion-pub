@@ -30,6 +30,7 @@ type LocalDraftRecord struct {
 	TiptapContent     string  `gorm:"column:tiptapContent;type:text;not null"`
 	TiptapContentJSON *string `gorm:"column:tiptapContentJson;type:text"`
 	MilkContent       *string `gorm:"column:milk_content;type:text"`
+	MoContent         *string `gorm:"column:mo_content;type:text"`
 	Category          *string `gorm:"column:category;type:text;index"`
 	Tags              *string `gorm:"column:tags;type:text"`
 	IsPublished       bool    `gorm:"column:isPublished;not null;default:false;index"`
@@ -120,6 +121,16 @@ func localDraftMigrations() []migrate.Migration {
 				return database.AutoMigrate(&DraftLink{})
 			},
 		},
+		{
+			Version: 5,
+			Name:    "mo_editor_content",
+			Up: func(database *gorm.DB) error {
+				if database.Migrator().HasColumn(&LocalDraftRecord{}, "mo_content") {
+					return nil
+				}
+				return database.Migrator().AddColumn(&LocalDraftRecord{}, "MoContent")
+			},
+		},
 	}
 }
 
@@ -191,7 +202,19 @@ func migrateLocalDraftEditorContent(database *gorm.DB) error {
 				updates["milk_content"] = value
 			}
 		}
-		editorType, err := localDraftEditorType(payload, record.MilkContent != nil)
+		if _, exists := payload["moContent"]; exists {
+			value, hasMoEditor, err := draftString(payload, "moContent")
+			if err != nil {
+				return fmt.Errorf("read draft %q content: %w", record.Key, err)
+			}
+			record.MoContent = nil
+			updates["mo_content"] = nil
+			if hasMoEditor {
+				record.MoContent = &value
+				updates["mo_content"] = value
+			}
+		}
+		editorType, err := localDraftEditorType(payload, record.MilkContent != nil, record.MoContent != nil)
 		if err != nil {
 			return fmt.Errorf("read draft %q editor: %w", record.Key, err)
 		}
@@ -305,19 +328,22 @@ func decodeLocalDraftPayload(data string) (map[string]json.RawMessage, error) {
 	return payload, nil
 }
 
-func localDraftEditorType(payload map[string]json.RawMessage, hasMilkdown bool) (string, error) {
+func localDraftEditorType(payload map[string]json.RawMessage, hasMilkdown, hasMoEditor bool) (string, error) {
 	editorType, exists, err := draftString(payload, "editorType")
 	if err != nil {
 		return "", err
 	}
 	if exists {
-		if editorType != "tiptap" && editorType != "milkdown" {
-			return "", errors.New("draft editorType must be tiptap or milkdown")
+		if editorType != "tiptap" && editorType != "milkdown" && editorType != "mo-editor" {
+			return "", errors.New("draft editorType must be tiptap, milkdown or mo-editor")
 		}
 		return editorType, nil
 	}
 	// Cloud backfill is always TipTap; local drafts may already contain
-	// unsynced Milkdown work, including an intentionally empty document.
+	// unsynced Milkdown / mo-editor work, including an intentionally empty document.
+	if hasMoEditor {
+		return "mo-editor", nil
+	}
 	if hasMilkdown {
 		return "milkdown", nil
 	}
@@ -351,9 +377,7 @@ func draftInt64(payload map[string]json.RawMessage, key string) (int64, bool, er
 func draftKindAndResourceID(key string, payload map[string]json.RawMessage) (string, *string, error) {
 	kind := "quick_story"
 	resourceKey := ""
-	if strings.HasPrefix(key, "blog_draft_") {
-		kind, resourceKey = "blog", "blogId"
-	} else if strings.HasPrefix(key, "story_editor_") {
+	if strings.HasPrefix(key, "story_editor_") {
 		kind, resourceKey = "story", "storyId"
 	}
 	if resourceKey == "" {
@@ -388,7 +412,11 @@ func parseLocalDraft(key, data string) (LocalDraftRecord, error) {
 	if err != nil {
 		return LocalDraftRecord{}, err
 	}
-	editorType, err := localDraftEditorType(payload, hasMilkdown)
+	moContent, hasMoEditor, err := draftString(payload, "moContent")
+	if err != nil {
+		return LocalDraftRecord{}, err
+	}
+	editorType, err := localDraftEditorType(payload, hasMilkdown, hasMoEditor)
 	if err != nil {
 		return LocalDraftRecord{}, err
 	}
@@ -415,6 +443,9 @@ func parseLocalDraft(key, data string) (LocalDraftRecord, error) {
 	}
 	if hasMilkdown {
 		record.MilkContent = &milkContent
+	}
+	if hasMoEditor {
+		record.MoContent = &moContent
 	}
 	if synced, syncedErr := draftBool(payload, "cloudSynced"); syncedErr != nil {
 		return LocalDraftRecord{}, syncedErr
@@ -444,7 +475,7 @@ func parseLocalDraft(key, data string) (LocalDraftRecord, error) {
 		record.ContentDate = &value
 	}
 
-	for _, field := range []string{"id", "storyId", "blogId", "title", "editorType", "tiptapContent", "tiptapContentJson", "milkContent", "category", "tags", "isPublished", "cloudSynced", "createdAt", "savedAt"} {
+	for _, field := range []string{"id", "storyId", "title", "editorType", "tiptapContent", "tiptapContentJson", "milkContent", "moContent", "category", "tags", "isPublished", "cloudSynced", "createdAt", "savedAt"} {
 		delete(payload, field)
 	}
 	metadata, err := json.Marshal(payload)
@@ -465,7 +496,7 @@ func localDraftJSON(record LocalDraftRecord) (string, error) {
 	if payload == nil {
 		payload = map[string]json.RawMessage{}
 	}
-	for _, field := range []string{"content", "contentJson", "tiptapContentJson", "milkContent"} {
+	for _, field := range []string{"content", "contentJson", "tiptapContentJson", "milkContent", "moContent"} {
 		delete(payload, field)
 	}
 	set := func(key string, value any) error {
@@ -488,6 +519,9 @@ func localDraftJSON(record LocalDraftRecord) (string, error) {
 	if record.MilkContent != nil {
 		_ = set("milkContent", *record.MilkContent)
 	}
+	if record.MoContent != nil {
+		_ = set("moContent", *record.MoContent)
+	}
 	if record.Category != nil {
 		_ = set("category", *record.Category)
 	}
@@ -498,9 +532,7 @@ func localDraftJSON(record LocalDraftRecord) (string, error) {
 		_ = set("createdAt", *record.ContentDate)
 	}
 	if record.ResourceID != nil {
-		if record.Kind == "blog" {
-			_ = set("blogId", *record.ResourceID)
-		} else if record.Kind == "story" {
+		if record.Kind == "story" {
 			_ = set("storyId", *record.ResourceID)
 		}
 	}

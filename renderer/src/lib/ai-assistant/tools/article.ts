@@ -28,11 +28,11 @@ const ARTICLE_LIST_DEFAULT_LIMIT = 20
 
 const LIST_ARTICLES_DESCRIPTION = [
   'List the articles in the user\'s local article workspace, newest first.',
-  'Each item carries the stable key, title, kind (story/blog/quick_story), category, tags, content date, isPublished, word count, asset count, the absolute path of its on-disk folder, and a short excerpt.',
+  'Each item carries the stable key, title, kind (story/quick_story), content date, isPublished, word count, asset count, the absolute path of its on-disk folder, and a short excerpt.',
   'count is the number returned, not the total number of articles in the workspace.',
   'isPublished === false means the article has not been published. Pass published: false to get only unpublished articles, true for only published ones; omit for both. When the user asks to publish, work from the exact list returned by published: false.',
-  'story, blog and quick_story are all articles: include every returned unpublished item, not only story drafts. Never claim two articles are duplicates from their titles alone; compare their excerpts or read both with read_article.',
-  'Pass query to filter by keyword — it matches the title, category, tags, content date and the body text, and the excerpt then centers on the hit.',
+  'story and quick_story are both narrative articles: include every returned unpublished item, not only story drafts. Never claim two articles are duplicates from their titles alone; compare their excerpts or read both with read_article.',
+  'Pass query to filter by keyword — it matches the title, content date and the body text, and the excerpt then centers on the hit.',
   'Call this instead of asking the user to paste an article: it is how you find out what they have written.',
   'Only when the request actually refers to their articles. A bare number, a stray word or a fragment with no task in it is not a search: ask the user what they want instead of guessing.',
   'Then call read_article with one of the returned keys to read an actual body.',

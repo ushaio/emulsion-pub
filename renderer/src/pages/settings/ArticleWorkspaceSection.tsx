@@ -97,7 +97,7 @@ export function ArticleWorkspaceSection() {
   return (
     <Section
       title="本地文章存放位置"
-      description="管理叙事与博客创作的本地根目录。切换目录将自动迁移已有文章与素材。"
+      description="管理叙事创作的本地根目录。切换目录将自动迁移已有文章与素材。"
     >
       <div className="space-y-4">
         <SettingRow

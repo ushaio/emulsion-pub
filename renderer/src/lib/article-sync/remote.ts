@@ -17,33 +17,14 @@ import {
   updateCloudArticle,
   type CloudArticleDto,
 } from '@/lib/official/cloud'
-import type { PhotoDTO, StoryDTO, BlogDTO } from '@/types/service-models'
+import type { PhotoDTO, StoryDTO } from '@/types/service-models'
 import {
   type RemoteArticle,
   type RemoteKind,
   type RemoteTarget,
 } from './types'
 import type { DraftWithContent } from './conflict'
-
-/** 站点 BlogDTO → RemoteArticle。 */
-function fromSiteBlog(blog: BlogDTO): RemoteArticle {
-  return {
-    id: blog.id,
-    kind: 'blog',
-    title: blog.title,
-    editorType: blog.editorType || 'tiptap',
-    contentEditorTypes: blog.contentEditorTypes ?? [],
-    tiptapContent: blog.tiptapContent ?? '',
-    tiptapContentJson: blog.tiptapContentJson ?? null,
-    milkContent: blog.milkContent ?? null,
-    category: blog.category,
-    tags: blog.tags,
-    photoIds: [],
-    isPublished: blog.isPublished,
-    createdAt: blog.createdAt,
-    updatedAt: blog.updatedAt,
-  }
-}
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 
 /** 站点 StoryDTO → RemoteArticle（带照片明细，供拉取资产字节）。 */
 function fromSiteStory(story: StoryDTO): RemoteArticle {
@@ -96,7 +77,6 @@ function fromCloudArticle(row: CloudArticleDto, photoUrls: Map<string, string>):
 /** 拉取一个目标下某类文章的完整列表（正文 + 照片元数据）。 */
 export async function listRemoteArticles(target: RemoteTarget, kind: RemoteKind): Promise<RemoteArticle[]> {
   if (target === 'site') {
-    if (kind === 'blog') return (await App.GetBlogs()).map(fromSiteBlog)
     return (await App.GetStories()).map(fromSiteStory)
   }
   const rows = await listCloudArticles(kind)
@@ -117,10 +97,6 @@ export async function listRemoteArticles(target: RemoteTarget, kind: RemoteKind)
 /** 取单篇远端文章（发布前冲突门禁用，避免每次都拉全量列表）。不存在时返回 null。 */
 export async function getRemoteArticle(target: RemoteTarget, kind: RemoteKind, resourceId: string): Promise<RemoteArticle | null> {
   if (target === 'site') {
-    if (kind === 'blog') {
-      const blog = await App.GetBlog(resourceId)
-      return blog ? fromSiteBlog(blog) : null
-    }
     const story = await App.GetStory(resourceId)
     return story ? fromSiteStory(story) : null
   }
@@ -144,29 +120,27 @@ export function buildRemoteBody(
   photoIds: string[],
   visibility: Visibility,
 ): Record<string, unknown> {
-  const editorType = draft.editorType === 'milkdown' ? 'milkdown' : 'tiptap'
+  // 远端站点目前只认 tiptap / milkdown 两种 editorType：mo-editor 的记录在发布前
+  // 先转成 Markdown，并以 milkdown 身份发送（本地记录保持不变，见 publish.ts）。
+  const isMoEditor = draft.editorType === 'mo-editor'
+  const editorType = draft.editorType === 'milkdown' || isMoEditor ? 'milkdown' : 'tiptap'
   const body: Record<string, unknown> = {
     title: draft.title ?? '',
     editorType,
     isPublished: visibility === 'public',
   }
   if (editorType === 'milkdown') {
-    body.milkContent = draft.milkContent ?? ''
+    body.milkContent = isMoEditor ? moContentToMarkdown(draft.moContent) : draft.milkContent ?? ''
   } else {
     body.tiptapContent = draft.tiptapContent ?? ''
     body.tiptapContentJson = draft.tiptapContentJson ?? null
   }
-  if (kind === 'blog') {
-    body.category = draft.category ?? ''
-    body.tags = draft.tags ?? ''
-  } else {
-    body.photoIds = photoIds
-    if (draft.coverPhotoId !== undefined) body.coverPhotoId = draft.coverPhotoId ?? null
-    if (draft.coverCrop !== undefined) body.coverCrop = draft.coverCrop ?? null
-    // 叙事日期优先用草稿里单独存的 storyDate（编辑器可改成更早的拍摄日），老草稿回落创建日期
-    const storyDate = draft.storyDate ?? draft.createdAt
-    if (storyDate) body.storyDate = storyDate
-  }
+  body.photoIds = photoIds
+  if (draft.coverPhotoId !== undefined) body.coverPhotoId = draft.coverPhotoId ?? null
+  if (draft.coverCrop !== undefined) body.coverCrop = draft.coverCrop ?? null
+  // 叙事日期优先用草稿里单独存的 storyDate（编辑器可改成更早的拍摄日），老草稿回落创建日期
+  const storyDate = draft.storyDate ?? draft.createdAt
+  if (storyDate) body.storyDate = storyDate
   return body
 }
 
@@ -183,11 +157,6 @@ export async function createRemoteArticle(
   body: Record<string, unknown>,
 ): Promise<RemoteWriteResult> {
   if (target === 'site') {
-    if (kind === 'blog') {
-      const created = await App.CreateBlog(body as unknown as Parameters<typeof App.CreateBlog>[0])
-      if (!created) throw new Error('站点未返回创建结果')
-      return { id: created.id, updatedAt: created.updatedAt, isPublished: created.isPublished }
-    }
     const created = await App.CreateStory(body as unknown as Parameters<typeof App.CreateStory>[0])
     if (!created) throw new Error('站点未返回创建结果')
     return { id: created.id, updatedAt: created.updatedAt, isPublished: created.isPublished }
@@ -210,20 +179,15 @@ export async function updateRemoteArticle(
   body: Record<string, unknown>,
 ): Promise<RemoteWriteResult> {
   if (target === 'site') {
-    if (kind === 'story') {
-      const { photoIds, ...rest } = body
-      const updated = await App.UpdateStory(resourceId, rest as unknown as Parameters<typeof App.UpdateStory>[1])
-      if (!updated) throw new Error('站点未返回更新结果')
-      let result = updated
-      if (Array.isArray(photoIds) && photoIds.length > 0) {
-        const reordered = await App.ReorderStoryPhotos(resourceId, photoIds as string[])
-        if (reordered) result = reordered
-      }
-      return { id: result.id, updatedAt: result.updatedAt, isPublished: result.isPublished }
-    }
-    const updated = await App.UpdateBlog(resourceId, body as unknown as Parameters<typeof App.UpdateBlog>[1])
+    const { photoIds, ...rest } = body
+    const updated = await App.UpdateStory(resourceId, rest as unknown as Parameters<typeof App.UpdateStory>[1])
     if (!updated) throw new Error('站点未返回更新结果')
-    return { id: updated.id, updatedAt: updated.updatedAt, isPublished: updated.isPublished }
+    let result = updated
+    if (Array.isArray(photoIds) && photoIds.length > 0) {
+      const reordered = await App.ReorderStoryPhotos(resourceId, photoIds as string[])
+      if (reordered) result = reordered
+    }
+    return { id: result.id, updatedAt: result.updatedAt, isPublished: result.isPublished }
   }
   try {
     const updated = await updateCloudArticle(resourceId, kind, body)
@@ -254,10 +218,6 @@ export async function deleteRemoteArticle(
   resourceId: string,
 ): Promise<void> {
   if (target === 'site') {
-    if (kind === 'blog') {
-      await App.DeleteBlog(resourceId)
-      return
-    }
     await App.DeleteStory(resourceId)
     return
   }

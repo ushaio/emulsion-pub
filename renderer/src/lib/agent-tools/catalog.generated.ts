@@ -1,6 +1,6 @@
 // ⚠️ 此文件由 `pnpm gen:agent-tools` 生成，不要手改。
 //
-// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 9abf2beb124dff345dc9c34ae1e109f37d0cc7f4f6c11c1695228cd79e9f7d7d）
+// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 12729b20d2f686c8dd1ed3211bf76bdd448698b68b1cd9ba70d0a6a32a985851）
 // 生成脚本：scripts/gen-agent-tools-catalog.mjs
 //
 // 为什么要这份副本：渲染层跑在 Vite 里，不适合跨根引用 backend-src 下的文件；
@@ -224,7 +224,7 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "list_articles",
-    description: "List the articles in the user's local article workspace, newest first. Each item carries the stable key, title, kind (story/blog/quick_story), category, tags, content date, isPublished, word count, asset count, the absolute path of its on-disk folder, and a short excerpt. count is the number returned, not the total number of articles in the workspace. isPublished === false means the article has not been published. Pass published: false to get only unpublished articles, true for only published ones; omit for both. When the user asks to publish, work from the exact list returned by published: false. story, blog and quick_story are all articles: include every returned unpublished item, not only story drafts. Never claim two articles are duplicates from their titles alone; compare their excerpts or read both with read_article. Pass query to filter by keyword — it matches the title, category, tags, content date and the body text, and the excerpt then centers on the hit. Call this instead of asking the user to paste an article: it is how you find out what they have written. Only when the request actually refers to their articles. A bare number, a stray word or a fragment with no task in it is not a search: ask the user what they want instead of guessing. Then call read_article with one of the returned keys to read an actual body.",
+    description: "List the articles in the user's local article workspace, newest first. Each item carries the stable key, title, kind (story/quick_story), content date, isPublished, word count, asset count, the absolute path of its on-disk folder, and a short excerpt. count is the number returned, not the total number of articles in the workspace. isPublished === false means the article has not been published. Pass published: false to get only unpublished articles, true for only published ones; omit for both. When the user asks to publish, work from the exact list returned by published: false. story and quick_story are both narrative articles: include every returned unpublished item, not only story drafts. Never claim two articles are duplicates from their titles alone; compare their excerpts or read both with read_article. Pass query to filter by keyword — it matches the title, content date and the body text, and the excerpt then centers on the hit. Call this instead of asking the user to paste an article: it is how you find out what they have written. Only when the request actually refers to their articles. A bare number, a stray word or a fragment with no task in it is not a search: ask the user what they want instead of guessing. Then call read_article with one of the returned keys to read an actual body.",
     inputSchema: {
       "type": "object",
       "properties": {
@@ -565,6 +565,31 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
       "additionalProperties": false
     },
   },
+  {
+    name: "read_conversation",
+    description: "Read one saved AI conversation from the local conversation database (editor-ai.db) by its Session ID, in chronological order. The Session ID is the conversation's id shown by the conversation list's right-click menu item \"复制 Session ID\" (usually a 24-character lowercase hex id). Use the exact id the user provides; never guess one or reuse an example. Returns the conversation metadata plus its messages (index, role, content, status, model, createdAt). Long conversations are paginated by message: the result carries messageCount, returned, hasMore and nextOffset — call again with offset = nextOffset to continue reading. A very long message body is capped at 12000 characters and flagged contentTruncated with contentChars / contentTotalChars. Read-only. If you have not read a message with this tool, do not claim what the earlier conversation said.",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string",
+          "description": "The exact Session ID the user copied from the conversation list (the conversation id in the local editor-ai.db). Never guess or reuse an example id."
+        },
+        "offset": {
+          "type": "integer",
+          "description": "Message index to start from (0-based); omit to start at the first message."
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of messages to return. Default 30, maximum 100."
+        }
+      },
+      "required": [
+        "sessionId"
+      ],
+      "additionalProperties": false
+    },
+  },
 ]
 
 /** zine：影集跨页 */
@@ -627,7 +652,7 @@ const ZINE_TOOLS: readonly AgentToolSpec[] = [
 const EDITOR_TOOLS: readonly AgentToolSpec[] = [
   {
     name: "editor_status",
-    description: "List the editor targets currently mounted in the app, most recently registered first, most recent last read as active. Each entry reports its kind (milkdown / tiptap) and a capability map: a false capability means that target cannot do it, so check before calling. Story and blog tabs both stay mounted while hidden, so read this before targeting an editor by id.",
+    description: "List the editor targets currently mounted in the app, most recently registered first, most recent last read as active. Each entry reports its kind (milkdown / tiptap) and a capability map: a false capability means that target cannot do it, so check before calling. The story editor host stays mounted while hidden, so read this before targeting an editor by id.",
     inputSchema: {
       "type": "object",
       "properties": {},
@@ -636,19 +661,18 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "editor_open_document",
-    description: "Open a story or blog in the editor and wait until its target is ready. The local draft is loaded by default; pass source \"database\" to ignore it. Returns the target descriptor (with its capabilities) and the resulting editor body.",
+    description: "Open a story in the editor and wait until its target is ready. The local draft is loaded by default; pass source \"database\" to ignore it. Returns the target descriptor (with its capabilities) and the resulting editor body.",
     inputSchema: {
       "type": "object",
       "properties": {
         "documentId": {
           "type": "string",
-          "description": "Story or blog id."
+          "description": "Story id."
         },
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ]
         },
         "source": {
@@ -680,8 +704,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         }
@@ -702,8 +725,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         }
@@ -724,8 +746,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         },
@@ -753,8 +774,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         },
@@ -782,8 +802,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         },
@@ -827,8 +846,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         },
@@ -861,8 +879,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         },
@@ -945,8 +962,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         }
@@ -956,13 +972,13 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "draft_get",
-    description: "Read a persisted draft from the local drafts database by key, e.g. story_editor_<id> or blog_draft_<id>. The returned `data` is the complete restore payload: keep it if you are about to do something destructive.",
+    description: "Read a persisted draft from the local drafts database by key, e.g. story_editor_<id>. The returned `data` is the complete restore payload: keep it if you are about to do something destructive.",
     inputSchema: {
       "type": "object",
       "properties": {
         "key": {
           "type": "string",
-          "description": "Draft key, e.g. story_editor_<storyId> or blog_draft_<blogId>."
+          "description": "Draft key, e.g. story_editor_<storyId>."
         }
       },
       "required": [
@@ -1033,8 +1049,7 @@ const EDITOR_TOOLS: readonly AgentToolSpec[] = [
         "documentKind": {
           "type": "string",
           "enum": [
-            "story",
-            "blog"
+            "story"
           ],
           "description": "Editor kind. Pass together with documentId for deterministic targeting."
         },
@@ -1056,4 +1071,4 @@ export const AGENT_TOOL_CATALOG: Record<AgentToolScene, readonly AgentToolSpec[]
   editor: EDITOR_TOOLS,
 }
 
-export const AGENT_TOOL_CATALOG_SHA256 = "9abf2beb124dff345dc9c34ae1e109f37d0cc7f4f6c11c1695228cd79e9f7d7d"
+export const AGENT_TOOL_CATALOG_SHA256 = "12729b20d2f686c8dd1ed3211bf76bdd448698b68b1cd9ba70d0a6a32a985851"

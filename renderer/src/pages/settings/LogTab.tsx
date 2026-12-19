@@ -32,8 +32,7 @@ const LOG_CATEGORIES = [
   { value: 'photo', label: '照片' },
   { value: 'album', label: '相册' },
   { value: 'story', label: '叙事' },
-  { value: 'blog', label: '博客' },
-  { value: 'storage', label: '存储' },
+    { value: 'storage', label: '存储' },
   { value: 'ai', label: 'AI' },
   { value: 'system', label: '系统' },
 ]

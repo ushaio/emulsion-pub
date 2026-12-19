@@ -41,6 +41,7 @@ import { agentBackendIcon } from './agent-backend'
 import type { AiExpertProfile } from '@/pages/settings/ai/config'
 import { ReasoningPopover } from './ReasoningPopover'
 import { ParametersPopover } from './ParametersPopover'
+import { FollowUpChips } from './FollowUpChips'
 import './AssistantComposer.css'
 
 /** 斜杠命令候选（zine 的设计命令、后续宿主的其它命令）。 */
@@ -153,6 +154,13 @@ export type AssistantComposerProps = {
    * 累计 token、缓存命中率与平均输出速度。不传表示该宿主不显示这一行。
    */
   sessionUsage?: AiSessionUsageSummary
+  /**
+   * 回复后的快捷胶囊（用户下一步可能发送的 3～5 条回复）：贴在输入框正上方渲染。
+   * 只由能发消息的宿主在会话最后一条已完成的助手消息带 `metadata.followUps` 时传入；
+   * 不传则输入区保持原样。
+   */
+  followUps?: string[]
+  onPickFollowUp?: (text: string) => void
 }
 
 /** Controlled draft and request callbacks; only transient presentation state lives here. */
@@ -487,6 +495,10 @@ export function AssistantComposer(props: AssistantComposerProps) {
     : undefined
   return (
     <div className="assistant-composer-wrap shrink-0 px-3 pb-2 pt-2 sm:px-6 sm:pb-3">
+      {/* 回复后的快捷胶囊：紧贴输入框卡片上沿，与输入框同宽居中。 */}
+      {props.followUps && props.followUps.length > 0 && props.onPickFollowUp && (
+        <FollowUpChips followUps={props.followUps} onPick={props.onPickFollowUp} />
+      )}
       <div ref={rootRef} className="assistant-composer relative mx-auto w-full max-w-[48rem]" data-dragging={dragging || undefined}
         onDragOver={event => {
           if (!props.onFiles || !event.dataTransfer.types.includes('Files')) return

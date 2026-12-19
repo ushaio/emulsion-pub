@@ -45,7 +45,7 @@ interface NarrativeMilkdownEditorProps extends MilkdownEditorProps {
    * 为什么不从共享包的 props 里取：`documentId` 是**宿主**概念（素材库、草稿库、
    * 自动化协议都按它定位），共享编辑器包不认识它。宿主壳声明它，包装层负责注册。
    */
-  target?: { documentId: string; documentKind: 'story' | 'blog' }
+  target?: { documentId: string; documentKind: 'story' }
 }
 
 /** Desktop supplies storage and photo URLs; all editing belongs to Milkdown. */

@@ -18,6 +18,7 @@
  * 这里只放「怎么干」；已安装的第三方 Skill 由 agent-extensions 那套元数据管线单独负责。
  */
 import { LIST_ARTICLES_TOOL, READ_ARTICLE_TOOL } from '@/lib/ai-assistant/tools/article'
+import { READ_CONVERSATION_TOOL } from '@/lib/ai-assistant/tools/conversation'
 import { buildSceneHint, getAiScene, type AiSceneId } from '@/lib/ai-assistant/scene'
 import { LIBRARY_LIST_TOOL, LIBRARY_SEARCH_TOOL } from '@/lib/ai-assistant/tools/library'
 import { CURRENT_DATETIME_TOOL } from '@/lib/ai-assistant/tools/datetime'
@@ -67,6 +68,7 @@ export interface BuiltinAgentSkill {
 const TOOL_SUMMARIES: Record<string, string> = {
   [LIST_ARTICLES_TOOL]: '列出/搜索用户自己的文章（只读，支持关键词）',
   [READ_ARTICLE_TOOL]: '按 key 读一篇文章的正文与素材（只读）',
+  [READ_CONVERSATION_TOOL]: '按 Session ID 读取本地数据库里某条历史会话的原始消息（只读，支持分页）',
   [LIBRARY_SEARCH_TOOL]: '查本地资源库：按添加时间（本地时间）/ 拍摄时间 / 关键词 / 相机 / 标签，默认把所有已登记的库合并、新的在前；结果由应用画成缩略图，回复只写一两句概括，不列文件名 / 路径 / 计数',
   [LIBRARY_LIST_TOOL]: '列出已登记的本地资源库（名称 / 素材数 / 哪个当前打开）；只是内部清单，用户没问就别念库名与状态',
   [CURRENT_DATETIME_TOOL]: '取用户本机当前的日期、时间、星期与时区；问「今天几号 / 现在几点 / 距离某天几天」或文章里要写今天的日期时用，不要猜也不要反问',
@@ -81,7 +83,7 @@ const TOOL_SUMMARIES: Record<string, string> = {
   [ZINE_OPERATIONS_GUIDE_TOOL]: '返回影集支持的操作词汇表（写操作前先读）',
   [ZINE_SUBMIT_OPERATIONS_TOOL]: '提交一批影集操作（宿主校验后落成可整批撤销的改动集）',
   [EDITOR_STATUS_TOOL]: '列出当前挂载的编辑器目标与各自支持的格式能力',
-  [EDITOR_OPEN_DOCUMENT_TOOL]: '在编辑器里打开一篇 story / blog 并等它就绪',
+  [EDITOR_OPEN_DOCUMENT_TOOL]: '在编辑器里打开一篇 story 并等它就绪',
   [EDITOR_GET_STATE_TOOL]: '读编辑器实时正文、格式、选区与块类型',
   [EDITOR_GET_FORMAT_STATE_TOOL]: '读编辑器当前的格式状态（标题级别、标记、对齐、字号、颜色、列表、撤销栈）',
   [EDITOR_SET_CONTENT_TOOL]: '整体替换编辑器正文（无二次确认）',
@@ -130,7 +132,7 @@ export const BUILTIN_AGENT_SKILLS: BuiltinAgentSkill[] = [
     keywords: [
       '文章', '稿', '草稿', '写作', '写一篇', '润色', '修改', '标题', '大纲', '提纲',
       '段落', '正文', '随笔', '故事', 'review', 'prose',
-      'story', 'article', 'draft', 'write', 'essay', 'blog', 'outline', 'title',
+      'story', 'article', 'draft', 'write', 'essay', 'outline', 'title',
     ],
     instructions: [
       '## Scenario: article assistant',
@@ -184,7 +186,7 @@ export const BUILTIN_AGENT_SKILLS: BuiltinAgentSkill[] = [
       '1. Read editor_status when you do not know which target is mounted, then editor_get_state for the body and selection positions.',
       '2. For a rewrite or polish of the text itself, prefer page_apply_edit (desktop capability): it shows the user a diff and writes only after they confirm.',
       '3. For formatting or structure, place the selection with editor_set_selection and run one editor_apply_format command. Read editor_get_format_state afterwards to verify.',
-      '4. Use editor_open_document only when the user means a story/blog that is not open yet; it navigates the app.',
+      '4. Use editor_open_document only when the user means a story that is not open yet; it navigates the app.',
       '5. If no editor is mounted and the user did not name a document, ask them which one to open instead of guessing.',
     ].join('\n'),
   },

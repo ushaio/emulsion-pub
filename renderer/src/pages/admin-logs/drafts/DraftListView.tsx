@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
 import { toast } from 'sonner'
-import { getEditorContent } from '@mo-gallery/api-client/editor-content'
+import { editorRecordMarkdown } from '@/lib/editor/mo-content'
 import {
   ArrowDownUp,
   BookOpen,
@@ -75,7 +75,7 @@ import {
   publishKindForKey,
   remoteRefsOf,
 } from '@/lib/article-sync/index'
-import type { BlogDraftData, StoryDraftData, StoryEditorDraftData } from '@/lib/db/client-db'
+import type { StoryDraftData, StoryEditorDraftData } from '@/lib/db/client-db'
 import { publishedArticleLinks, type ArticlePublicLink, type ArticlePublicSites } from '@/lib/article-sync/public-links'
 import { deriveStatus, type LocalDraftStatusTone } from '@/pages/admin-logs/shared/draft-status'
 import { ArticleActionsMenuItems, articleFolderPaths } from '@/pages/admin-logs/shared/ArticleActionsMenu'
@@ -183,7 +183,7 @@ function readFolderSortMap(): LocalFolderSortMap {
 }
 
 /**
- * 本地文章的创建日期：只有叙事编辑草稿带 createdAt；快速叙事稿与博客草稿只记录 savedAt，故回落到它。
+ * 本地文章的创建日期：只有叙事编辑草稿带 createdAt；快速叙事稿只记录 savedAt，故回落到它。
  */
 function localCreatedAt(createdAt: string | undefined | null, savedAt: number): number {
   const parsed = createdAt ? Date.parse(createdAt) : NaN
@@ -192,7 +192,7 @@ function localCreatedAt(createdAt: string | undefined | null, savedAt: number): 
 
 /**
  * 本地文章的叙事日期：编辑器里可以单独填一个更早的拍摄日，保存草稿时随 `storyDate` 落盘。
- * 老草稿没有这个字段（以及快速叙事稿 / 博客草稿本就没有叙事日期），回落到创建日期。
+ * 老草稿没有这个字段（以及快速叙事稿本就没有叙事日期），回落到创建日期。
  */
 function localStoryDate(storyDate: string | undefined | null, createdAt: number): number {
   const parsed = storyDate ? Date.parse(storyDate) : NaN
@@ -239,7 +239,6 @@ interface LocalDraftRow {
 interface DraftListViewProps {
   storyDraft: LocalStoryDraft | null
   storyEditorDrafts: StoryEditorDraftData[]
-  blogDrafts: BlogDraftData[]
   /** 叙事编辑草稿的待上传封面图 object URL（draftId → url） */
   storyEditorCovers: Record<string, string>
   photos: PhotoDto[]
@@ -247,14 +246,11 @@ interface DraftListViewProps {
   loading: boolean
   selectedDraftId?: string | null
   onOpenStoryEditor: (draft: StoryEditorDraftData) => void
-  onOpenBlog: (draft: BlogDraftData) => void
   onDeleteStoryDraft: () => void
   onDeleteStoryEditorDraft: (id: string) => void
-  onDeleteBlogDraft: (blogId?: string) => void
   /** 在系统文件管理器里定位这篇文章的文件夹（本地文件化存储后，一篇文章就是一个目录） */
   onRevealInFolder?: (key: string) => void
   onCreateStory: () => void
-  onCreateBlog: () => void
   /** 发布入口（右键菜单「发布」，打开发布确认弹窗）。 */
   onPublish?: (key: string) => void
   publicSites?: ArticlePublicSites
@@ -268,20 +264,16 @@ interface DraftListViewProps {
 export function DraftListView({
   storyDraft,
   storyEditorDrafts,
-  blogDrafts,
   storyEditorCovers,
   photos,
   cdnDomain,
   loading,
   selectedDraftId,
   onOpenStoryEditor,
-  onOpenBlog,
   onDeleteStoryDraft,
   onDeleteStoryEditorDraft,
-  onDeleteBlogDraft,
   onRevealInFolder,
   onCreateStory,
-  onCreateBlog,
   onPublish,
   publicSites,
   conflictKeys,
@@ -404,7 +396,6 @@ export function DraftListView({
   const typeOptions = [
     { value: '', label: t('admin.local_all_types') },
     { value: 'story', label: t('nav.story') },
-    { value: 'blog', label: t('admin.blog') },
   ]
 
   const sortOptions = [
@@ -424,8 +415,8 @@ export function DraftListView({
       title.toLowerCase().includes(normalizedSearch) ||
       (content || '').toLowerCase().includes(normalizedSearch)
 
-    if (typeFilter !== 'blog' && storyDraft) {
-      const content = getEditorContent(storyDraft)
+    if (storyDraft) {
+      const content = editorRecordMarkdown(storyDraft)
       if (matches(storyDraft.title || '', content)) {
         items.push({
           key: storyDraft.id,
@@ -447,9 +438,8 @@ export function DraftListView({
       }
     }
 
-    if (typeFilter !== 'blog') {
-      for (const draft of storyEditorDrafts) {
-        const content = getEditorContent(draft)
+    for (const draft of storyEditorDrafts) {
+        const content = editorRecordMarkdown(draft)
         if (!matches(draft.title || '', content)) continue
         items.push({
           key: draft.id,
@@ -468,41 +458,15 @@ export function DraftListView({
           ...getDraftStoryCover(draft, storyEditorCovers, photos, cdnDomain),
         })
       }
-    }
-
-    if (typeFilter !== 'story') {
-      for (const draft of blogDrafts) {
-        const content = getEditorContent(draft)
-        if (!matches(draft.title || '', content)) continue
-        items.push({
-          key: draft.id,
-          publicLinks: publishedArticleLinks(remoteRefsOf(draft), publicSites ?? {}),
-          title: draft.title || t('admin.untitled'),
-          icon: BookText,
-          status: deriveStatus(draft, remoteRefsOf(draft), conflictSet.has(draft.id), t),
-          openable: true,
-          onOpen: () => onOpenBlog(draft),
-          onDelete: () => onDeleteBlogDraft(draft.blogId),
-          onPublish: onPublish && publishKindForKey(draft.id) ? () => onPublish(draft.id) : undefined,
-          time: draft.savedAt,
-          createdAt: localCreatedAt(undefined, draft.savedAt),
-          storyDate: localStoryDate(undefined, draft.savedAt),
-          photoCount: (draft.photoIds?.length ?? 0) + (draft.files?.length ?? 0),
-        })
-      }
-    }
 
     return items
   }, [
-    blogDrafts,
     storyEditorCovers,
     photos,
     cdnDomain,
     conflictSet,
-    onDeleteBlogDraft,
     onDeleteStoryDraft,
     onDeleteStoryEditorDraft,
-    onOpenBlog,
     onOpenStoryEditor,
     onPublish,
     publicSites,
@@ -592,7 +556,7 @@ export function DraftListView({
   const customSort = sort.key === 'custom'
   const searching = searchQuery.trim() !== ''
   const filtered = searching || typeFilter !== ''
-  const hasDocuments = !!storyDraft || storyEditorDrafts.length > 0 || blogDrafts.length > 0
+  const hasDocuments = !!storyDraft || storyEditorDrafts.length > 0
 
   const expandAncestors = (id?: string) => {
     const expanded = id ? [...folderPaths.get(id)!.ancestors, id] : []
@@ -615,18 +579,16 @@ export function DraftListView({
    * 先记下目标文件夹和此刻已知的草稿 key，等新 key 出现时再把它归进去（超时则作废）。
    */
   const pendingCreateRef = useRef<{ folderId: string; known: Set<string>; expiresAt: number } | null>(null)
-  const createArticleInFolder = (folderId: string, kind: 'story' | 'blog') => {
+  const createArticleInFolder = (folderId: string) => {
     pendingCreateRef.current = {
       folderId,
       known: new Set([
         ...(storyDraft ? [storyDraft.id] : []),
         ...storyEditorDrafts.map(draft => draft.id),
-        ...blogDrafts.map(draft => draft.id),
       ]),
       expiresAt: Date.now() + 10 * 60 * 1000,
     }
-    if (kind === 'story') onCreateStory()
-    else onCreateBlog()
+    onCreateStory()
   }
 
   useEffect(() => {
@@ -639,13 +601,12 @@ export function DraftListView({
     const fresh = [
       ...(storyDraft ? [{ key: storyDraft.id, savedAt: storyDraft.savedAt }] : []),
       ...storyEditorDrafts.map(draft => ({ key: draft.id, savedAt: draft.savedAt })),
-      ...blogDrafts.map(draft => ({ key: draft.id, savedAt: draft.savedAt })),
     ].filter(item => !pending.known.has(item.key))
     if (fresh.length === 0) return
     const newest = fresh.reduce((left, right) => (right.savedAt > left.savedAt ? right : left))
     pendingCreateRef.current = null
     moveArticle(newest.key, pending.folderId)
-  }, [storyDraft, storyEditorDrafts, blogDrafts, assignDraft, expandAncestors])
+  }, [storyDraft, storyEditorDrafts, assignDraft, expandAncestors])
 
   /** 把某个 token（文章 key 或 `folder:<id>`）插到同层另一个 token 的前/后。 */
   const insertInOrder = (parentId: string | undefined, token: string, targetToken: string, edge: 'before' | 'after') => {
@@ -925,14 +886,8 @@ export function DraftListView({
     }
     return <>
       <Item onSelect={() => startFolderCreation(folder.id)}><FolderPlus />{t('admin.local_subfolder_new')}</Item>
-      {/* 新建文章按体裁收进二级菜单：文件夹菜单本来就长，两个入口平铺会挤掉排序/移动 */}
-      <Sub>
-        <SubTrigger><Plus />{t('admin.articleSync.new_article')}</SubTrigger>
-        <SubContent className="w-44">
-          <Item onSelect={() => createArticleInFolder(folder.id, 'story')}><Edit3 />{t('ui.create_story')}</Item>
-          <Item onSelect={() => createArticleInFolder(folder.id, 'blog')}><BookText />{t('ui.create_blog')}</Item>
-        </SubContent>
-      </Sub>
+      {/* 新建文章统一是叙事 */}
+      <Item onSelect={() => createArticleInFolder(folder.id)}><Plus />{t('ui.create_story')}</Item>
       <Item onSelect={() => {
         setCreating(null)
         setRenaming({ id: folder.id, name: folder.name })
@@ -1166,7 +1121,6 @@ export function DraftListView({
               <p>{filtered ? t('admin.no_drafts_match_filters') : t('admin.no_drafts')}</p>
               {filtered ? <Button variant="ghost" size="sm" className="mt-3" onClick={() => { setSearchQuery(''); setTypeFilter('') }}>{t('admin.clear_filters')}</Button> : !hasDocuments && <div className="mt-3 flex flex-wrap gap-1">
                 <Button variant="ghost" size="sm" onClick={onCreateStory}><Plus />{t('ui.create_story')}</Button>
-                <Button variant="ghost" size="sm" onClick={onCreateBlog}><BookText />{t('ui.create_blog')}</Button>
               </div>}
             </div>}
           </>}

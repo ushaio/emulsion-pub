@@ -203,7 +203,9 @@ func (s *AuthService) Login(serverURL, username, password string, rememberLogin 
 	if loginResp.Token == "" {
 		return nil, errors.New("服务器未返回 token")
 	}
-	// 保存配置到文件
+	// 保存配置到文件。base_url 也要一并落盘：连接弹窗走的是 Login（不是首次设置向导），
+	// 只写 login_url 会让 GetApiConfig().base_url 为空，前端「查看 → 自部署」拿不到站点地址。
+	s.cfg.API.BaseURL = endpoint.BaseURL
 	s.cfg.API.LoginURL = endpoint.LoginURL
 	if rememberLogin {
 		s.cfg.API.RememberLogin = true

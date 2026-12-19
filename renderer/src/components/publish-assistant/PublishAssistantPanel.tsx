@@ -335,11 +335,7 @@ export function PublishAssistantPanel() {
         const [nextAccounts, all] = await Promise.all([loadAccounts(), getAllDraftsFromDB()])
 
         const storyDrafts = all.storyEditorDrafts ?? []
-        const blogDrafts = all.blogDrafts ?? []
-        const [storyRecords, blogRecords] = await Promise.all([
-          Promise.all(storyDrafts.map((draft) => getDraftRecord(draft.id))),
-          Promise.all(blogDrafts.map((draft) => getDraftRecord(draft.id))),
-        ])
+        const storyRecords = await Promise.all(storyDrafts.map((draft) => getDraftRecord(draft.id)))
 
         const rows: LoadedDraft[] = []
         const push = (key: string, title: string, record: Record<string, unknown> | undefined) => {
@@ -358,11 +354,6 @@ export function PublishAssistantPanel() {
         }
         storyDrafts.forEach((draft, index) => {
           push(draft.id, String(draft.title ?? ''), storyRecords[index] ?? (draft as unknown as Record<string, unknown>))
-        })
-        blogDrafts.forEach((draft, index) => {
-          const id = String((draft as { id?: string }).id ?? '')
-          if (!id) return
-          push(id, String((draft as { title?: string }).title ?? ''), blogRecords[index] ?? (draft as unknown as Record<string, unknown>))
         })
 
         setAccounts(nextAccounts)

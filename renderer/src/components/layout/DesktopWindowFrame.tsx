@@ -406,6 +406,7 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
  */
 function ConnectSiteDialog() {
   const open = useConnectSiteDialog((state) => state.open)
+  const layerZ = useConnectSiteDialog((state) => state.layerZ)
   const close = useConnectSiteDialog((state) => state.closeDialog)
   const { language } = usePreferences()
 
@@ -415,6 +416,9 @@ function ConnectSiteDialog() {
         showCloseButton={false}
         aria-describedby={undefined}
         className="desktop-dialog-surface sm:max-w-sm gap-0 overflow-hidden p-0"
+        /* 从发布抽屉等高一层浮层里打开时，按调用方给的层级整体压上去，别被抽屉盖住。 */
+        layerZ={layerZ ?? undefined}
+        overlayStyle={layerZ === null ? undefined : { zIndex: layerZ - 1 }}
       >
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <DialogTitle style={{ color: 'var(--popover-foreground)' }}>

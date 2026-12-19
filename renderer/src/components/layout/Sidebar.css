@@ -1,0 +1,326 @@
+/* ── Agent 工作台侧栏 ─────────────────────────────────────────────────────
+   菜单、应用与对话列表合并进同一侧栏：上半是「新建对话 + 工作台 + 应用」，
+   下半是对话列表，视觉上压低菜单的存在感（弱图标 / 弱文字 / 柔灰选中底）。 */
+
+.desktop-sidebar {
+  border-right: 1px solid var(--sidebar-border, var(--border));
+  color: var(--sidebar-foreground, var(--foreground));
+}
+
+.desktop-sidebar-new-wrap {
+  flex-shrink: 0;
+  padding: 10px 10px 4px;
+}
+
+.desktop-sidebar-new-btn {
+  width: 100%;
+  height: 36px;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.desktop-sidebar-new-btn:hover {
+  opacity: 0.92;
+}
+
+.desktop-sidebar-nav {
+  flex-shrink: 0;
+  max-height: 52vh;
+}
+
+.desktop-sidebar-section-label {
+  display: block;
+  padding: 12px 10px 6px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+}
+
+.desktop-sidebar-apps-toggle {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 10px 6px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  transition: color 140ms ease;
+}
+
+.desktop-sidebar-apps-toggle:hover {
+  color: var(--foreground);
+}
+
+.desktop-sidebar-apps-toggle > svg {
+  flex-shrink: 0;
+  transition: transform 160ms ease;
+}
+
+.desktop-sidebar-apps-toggle[aria-expanded='false'] > svg {
+  transform: rotate(-90deg);
+}
+
+.desktop-sidebar-nav-item {
+  display: flex;
+  min-width: 0;
+  height: 32px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 1px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.desktop-sidebar-nav-item:hover {
+  background: color-mix(in srgb, var(--foreground) 4.5%, transparent);
+  color: var(--foreground);
+}
+
+.desktop-sidebar-nav-item.is-active {
+  background: color-mix(in srgb, var(--foreground) 7.5%, transparent);
+  color: var(--foreground);
+  font-weight: 500;
+}
+
+.desktop-sidebar-nav-item > svg {
+  flex-shrink: 0;
+  opacity: 0.8;
+}
+
+.desktop-sidebar-nav-item:hover > svg,
+.desktop-sidebar-nav-item.is-active > svg {
+  opacity: 1;
+}
+
+.desktop-sidebar-nav-item.is-collapsed {
+  width: 36px;
+  height: 36px;
+  justify-content: center;
+  margin: 0 auto 2px;
+  padding: 0;
+  border-radius: 10px;
+}
+
+.desktop-sidebar-nav-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desktop-sidebar-rail-new {
+  display: flex;
+  flex-shrink: 0;
+  justify-content: center;
+  padding: 8px 0 2px;
+}
+
+.desktop-sidebar-rail-new-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+
+.desktop-sidebar-rail-btn {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.desktop-sidebar-rail-btn:hover {
+  background: color-mix(in srgb, var(--foreground) 5.5%, transparent);
+  color: var(--foreground);
+}
+
+.desktop-sidebar-rail-divider {
+  width: 22px;
+  height: 1px;
+  margin: 6px auto;
+  background: var(--sidebar-border, var(--border));
+}
+
+/* ── 对话区块 ── */
+.desktop-sidebar-convos {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin-top: 2px;
+  border-top: 1px solid var(--sidebar-border, var(--border));
+}
+
+.desktop-sidebar-convos-panel {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.desktop-sidebar-convos .desktop-sidebar-convos-panel {
+  flex: 1;
+}
+
+.desktop-sidebar-section-head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 2px 18px;
+}
+
+.desktop-sidebar-section-head .desktop-sidebar-section-label {
+  padding: 8px 2px 6px;
+}
+
+.desktop-sidebar-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+}
+
+.desktop-sidebar-icon-btn:hover {
+  color: var(--foreground);
+}
+
+.desktop-sidebar-conv-search {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin: 0 10px 6px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--muted-foreground);
+}
+
+.desktop-sidebar-conv-search:focus-within {
+  border-color: var(--ring);
+}
+
+.desktop-sidebar-conv-search input {
+  font-size: 12px;
+}
+
+.desktop-sidebar-conv-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.desktop-sidebar-conv-list {
+  padding: 0 8px 10px;
+}
+
+.desktop-sidebar-conv-label {
+  margin: 0;
+  padding: 10px 10px 4px;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.2;
+  opacity: 0.75;
+}
+
+.desktop-sidebar-conv-group:first-child .desktop-sidebar-conv-label {
+  padding-top: 4px;
+}
+
+.desktop-sidebar-conv-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 26px 16px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-align: center;
+}
+
+.desktop-sidebar-conv-empty p {
+  margin: 0;
+}
+
+.desktop-sidebar-conv-note {
+  margin: 10px 10px 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.desktop-sidebar-conv-load-more {
+  width: 100%;
+  margin-top: 6px;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* 侧栏内的对话行：比独立会话栏更紧凑、更轻 */
+.desktop-sidebar .ai-conversation-item {
+  min-height: 32px;
+  margin-bottom: 1px;
+  padding: 4px 4px 4px 10px;
+  border-color: transparent;
+  border-radius: 8px;
+}
+
+.desktop-sidebar .ai-conversation-item::before {
+  display: none;
+}
+
+.desktop-sidebar .ai-conversation-item[data-active='true'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--foreground) 7.5%, transparent);
+}
+
+.desktop-sidebar .ai-conversation-item__title {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.desktop-sidebar .ai-conversation-item[data-active='true'] .ai-conversation-item__title {
+  font-weight: 500;
+}
+
+.desktop-sidebar .ai-conversation-rename {
+  height: 26px;
+  font-size: 12px;
+}
+
+.desktop-sidebar .ai-conversation-actions {
+  opacity: 0;
+}
+
+.desktop-sidebar .ai-conversation-item:hover .ai-conversation-actions,
+.desktop-sidebar .ai-conversation-item:focus-within .ai-conversation-actions,
+.desktop-sidebar .ai-conversation-item:focus-visible .ai-conversation-actions,
+.desktop-sidebar .ai-conversation-actions:has([data-state='open']),
+.desktop-sidebar .ai-conversation-item[data-delete-pending='true'] .ai-conversation-actions {
+  opacity: 1;
+}
+
+.desktop-sidebar .ai-conversation-icon-button {
+  width: 24px;
+  height: 24px;
+}

@@ -216,6 +216,7 @@ type StoryContent struct {
 	TiptapContent     string    `gorm:"column:tiptapContent;type:text;not null;default:''" json:"tiptapContent"`
 	TiptapContentJSON *string   `gorm:"column:tiptapContentJson;type:jsonb" json:"tiptapContentJson,omitempty"`
 	MilkContent       *string   `gorm:"column:milk_content;type:text" json:"milkContent,omitempty"`
+	MoContent         *string   `gorm:"column:mo_content;type:text" json:"moContent,omitempty"`
 	CreatedAt         time.Time `gorm:"column:createdAt;autoCreateTime" json:"createdAt"`
 	UpdatedAt         time.Time `gorm:"column:updatedAt;autoUpdateTime" json:"updatedAt"`
 }
@@ -240,36 +241,6 @@ type Comment struct {
 }
 
 func (Comment) TableName() string { return "Comment" }
-
-// ─── Blog ────────────────────────────────────────────
-
-type Blog struct {
-	ID          string    `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id"`
-	Title       string    `gorm:"type:text" json:"title"`
-	EditorType  string    `gorm:"column:editorType;type:text;default:tiptap" json:"editorType"`
-	Category    string    `gorm:"type:text;default:未分类" json:"category"`
-	Tags        string    `gorm:"type:text;default:" json:"tags"`
-	IsPublished bool      `gorm:"column:isPublished;default:false" json:"isPublished"`
-	CreatedAt   time.Time `gorm:"column:createdAt;autoCreateTime" json:"createdAt"`
-	UpdatedAt   time.Time `gorm:"column:updatedAt;autoUpdateTime" json:"updatedAt"`
-
-	Contents []BlogContent `gorm:"foreignKey:BlogID;constraint:OnUpdate:CASCADE,OnDelete:CASCADE" json:"contents,omitempty"`
-}
-
-func (Blog) TableName() string { return "Blog" }
-
-type BlogContent struct {
-	ID                string    `gorm:"type:text;primaryKey" json:"id"`
-	BlogID            string    `gorm:"column:blogId;type:text;not null;uniqueIndex:BlogContent_blogId_editorType_key" json:"blogId"`
-	EditorType        string    `gorm:"column:editorType;type:text;not null;uniqueIndex:BlogContent_blogId_editorType_key" json:"editorType"`
-	TiptapContent     string    `gorm:"column:tiptapContent;type:text;not null;default:''" json:"tiptapContent"`
-	TiptapContentJSON *string   `gorm:"column:tiptapContentJson;type:jsonb" json:"tiptapContentJson,omitempty"`
-	MilkContent       *string   `gorm:"column:milk_content;type:text" json:"milkContent,omitempty"`
-	CreatedAt         time.Time `gorm:"column:createdAt;autoCreateTime" json:"createdAt"`
-	UpdatedAt         time.Time `gorm:"column:updatedAt;autoUpdateTime" json:"updatedAt"`
-}
-
-func (BlogContent) TableName() string { return "BlogContent" }
 
 // ─── FriendLink ──────────────────────────────────────
 

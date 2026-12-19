@@ -69,7 +69,7 @@ func (DraftLink) TableName() string { return "DraftLink" }
 
 // draftIndexColumns 是「保存文章时允许写进索引行」的列。
 //
-// 正文列（tiptapContent/tiptapContentJson/milk_content）刻意不在里面：
+// 正文列（tiptapContent/tiptapContentJson/milk_content/mo_content）刻意不在里面：
 // 正文的真相是文件，索引行里残留的那一份只是从 SQLite 版本迁移过来的
 // 回滚快照，保存新内容时不应该把它抹掉，也不应该用它覆盖文件。
 var draftIndexColumns = []string{
@@ -192,7 +192,7 @@ func SyncDraftIndex() error {
 }
 
 func recordHasBody(record LocalDraftRecord) bool {
-	return record.TiptapContent != "" || record.TiptapContentJSON != nil || record.MilkContent != nil
+	return record.TiptapContent != "" || record.TiptapContentJSON != nil || record.MilkContent != nil || record.MoContent != nil
 }
 
 // draftSnapshot 把这一次请求里出现的正文一并拷进索引行，并返回要写的列名。
@@ -223,6 +223,13 @@ func draftSnapshot(record *LocalDraftRecord, payload map[string]json.RawMessage)
 		milk := value
 		record.MilkContent = &milk
 		columns = append(columns, "milk_content")
+	}
+	if value, exists, err := draftString(payload, "moContent"); err != nil {
+		return nil, err
+	} else if exists {
+		mo := value
+		record.MoContent = &mo
+		columns = append(columns, "mo_content")
 	}
 	return columns, nil
 }

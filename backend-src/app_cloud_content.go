@@ -212,38 +212,6 @@ func (a *App) ReorderStoryPhotos(storyID string, photoIDs []string) (*content.St
 	return a.Story.ReorderPhotos(storyID, photoIDs)
 }
 
-// ─── Blogs ───────────────────────────────────────────
-
-func (a *App) GetBlogs() ([]content.BlogDTO, error)        { return a.Blog.List() }
-func (a *App) GetBlog(id string) (*content.BlogDTO, error) { return a.Blog.GetByID(id) }
-func (a *App) CreateBlog(params content.CreateBlogParams) (*content.BlogDTO, error) {
-	result, err := a.Blog.Create(params)
-	if err != nil {
-		a.Logger.Error(core.LogCategoryBlog, "create_blog_failed", "创建博客失败", err.Error())
-	} else {
-		a.Logger.Info(core.LogCategoryBlog, "create_blog", "创建博客: "+params.Title, "")
-	}
-	return result, err
-}
-func (a *App) UpdateBlog(id string, params content.UpdateBlogParams) (*content.BlogDTO, error) {
-	result, err := a.Blog.Update(id, params)
-	if err != nil {
-		a.Logger.Error(core.LogCategoryBlog, "update_blog_failed", "更新博客失败", "ID: "+id+", 错误: "+err.Error())
-	} else {
-		a.Logger.Info(core.LogCategoryBlog, "update_blog", "更新博客", "ID: "+id)
-	}
-	return result, err
-}
-func (a *App) DeleteBlog(id string) error {
-	err := a.Blog.Delete(id)
-	if err != nil {
-		a.Logger.Error(core.LogCategoryBlog, "delete_blog_failed", "删除博客失败", "ID: "+id+", 错误: "+err.Error())
-	} else {
-		a.Logger.Info(core.LogCategoryBlog, "delete_blog", "删除博客", "ID: "+id)
-	}
-	return err
-}
-
 // ─── Film Rolls ──────────────────────────────────────
 
 func (a *App) GetFilmRolls() ([]content.FilmRollDTO, error)        { return a.FilmRoll.List() }

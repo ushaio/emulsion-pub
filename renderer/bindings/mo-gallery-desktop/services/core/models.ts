@@ -65,11 +65,6 @@ export enum LogCategory {
     LogCategoryStory = "story",
 
     /**
-     * 博客操作
-     */
-    LogCategoryBlog = "blog",
-
-    /**
      * 存储操作
      */
     LogCategoryStorage = "storage",
@@ -150,7 +145,6 @@ export class OverviewDTO {
     "filmCount": number;
     "albumCount": number;
     "storyCount": number;
-    "blogCount": number;
     "filmRollCount": number;
     "friendCount": number;
     "commentCount": number;
@@ -167,11 +161,8 @@ export class OverviewDTO {
     "draftAlbums": number;
     "publishedStories": number;
     "draftStories": number;
-    "publishedBlogs": number;
-    "draftBlogs": number;
     "recentPhotos": RecentPhotoDTO[];
     "recentStories": RecentStoryDTO[];
-    "recentBlogs": RecentBlogDTO[];
     "photosThisMonth": number;
     "photosThisYear": number;
     "monthlyPhotos": number[];
@@ -195,9 +186,6 @@ export class OverviewDTO {
         }
         if (!("storyCount" in $$source)) {
             this["storyCount"] = 0;
-        }
-        if (!("blogCount" in $$source)) {
-            this["blogCount"] = 0;
         }
         if (!("filmRollCount" in $$source)) {
             this["filmRollCount"] = 0;
@@ -247,20 +235,11 @@ export class OverviewDTO {
         if (!("draftStories" in $$source)) {
             this["draftStories"] = 0;
         }
-        if (!("publishedBlogs" in $$source)) {
-            this["publishedBlogs"] = 0;
-        }
-        if (!("draftBlogs" in $$source)) {
-            this["draftBlogs"] = 0;
-        }
         if (!("recentPhotos" in $$source)) {
             this["recentPhotos"] = [];
         }
         if (!("recentStories" in $$source)) {
             this["recentStories"] = [];
-        }
-        if (!("recentBlogs" in $$source)) {
-            this["recentBlogs"] = [];
         }
         if (!("photosThisMonth" in $$source)) {
             this["photosThisMonth"] = 0;
@@ -279,26 +258,22 @@ export class OverviewDTO {
      * Creates a new OverviewDTO instance from a string or object.
      */
     static createFrom($$source: any = {}): OverviewDTO {
-        const $$createField24_0 = $$createType1;
-        const $$createField25_0 = $$createType3;
-        const $$createField26_0 = $$createType5;
-        const $$createField29_0 = $$createType6;
-        const $$createField32_0 = $$createType9;
+        const $$createField21_0 = $$createType1;
+        const $$createField22_0 = $$createType3;
+        const $$createField25_0 = $$createType4;
+        const $$createField28_0 = $$createType7;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("recentPhotos" in $$parsedSource) {
-            $$parsedSource["recentPhotos"] = $$createField24_0($$parsedSource["recentPhotos"]);
+            $$parsedSource["recentPhotos"] = $$createField21_0($$parsedSource["recentPhotos"]);
         }
         if ("recentStories" in $$parsedSource) {
-            $$parsedSource["recentStories"] = $$createField25_0($$parsedSource["recentStories"]);
-        }
-        if ("recentBlogs" in $$parsedSource) {
-            $$parsedSource["recentBlogs"] = $$createField26_0($$parsedSource["recentBlogs"]);
+            $$parsedSource["recentStories"] = $$createField22_0($$parsedSource["recentStories"]);
         }
         if ("monthlyPhotos" in $$parsedSource) {
-            $$parsedSource["monthlyPhotos"] = $$createField29_0($$parsedSource["monthlyPhotos"]);
+            $$parsedSource["monthlyPhotos"] = $$createField25_0($$parsedSource["monthlyPhotos"]);
         }
         if ("dailyPhotos" in $$parsedSource) {
-            $$parsedSource["dailyPhotos"] = $$createField32_0($$parsedSource["dailyPhotos"]);
+            $$parsedSource["dailyPhotos"] = $$createField28_0($$parsedSource["dailyPhotos"]);
         }
         return new OverviewDTO($$parsedSource as Partial<OverviewDTO>);
     }
@@ -329,8 +304,8 @@ export class PaginatedResponse<T> {
      * of the generic class PaginatedResponse.
      */
     static createFrom<T = any>($$createParamT: (source: any) => T): ($$source?: any) => PaginatedResponse<T> {
-        const $$createField0_0 = $$createType10($$createParamT);
-        const $$createField1_0 = $$createType11;
+        const $$createField0_0 = $$createType8($$createParamT);
+        const $$createField1_0 = $$createType9;
         return ($$source: any = {}) => {
             let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
             if ("data" in $$parsedSource) {
@@ -378,39 +353,6 @@ export class PaginationMeta {
     static createFrom($$source: any = {}): PaginationMeta {
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         return new PaginationMeta($$parsedSource as Partial<PaginationMeta>);
-    }
-}
-
-export class RecentBlogDTO {
-    "id": string;
-    "title": string;
-    "createdAt": string;
-    "isPublished": boolean;
-
-    /** Creates a new RecentBlogDTO instance. */
-    constructor($$source: Partial<RecentBlogDTO> = {}) {
-        if (!("id" in $$source)) {
-            this["id"] = "";
-        }
-        if (!("title" in $$source)) {
-            this["title"] = "";
-        }
-        if (!("createdAt" in $$source)) {
-            this["createdAt"] = "";
-        }
-        if (!("isPublished" in $$source)) {
-            this["isPublished"] = false;
-        }
-
-        Object.assign(this, $$source);
-    }
-
-    /**
-     * Creates a new RecentBlogDTO instance from a string or object.
-     */
-    static createFrom($$source: any = {}): RecentBlogDTO {
-        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
-        return new RecentBlogDTO($$parsedSource as Partial<RecentBlogDTO>);
     }
 }
 
@@ -603,7 +545,7 @@ export class UpdateDownloadState {
      * Creates a new UpdateDownloadState instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateDownloadState {
-        const $$createField5_0 = $$createType12;
+        const $$createField5_0 = $$createType10;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("progress" in $$parsedSource) {
             $$parsedSource["progress"] = $$createField5_0($$parsedSource["progress"]);
@@ -649,7 +591,7 @@ export class UpdateInfo {
      * Creates a new UpdateInfo instance from a string or object.
      */
     static createFrom($$source: any = {}): UpdateInfo {
-        const $$createField6_0 = $$createType14;
+        const $$createField6_0 = $$createType12;
         let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
         if ("asset" in $$parsedSource) {
             $$parsedSource["asset"] = $$createField6_0($$parsedSource["asset"]);
@@ -663,14 +605,12 @@ const $$createType0 = RecentPhotoDTO.createFrom;
 const $$createType1 = $Create.Array($$createType0);
 const $$createType2 = RecentStoryDTO.createFrom;
 const $$createType3 = $Create.Array($$createType2);
-const $$createType4 = RecentBlogDTO.createFrom;
-const $$createType5 = $Create.Array($$createType4);
-const $$createType6 = $Create.Array($Create.Any);
-const $$createType7 = DailyPhotoDTO.createFrom;
-const $$createType8 = $Create.Array($$createType7);
-const $$createType9 = $Create.Nullable($$createType8);
-const $$createType10 = ($$createParamT: any) => $Create.Array($$createParamT);
-const $$createType11 = PaginationMeta.createFrom;
-const $$createType12 = UpdateDownloadProgress.createFrom;
-const $$createType13 = UpdateAsset.createFrom;
-const $$createType14 = $Create.Nullable($$createType13);
+const $$createType4 = $Create.Array($Create.Any);
+const $$createType5 = DailyPhotoDTO.createFrom;
+const $$createType6 = $Create.Array($$createType5);
+const $$createType7 = $Create.Nullable($$createType6);
+const $$createType8 = ($$createParamT: any) => $Create.Array($$createParamT);
+const $$createType9 = PaginationMeta.createFrom;
+const $$createType10 = UpdateDownloadProgress.createFrom;
+const $$createType11 = UpdateAsset.createFrom;
+const $$createType12 = $Create.Nullable($$createType11);

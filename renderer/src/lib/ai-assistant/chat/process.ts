@@ -27,7 +27,7 @@ const phaseLabels: Record<string, ProcessLabels> = {
 
 const SENSITIVE_KEY_PATTERN = /password|secret|api.?key|authorization|access.?token|refresh.?token|system.?prompt/i
 /** 优先当预览的字段：命令、查询、路径这类「一眼就知道这一步在干什么」的参数。 */
-const SUMMARY_KEY_PRIORITY = ['command', 'query', 'pattern', 'key', 'skillId', 'path', 'file', 'filename', 'url', 'title', 'prompt', 'text', 'name']
+const SUMMARY_KEY_PRIORITY = ['command', 'query', 'pattern', 'key', 'sessionId', 'skillId', 'path', 'file', 'filename', 'url', 'title', 'prompt', 'text', 'name']
 /** 纯配置项：显示出来只是噪音（「run_command … 30」没有信息量）。 */
 const SUMMARY_NOISE_KEYS = new Set(['limit', 'offset', 'timeoutSeconds', 'timeout', 'maxResults', 'count', 'index', 'from', 'to'])
 

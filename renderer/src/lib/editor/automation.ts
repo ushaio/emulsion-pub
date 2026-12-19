@@ -189,7 +189,7 @@ async function executeCommand(command: AutomationCommand) {
 
   if (command.method === 'open_document') {
     const documentId = typeof params.documentId === 'string' ? params.documentId.trim() : ''
-    const documentKind = params.documentKind === 'blog' ? 'blog' : params.documentKind === 'story' ? 'story' : null
+    const documentKind = params.documentKind === 'story' ? 'story' : null
     const source: DocumentSource = params.source === 'database' ? 'database' : 'draft'
     if (!documentId || !documentKind) throw new Error('documentId and documentKind are required')
     if (!navigateApp) throw new Error('Emulsion navigation is not ready')
@@ -201,8 +201,8 @@ async function executeCommand(command: AutomationCommand) {
     })
     navigateApp(`/photo-journal?${query.toString()}`)
     // Let React Router commit the query change and the editor host apply the
-    // requested source before reading the target state. Story and blog tabs
-    // stay mounted while hidden, so the existing target may otherwise be
+    // requested source before reading the target state. The story editor host
+    // stays mounted while hidden, so the existing target may otherwise be
     // returned before its source-switch effect runs.
     await new Promise((resolve) => window.setTimeout(resolve, 100))
     const target = await waitForTarget(documentKind, documentId)

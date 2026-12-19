@@ -1,5 +1,5 @@
 /**
- * 照片日志页 —— 叙事 + 博客 + 本地三个子页签。
+ * 照片日志页 —— 叙事 + 本地两个子页签。
  * 数据/交互逻辑与 web 后台 logs/page.tsx 一致（直接调用 @/lib/api 与 @/lib/db/client-db）；
  * 本地页签与叙事页签同构：左栏文档列表 + 右侧内容区（未选中时为空状态），
  * 文档来自本地 SQLite/IndexedDB，未连接站点也可创作。
@@ -25,7 +25,6 @@ import { useConnectSiteDialog } from '@/store/connect-site-dialog'
 import { useAdmin, AdminLogsProvider } from '@/pages/admin-logs/layout'
 import { type PhotoDto } from '@/lib/api'
 import { StoriesTab } from '@/pages/admin-logs/StoriesTab'
-import { BlogTab } from '@/pages/admin-logs/BlogTab'
 import { CollapsibleListPane, LIST_PANE_COLLAPSED_KEY } from '@/pages/admin-logs/shared/CollapsibleListPane'
 import { DraftListView, type LocalStoryDraft } from '@/pages/admin-logs/drafts/DraftListView'
 import { PageHeader } from '@/components/layout/PageHeader'
@@ -36,7 +35,6 @@ import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { useDataRevision } from '@/hooks/useDataRevision'
 import {
   getAllDraftsFromDB,
-  type BlogDraftData,
   type StoryEditorDraftData,
 } from '@/lib/db/client-db'
 import { PublishDialog } from '@/components/article-sync/PublishDialog'
@@ -68,7 +66,7 @@ import { deriveStatus } from '@/pages/admin-logs/shared/draft-status'
 import { publishedArticleLinks } from '@/lib/article-sync/public-links'
 import type { WritingTimelineDocument } from '@/pages/admin-logs/timeline/writing-timeline'
 
-type JournalSubTab = 'blog' | 'stories' | 'drafts' | 'board'
+type JournalSubTab = 'stories' | 'drafts' | 'board'
 
 function JournalSubTabNav({
   activeSubTab,
@@ -83,8 +81,7 @@ function JournalSubTabNav({
   connected: boolean
   t: (key: string) => string
 }) {
-  // 博客页签暂时收起：博客编辑器仍在（本地草稿里已有的博客文章照样能打开），
-  // 只是不再从这里进入远端博客列表。
+  // 客户端只保留叙事：远端页签只有「叙事」一个入口（本地页签负责编辑）。
   const remoteOptions = connected
     ? [
       { value: 'stories' as const, icon: BookOpen, label: t('nav.story'), title: t('admin.double_click_refresh') },
@@ -143,7 +140,7 @@ function PhotoJournalContent() {
       : '',
   }), [siteBaseUrl, officialBaseUrl, officialUser?.username])
   const cloudService = useCloudService((state) => state.service)
-  // R13：MO云 模式下叙事/博客写官网站点文章服务（CloudArticle），官方账号
+  // R13：MO云 模式下叙事写官网站点文章服务（CloudArticle），官方账号
   // 在线即视为已连接；自部署模式仍以站点会话为准。
   const siteConnected = (isAuthenticated && cloudService !== 'mo') || (cloudService === 'mo' && !!officialUser)
   // 发布目标可用性（本地优先，R3）：两朵云各自的登录态独立判定，未连接的目标
@@ -187,7 +184,7 @@ function PhotoJournalContent() {
     return conflicts[0]
   }, [conflictFocusKey, conflictPanelOpen, conflicts])
   // 拉取进度、上次拉取时间与冲突入口都在左栏底部的 SyncStatusBar 里（本地页签）。
-  // StoriesTab/BlogTab 以 token 作为「已连接」门控；MO云 用官方账号在线的
+  // StoriesTab 以 token 作为「已连接」门控；MO云 用官方账号在线的
   // 哨兵值代替（真实凭证在官网会话里，不经过这个 prop）。
   const siteSessionToken = cloudService === 'mo' ? (officialUser ? 'mo-session' : token) : token
   const { settings } = useAdmin()
@@ -197,7 +194,7 @@ function PhotoJournalContent() {
     const documentId = params.get('automationDocument')?.trim() || ''
     const documentKind = params.get('automationKind')
     const source: 'draft' | 'database' = params.get('automationSource') === 'database' ? 'database' : 'draft'
-    return documentId && (documentKind === 'story' || documentKind === 'blog')
+    return documentId && documentKind === 'story'
       ? { documentId, documentKind, source }
       : null
   }, [location.search])
@@ -214,17 +211,17 @@ function PhotoJournalContent() {
   const [photos, setPhotos] = useState<PhotoDto[]>([])
 
   // 本地优先（R4）：「本地」页签是唯一编辑入口，默认落在它上面；
-  // 叙事/博客页签已降级为远端只读浏览，不再作为首屏编辑入口。
+  // 叙事页签已降级为远端只读浏览，不再作为首屏编辑入口。
   const [activeSubTab, setActiveSubTab] = useState<JournalSubTab>('drafts')
   const [sidebarView, setSidebarView] = useState<'articles' | 'timeline'>('articles')
   const writingRevision = useDataRevision(...(sidebarView === 'timeline' ? ['writing-history'] as const : []))
 
-  // 草稿编辑态：从草稿列表进入叙事/博客编辑器时保持草稿页签与左栏列表不变，
-  // 右侧由对应的编辑器容器显示（StoriesTab/BlogTab 以 hideListPane 隐藏其自带列表栏）
-  const [draftEditKind, setDraftEditKind] = useState<'story' | 'blog' | null>(null)
+  // 草稿编辑态：从草稿列表进入叙事编辑器时保持草稿页签与左栏列表不变，
+  // 右侧由叙事编辑器容器显示（StoriesTab 以 hideListPane 隐藏其自带列表栏）
+  const [draftEditKind, setDraftEditKind] = useState<'story' | null>(null)
   const articleOpening = useLocalArticleOpening(t('admin.board_card_link_missing'))
 
-  // 断连站点时回到草稿页签（叙事/博客列表是云端内容）；编辑中的内容有防抖自动落盘兜底
+  // 断连站点时回到草稿页签（叙事列表是云端内容）；编辑中的内容有防抖自动落盘兜底
   const wasAuthenticatedRef = useRef(siteConnected)
   useEffect(() => {
     if (wasAuthenticatedRef.current && !siteConnected) {
@@ -234,11 +231,10 @@ function PhotoJournalContent() {
   }, [siteConnected])
 
   useEffect(() => {
-    if (automationRequest) setActiveSubTab(automationRequest.documentKind === 'blog' ? 'blog' : 'stories')
+    if (automationRequest) setActiveSubTab('stories')
   }, [automationRequest])
 
   const [storyDraft, setStoryDraft] = useState<LocalStoryDraft | null>(null)
-  const [blogDrafts, setBlogDrafts] = useState<BlogDraftData[]>([])
   const [storyEditorDrafts, setStoryEditorDrafts] = useState<StoryEditorDraftData[]>([])
   // 叙事编辑草稿的本地封面预览（待上传图片 object URL，随 loadDrafts 统一 revoke）
   const [storyEditorCovers, setStoryEditorCovers] = useState<Record<string, string>>({})
@@ -258,11 +254,10 @@ function PhotoJournalContent() {
   const [selectedDraftId, setSelectedDraftId] = useState<string | null>(null)
 
   const [editFromDraft, setEditFromDraft] = useState<StoryEditorDraftData | null>(null)
-  const [editBlogFromDraft, setEditBlogFromDraft] = useState<BlogDraftData | null>(null)
 
   const [deleteDialog, setDeleteDialog] = useState<{
     isOpen: boolean
-    type: 'story' | 'blog' | 'storyEditor'
+    type: 'story' | 'storyEditor'
     id?: string
   }>({ isOpen: false, type: 'story' })
 
@@ -270,11 +265,9 @@ function PhotoJournalContent() {
 
   const lastClickRef = useRef<{ tab: string; time: number }>({ tab: '', time: 0 })
   const [storiesRefreshKey, setStoriesRefreshKey] = useState(0)
-  const [blogRefreshKey, setBlogRefreshKey] = useState(0)
   const [storiesCreateRequestKey, setStoriesCreateRequestKey] = useState(0)
-  const [blogCreateRequestKey, setBlogCreateRequestKey] = useState(0)
 
-  // 左栏列表折叠状态（叙事/博客共用，跨页面保留）。
+  // 左栏列表折叠状态（叙事共用，跨页面保留）。
   // 这里存的是**用户意图**；真正驱动渲染的是下面 draftsPaneCollapsed —— 折叠只在右侧真的
   // 打开了文章时才成立，否则右侧空态 + 左栏一条 56px 窄栏，屏幕上等于什么都没有。
   const [listPaneStoredCollapsed, setListPaneStoredCollapsed] = useState(() => {
@@ -299,13 +292,13 @@ function PhotoJournalContent() {
   }, [listPaneStoredCollapsed, setListPaneCollapsed])
 
   // 本地页签里右侧有内容的唯一条件就是「从草稿进入了编辑器」（draftEditKind 非空；
-  // 从草稿编辑时叙事/博客编辑器会以 hideListPane 藏起自己那栏，可见的左栏就是这一块）。
+  // 从草稿编辑时叙事编辑器会以 hideListPane 藏起自己那栏，可见的左栏就是这一块）。
   const draftsEditorOpen = draftEditKind !== null
   const draftsPaneCollapsed = listPaneStoredCollapsed && draftsEditorOpen
 
   // 没有打开文章时把残留的折叠状态清掉：存储里可能留着上次「编辑时收起」的值
   // （编辑中收起 → 点页签 / 直接关掉应用），不清的话下次打开一篇文章又会自动收起，
-  // 看起来就像刚展开的列表自己没了。只在「本地」页签做 —— 叙事/博客页签内部的编辑态
+  // 看起来就像刚展开的列表自己没了。只在「本地」页签做 —— 叙事页签内部的编辑态
   // 归各自组件管（它们退出编辑时已经自己展开过一次）。
   useEffect(() => {
     if (activeSubTab !== 'drafts' || draftsEditorOpen || !listPaneStoredCollapsed) return
@@ -338,13 +331,13 @@ function PhotoJournalContent() {
   // 不把用户从文章页拽走；MO 云账号登录在该弹窗之外，见汇报说明。
   const openConnectDialog = useConnectSiteDialog((state) => state.openDialog)
 
-  // 博客插入照片与本地文章封面（云端图库照片，未连接站点时跳过）需要全部照片。
+  // 本地文章封面（云端图库照片，未连接站点时跳过）需要全部照片。
   // 「本地」页签同样要载入：叙事草稿的封面存的是 `coverPhotoId`（云端照片 id），
   // 图库没载入就解析不出封面图，列表那格会显示成「没有封面」。
   // `siteConnected` 必须进依赖：首屏渲染时登录态可能还没就绪（false），随后才变 true，
   // 只靠页签/修订号的话依赖没变、这里就不会再跑，图库会一直空着。
   useCachedPageEffect(() => {
-    if (!siteConnected || (activeSubTab !== 'blog' && activeSubTab !== 'drafts')) return
+    if (!siteConnected || activeSubTab !== 'drafts') return
     ;(async () => {
       try {
         const data = await GetAllPhotos()
@@ -389,7 +382,7 @@ function PhotoJournalContent() {
     if (!options?.silent) setLoadingDrafts(true)
 
     try {
-      const { storyDraft: rawStoryDraft, blogDrafts, storyEditorDrafts } = await getAllDraftsFromDB()
+      const { storyDraft: rawStoryDraft, storyEditorDrafts } = await getAllDraftsFromDB()
       // 期间又发起了新的加载：这次的结果已经过期，直接丢掉（见 draftsRequestIdRef）
       if (requestId !== draftsRequestIdRef.current) return
       draftsLoadedRef.current = true
@@ -421,7 +414,6 @@ function PhotoJournalContent() {
         setStoryDraft(null)
       }
 
-      setBlogDrafts(blogDrafts)
       setStoryEditorDrafts(storyEditorDrafts)
 
       // 叙事编辑草稿：为待上传封面图（pendingCoverId 优先，否则首图）创建本地预览
@@ -490,25 +482,14 @@ function PhotoJournalContent() {
         refs: remoteRefsList(storyDraft),
       }
     }
-    if (deleteDialog.type === 'storyEditor') {
-      const id = deleteDialog.id ?? ''
-      const draft = storyEditorDrafts.find((item) => item.id === id || item.id === `story_editor_${id}`) ?? null
-      return {
-        key: draft?.id ?? (id.startsWith('story_editor_') ? id : `story_editor_${id}`),
-        title: (draft?.title ?? '').trim(),
-        refs: remoteRefsList(draft),
-      }
-    }
     const id = deleteDialog.id ?? ''
-    const draft = blogDrafts.find(
-      (item) => (item.blogId ?? '') === id || item.id === id || item.id === `blog_draft_${id}`,
-    ) ?? null
+    const draft = storyEditorDrafts.find((item) => item.id === id || item.id === `story_editor_${id}`) ?? null
     return {
-      key: draft?.id ?? (id.startsWith('blog_draft_') ? id : `blog_draft_${id || 'new'}`),
+      key: draft?.id ?? (id.startsWith('story_editor_') ? id : `story_editor_${id}`),
       title: (draft?.title ?? '').trim(),
       refs: remoteRefsList(draft),
     }
-  }, [blogDrafts, deleteDialog, storyDraft, storyEditorDrafts])
+  }, [deleteDialog, storyDraft, storyEditorDrafts])
 
   const deleteOptions = useMemo<ArticleDeleteOption[]>(() => {
     if (!deleteTarget) return []
@@ -573,29 +554,23 @@ function PhotoJournalContent() {
     setConflictFocusKey(key ?? null)
   }
 
-  async function openLocalArticle(key: string, kind: 'story' | 'blog', title?: string, skipConflictGate = false) {
+  async function openLocalArticle(key: string, title?: string, skipConflictGate = false) {
     if (!skipConflictGate && hasConflictFor(key)) {
       openConflictPanel(key)
       return
     }
     setActiveSubTab('drafts')
     setSelectedDraftId(key)
-    setDraftEditKind(kind)
+    setDraftEditKind('story')
     setEditFromDraft(null)
-    setEditBlogFromDraft(null)
-    const result = await articleOpening.open(key, kind, title)
+    const result = await articleOpening.open(key, 'story', title)
     if (!result?.draft) return
-    if (result.kind === 'story') setEditFromDraft(result.draft)
-    else setEditBlogFromDraft(result.draft)
+    setEditFromDraft(result.draft)
     void loadDrafts({ silent: true })
   }
 
   async function handleEditStoryFromDraft(draft: StoryEditorDraftData, options?: { skipConflictGate?: boolean }) {
-    await openLocalArticle(draft.id, 'story', draft.title, options?.skipConflictGate)
-  }
-
-  async function handleEditBlogFromDraft(draft: BlogDraftData, options?: { skipConflictGate?: boolean }) {
-    await openLocalArticle(draft.id, 'blog', draft.title, options?.skipConflictGate)
+    await openLocalArticle(draft.id, draft.title, options?.skipConflictGate)
   }
 
   /**
@@ -617,10 +592,7 @@ function PhotoJournalContent() {
     const storyItem = storyEditorDrafts.find((item) => item.id === key)
     if (storyItem) {
       await handleEditStoryFromDraft(storyItem, { skipConflictGate: true })
-      return
     }
-    const blogItem = blogDrafts.find((item) => item.id === key)
-    if (blogItem) await handleEditBlogFromDraft(blogItem, { skipConflictGate: true })
   }
 
   /**
@@ -666,7 +638,7 @@ function PhotoJournalContent() {
 
   /**
    * 从「云端资源库 → 照片右键 → 信息」跳进来的本机文章：按 URL 上的草稿键重读磁盘，
-   * 落到「本地」页签并直接进入对应编辑器（叙事草稿 / 博客草稿由键前缀区分）。
+   * 落到「本地」页签并直接进入叙事编辑器（按 story_editor_ 前缀识别）。
    *
    * 只消费一次：记下已处理的键，否则用户手动切到别的草稿后，effect 会再次把人拽回去。
    * 缺失或读取失败由共用打开状态显示重试。
@@ -675,11 +647,10 @@ function PhotoJournalContent() {
   useEffect(() => {
     if (!localDraftKey || consumedLocalDraftKeyRef.current === localDraftKey) return
     consumedLocalDraftKeyRef.current = localDraftKey
-    if (localDraftKey.startsWith('blog_draft_')) void openLocalArticle(localDraftKey, 'blog')
-    else if (localDraftKey.startsWith('story_editor_')) void openLocalArticle(localDraftKey, 'story')
+    if (localDraftKey.startsWith('story_editor_')) void openLocalArticle(localDraftKey)
   }, [localDraftKey])
 
-  // 打开显式发布弹窗（R6）；编辑中的内容由各编辑器在发布前落盘（见 BlogTab/StoriesTab）。
+  // 打开显式发布弹窗（R6）；编辑中的内容由各编辑器在发布前落盘（见 StoriesTab）。
   const handleOpenPublish = useCallback((key: string) => {
     setPublishKey(key)
   }, [])
@@ -696,10 +667,8 @@ function PhotoJournalContent() {
   }, [canPublishMo, canPublishSite, runPull])
 
   const totalDrafts = useMemo(() => {
-    let count = blogDrafts.length + storyEditorDrafts.length
-    if (storyDraft) count++
-    return count
-  }, [storyDraft, blogDrafts, storyEditorDrafts])
+    return storyEditorDrafts.length + (storyDraft ? 1 : 0)
+  }, [storyDraft, storyEditorDrafts])
 
   const cdnDomain = settings?.cdn_domain
 
@@ -720,26 +689,12 @@ function PhotoJournalContent() {
       onDelete: () => setDeleteDialog({ isOpen: true, type: 'storyEditor', id: draft.id }),
       onRevealInFolder: () => void revealInFolder(draft.id),
     })),
-    ...blogDrafts.map(draft => ({
-      key: draft.id,
-      title: draft.title.trim() || t('story.untitled'),
-      kind: 'blog' as const,
-      createdAt: draft.createdAt,
-      savedAt: draft.savedAt,
-      photoCount: (draft.photoIds?.length ?? 0) + (draft.files?.length ?? 0),
-      status: deriveStatus(draft, remoteRefsOf(draft), conflictKeySet.has(draft.id), t).label,
-      ...(publishKindForKey(draft.id) ? { onPublish: () => handleOpenPublish(draft.id) } : {}),
-      publicLinks: publishedArticleLinks(remoteRefsOf(draft), publicSites),
-      onDelete: () => setDeleteDialog({ isOpen: true, type: 'blog', id: draft.blogId }),
-      onRevealInFolder: () => void revealInFolder(draft.id),
-    })),
-  ], [storyEditorDrafts, blogDrafts, t, publicSites, handleOpenPublish, revealInFolder, storyEditorCovers, photos, cdnDomain, conflictKeySet])
+  ], [storyEditorDrafts, t, publicSites, handleOpenPublish, revealInFolder, storyEditorCovers, photos, cdnDomain, conflictKeySet])
 
   /**
    * 看板卡片「关联本地文章」的候选项。
    *
-   * 只列**能在编辑器里打开**的两种本地文章：叙事编辑草稿（`story_editor_*`）与博客草稿
-   * （`blog_draft_*`）。上传向导留下的快速叙事稿（`quick_story_draft`）不进这份清单 ——
+   * 只列**能在编辑器里打开的本地文章**：叙事编辑草稿（`story_editor_*`）。上传向导留下的快速叙事稿（`quick_story_draft`）不进这份清单 ——
    * 它按设计不能在编辑器打开（只能发布或删除），挂到卡片上点开会是一扇死门。
    */
   const boardDrafts = useMemo<BoardDraftOption[]>(() => {
@@ -747,34 +702,26 @@ function PhotoJournalContent() {
       key: draft.id,
       title: (draft.title ?? '').trim() || t('story.untitled'),
     }))
-    const blogOptions: BoardDraftOption[] = blogDrafts.map((draft) => ({
-      key: draft.id,
-      title: (draft.title ?? '').trim() || t('story.untitled'),
-    }))
-    return [...storyOptions, ...blogOptions]
-  }, [blogDrafts, storyEditorDrafts, t])
+    return storyOptions
+  }, [storyEditorDrafts, t])
 
   /**
    * 从看板或时间线打开本地文章：与左栏点击同一条路径（含冲突门禁），
    * 只是键来自卡片而不是列表行，所以要按前缀重读一次磁盘。
    */
   function handleOpenLocalDraft(key: string) {
-    if (key.startsWith('blog_draft_')) void openLocalArticle(key, 'blog')
-    else if (key.startsWith('story_editor_')) void openLocalArticle(key, 'story')
+    if (key.startsWith('story_editor_')) void openLocalArticle(key)
   }
 
   function handleTabClick(tab: JournalSubTab) {
     articleOpening.cancel()
     setEditFromDraft(null)
-    setEditBlogFromDraft(null)
     const now = Date.now()
     if (lastClickRef.current.tab === tab && now - lastClickRef.current.time < 300) {
       if (tab === 'drafts') {
         loadDrafts()
       } else if (tab === 'stories') {
         setStoriesRefreshKey((k) => k + 1)
-      } else if (tab === 'blog') {
-        setBlogRefreshKey((k) => k + 1)
       }
     }
     lastClickRef.current = { tab, time: now }
@@ -784,21 +731,15 @@ function PhotoJournalContent() {
     setActiveSubTab(tab)
   }
 
-  function handleCreateArticle(kind?: 'stories' | 'blog') {
+  function handleCreateArticle() {
     articleOpening.cancel()
     setEditFromDraft(null)
-    setEditBlogFromDraft(null)
     // 本地优先（R4）：新建一律进入「本地」页签的编辑器（本地文章是唯一编辑源）。
     // 远端页签只读浏览，不再承载新建。
-    const target = kind ?? (activeSubTab === 'blog' ? 'blog' : 'stories')
     setActiveSubTab('drafts')
     setSelectedDraftId(null)
-    setDraftEditKind(target === 'blog' ? 'blog' : 'story')
-    if (target === 'stories') {
-      setStoriesCreateRequestKey((key) => key + 1)
-    } else {
-      setBlogCreateRequestKey((key) => key + 1)
-    }
+    setDraftEditKind('story')
+    setStoriesCreateRequestKey((key) => key + 1)
   }
 
 
@@ -848,8 +789,8 @@ function PhotoJournalContent() {
                 <Send />
                 <span>前往发布助手</span>
               </Button>
-              {/* 新建：博客入口收起后只剩叙事一种，下拉就没有意义了，直接一枚按钮。 */}
-              <Button variant="default" size="sm" className="gap-1.5" onClick={() => handleCreateArticle('stories')}>
+              {/* 新建：客户端只保留叙事，直接一枚按钮。 */}
+              <Button variant="default" size="sm" className="gap-1.5" onClick={() => handleCreateArticle()}>
                 <Plus />
                 <span>{t('ui.create_story')}</span>
               </Button>
@@ -863,7 +804,7 @@ function PhotoJournalContent() {
       </div>
 
       {/* 子页签内容（导航在页头，与标题同一行）。
-          本地页签与叙事/博客同构：左栏文档列表 + 右侧内容区；编辑时左栏保持列表，
+          本地页签与叙事同构：左栏文档列表 + 右侧内容区；编辑时左栏保持列表，
           右侧由对应编辑器容器显示（hideListPane 隐藏其自带列表栏）。 */}
       <ImmersiveFrame>
         {activeSubTab === 'drafts' || activeSubTab === 'board' ? (
@@ -898,7 +839,6 @@ function PhotoJournalContent() {
               <DraftListView
                 storyDraft={storyDraft}
                 storyEditorDrafts={storyEditorDrafts}
-                blogDrafts={blogDrafts}
                 storyEditorCovers={storyEditorCovers}
                 photos={photos}
                 cdnDomain={cdnDomain}
@@ -907,13 +847,10 @@ function PhotoJournalContent() {
                 boardActive={activeSubTab === 'board'}
                 timelineActive={sidebarView === 'timeline'}
                 onOpenStoryEditor={handleEditStoryFromDraft}
-                onOpenBlog={handleEditBlogFromDraft}
                 onDeleteStoryDraft={() => setDeleteDialog({ isOpen: true, type: 'story' })}
                 onDeleteStoryEditorDraft={(id) => setDeleteDialog({ isOpen: true, type: 'storyEditor', id })}
-                onDeleteBlogDraft={(blogId) => setDeleteDialog({ isOpen: true, type: 'blog', id: blogId })}
                 onRevealInFolder={(key) => void revealInFolder(key)}
-                onCreateStory={() => handleCreateArticle('stories')}
-                onCreateBlog={() => handleCreateArticle('blog')}
+                onCreateStory={() => handleCreateArticle()}
                 onPublish={handleOpenPublish}
                 publicSites={publicSites}
                 conflictKeys={conflictKeys}
@@ -930,33 +867,6 @@ function PhotoJournalContent() {
         {activeSubTab === 'drafts' && !draftEditKind ? (
           <main className="min-w-0 flex-1 bg-background" aria-label={t('admin.select_local_hint')} />
         ) : null}
-        {/* 博客编辑器容器：博客页签，或从草稿进入博客编辑 */}
-        <div className={activeSubTab === 'blog' || draftEditKind === 'blog' ? 'relative h-full min-w-0 flex-1' : 'hidden'}>
-          <div className={articleOpening.opening?.kind === 'blog' ? 'invisible h-full' : 'h-full'} inert={articleOpening.opening?.kind === 'blog'}>
-          <BlogTab
-            photos={photos}
-            settings={settings}
-            t={t}
-            notify={notify}
-            refreshKey={blogRefreshKey}
-            createRequestKey={blogCreateRequestKey}
-            editBlogFromDraft={editBlogFromDraft}
-            editBlogId={automationRequest?.documentKind === 'blog' ? automationRequest.documentId : undefined}
-            editSource={automationRequest?.source}
-            onDraftConsumed={() => { if (editBlogFromDraft) articleOpening.finish(editBlogFromDraft.id); setEditBlogFromDraft(null) }}
-            onDraftSaved={handleDraftSaved}
-            onEditorClosed={handleEditorClosed}
-            listPaneCollapsed={listPaneStoredCollapsed}
-            onToggleListPane={toggleListPane}
-            active={activeSubTab === 'blog' || draftEditKind === 'blog'}
-            hideListPane={draftEditKind === 'blog'}
-            readOnly={activeSubTab === 'blog'}
-            onPublish={handleOpenPublish}
-          />
-          </div>
-          {articleOpening.opening?.kind === 'blog' && <ArticleOpeningState {...articleOpening.opening} t={t}
-            className="absolute inset-0 z-50" onRetry={() => { const request = articleOpening.opening; if (request) void openLocalArticle(request.key, request.kind, request.title) }} />}
-        </div>
         {/* 叙事编辑器容器：叙事页签，或从草稿进入叙事编辑 */}
         <div className={activeSubTab === 'stories' || draftEditKind === 'story' ? 'relative h-full min-w-0 flex-1' : 'hidden'}>
           <div className={articleOpening.opening?.kind === 'story' ? 'invisible h-full' : 'h-full'} inert={articleOpening.opening?.kind === 'story'}>
@@ -982,7 +892,7 @@ function PhotoJournalContent() {
           />
           </div>
           {articleOpening.opening?.kind === 'story' && <ArticleOpeningState {...articleOpening.opening} t={t}
-            className="absolute inset-0 z-50" onRetry={() => { const request = articleOpening.opening; if (request) void openLocalArticle(request.key, request.kind, request.title) }} />}
+            className="absolute inset-0 z-50" onRetry={() => { const request = articleOpening.opening; if (request) void openLocalArticle(request.key, request.title) }} />}
         </div>
       </ImmersiveFrame>
 

@@ -23,8 +23,19 @@ export function createEmptyStory(): StoryDto {
   }
 }
 
+export function isStoryEditorReady(story: StoryDto | null): boolean {
+  if (!story) return false
+  if (story.editorType === 'milkdown') return hasEditorContent(story, 'milkdown')
+  if (story.editorType === 'mo-editor') return hasEditorContent(story, 'mo-editor') || story.moContent != null
+  if (story.editorType === 'tiptap') {
+    return hasEditorContent(story, 'tiptap') || Boolean((story.tiptapContent ?? '').trim()) || story.tiptapContentJson != null
+  }
+  return false
+}
+
+/** 兼容旧调用点：等价于当前编辑器就绪（Milkdown / mo-editor）。 */
 export function isMilkdownStoryReady(story: StoryDto | null): boolean {
-  return story?.editorType === 'milkdown' && hasEditorContent(story, 'milkdown')
+  return isStoryEditorReady(story)
 }
 
 export function getSavedPhotoOrder(): Record<string, string[]> {

@@ -31,7 +31,7 @@ export const EDITOR_COMPARE_DRAFT_TOOL = 'editor_compare_draft'
 
 const TARGET_PROPERTIES = {
   documentId: { type: 'string', description: 'Editor target id. Omit to use the most recently registered target.' },
-  documentKind: { type: 'string', enum: ['story', 'blog'], description: 'Editor kind. Pass together with documentId for deterministic targeting.' },
+  documentKind: { type: 'string', enum: ['story'], description: 'Editor kind. Pass together with documentId for deterministic targeting.' },
 } as const
 
 const TARGET_SCHEMA = {
@@ -48,7 +48,7 @@ const EMPTY_SCHEMA = {
 
 const DRAFT_KEY_PROPERTY = {
   type: 'string',
-  description: 'Draft key, e.g. story_editor_<storyId> or blog_draft_<blogId>.',
+  description: 'Draft key, e.g. story_editor_<storyId>.',
 } as const
 
 const TOOL_DEFINITIONS: Record<string, { description: string; inputSchema: Record<string, unknown> }> = {
@@ -61,15 +61,15 @@ const TOOL_DEFINITIONS: Record<string, { description: string; inputSchema: Recor
   },
   [EDITOR_OPEN_DOCUMENT_TOOL]: {
     description: [
-      'Open a story or blog in the editor and wait until its target is ready.',
+      'Open a story in the editor and wait until its target is ready.',
       'The local draft is loaded by default; pass source "database" to ignore it.',
       'Use this when the user means a document that is not open yet — it navigates the app to that document.',
     ].join(' '),
     inputSchema: {
       type: 'object',
       properties: {
-        documentId: { type: 'string', description: 'Story or blog id.' },
-        documentKind: { type: 'string', enum: ['story', 'blog'] },
+        documentId: { type: 'string', description: 'Story id.' },
+        documentKind: { type: 'string', enum: ['story'] },
         source: { type: 'string', enum: ['draft', 'database'], description: 'Load the local draft (default) or the stored document.' },
       },
       required: ['documentId', 'documentKind'],
@@ -190,7 +190,7 @@ const TOOL_DEFINITIONS: Record<string, { description: string; inputSchema: Recor
   },
   [DRAFT_GET_TOOL]: {
     description: [
-      'Read a persisted draft from the local drafts database by key, e.g. story_editor_<id> or blog_draft_<id>.',
+      'Read a persisted draft from the local drafts database by key, e.g. story_editor_<id>.',
       'The returned data is the complete restore payload: keep it before doing something destructive.',
     ].join(' '),
     inputSchema: {
@@ -274,7 +274,7 @@ export function buildEditorTools(): Record<string, EditorAiRuntimeTool> {
 export function buildEditorToolsHint(): string {
   const state = hasEditorTarget()
     ? 'A live editor is mounted right now; read it with editor_get_state before acting, and verify formatting changes with editor_get_format_state.'
-    : 'No editor is mounted right now. If the user means a specific story or blog, you may open it with editor_open_document; otherwise ask them to open the document.'
+    : 'No editor is mounted right now. If the user means a specific story, you may open it with editor_open_document; otherwise ask them to open the article.'
   return [
     'You have the live-editor tools (editor_status, editor_open_document, editor_get_state, editor_get_format_state, editor_set_content, editor_type_text, editor_press_key, editor_set_selection, editor_apply_format, editor_list_metrics, draft_get, draft_wait_saved, draft_restore, editor_compare_draft).',
     state,

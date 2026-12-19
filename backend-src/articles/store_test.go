@@ -190,12 +190,12 @@ func TestNullBodyRemovesFile(t *testing.T) {
 
 func TestLegacyFieldAliases(t *testing.T) {
 	store := newTestStore(t)
-	key := "blog_draft_new"
+	key := "story_editor_new"
 	// 旧字段名 content/contentJson 必须仍然被接受（老前端/老草稿）。
 	if _, err := store.Save(key, map[string]json.RawMessage{
 		"content":     json.RawMessage(`"<p>legacy</p>"`),
 		"contentJson": json.RawMessage(`{"type":"doc","legacy":true}`),
-		"blogId":      json.RawMessage(`"blog-7"`),
+		"storyId":     json.RawMessage(`"story-7"`),
 	}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestLegacyFieldAliases(t *testing.T) {
 	if err != nil || loaded == nil {
 		t.Fatalf("load: %v %v", loaded, err)
 	}
-	if loaded.Meta.Kind != KindBlog || loaded.Meta.ResourceID != "blog-7" {
+	if loaded.Meta.Kind != KindStory || loaded.Meta.ResourceID != "story-7" {
 		t.Fatalf("unexpected meta: %+v", loaded.Meta)
 	}
 	raw, err := loaded.DraftJSON()
@@ -214,8 +214,8 @@ func TestLegacyFieldAliases(t *testing.T) {
 	if string(payload["tiptapContent"]) != `"<p>legacy</p>"` {
 		t.Errorf("legacy content not migrated: %s", payload["tiptapContent"])
 	}
-	if string(payload["blogId"]) != `"blog-7"` {
-		t.Errorf("blogId missing: %s", payload["blogId"])
+	if string(payload["storyId"]) != `"story-7"` {
+		t.Errorf("storyId missing: %s", payload["storyId"])
 	}
 }
 
@@ -268,14 +268,14 @@ func TestListSkipsForeignDirectories(t *testing.T) {
 
 func TestDeleteAndRename(t *testing.T) {
 	store := newTestStore(t)
-	oldKey, newKey := "blog_draft_new", "blog_draft_blog-3"
+	oldKey, newKey := "story_editor_new", "story_editor_story-3"
 	if _, err := store.Save(oldKey, map[string]json.RawMessage{
 		"title":         json.RawMessage(`"未命名"`),
 		"tiptapContent": json.RawMessage(`"<p>body</p>"`),
 	}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	if err := store.Rename(oldKey, newKey, "blog-3"); err != nil {
+	if err := store.Rename(oldKey, newKey, "story-3"); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
 	if store.Exists(oldKey) {
@@ -285,7 +285,7 @@ func TestDeleteAndRename(t *testing.T) {
 	if err != nil || renamed == nil {
 		t.Fatalf("load renamed: %v %v", renamed, err)
 	}
-	if renamed.Meta.ResourceID != "blog-3" || renamed.Meta.Key != newKey {
+	if renamed.Meta.ResourceID != "story-3" || renamed.Meta.Key != newKey {
 		t.Fatalf("unexpected meta after rename: %+v", renamed.Meta)
 	}
 	raw, err := renamed.DraftJSON()

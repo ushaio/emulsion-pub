@@ -51,11 +51,10 @@ const (
 	tiptapHTMLName = "tiptap.html"
 	tiptapJSONName = "tiptap.json"
 	milkdownName   = "milkdown.md"
+	moContentName  = "mo-editor.json"
 
 	// KindStory 叙事文章（story_editor_<storyId|draftId>）。
 	KindStory = "story"
-	// KindBlog 博客（blog_draft_<blogId|new>）。
-	KindBlog = "blog"
 	// KindQuickStory 快速叙事（quick_story_draft）。
 	KindQuickStory = "quick_story"
 
@@ -83,6 +82,7 @@ type Body struct {
 	TiptapHTML string `json:"tiptapHtml,omitempty"`
 	TiptapJSON string `json:"tiptapJson,omitempty"`
 	Milkdown   string `json:"milkdown,omitempty"`
+	MoContent  string `json:"moContent,omitempty"`
 }
 
 // Meta 是 article.json 的内容。
@@ -170,8 +170,6 @@ func (a *Article) Key() string {
 // KindFor 由草稿键推断文章类型，口径与 SQLite 版完全一致。
 func KindFor(key string) string {
 	switch {
-	case strings.HasPrefix(key, "blog_draft_"):
-		return KindBlog
 	case strings.HasPrefix(key, "story_editor_"):
 		return KindStory
 	default:
@@ -182,8 +180,6 @@ func KindFor(key string) string {
 // resourceKeyFor 返回该类型文章在草稿 JSON 里承载业务 ID 的字段名。
 func resourceKeyFor(kind string) string {
 	switch kind {
-	case KindBlog:
-		return "blogId"
 	case KindStory:
 		return "storyId"
 	default:
@@ -248,9 +244,9 @@ func normalizePayload(payload map[string]json.RawMessage) {
 // 其余字段一律进 Extra 原样往返。
 var draftFields = []string{
 	"id", "title", "editorType", "contentEditorTypes",
-	"tiptapContent", "tiptapContentJson", "milkContent",
+	"tiptapContent", "tiptapContentJson", "milkContent", "moContent",
 	"isPublished", "cloudSynced", "savedAt",
-	"category", "tags", "createdAt", "storyId", "blogId",
+	"category", "tags", "createdAt", "storyId",
 	"contentDate", "files",
 	"writingHistory", "writingAction",
 }
@@ -270,8 +266,8 @@ func (a *Article) MergePayload(payload map[string]json.RawMessage, dir string) (
 	if value, exists, err := rawString(payload, "editorType"); err != nil {
 		return false, err
 	} else if exists {
-		if value != "tiptap" && value != "milkdown" {
-			return false, errors.New("draft editorType must be tiptap or milkdown")
+		if value != "tiptap" && value != "milkdown" && value != "mo-editor" {
+			return false, errors.New("draft editorType must be tiptap, milkdown or mo-editor")
 		}
 		a.Meta.EditorType = value
 	}
@@ -386,9 +382,9 @@ func containsDraftField(key string) bool {
 			return true
 		}
 	}
-	// 字段名与文章类型不匹配的业务 ID（例如叙事里混进 blogId）也按正文之外的
+	// 字段名与文章类型不匹配的业务 ID（例如快速叙事里混进 storyId）也按正文之外的
 	// 契约字段处理，原样落进 Extra，免得被当成未知字段反复覆盖。
-	return key == "storyId" || key == "blogId"
+	return key == "storyId"
 }
 
 // mergeBody 按「出现过才覆盖」的规则写正文文件。
@@ -444,6 +440,25 @@ func (a *Article) mergeBody(payload map[string]json.RawMessage, dir string) erro
 				return err
 			}
 			a.Meta.Body.Milkdown = path
+		}
+	}
+	// mo-editor 自己的记录：原生文档模型 JSON（与 milkContent 各存一份，互不覆盖）
+	if raw, exists := payload["moContent"]; exists {
+		if string(raw) == "null" {
+			if err := removeArticleFile(dir, moContentName); err != nil {
+				return err
+			}
+			a.Meta.Body.MoContent = ""
+		} else {
+			value, _, err := rawString(payload, "moContent")
+			if err != nil {
+				return err
+			}
+			path, err := a.writeBody(dir, moContentName, []byte(value))
+			if err != nil {
+				return err
+			}
+			a.Meta.Body.MoContent = path
 		}
 	}
 	return nil
@@ -719,6 +734,15 @@ func (a *Article) DraftJSON() (string, error) {
 			return "", err
 		}
 		if err := set("milkContent", string(data)); err != nil {
+			return "", err
+		}
+	}
+	if a.Meta.Body.MoContent != "" {
+		data, err := readArticleFile(a.Dir, a.Meta.Body.MoContent)
+		if err != nil {
+			return "", err
+		}
+		if err := set("moContent", string(data)); err != nil {
 			return "", err
 		}
 	}

@@ -96,7 +96,7 @@ func TestWritingHistorySessionBoundaries(t *testing.T) {
 
 func TestWritingHistoryPublicationAndPull(t *testing.T) {
 	s := newTestStore(t)
-	key := "blog_draft_history"
+	key := "story_editor_history"
 	save := func(raw string) *Article {
 		t.Helper()
 		a, err := s.Save(key, decodeDraft(t, raw))

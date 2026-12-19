@@ -4,12 +4,15 @@ import { memo } from 'react'
 import { MilkdownContent } from '@mo-gallery/milkdown/content'
 import { resolveAssetUrl } from '@/lib/api/core'
 import { sanitizeLegacyHtml } from '@/lib/content/sanitize-legacy-html'
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 import type { EditorType, PhotoDto } from '@/lib/api/types'
 
 interface StoryRichContentProps {
   editorType: EditorType
   tiptapContent: string
   milkContent?: string | null
+  /** mo-editor 记录：渲染时转成 Markdown 后走 Milkdown 分支 */
+  moContent?: string | null
   imageUrls?: Record<string, string>
   photos?: PhotoDto[]
   cdnDomain?: string
@@ -30,6 +33,7 @@ export const StoryRichContent = memo(function StoryRichContent({
   editorType,
   tiptapContent,
   milkContent,
+  moContent,
   photos,
   imageUrls,
   cdnDomain,
@@ -37,7 +41,7 @@ export const StoryRichContent = memo(function StoryRichContent({
   showUploadStatus,
   className,
 }: StoryRichContentProps) {
-  if (editorType === 'milkdown') return <MilkdownContent content={milkContent ?? ''} className={className} resolveMediaUrl={(src, photoId) => {
+  if (editorType === 'milkdown' || editorType === 'mo-editor') return <MilkdownContent content={editorType === 'mo-editor' ? moContentToMarkdown(moContent) : milkContent ?? ''} className={className} resolveMediaUrl={(src, photoId) => {
     const resolved = resolveAssetUrl(photos?.find((photo) => photo.id === photoId)?.url || src, cdnDomain)
     return imageUrls?.[resolved] ?? resolved
   }} resolveUploadPreview={resolveUploadPreview} showUploadStatus={showUploadStatus} />

@@ -1,0 +1,212 @@
+.milkdown-content {
+  color: var(--foreground, #262626);
+  font-size: 16px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.milkdown-content > :first-child { margin-top: 0; }
+.milkdown-block-style { min-width: 0; margin: 1em 0; }
+.milkdown-block-style > :first-child { margin-top: 0; }
+.milkdown-block-style > :last-child { margin-bottom: 0; }
+/* 图片的对齐在容器上（老文档就是这个形状：`:::block-style{align=right}` 包着一张图）。
+   三条都写全左右外边距 —— 只写一侧会让另一侧落回别的规则，两张规则叠起来互相打架
+   （`margin-left:auto` 配一条 `margin-inline:auto` 的兜底 = 居中，右对齐就没了）。
+   同样只对只读渲染生效；编辑器里要做在 .milkdown-media-node 外层上，见 style.css。 */
+.milkdown-block-style[data-milkdown-align="left"] .milkdown-media-image { margin-left: 0; margin-right: auto; }
+.milkdown-block-style[data-milkdown-align="center"] .milkdown-media-image { margin-inline: auto; }
+.milkdown-block-style[data-milkdown-align="right"] .milkdown-media-image { margin-left: auto; margin-right: 0; }
+.milkdown-content p, .milkdown-content ul, .milkdown-content ol, .milkdown-content blockquote, .milkdown-content pre { margin: 1em 0; }
+.milkdown-content h1, .milkdown-content h2, .milkdown-content h3, .milkdown-content h4, .milkdown-content h5, .milkdown-content h6 { font-weight: 650; line-height: 1.4; margin: 1.5em 0 .6em; }
+.milkdown-content h1 { font-size: 2em; }
+.milkdown-content h2 { font-size: 1.6em; }
+.milkdown-content h3 { font-size: 1.3em; }
+.milkdown-content ul { list-style: disc; padding-left: 1.6em; }
+.milkdown-content ol { list-style: decimal; padding-left: 1.6em; }
+.milkdown-content .task-list-item { list-style: none; }
+.milkdown-content input[type="checkbox"] { margin-right: .5em; accent-color: var(--primary, #475569); }
+.milkdown-content blockquote { border-left: 3px solid var(--border, #ddd); padding-left: 1em; color: var(--muted-foreground, #666); }
+.milkdown-content pre { background: var(--muted, #f3f4f6); border-radius: 8px; padding: 16px; overflow-x: auto; }
+.milkdown-content code { font-family: ui-monospace, monospace; background: var(--muted, #f3f4f6); border-radius: 3px; padding: .1em .3em; font-size: .9em; }
+.milkdown-content pre code { padding: 0; }
+.milkdown-content a { color: var(--primary, #2563eb); text-decoration: underline; text-underline-offset: 3px; }
+.milkdown-content img { max-width: 100%; height: auto; border-radius: 8px; }
+.milkdown-content table { border-collapse: collapse; display: block; max-width: 100%; overflow-x: auto; margin: 1.25em 0; }
+.milkdown-content th, .milkdown-content td { border: 1px solid var(--border, #ddd); padding: 8px 12px; min-width: 80px; }
+.milkdown-content th { font-weight: 600; background: var(--muted, #f3f4f6); }
+.milkdown-content hr { border: 0; border-top: 1px solid var(--border, #ddd); margin: 2em 0; }
+.milkdown-media {
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  margin: 20px 0;
+  overflow: hidden;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 12px;
+  background: var(--card, #fff);
+  color: var(--foreground, #262626);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: left;
+}
+/* 图片族卡片（图片 / 拼图 / 待上传）去掉卡片本体：边框、底色、圆角全部清零。
+   宽度没占满时，卡片本体那层填充会变成图片旁边的一块空白色块 —— 图片本身才是内容。
+   链接、文件、播放器卡仍保留卡片本体（它们有头部、图标与打开入口，需要一层框）。
+   圆角改由裁剪提供：外层 .milkdown-media 的 overflow+radius 与 .milkdown-content img 同口径。 */
+.milkdown-media-image, .milkdown-media-gallery, .milkdown-media-upload { border: 0; background: transparent; border-radius: 8px; }
+/* 拿不到本地预览的待上传占位卡（只有编辑器里会出现）：虚线框表示「这里将来是一张图」 */
+.milkdown-media-placeholder { border: 1px dashed var(--border, #ddd); background: var(--muted, #f3f4f6); border-radius: 12px; }
+/* 音频类嵌入播放器（网易云 / Spotify）的 iframe 页面自带一层带边框的播放器卡片，外层再套
+   边框、底色与圆角就成了「框套框」。与图片族同理：去掉外层卡片本体，播放器本身即内容。
+   卡片也没有头部，编辑 / 删除 / 打开按钮浮在播放器右上角（见 .milkdown-media-overlay）。
+   纯 <audio> 卡（没有 provider）仍需要这层框与头部。 */
+.milkdown-media-audio[data-provider] { border: 0; background: transparent; border-radius: 0; }
+.milkdown-media-audio[data-provider]:hover .milkdown-media-overlay { opacity: 1; }
+.milkdown-media svg { flex-shrink: 0; fill: none; }
+.milkdown-media a { color: inherit; text-decoration: none; }
+.milkdown-media figcaption { margin: 0; padding: 10px 16px; border-top: 1px solid var(--border, #ddd); font-size: 13px; line-height: 1.6; color: var(--muted-foreground, #777); white-space: pre-wrap; overflow-wrap: anywhere; }
+.milkdown-media-photo { display: flex; align-items: center; justify-content: center; width: 100%; min-width: 0; background: transparent; border: 0; padding: 0; }
+button.milkdown-media-photo { cursor: zoom-in; }
+/* 图片按自身尺寸渲染，不再拉满正文栏：以前 width:100% 会把窄图与竖图撑成满栏宽的箱子，
+   再用 object-fit: contain 在箱子里居中 —— 箱子两侧就留出一圈空边（图片有多窄，空边就有多宽），
+   点选时看到的就是一个「没有内容的空容器」。图片本身才是内容，容器要贴着它。 */
+.milkdown-media .milkdown-media-photo img { display: block; max-width: 100%; height: auto; max-height: 640px; object-fit: contain; margin: 0; border-radius: 0; }
+/* 单图卡（图片 / 待上传预览）的宽度跟着图片走：卡片收回图片大小，悬浮操作簇、图注与选中描边
+   都贴在图片上，图片右侧不再是一块空的卡片区。内联 width（媒体设置里给定的像素宽度）优先级
+   更高，显式宽度照旧生效；拼图在网格轨道里排版，不受这条影响。
+   门禁用 :has(img)：只有卡片里真的渲染出一张图才收窄。虚线占位卡（「这里将来是一张图」）、
+   以及拿不到图只显示中性缺图位的卡片（src 解析不出来，或预览/发布侧取不到上传预览）都保持
+   满栏宽 —— 它们没有可贴的图片，收窄会变成一条「图片暂不可用」的窄条。 */
+figure.milkdown-media-image:has(.milkdown-media-photo img),
+figure.milkdown-media-upload:not(.milkdown-media-placeholder):has(.milkdown-media-photo img) { width: fit-content; }
+figure.milkdown-media-image:has(.milkdown-media-photo img) > .milkdown-media-photo,
+figure.milkdown-media-upload:not(.milkdown-media-placeholder):has(.milkdown-media-photo img) > .milkdown-media-photo { width: fit-content; }
+/* 显式宽度（编辑器里拖角柄拖出来的 `::media{width=…}`）：图片与它的容器必须跟着卡片宽度走。
+   上面那两条 fit-content 让卡片贴着图片的原始尺寸，一旦卡片被拖窄，若这两层还维持 fit-content，
+   图片仍按原尺寸排、被卡片的 overflow 裁掉两侧 —— 看起来是「裁切」而不是「缩放」。
+   只认 data-media-width 标记（编辑器写入宽度时一并打上），没拖过的卡片排版一字不变。
+   放在 content.css 而不是 style.css：预览 / 发布侧（MilkdownContent）同样要按这个宽度等比缩图。 */
+.milkdown-media[data-media-width] > .milkdown-media-photo { width: 100%; }
+.milkdown-media[data-media-width] > .milkdown-media-photo img { width: 100%; }
+/* 图注也跟着卡片宽度换行（卡片窄时 16px 的内边距会挤掉半行字） */
+.milkdown-media[data-media-width] > figcaption { padding-inline: 10px; }
+/* 单图卡自己的横向对齐（`::media{align="left|right"}`；指令里没写就是没写过）。
+   ⚠️ 这几条只对**只读渲染**（MilkdownContent）生效：那边的 figure 直接躺在满栏的父块里。
+   编辑器里 figure 外面还套了一层 .milkdown-media-node，且那层已经收成 fit-content
+   （见 style.css），卡片本体的 auto 外边距没有空隙可分 —— 编辑器侧的对齐规则在 style.css。
+   三条规则由弱到强，对应三种来源：
+     1. 卡上没写 align，外层 block-style 也没表态 ⇒ 居中 —— 这就是「默认居中」；
+     2. 外层 block-style 表了态 ⇒ 跟随它（上面那三条，特异性更高）；
+     3. 卡自己写了 align（用户在媒体设置里显式选过）⇒ 以卡为准（再高一格）。
+   卡片在上面 `figure:has(img)` 那条规则里收成了 fit-content，宽度跟着图片走，
+   所以「贴左 / 居中 / 贴右」只需要外边距；竖直方向沿用 .milkdown-media 的 20px。
+   拿不到图的中性卡片仍满栏宽，外边距对它没有可见影响。 */
+.milkdown-media-image:not([data-media-align]) { margin-inline: auto; }
+figure.milkdown-media.milkdown-media-image[data-media-align="left"] { margin-left: 0; margin-right: auto; }
+figure.milkdown-media.milkdown-media-image[data-media-align="center"] { margin-inline: auto; }
+figure.milkdown-media.milkdown-media-image[data-media-align="right"] { margin-left: auto; margin-right: 0; }
+/* 拼图：列数由 MediaCard 按张数内联给出（2 张双列 / 3 张三列 / 4 张 2×2 / 5-6 张三列…），
+   这里的 2 列只是兜底。gap 收紧到 4px，几格才像「拼」成的一整张图。 */
+.milkdown-media-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.milkdown-media-grid > .milkdown-media-photo { min-height: 0; overflow: hidden; }
+.milkdown-media-grid .milkdown-media-photo img { width: 100%; aspect-ratio: auto; height: 100%; max-height: none; object-fit: cover; }
+.milkdown-media-grid .milkdown-media-photo:only-child { grid-column: 1 / -1; }
+/* 拼图里还没上传的那一格：格子小，tag 压到角落并缩一号 */
+.milkdown-media-grid .milkdown-media-upload-tag { top: 4px; left: 4px; padding: 1px 6px; font-size: 10px; }
+/* 拼图格里的中性缺图位：不要 32px 的大内边距，否则格子被撑成方块 */
+.milkdown-media-grid .milkdown-media-empty { padding: 16px; }
+.milkdown-media-header { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 12px; border-bottom: 1px solid var(--border, #ddd); }
+.milkdown-media-icon { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 8px; background: var(--muted, #f3f4f6); color: var(--muted-foreground, #777); }
+.milkdown-media-info { flex: 1; min-width: 0; }
+.milkdown-media-info strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; line-height: 1.5; }
+.milkdown-media-info small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.5; color: var(--muted-foreground, #777); margin-top: 2px; }
+.milkdown-media .milkdown-media-frame, .milkdown-media .milkdown-media-video-player { display: block; width: 100%; max-width: 100%; height: auto; border: 0; aspect-ratio: 16/9; }
+.milkdown-media .milkdown-media-frame { background: transparent; }
+.milkdown-media .milkdown-media-frame-fixed { aspect-ratio: auto; }
+.milkdown-media .milkdown-media-video-player { background: #171717; object-fit: contain; }
+.milkdown-media-audio-player { padding: 16px; }
+.milkdown-media-audio-player audio { display: block; width: 100%; min-width: 0; margin: 0; }
+.milkdown-media-resource { display: flex; align-items: center; min-width: 0; padding-right: 12px; gap: 4px; }
+.milkdown-media-resource-link { display: flex; align-items: center; flex: 1; min-width: 0; gap: 12px; padding: 16px; }
+.milkdown-media-resource-link:hover { background: var(--muted, #f3f4f6); }
+.milkdown-media-resource-arrow { color: var(--muted-foreground, #777); }
+.milkdown-media .milkdown-media-thumbnail { display: block; flex: 0 0 64px; width: 64px; height: 64px; margin: 0; border-radius: 6px; object-fit: cover; }
+
+/* 富链接卡：左文字（站点名 + 标题 + 摘要 + 域名）/ 右 og:image 封面。
+   与 file 保留的 .milkdown-media-resource（图标 + 一行标题）刻意分成两套：
+   网页有标题有摘要，文件只有个名字，硬套同一版式会让两种卡都难看。 */
+.milkdown-media-link { display: flex; align-items: stretch; gap: 4px; min-width: 0; padding-right: 12px; }
+.milkdown-media-link-anchor { display: flex; flex: 1; min-width: 0; align-items: center; gap: 14px; padding: 16px; text-decoration: none; color: inherit; transition: background 120ms ease; }
+.milkdown-media-link-anchor:hover { background: var(--muted, #f3f4f6); }
+.milkdown-media-link-body { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 6px; }
+.milkdown-media-link-site { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground, #777); }
+/* 站点名前的 favicon：宿主正文排版常给 `img` 一刀切（Web 的 `.story-rich-content img`
+   是 (0,1,1)，还带 `margin: 0 .75rem .75rem 0` 与 `height: auto`），单类名压不过，
+   小图标会被推歪、高度被拉走。这里升到两段类名。 */
+.milkdown-media .milkdown-media-link-favicon { display: block; flex: 0 0 16px; width: 16px; height: 16px; margin: 0; border-radius: 4px; object-fit: contain; }
+.milkdown-media-link-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.milkdown-media-link-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 15px; font-weight: 600; line-height: 1.5; color: var(--foreground, #262626); }
+.milkdown-media-link-desc { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.6; color: var(--muted-foreground, #777); }
+.milkdown-media-link-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 1.5; color: var(--muted-foreground, #999); }
+/* 封面固定比例：抓来的 og:image 尺寸五花八门，交给 object-fit 统一裁切，
+   否则同一篇文章里的几张链接卡高度会各不相同。窄屏直接收掉，把空间让给标题。 */
+.milkdown-media-link-cover { flex: 0 0 132px; width: 132px; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 6px; background: var(--muted, #f3f4f6); }
+.milkdown-media-link-cover img { display: block; width: 100%; height: 100%; margin: 0; object-fit: cover; }
+.milkdown-media-link-arrow { flex: 0 0 auto; align-self: flex-start; margin-top: 2px; color: var(--muted-foreground, #999); }
+@media (max-width: 560px) { .milkdown-media-link-cover { display: none; } }
+/* 卡片里的锚点不是正文链接：编辑器主题的 `.milkdown .ProseMirror a`（特异性 0,2,1）
+   与只读侧的 `.milkdown-content a`（0,1,1）都会把锚点染成主色并加下划线，压过上面
+   那两条单类名规则（0,1,0），于是整张卡的每一行文字都带上链接的下划线 —— 卡片看起来
+   像一坨被划掉的文字。这里用更长的选择器链把它们压回去，链接仍可点、仍可悬停高亮。 */
+.milkdown .ProseMirror .milkdown-media-link-anchor,
+.milkdown .ProseMirror .milkdown-media-resource-link,
+.milkdown-content .milkdown-media-link-anchor,
+.milkdown-content .milkdown-media-resource-link { color: inherit; text-decoration: none; }
+/* 悬停态要单独再压一条：宿主的 `a:hover` 规则往往是 (0,2,1)（Web 的
+   `.story-rich-content a:hover`、Tailwind 的 `hover:prose-a:*`），比上一条 (0,2,0) 高，
+   不补的话鼠标一移上去，整张卡又冒出下划线并染成主色 —— 卡片自身的悬停高亮由
+   `.milkdown-media-link-anchor:hover` 的背景色负责，链接仍然可点。 */
+.milkdown .ProseMirror .milkdown-media-link-anchor:hover,
+.milkdown .ProseMirror .milkdown-media-resource-link:hover,
+.milkdown-content .milkdown-media-link-anchor:hover,
+.milkdown-content .milkdown-media-resource-link:hover,
+.milkdown-content .milkdown-media-link-anchor:focus-visible,
+.milkdown-content .milkdown-media-resource-link:focus-visible { color: inherit; text-decoration: none; }
+
+/* 对话框里的「网页信息」区：只做只读回显 + 一个重抓按钮。抓取结果能改的地方是它上面
+   那几个输入框（标题、说明），这里再放一份可编辑副本只会让两边打架。 */
+.milkdown-media-link-meta { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--border, #e5e7eb); border-radius: 8px; background: var(--muted, #f9fafb); }
+.milkdown-media-link-meta-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted-foreground, #6b7280); }
+.milkdown-media-link-meta-head button { padding: 2px 8px; border: 1px solid var(--border, #e5e7eb); border-radius: 6px; background: transparent; font-size: 12px; font-weight: 500; color: inherit; cursor: pointer; }
+.milkdown-media-link-meta-head button:disabled { opacity: .5; cursor: default; }
+.milkdown-media-link-meta-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.milkdown-media-link-meta-cover { width: 56px; height: 40px; border-radius: 4px; object-fit: cover; }
+.milkdown-media-link-meta-site { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted-foreground, #6b7280); }
+/* 文字占位（无本地预览时）：**必须限定为卡片本体的直接子元素**。
+   卡片本体的类名是 .milkdown-media.milkdown-media-upload，裸写 .milkdown-media-upload
+   会连卡片本体一起命中，给整张卡套上 padding:32px + flex ⇒ 占位卡比正式图片卡窄 64px、
+   高 74px，看起来就是「两套版式」。加一层 > 后只作用于内部占位块。 */
+.milkdown-media-empty, .milkdown-media > .milkdown-media-upload { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; color: var(--muted-foreground, #777); font-size: 13px; }
+/* 占位卡：图片区复用 .milkdown-media-photo（尺寸与正式图片卡同源），状态改为图上浮层。
+   浮层一律绝对定位 ⇒ 卡片高度只由图片决定，与上传成功后的真实排版一致。 */
+.milkdown-media-photo-upload { position: relative; min-height: 96px; }
+/* 「待上传 / 上传中」tag：压在左上，右上留给卡片操作簇（.milkdown-media-overlay） */
+.milkdown-media-upload-tag { position: absolute; top: 8px; left: 8px; z-index: 2; padding: 2px 8px; border-radius: 999px; background: #000000a6; color: #fff; font-size: 11px; font-weight: 600; line-height: 1.6; letter-spacing: .02em; }
+.milkdown-media-empty a { display: inline-flex; align-items: center; gap: 6px; text-decoration: underline; text-underline-offset: 3px; }
+.milkdown-media-controls, .milkdown-media-actions { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
+.milkdown-media-actions button, .milkdown-media .milkdown-media-open { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; color: var(--muted-foreground, #777); background: transparent; cursor: pointer; }
+.milkdown-media-actions button:hover, .milkdown-media .milkdown-media-open:hover { background: var(--muted, #f3f4f6); color: var(--foreground, #262626); }
+.milkdown-media-actions button:focus-visible, .milkdown-media a:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: -2px; }
+/* 一排按钮（编辑器里是对齐入口 + 编辑 / 移除），默认的块级排布会把它们竖着摞起来 */
+.milkdown-media-overlay { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; align-items: center; gap: 2px; padding: 3px; border-radius: 8px; background: var(--card, #fff); border: 1px solid var(--border, #ddd); box-shadow: 0 2px 12px #0001; opacity: 0; transition: opacity 120ms ease; }
+/* 浮层只在**卡片被选中**（点过卡片）或内部已有焦点时出现，鼠标划过不弹。
+   带 `:hover` 时指针扫过正文就会一路闪出按钮，点文本时只要指针蹭到卡片边缘也会冒出来，
+   与「点了卡片才有操作」的直觉相反。键盘用户仍能靠 `:focus-within` 拿到它。 */
+.milkdown-media:focus-within .milkdown-media-overlay, .ProseMirror-selectednode .milkdown-media-overlay { opacity: 1; }
+@media (hover: none) { .milkdown-media-overlay { opacity: 1; } }
+.milkdown-spin { animation: milkdown-spin 1s linear infinite; }
+@keyframes milkdown-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .milkdown-spin { animation: none; } .milkdown-media-overlay { transition: none; } }

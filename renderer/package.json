@@ -19,6 +19,7 @@
     "@mo-gallery/api-client": "workspace:*",
     "@mo-gallery/image-pipeline": "workspace:*",
     "@mo-gallery/milkdown": "workspace:*",
+    "@mo-gallery/mo-editor": "workspace:*",
     "@mo-gallery/tiptap-editor": "workspace:*",
     "@radix-ui/react-context-menu": "^2.3.7",
     "@radix-ui/react-slot": "^1.1.0",

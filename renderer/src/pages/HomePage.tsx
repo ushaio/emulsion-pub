@@ -62,9 +62,9 @@ import { Browser } from '@wailsio/runtime'
 
 type OverviewDTO = services.OverviewDTO
 type RecentPhoto = services.RecentPhotoDTO
-type RecentTextItem = services.RecentStoryDTO | services.RecentBlogDTO
+type RecentTextItem = services.RecentStoryDTO
 
-type FeedKind = 'story' | 'blog'
+type FeedKind = 'story'
 type FeedItem = RecentTextItem & { kind: FeedKind }
 
 const SURFACE_BORDER = 'color-mix(in srgb, var(--border) 78%, transparent)'
@@ -419,7 +419,6 @@ function ContinueList({
   onOpen: (item: FeedItem) => void
 }) {
   const storyLabel = t('admin.overview_stories', language)
-  const blogLabel = t('admin.overview_blogs', language)
   const draftLabel = t('admin.overview_draft', language)
   const untitledLabel = t('admin.overview_untitled', language)
 
@@ -462,7 +461,7 @@ function ContinueList({
                   {item.title || untitledLabel}
                 </span>
                 <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                  {item.kind === 'story' ? storyLabel : blogLabel}
+                  {storyLabel}
                   {time ? ` · ${time}` : ''}
                 </span>
               </span>
@@ -970,15 +969,12 @@ export function HomePage() {
   const activityData = activityYear === currentYear ? data : yearOverview
   const activityLoading = activityYear === currentYear ? isLoading : yearLoading
 
-  const draftTotal = (data?.draftAlbums ?? 0) + (data?.draftStories ?? 0) + (data?.draftBlogs ?? 0)
+  const draftTotal = (data?.draftAlbums ?? 0) + (data?.draftStories ?? 0)
   const pendingComments = data?.pendingComments ?? 0
 
   const recentFeed = useMemo<FeedItem[]>(() => {
     if (!data) return []
-    const items: FeedItem[] = [
-      ...data.recentStories.map(item => ({ ...item, kind: 'story' as const })),
-      ...data.recentBlogs.map(item => ({ ...item, kind: 'blog' as const })),
-    ]
+    const items: FeedItem[] = data.recentStories.map(item => ({ ...item, kind: 'story' as const }))
     return items
       .sort((a, b) => {
         const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0
@@ -1011,7 +1007,6 @@ export function HomePage() {
         title: t('admin.home_proposal_drafts', language, { n: draftTotal }),
         evidence: t('admin.home_proposal_drafts_evidence', language, {
           stories: data?.draftStories ?? 0,
-          blogs: data?.draftBlogs ?? 0,
           albums: data?.draftAlbums ?? 0,
         }),
         actionLabel: t('admin.home_proposal_write', language),

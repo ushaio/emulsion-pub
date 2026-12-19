@@ -15,12 +15,15 @@ import { resolveAssetUrl } from '@/lib/api/core'
 import type { PhotoDto } from '@/lib/api/types'
 import { sanitizeLegacyHtml } from '@/lib/content/sanitize-legacy-html'
 import { prepareStoryContentForPreview } from '@/lib/content/story-rich-content'
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 
 /** 参与渲染的一侧正文（本地草稿 / 远端文章的公共部分）。 */
 export interface ArticleRenderSide {
   editorType?: string | null
   tiptapContent?: string | null
   milkContent?: string | null
+  /** mo-editor 记录：渲染前转成 Markdown 后走 Milkdown 分支 */
+  moContent?: string | null
 }
 
 /** 渲染只需要图片的地址，因此不要求完整的 PhotoDto。 */
@@ -62,9 +65,10 @@ export function renderArticleSideHtml(
   photos: PhotoDto[],
   cdnDomain?: string,
 ): string {
-  const milkContent = (side.milkContent ?? '').trim()
+  const isMoEditor = side.editorType === 'mo-editor'
+  const milkContent = (isMoEditor ? moContentToMarkdown(side.moContent) : side.milkContent ?? '').trim()
   const tiptapContent = (side.tiptapContent ?? '').trim()
-  const preferMilkdown = side.editorType === 'milkdown' ? milkContent.length > 0 : milkContent.length > 0 && tiptapContent.length === 0
+  const preferMilkdown = side.editorType === 'milkdown' || isMoEditor ? milkContent.length > 0 : milkContent.length > 0 && tiptapContent.length === 0
 
   if (preferMilkdown) {
     return renderMilkdownHtml(milkContent, photos, cdnDomain)

@@ -14,6 +14,7 @@ import { resolveAssetUrl } from '@/lib/api'
 import type { PhotoDto } from '@/lib/api/types'
 import { buildWechatBodyHtml } from '@/lib/content/wechat-article'
 import { richTextToPlainText } from '@/lib/content/plain-text'
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 
 export type DraftEditorType = 'tiptap' | 'milkdown'
 
@@ -58,6 +59,15 @@ function text(value: unknown): string {
  * 避免把残留副本当正文）。
  */
 export function draftEditorTypeOf(record: Record<string, unknown>): DraftEditorType {
+  // mo-editor 记录（moContent 为原生文档 JSON）：有内容时按 Markdown（milkdown）路径渲染 / 解析
+  if (record.editorType === 'mo-editor') {
+    const mo = moContentToMarkdown(text(record.moContent))
+    if (mo.trim()) return 'milkdown'
+    const milk = text(record.milkContent)
+    const tiptap = text(record.tiptapContent)
+    if (milk.trim()) return 'milkdown'
+    return tiptap.trim() ? 'tiptap' : 'milkdown'
+  }
   const declared =
     record.editorType === 'milkdown' || record.editorType === 'tiptap' ? record.editorType : null
   const milk = text(record.milkContent)
@@ -69,6 +79,10 @@ export function draftEditorTypeOf(record: Record<string, unknown>): DraftEditorT
 
 /** 该编辑器对应的正文字段；为空时退回另一个字段，避免「换了编辑器就整篇空白」。 */
 function richContentOf(record: Record<string, unknown>): string {
+  if (record.editorType === 'mo-editor') {
+    const mo = moContentToMarkdown(text(record.moContent))
+    if (mo.trim()) return mo
+  }
   const tiptap = text(record.tiptapContent)
   const milk = text(record.milkContent)
   return draftEditorTypeOf(record) === 'milkdown' ? milk || tiptap : tiptap || milk
@@ -88,6 +102,7 @@ export function draftPlainBodyOf(record: Record<string, unknown>): string {
     editorType: text(record.editorType) || null,
     tiptapContent: text(record.tiptapContent) || null,
     milkContent: text(record.milkContent) || null,
+    moContent: text(record.moContent) || null,
   })
 }
 
@@ -185,10 +200,12 @@ export function draftPlainTextOf(record: Record<string, unknown>, title: string)
  * 序列化后为空说明正文没内容，调用方应拦下发布。
  */
 export function draftWechatHtmlOf(record: Record<string, unknown>): string {
+  const isMoEditor = record.editorType === 'mo-editor'
+  const moMarkdown = isMoEditor ? moContentToMarkdown(text(record.moContent)) : ''
   return buildWechatBodyHtml({
     editorType: draftEditorTypeOf(record),
     tiptapContent: text(record.tiptapContent) || null,
-    milkContent: text(record.milkContent) || null,
+    milkContent: moMarkdown.trim() ? moMarkdown : text(record.milkContent) || null,
     photos: draftPhotosOf(record),
   })
 }

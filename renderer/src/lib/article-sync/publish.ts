@@ -14,6 +14,7 @@ import { getSiteToken } from '@/lib/session/site-session'
 import { getDraftRecord, saveDraftRecord } from '@/lib/db/client-db'
 import { getStoryReferencedPhotoIds } from '@/lib/content/story-rich-content'
 import { getMilkdownPhotoIds, getMilkdownUploadIds, hasPendingMilkdownUploads } from '@mo-gallery/milkdown/media'
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 import {
   type DraftWithContent,
   localChangedSince,
@@ -161,12 +162,39 @@ function materialLibraryPhotoIds(draft: DraftWithContent, kind: RemoteKind, targ
  */
 function contentReferencedPhotoIds(draft: DraftWithContent, kind: RemoteKind, target: RemoteTarget): string[] {
   if (kind !== 'story') return []
-  const ids = draft.editorType === 'milkdown'
-    ? [...getMilkdownPhotoIds(draft.milkContent ?? '')]
+  const isMoEditor = draft.editorType === 'mo-editor'
+  const ids = draft.editorType === 'milkdown' || isMoEditor
+    ? [...getMilkdownPhotoIds(isMoEditor ? moContentToMarkdown(draft.moContent) : draft.milkContent ?? '')]
     : [...getStoryReferencedPhotoIds(draft.tiptapContent ?? '')]
   if (ids.length === 0) return []
   const foreign = foreignPhotoIds(draft, target)
   return foreign.size === 0 ? ids : ids.filter((photoId) => !foreign.has(photoId))
+}
+
+/**
+ * 官网备份故事的封面地址（站点上的绝对 URL）。
+ *
+ * 封面优先取草稿的 `coverPhotoId`（素材库照片），其次是 `pendingCoverId`（待传图封面）：
+ * 先查这次发布已映射到的站点图片地址表（`remoteUrls`），查不到再回读站点已发布的故事，
+ * 按 id 找到封面照片的 url / thumbnailUrl 并补成绝对地址。找不到返回 null。
+ */
+async function resolveBackupCoverUrl(
+  draft: DraftWithContent,
+  remoteUrls: Record<string, string>,
+): Promise<string | null> {
+  const record = draft as DraftWithContent & { pendingCoverId?: string | null }
+  const coverKey = (typeof record.coverPhotoId === 'string' && record.coverPhotoId)
+    || (typeof record.pendingCoverId === 'string' && record.pendingCoverId)
+    || ''
+  if (!coverKey) return null
+  const mapped = remoteUrls[coverKey] || getRemotePhotoUrls(draft, 'site')[coverKey]
+  if (mapped) return resolveAssetUrl(mapped)
+  const siteRef = getRemoteRef(draft, 'site')
+  if (!siteRef || siteRef.kind !== 'story') return null
+  const siteStory = await getRemoteArticle('site', 'story', siteRef.resourceId).catch(() => null)
+  const cover = siteStory?.photos?.find((photo) => photo.id === coverKey)
+  const url = cover?.url || cover?.thumbnailUrl
+  return url ? resolveAssetUrl(url) : null
 }
 
 export async function publish(key: string, options: PublishOptions): Promise<PublishResult> {
@@ -179,7 +207,7 @@ export async function publish(key: string, options: PublishOptions): Promise<Pub
 
   // 正文里还留着未解析的上传占位（kind='upload'）就是坏正文：占位卡只有 uploadId，
   // 远端既没有这场编辑会话也没有对应的本地素材，发过去只会渲染成裂图。
-  // 保存本地不拦（草稿可以原样存，见 StoriesTab / BlogTab 的保存处理），发布必须拦 ——
+  // 保存本地不拦（草稿可以原样存，见 StoriesTab 的保存处理），发布必须拦 ——
   // 而且要拦在「补传缺图」之前：那一步会上传字节并回填远端照片 id，属于有副作用的动作。
   // 这里抛带 id 的类型化错误：发布弹窗据此询问「要不要现在上传」，而不是只把错误甩给用户。
   const pendingUploadIds = pendingUploadIdsOf(draft)
@@ -259,10 +287,16 @@ export async function publish(key: string, options: PublishOptions): Promise<Pub
   }
   // 正文里的图片地址此时仍是文章文件夹的本地地址（`/__articles/...`），远端读不到；
   // 发布体里换成上传后的地址（官网备份时即站点上的地址），本地稿保持不动（下次还能直接改）。
+  // mo-editor 发布：先把 moContent（原生文档 JSON）转成 Markdown，按 milkdown 身份组装发布体。
+  // 只改「发布副本」，本地记录仍保留 editorType: 'mo-editor' 与 moContent 原样不动。
+  const source = working as DraftWithContent
+  const isMoEditor = source.editorType === 'mo-editor'
+  const baseMilkContent = isMoEditor ? moContentToMarkdown(source.moContent) : source.milkContent
   const publishing: DraftWithContent = {
-    ...(working as DraftWithContent),
-    milkContent: rewriteLocalAssetUrls((working as DraftWithContent).milkContent, key, assets, remoteUrls),
-    tiptapContent: rewriteLocalAssetUrls((working as DraftWithContent).tiptapContent, key, assets, remoteUrls) ?? undefined,
+    ...source,
+    ...(isMoEditor ? { editorType: 'milkdown' } : {}),
+    milkContent: rewriteLocalAssetUrls(baseMilkContent, key, assets, remoteUrls),
+    tiptapContent: rewriteLocalAssetUrls(source.tiptapContent, key, assets, remoteUrls) ?? undefined,
   }
   // 官网备份：正文里还有一类站点图是编辑器直接插进正文、只存了站点相对路径（`/uploads/...`，
   // 站点没配公开域名时常见）的——它们不在 links.json，上一步替换不到；这里统一补成站点绝对地址，
@@ -277,10 +311,17 @@ export async function publish(key: string, options: PublishOptions): Promise<Pub
     }
   }
   const body = buildRemoteBody(publishing, kind, photoIds, visibility)
-  // 官网备份没有官网端封面图可引用：清空封面 id / 裁剪，避免留下悬空封面引用。
+  // 官网备份没有官网端封面图可引用（官网不存图）：不用悬空的 photo id，改把封面在站点上的
+  // 绝对地址作为 coverUrl 一并写进官网文章，官网列表与详情页用它在官网展示封面（裁剪沿用本地）。
+  // 只有真取不到封面地址时才维持清空。
   if (backup && kind === 'story') {
+    const coverUrl = await resolveBackupCoverUrl(working, remoteUrls)
     body.coverPhotoId = null
-    body.coverCrop = null
+    if (coverUrl) {
+      body.coverUrl = coverUrl
+    } else {
+      body.coverCrop = null
+    }
   }
 
   // 4. create / update。
@@ -349,7 +390,9 @@ function makeUploader(target: RemoteTarget): (file: File, asset: LocalAsset) => 
  * 是同一条判定，发布弹窗打开时据此预先提示「上传 N 张图并发布」。
  */
 export function pendingUploadIdsOf(draft: unknown): string[] {
-  const milkContent = (draft as DraftWithContent | undefined)?.milkContent ?? ''
+  const record = draft as DraftWithContent | undefined
+  const isMoEditor = record?.editorType === 'mo-editor'
+  const milkContent = isMoEditor ? moContentToMarkdown(record?.moContent) : record?.milkContent ?? ''
   if (!hasPendingMilkdownUploads(milkContent)) return []
   return [...getMilkdownUploadIds(milkContent)]
 }

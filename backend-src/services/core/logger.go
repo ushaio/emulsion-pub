@@ -30,7 +30,6 @@ const (
 	LogCategoryPhoto   LogCategory = "photo"   // 照片操作
 	LogCategoryAlbum   LogCategory = "album"   // 相册操作
 	LogCategoryStory   LogCategory = "story"   // 叙事操作
-	LogCategoryBlog    LogCategory = "blog"    // 博客操作
 	LogCategoryStorage LogCategory = "storage" // 存储操作
 	LogCategoryAI      LogCategory = "ai"      // AI 操作
 	LogCategorySystem  LogCategory = "system"  // 系统操作

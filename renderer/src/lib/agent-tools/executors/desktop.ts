@@ -36,6 +36,10 @@ import {
   executeReadArticle,
 } from '@/lib/ai-assistant/tools/article'
 import {
+  READ_CONVERSATION_TOOL,
+  executeReadConversation,
+} from '@/lib/ai-assistant/tools/conversation'
+import {
   LIBRARY_LIST_TOOL,
   LIBRARY_SEARCH_TOOL,
   executeLibraryList,
@@ -118,6 +122,10 @@ registerAgentTools('desktop', {
 
   [READ_ARTICLE_TOOL]: async invocation =>
     JSON.stringify(await executeReadArticle(invocation.arguments)),
+
+  // 按 Session ID 读取本地 editor-ai.db 里的历史会话（只读）：返回会话元数据与分页消息。
+  [READ_CONVERSATION_TOOL]: async invocation =>
+    JSON.stringify(await executeReadConversation(invocation.arguments)),
 
   // 输出里的 kind 就是工具名：对话里的缩略图网格按它认这条结果（library-result.ts）。
   [LIBRARY_SEARCH_TOOL]: async invocation =>

@@ -77,7 +77,8 @@ function LandingRoute() {
   // MO云 模式下默认落点不再是站点首页概览（那里是自部署站点的数据），
   // 而是资源库的云空间。
   if (cloudService === 'mo') return <Navigate to={CLOUD_SERVICE_FALLBACK_PATH} replace />
-  if (!isAuthenticated) return <Navigate to="/library?source=local" replace />
+  // AI 对话是主页面：没有站点会话时也先落到它（AI 对话本身对未登录放行）。
+  if (!isAuthenticated) return <Navigate to="/ai-assistant" replace />
   return <Navigate to={defaultMenuPath} replace />
 }
 
@@ -270,7 +271,7 @@ function AppRoutes({ registerAutomation = true }: { registerAutomation?: boolean
         <Route path="albums" element={<AuthenticatedRoute><Navigate to="/library?source=cloud&view=albums" replace /></AuthenticatedRoute>} />
         <Route path="film-rolls" element={<AuthenticatedRoute><Navigate to="/library?source=cloud&view=film-rolls" replace /></AuthenticatedRoute>} />
 
-        {/* 照片日志离线可用（草稿为本地文章），仅叙事/博客子页签依赖云端 */}
+        {/* 照片日志离线可用（草稿为本地文章），仅叙事子页签依赖云端 */}
       <Route path="photo-journal" element={<PhotoJournalPage />} />
         {/* 发布助手已并入「社媒平台」的第二个页签；旧的独立入口保留跳转，老书签 / 菜单窗口仍可用。 */}
         <Route path="publish-assistant" element={<Navigate to="/accounts?tab=publish" replace />} />

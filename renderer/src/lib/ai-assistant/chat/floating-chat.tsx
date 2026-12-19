@@ -31,6 +31,7 @@ import { MAX_ATTACHED_IMAGES, MAX_IMAGE_SIZE } from './constants'
 import { fileToDataUrl } from './image-data'
 import type { AttachedImage } from './types'
 import type { ComposerInputHandle } from './composer-editable'
+import { readMessageFollowUps } from './follow-ups'
 import { summarizeSessionUsage } from './utils'
 import type { FloatingAssistantRequest } from './floating-request'
 import { useZineChatFeatures } from '@/lib/zine/ai/chat-features'
@@ -200,6 +201,17 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   /** 浮窗的状态行与主窗口共用同一套用量口径。 */
   const sessionUsage = useMemo(() => summarizeSessionUsage(messages), [messages])
   /**
+   * 快捷胶囊只跟着会话最后一条消息走，而且必须是已完成的助手回复：用户一发出下一句，
+   * 上一条的胶囊就自然收起；停止 / 失败的那条也不给。胶囊渲染在输入框正上方
+   * （AssistantComposer 顶部），不挂在消息气泡里。
+   */
+  const followUpSuggestions = useMemo(() => {
+    const last = messages[messages.length - 1]
+    return last && last.role === 'assistant' && last.status === 'completed'
+      ? readMessageFollowUps(last.metadata)
+      : []
+  }, [messages])
+  /**
    * 本对话用哪位 Agent：绑定过以绑定为准，没绑定但已有消息（老会话）也算已激活。
    * 与主窗口共用同一份偏好存档，所以在主窗口钉过的对话到浮窗里同样锁定。
    */
@@ -306,11 +318,21 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
    * 一轮对话：消息由 Go 侧持久化（与 AI 助手同一条链路），这里只负责把落库后的真相取
    * 回来 —— 面板显示的必须是库里的内容，而不是本地拼出来的副本。
    */
-  const sendPrompt = useCallback(async (prompt: string, zineTarget: ZineAgentTarget) => {
+  const sendPrompt = useCallback(async (
+    prompt: string,
+    zineTarget: ZineAgentTarget,
+    sendOptions?: {
+      /** 保留输入框里的草稿与附件（快捷胶囊点选时用：只把胶囊那句话发出去）。 */
+      preserveDraft?: boolean
+      /** 覆盖这次要带的附件（传空数组表示只要文字）。 */
+      images?: string[]
+    },
+  ) => {
     if (activeAgent?.backend !== 'external' && !models.some(model => model.id === selectedModel)) {
       toast.error(language === 'zh' ? '请选择可用的对话模型' : 'Select an available chat model')
       return
     }
+    const preserveDraft = sendOptions?.preserveDraft === true
     // 展开时先开的是未落库的临时会话：发送这一刻才落库，避免每次点开都留一条空会话。
     const targetId = await runtime.ensureConversationForSend(prompt.trim().slice(0, 40) || tr('admin.ai_new_chat'))
     if (!targetId) return
@@ -322,7 +344,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     abortRef.current = controller
     // 文本在发送时就清空：失败后靠这份快照恢复（为空自动放回，被改写则挂 toast 动作）。
     const draftSnapshot = { input: prompt }
-    setInstruction('')
+    if (!preserveDraft) setInstruction('')
     runtime.isNearBottomRef.current = true
     setSending(true)
     liveTraceRef.current = []
@@ -350,7 +372,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
         // 场景在发送这一刻取：用户换了一页，下一句就换成那一页的主角（工具不增删）。
         scene: options.scene ?? undefined,
         // 附件在这里一次交付：Go 侧会把 data URL 转存成稳定引用（外部 CLI 则落成本轮可读的图片文件）。
-        images: attachmentsRef.current.filter(item => item.status === 'ready' && item.url).map(item => item.url),
+        images: sendOptions?.images ?? attachmentsRef.current.filter(item => item.status === 'ready' && item.url).map(item => item.url),
         useAgentExtensions: true,
         useAgentMcpTools: true,
       }, {
@@ -359,6 +381,10 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
           assistantId = messageIds.assistantMessageId
           setLiveTraceMessageId(messageIds.assistantMessageId)
           void refreshMessages()
+        },
+        // 回复落库后异步补上的快捷胶囊：把最新的已持久化消息合并进本地缓存，胶囊当场出现。
+        onAssistantMessageUpdated: updated => {
+          setMessages(current => current.map(item => item.id === updated.id ? { ...item, ...updated } : item))
         },
         onChunk: chunk => {
           streamed += chunk
@@ -381,11 +407,12 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       runtime.markConversationUsed(prompt)
       await refreshMessages()
       // 送出去了才清附件：失败要留在输入区，用户改一句话还能重发。
-      clearAttachments()
+      // 快捷胶囊点选的这一轮保留草稿（输入框里正在写的东西、挂着的附件都不动）。
+      if (!preserveDraft) clearAttachments()
     } catch (runError: unknown) {
       // 主动停止（Esc / 停止按钮）不是错误，别在界面上喊；失败交给恢复钩子 toast。
       const stopped = runError instanceof Error && runError.name === 'AbortError'
-      if (!stopped) failDraft(targetId, draftSnapshot, runError instanceof Error ? runError.message : tr('admin.ai_ball_failed'))
+      if (!stopped && !preserveDraft) failDraft(targetId, draftSnapshot, runError instanceof Error ? runError.message : tr('admin.ai_ball_failed'))
       // 停止或失败后必须把落库的真相读回来：本地缓存里那条还是 streaming 占位，
       // 不刷新就会一直停在「思考中」（Go 侧这时已经把它落成 stopped / failed）。
       liveTraceRef.current = []
@@ -418,6 +445,23 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     if (zine.busy) zine.stop()
     else abortRef.current?.abort()
   }, [zine])
+
+  /**
+   * 点选回复后的快捷胶囊：把胶囊文案当成下一轮用户消息直接发出（只发文字，不带未发出的
+   * 附件），输入框里正在写的草稿与附件原样保留。发送中 / 锁定 / 快速成刊讨论中一律不接。
+   */
+  const handlePickFollowUp = useCallback((text: string) => {
+    const prompt = text.trim()
+    if (!prompt || busy) return
+    const zineTarget = captureZineAgentTarget()
+    void (async () => {
+      try {
+        await sendPrompt(prompt, zineTarget, { preserveDraft: true, images: [] })
+      } finally {
+        zineTarget.release()
+      }
+    })()
+  }, [busy, sendPrompt])
 
   const renderMessage = useCallback((message: EditorAiMessageDto) => (
     <DesktopMessageBubble
@@ -500,6 +544,9 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     </>,
     composer: {
       sessionUsage,
+      // 回复后的快捷胶囊：贴在输入框正上方，发送中 / 锁定 / 快速成刊讨论中不显示。
+      followUps: !busy && followUpSuggestions.length > 0 ? followUpSuggestions : undefined,
+      onPickFollowUp: handlePickFollowUp,
       input: instruction,
       inputRef: composerRef,
       onChange: (_text: string) => setInstruction(_text),
@@ -546,7 +593,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   }), [
     activeAgent, activeModel, addFiles, agents, attaching, attachmentError,
     attachments, busy, canSend, clearAttachments, conversationId, copiedId,
-    copyMessage, draftRecovery, handleSend, handleStop, instruction, language, messages, models,
+    copyMessage, draftRecovery, followUpSuggestions, handlePickFollowUp, handleSend, handleStop, instruction, language, messages, models,
     options.expanded, options.docked, options.onToggleDocked, options.onClose, options.onToggleExpanded, options.scene, removeAttachment, renderMessage, runtime.activeConversation, selectedAgentId,
     selectedModel, reasoningEffort, sending, tr, zine,
   ])

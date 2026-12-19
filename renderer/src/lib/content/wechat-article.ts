@@ -18,6 +18,7 @@ import { decorateMilkdownMediaForWechat } from '@mo-gallery/milkdown/media'
 import { copyWechatArticleToClipboard, formatWechatArticleHtml } from '@mo-gallery/tiptap-editor'
 import { resolveAssetUrl } from '@/lib/api/core'
 import { findStoryPhotoById } from './story-rich-content'
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 import type { EditorType, PhotoDto } from '@/lib/api/types'
 
 /** 正文来源：编辑器里的故事 / 博客，或调用方已经拼好的正文 HTML。 */
@@ -25,7 +26,7 @@ type WechatBodySource = {
   /** 已上传照片：正文里的图片地址按它解析成可被公众号抓取的绝对地址；缺省时保留原文地址。 */
   photos?: PhotoDto[]
 } & (
-  | { editorType: EditorType; tiptapContent?: string | null; milkContent?: string | null }
+  | { editorType: EditorType; tiptapContent?: string | null; milkContent?: string | null; moContent?: string | null }
   | { content: string }
 )
 
@@ -63,9 +64,10 @@ function getFormatOptions(photos: PhotoDto[], cdnDomain?: string) {
 function getWechatContent(story: WechatBodySource, cdnDomain?: string) {
   const photos = story.photos ?? []
   if ('content' in story) return { content: story.content, photos }
-  const content = story.editorType === 'milkdown'
+  const isMilkdownLike = story.editorType === 'milkdown' || story.editorType === 'mo-editor'
+  const content = isMilkdownLike
     ? renderToStaticMarkup(createElement(MilkdownContent, {
-        content: story.milkContent ?? '',
+        content: story.editorType === 'mo-editor' ? moContentToMarkdown(story.moContent) : story.milkContent ?? '',
         resolveMediaUrl: (url, photoId) => resolveStoryCopyAssetUrl(url, photos, cdnDomain, photoId),
         // 复制出去的是「发布后的样子」：待上传素材不带上传状态文案。
         // 也刻意不传 resolveUploadPreview —— 那是会话级 blob: / 缩略图地址，粘到公众号里必然裂图，

@@ -9,7 +9,7 @@
  * 内部保留的 motion 动画只是发布页同款的入场动效与照片灯箱的淡入。
  */
 import { useCallback, useMemo, useState } from 'react'
-import { getEditorContent, hasEditorContent } from '@mo-gallery/api-client'
+import { hasEditorContent } from '@mo-gallery/api-client'
 import { motion } from 'motion/react'
 import {
   X,
@@ -26,6 +26,8 @@ import type { StoryDto, PhotoDto } from '@/lib/api/types'
 import { pendingDisplayName, type PendingImage } from '@/lib/editor/pending-import'
 import { StoryRichContent } from '@/components/StoryRichContent'
 import { getMilkdownText } from '@mo-gallery/milkdown/media'
+import { repairTextStyleDirectives } from '@mo-gallery/mo-editor'
+import { editorRecordMarkdown } from '@/lib/editor/mo-content'
 import { getStoryCoverImageStyle, getStoryCoverPhoto } from '@/lib/content/story-cover'
 import { prepareStoryContentForPreview, stripStoryContentToPlainText } from '@/lib/content/story-rich-content'
 import { Button } from '@/components/ui/button'
@@ -126,15 +128,23 @@ export function StoryPreviewContent({
   const activePhotoThumbnailUrl = activePhoto?.thumbnailUrl ?? null
   const activePhotoFullUrl = activePhoto?.fullUrl ?? null
   const lightboxPhoto = previewPhotoIndex !== null ? galleryItems[previewPhotoIndex] ?? null : null
-  const selectedContent = hasEditorContent(story, story.editorType) ? getEditorContent(story) : ''
-  const plainText = story.editorType === 'milkdown'
+  // TipTap 预览走 HTML 原文；Milkdown / mo-editor 记录转成 Markdown 后走只读渲染
+  const isMilkdownLike = story.editorType === 'milkdown' || story.editorType === 'mo-editor'
+  const rawSelectedContent = hasEditorContent(story, story.editorType)
+    ? (story.editorType === 'tiptap' ? story.tiptapContent ?? '' : editorRecordMarkdown(story))
+    : ''
+  // 草稿里可能残留旧版本写坏的行内文字样式指令（`\[文字]{font="…"}`），预览前先还原
+  const selectedContent = isMilkdownLike
+    ? repairTextStyleDirectives(rawSelectedContent)
+    : rawSelectedContent
+  const plainText = isMilkdownLike
     ? getMilkdownText(selectedContent)
     : stripStoryContentToPlainText(selectedContent)
   const previewText = plainText.slice(0, 200)
   const readingMinutes = Math.max(1, Math.ceil(plainText.length / 500))
   // 预览正文：回填已上传图片（data-photo-id → 照片记录），本地/未解析图片给灰色占位
   const previewContent = useMemo(
-    () => story.editorType === 'tiptap'
+    () => story.editorType !== 'milkdown' && story.editorType !== 'mo-editor'
       ? prepareStoryContentForPreview(selectedContent, story.photos || [], cdnDomain)
       : '',
     [story.editorType, selectedContent, story.photos, cdnDomain],
@@ -262,7 +272,7 @@ export function StoryPreviewContent({
           <article className="mb-16">
             {/* 预览按「发布后的样子」渲染：待上传素材只借 uploadId 现取本地预览图顶位，
                 不显示任何上传状态文案（showUploadStatus={false}） */}
-            <StoryRichContent editorType={story.editorType} tiptapContent={previewContent} milkContent={story.editorType === 'milkdown' ? selectedContent : null} photos={story.photos} cdnDomain={cdnDomain} resolveUploadPreview={resolveUploadPreview} showUploadStatus={false} className="story-rich-content--article" />
+            <StoryRichContent editorType={isMilkdownLike ? 'milkdown' : story.editorType} tiptapContent={previewContent} milkContent={isMilkdownLike ? selectedContent : null} photos={story.photos} cdnDomain={cdnDomain} resolveUploadPreview={resolveUploadPreview} showUploadStatus={false} className="story-rich-content--article" />
           </article>
 
           {/* 返回入口：预览中点击关闭预览 */}

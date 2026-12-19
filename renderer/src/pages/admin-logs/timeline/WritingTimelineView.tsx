@@ -153,7 +153,7 @@ export function WritingTimelineView({ documents, loading, selectedDraftId, onOpe
                       <span className="min-w-0 flex-1">
                         <span className="line-clamp-2 break-words text-xs font-medium leading-5">{entry.document.title}</span>
                         <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-muted-foreground">
-                          <span>{t(entry.document.kind === 'story' ? 'nav.story' : 'admin.blog')}</span>
+                          <span>{t('nav.story')}</span>
                           <span>{t('admin.writing_timeline.created')}</span>
                         </span>
                       </span>

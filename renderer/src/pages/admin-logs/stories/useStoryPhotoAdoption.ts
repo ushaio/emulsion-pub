@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useRef } from 'react'
 import type { Dispatch, SetStateAction } from 'react'
-import { getEditorContent } from '@mo-gallery/api-client'
+import { editorRecordMarkdown } from '@/lib/editor/mo-content'
 import { getMilkdownMedia, getMilkdownPhotoIds } from '@mo-gallery/milkdown/media'
 import type { PhotoDto, StoryDto } from '@/lib/api'
 import { getStoryReferencedPhotoIds } from '@/lib/content/story-rich-content'
@@ -174,7 +174,7 @@ export function useStoryPhotoAdoption({
   }, [setCurrentStory])
 
   // 正文一变就挂一个计时器：粘贴一落定就把引用的素材补进右侧素材库，不必等保存。
-  const content = currentStory ? getEditorContent(currentStory) : ''
+  const content = currentStory ? editorRecordMarkdown(currentStory) : ''
   useEffect(() => {
     // 绝大多数输入过程里正文没有 photoId，连解析都省掉
     if (!enabled || !content.includes('photoId')) return

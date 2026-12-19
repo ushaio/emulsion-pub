@@ -52,13 +52,12 @@ interface LocalDraftIndex {
 }
 
 async function loadLocalDrafts(): Promise<LocalDraftIndex> {
-  const { storyDraft, blogDrafts, storyEditorDrafts } = await getAllDraftsFromDB()
+  const { storyDraft, storyEditorDrafts } = await getAllDraftsFromDB()
   const drafts = new Map<string, DraftRecord>()
   const add = (draft: { id: string } | null | undefined) => {
     if (draft?.id) drafts.set(draft.id, draft as unknown as DraftRecord)
   }
   add(storyDraft)
-  blogDrafts.forEach(add)
   storyEditorDrafts.forEach(add)
   return { drafts }
 }
@@ -71,7 +70,7 @@ function findLocal(index: LocalDraftIndex, target: RemoteTarget, remote: RemoteA
 }
 
 /**
- * 拉取一个目标下的全部文章（blog + story）。
+ * 拉取一个目标下的全部叙事文章。
  * `onProgress` 分类型上报，供进度条展示；`signal` 可选，用于取消长任务。
  */
 export async function pullTarget(
@@ -80,7 +79,7 @@ export async function pullTarget(
   signal?: { cancelled: boolean },
 ): Promise<PullResult> {
   const result: PullResult = { pulled: 0, conflicts: [], errors: [] }
-  const kinds: RemoteKind[] = ['blog', 'story']
+  const kinds: RemoteKind[] = ['story']
 
   for (const kind of kinds) {
     let remoteList: RemoteArticle[] = []
@@ -196,18 +195,12 @@ function mergeRemoteBody(draft: DraftWithContent, remote: RemoteArticle): void {
   draft.milkContent = remote.milkContent ?? null
   draft.isPublished = remote.isPublished
   draft.cloudSynced = true
-  if (remote.kind === 'blog') {
-    draft.blogId = remote.id
-    draft.category = remote.category ?? draft.category ?? ''
-    draft.tags = remote.tags ?? draft.tags ?? ''
-  } else {
-    draft.storyId = remote.id
-    draft.createdAt = remote.createdAt ?? draft.createdAt ?? ''
-    draft.storyDate = remote.storyDate ?? draft.storyDate ?? draft.createdAt
-    draft.photoIds = [...remote.photoIds]
-    if (remote.coverPhotoId !== undefined) draft.coverPhotoId = remote.coverPhotoId
-    if (remote.coverCrop !== undefined) draft.coverCrop = remote.coverCrop
-  }
+  draft.storyId = remote.id
+  draft.createdAt = remote.createdAt ?? draft.createdAt ?? ''
+  draft.storyDate = remote.storyDate ?? draft.storyDate ?? draft.createdAt
+  draft.photoIds = [...remote.photoIds]
+  if (remote.coverPhotoId !== undefined) draft.coverPhotoId = remote.coverPhotoId
+  if (remote.coverCrop !== undefined) draft.coverCrop = remote.coverCrop
 }
 
 /**

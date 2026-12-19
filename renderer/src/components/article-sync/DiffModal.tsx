@@ -12,6 +12,7 @@ import {
 } from '@/lib/article-sync/index'
 import { buildBlockDiff, type BlockRow } from '@/lib/article-sync/render-diff'
 import { stripStoryContentToPlainText } from '@/lib/content/story-rich-content'
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
 import { renderArticleSideHtml, toPreviewPhotos } from './article-html'
 import { SyncDialog } from './SyncDialog'
 
@@ -59,7 +60,7 @@ export function DiffModal({
     const draft = conflict.local as DraftWithContent
     const photos = toPreviewPhotos(conflict.remote.photos)
     const localHtml = renderArticleSideHtml(
-      { editorType: draft.editorType, tiptapContent: draft.tiptapContent, milkContent: draft.milkContent },
+      { editorType: draft.editorType, tiptapContent: draft.tiptapContent, milkContent: draft.milkContent, moContent: draft.moContent },
       photos,
     )
     const remoteHtml = renderArticleSideHtml(
@@ -72,7 +73,7 @@ export function DiffModal({
     )
 
     const blockDiff = buildBlockDiff(localHtml, remoteHtml)
-    const localSource = draft.milkContent || draft.tiptapContent || ''
+    const localSource = (draft.editorType === 'mo-editor' ? moContentToMarkdown(draft.moContent) : '') || draft.milkContent || draft.tiptapContent || ''
     const remoteSource = conflict.remote.tiptapContent || conflict.remote.milkContent || ''
 
     // 渲染不出区块（内容都是空标签之类）时不至于弹一个空白框：退回按行对比源码。

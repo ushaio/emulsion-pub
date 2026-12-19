@@ -62,6 +62,7 @@ import { buildOpsTools, buildOpsToolsHint } from '@/lib/ai-assistant/tools/ops'
 import { WEB_SEARCH_TOOL_HINT, buildWebSearchTools } from '@/lib/ai-assistant/tools/web-search'
 import { DECIDE_TOOL_HINT, buildDecisionTools } from '@/lib/ai-assistant/tools/decision'
 import { ARTICLE_TOOLS_HINT, buildArticleTools } from '@/lib/ai-assistant/tools/article'
+import { CONVERSATION_TOOLS_HINT, buildConversationTools } from '@/lib/ai-assistant/tools/conversation'
 import { PHOTOS_CONTEXT_TOOL_HINT, buildPhotosTools } from '@/lib/ai-assistant/tools/photos'
 import { buildLibrarySearchToolHint, buildLibrarySearchTools } from '@/lib/ai-assistant/tools/library'
 import { buildLibraryViewTools, LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL } from '@/lib/ai-assistant/tools/library-view'
@@ -80,6 +81,12 @@ import type { AiSceneId } from '@/lib/ai-assistant/scene'
 import { buildLibraryViewHint } from '@/lib/ai-assistant/page/library-view'
 import { INTENTLESS_PROMPT_HINT, isIntentlessPrompt } from '@/lib/ai-assistant/chat/intent'
 import { buildAttachmentAddressHint } from '@/lib/ai-assistant/chat/attachment-hint'
+import {
+  buildFollowUpMessages,
+  parseFollowUpSuggestions,
+  resolveFollowUpLimit,
+  withMessageFollowUps,
+} from '@/lib/ai-assistant/chat/follow-ups'
 import {
   filterPersistableEditorAiImageReferences,
 } from './editor-ai-metadata'
@@ -600,6 +607,56 @@ export async function generateEditorAiConversationTitle(
   return await UpdateEditorAiConversation(conversationId, { title })
 }
 
+/**
+ * 回复后的快捷胶囊：主回复落库之后（不阻塞发送状态），用对话模型补一轮短调用，预测用户接下来
+ * 最可能发送的 3～5 条回复，写回这条消息 metadata.followUps，再通知宿主把胶囊挂出来。
+ *
+ * 几条约束：
+ * - `model` 为空（外部 CLI Agent，它的模型标识不是桌面 /v1 代理认的 provider:model）时回落到
+ *   桌面默认对话模型；没有可用的桌面模型就静默跳过。
+ * - 写回沿用 FinishEditorAiMessage（同一内容 + 合并后的 metadata）：后端允许已完成的助手消息
+ *   再次收尾，相当于一次原子 patch，不必新增绑定；用户中途停止 / 切换后消息已不在时失败即忽略。
+ * - 胶囊是附加物：任何失败只记日志，绝不改主回复的状态与内容。
+ */
+async function generateFollowUpSuggestionsForMessage(input: {
+  messageId: string
+  content: string
+  metadata?: unknown
+  model?: string
+  userText: string
+  signal?: AbortSignal
+  onUpdated?: (message: EditorAiMessageDto) => void
+}): Promise<void> {
+  try {
+    if (input.signal?.aborted) return
+    if (!input.content.trim() || !input.userText.trim()) return
+    const [endpoint, model] = await Promise.all([
+      getLocalEndpoint(),
+      resolveModelId(input.model),
+    ])
+    const raw = await generateEditorAiText({
+      endpoint,
+      model,
+      temperature: 0.5,
+      ...(input.signal ? { signal: input.signal } : {}),
+      messages: buildFollowUpMessages({ userText: input.userText, assistantText: input.content }),
+    })
+    if (input.signal?.aborted) return
+    const followUps = parseFollowUpSuggestions(raw).slice(0, resolveFollowUpLimit(input.content))
+    if (followUps.length === 0) return
+    const updated = await FinishEditorAiMessage({
+      messageId: input.messageId,
+      status: 'completed',
+      content: input.content,
+      model,
+      metadata: withMessageFollowUps(input.metadata, followUps),
+    })
+    if (updated) input.onUpdated?.(mapEditorAiMessageDto(updated))
+  } catch (error) {
+    console.warn('[AI] Failed to generate follow-up suggestions:', error)
+  }
+}
+
 export async function prepareDesktopImagePrompt(input: {
   prompt: string
   model?: string
@@ -749,6 +806,11 @@ export type AgentWorkspaceScope = 'all' | 'library' | 'article' | 'zine' | 'edit
  */
 export type DesktopAgentHandlers = {
   onAgentWorkspace?: (workspace: string) => void
+  /**
+   * 回复落库后又有更新（目前只有「回复后的快捷胶囊」写回 metadata.followUps 这一处）：
+   * 宿主拿这份最新的已持久化消息替换本地那条，界面就能当场出现胶囊，不必整页重拉。
+   */
+  onAssistantMessageUpdated?: (message: EditorAiMessageDto) => void
 }
 
 type DesktopStoryAiHandlers = StoryAiStreamHandlers & { onContent?: (content: string) => void } & DesktopAgentHandlers
@@ -1125,6 +1187,26 @@ async function streamStoryAiGenerateForTarget(
       return undefined
     }
   }
+  /**
+   * 主回复落库后异步补「快捷胶囊」。只给聊天式回复加：生图、带选区 / 段落的正文替换请求
+   * 以及非 custom 的编辑动作都不是对话回合，预测「用户下一句」没有意义。
+   */
+  const requestFollowUpSuggestions = (persisted: { content: string; metadata?: unknown }) => {
+    if (input.generateImage === true) return
+    if (input.selectedText || input.currentParagraph) return
+    if (action !== 'custom') return
+    if (!persisted.content.trim()) return
+    void generateFollowUpSuggestionsForMessage({
+      messageId: assistantMessage.id,
+      content: persisted.content,
+      metadata: persisted.metadata,
+      // 外部 CLI 的模型标识（如 opus / sonnet）不是桌面 /v1 代理认的 provider:model，留空回落默认对话模型。
+      ...(selectedAgent?.backend === 'external' ? {} : { model }),
+      userText: displayPrompt,
+      ...(handlers.signal ? { signal: handlers.signal } : {}),
+      ...(handlers.onAssistantMessageUpdated ? { onUpdated: handlers.onAssistantMessageUpdated } : {}),
+    })
+  }
   try {
     if (useAgentRuntime) {
       // 外部 CLI 自带 agent persona（Claude Code / Codex / opencode 用各自的
@@ -1181,6 +1263,7 @@ async function streamStoryAiGenerateForTarget(
         ...(traceMetadata === undefined ? {} : { metadata: traceMetadata }),
       })
       handlers.onDone?.()
+      requestFollowUpSuggestions({ content: partialContent, metadata: traceMetadata })
       return
     }
     const modelOption = (await getLocalStoryAiModels()).models.find(item => item.id === model)
@@ -1240,6 +1323,15 @@ async function streamStoryAiGenerateForTarget(
     if (supportsTools) {
       runtimeTools = { ...(runtimeTools || {}), ...buildCurrentDateTimeTools() }
       datetimeToolHint = CURRENT_DATETIME_TOOL_HINT
+    }
+
+    // 按 Session ID 读取历史会话（read_conversation）：用户从对话列表右键「复制 Session ID」
+    // 交给 Agent 后，用它回到本地 editor-ai.db 里那条会话的原始消息（只读，支持分页）。
+    // 与页面无关，只要模型能调工具就装上。
+    let conversationToolsHint = ''
+    if (supportsTools) {
+      runtimeTools = { ...(runtimeTools || {}), ...buildConversationTools() }
+      conversationToolsHint = CONVERSATION_TOOLS_HINT
     }
 
     // 「执行命令」（run_command）：在用户的文章工作区里跑 shell 命令，做只读文章工具做不了的事
@@ -1395,7 +1487,7 @@ async function streamStoryAiGenerateForTarget(
     })
     const missingRequiredTools = requiredTools.filter(name => !runtimeTools?.[name])
     if (missingRequiredTools.length > 0) throw new Error(`本轮缺少 Skill 必需工具：${missingRequiredTools.join('、')}`)
-    const turnContext = [intentHint, attachmentHint, requiredSkillContext, builtinSkillContext, libraryViewHint, userQuestionHint, oneShotEssayHint, articleDraftHint, imageToolHint, agentExtensionSystemContext, pageContextHint, opsHint, zineToolsHint, editorToolsHint, articleToolsHint, photosToolsHint, datetimeToolHint, webSearchHint, decideHint].filter(Boolean).join('\n\n')
+    const turnContext = [intentHint, attachmentHint, requiredSkillContext, builtinSkillContext, libraryViewHint, userQuestionHint, oneShotEssayHint, articleDraftHint, imageToolHint, agentExtensionSystemContext, pageContextHint, opsHint, zineToolsHint, editorToolsHint, articleToolsHint, conversationToolsHint, photosToolsHint, datetimeToolHint, webSearchHint, decideHint].filter(Boolean).join('\n\n')
     if (turnContext) {
       // 追加到当前用户消息而不是首条 system 提示：技能匹配随每轮输入变化，
       // 改动 system 会让请求前缀每轮不同，prefix cache 永远无法命中
@@ -1440,6 +1532,7 @@ async function streamStoryAiGenerateForTarget(
       ...(traceMetadata === undefined ? {} : { metadata: traceMetadata }),
     })
     handlers.onDone?.()
+    requestFollowUpSuggestions({ content: fullContent, metadata: traceMetadata })
   } catch (error) {
     const aborted = handlers.signal?.aborted || error instanceof Error && error.name === 'AbortError'
     const message = aborted

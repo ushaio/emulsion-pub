@@ -16,9 +16,19 @@
 }
 
 .ai-workspace-header {
-  min-height: 48px;
+  min-height: 52px;
   border-color: var(--border);
-  background: color-mix(in srgb, var(--background) 94%, var(--card));
+  background: transparent;
+}
+
+.ai-workspace-crumb-root {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ai-workspace-crumb-sep {
+  color: color-mix(in srgb, var(--muted-foreground) 55%, transparent);
 }
 
 .ai-workspace-messages {
@@ -306,57 +316,149 @@
 }
 
 .ai-conversation-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   width: min(100% - 48px, 48rem);
-  margin: 0 auto 20px;
+  margin: 0 auto 24px;
   padding-inline: 4px;
+  text-align: center;
   user-select: none;
 }
 
-.ai-conversation-welcome__eyebrow {
-  display: flex;
+.ai-conversation-welcome__mark {
+  display: inline-flex;
+  width: 46px;
+  height: 46px;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 12px;
+  justify-content: center;
+  margin-bottom: 18px;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #2b2b28, #0f0f0e);
+  color: #f6f5f0;
+  box-shadow: 0 10px 26px -10px rgb(0 0 0 / 0.38), inset 0 1px 0 rgb(255 255 255 / 0.16);
+}
+
+.dark .ai-conversation-welcome__mark {
+  background: linear-gradient(145deg, #f5f4ef, #d6d3ca);
+  color: #161615;
+  box-shadow: 0 12px 30px -12px rgb(0 0 0 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.7);
+}
+
+.ai-conversation-welcome__eyebrow {
+  margin-bottom: 10px;
   color: var(--muted-foreground);
   font-size: 13px;
+  line-height: 1.4;
 }
 
 .ai-conversation-welcome h2 {
   margin: 0;
-  font-family: var(--font-serif);
+  color: var(--foreground);
+  font-family: var(--font-sans);
   font-size: clamp(26px, 3vw, 32px);
-  font-weight: 400;
-  line-height: 1.35;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
 }
 
-.ai-conversation-starters {
-  display: flex;
+.ai-conversation-welcome__sub {
+  margin: 12px 0 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.ai-conversation-starters-wrap {
   flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
   width: min(100% - 48px, 48rem);
-  margin: 8px auto auto;
+  margin: 20px auto auto;
   padding-inline: 4px;
 }
 
-.ai-conversation-starter {
-  display: inline-flex;
-  min-width: 0;
-  height: auto;
-  min-height: 34px;
-  gap: 7px;
-  padding: 6px 8px;
-  border-radius: 7px;
+.ai-conversation-starters-label {
+  margin: 0 0 10px 2px;
   color: var(--muted-foreground);
-  font-size: 12px;
-  font-weight: 400;
-  white-space: normal;
+  font-size: 11.5px;
+  letter-spacing: 0.03em;
 }
 
-.ai-conversation-starter:hover { color: var(--foreground); }
-.ai-conversation-starter > svg { flex-shrink: 0; }
-.ai-conversation-starter > svg:last-child { width: 12px; }
+.ai-conversation-starters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ai-conversation-starter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--popover);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+  transition: border-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+
+.ai-conversation-starter:hover {
+  border-color: color-mix(in srgb, var(--foreground) 16%, var(--border));
+  background: var(--popover);
+  color: var(--foreground);
+  box-shadow: 0 1px 2px rgb(20 20 18 / 0.04), 0 10px 30px -12px rgb(20 20 18 / 0.12);
+  transform: translateY(-2px);
+}
+
+.ai-conversation-starter__icon {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--foreground) 3.5%, var(--background));
+  color: var(--muted-foreground);
+}
+
+.ai-conversation-starter__title {
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.ai-conversation-starter__desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+@media (max-width: 760px) {
+  .ai-conversation-starters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .ai-conversation-starters {
+    grid-template-columns: 1fr;
+  }
+}
 
 /* 空状态的尺寸容器 = 它自己那一格（不放在 .ai-workspace-messages 上：layout containment
    会把滚动区变成 fixed/absolute 后代的包含块，消息里的浮层会跟着错位）。
@@ -1224,6 +1326,84 @@
 .ai-message-action {
   width: 16px;
   height: 16px;
+}
+
+/* ── 回复后的快捷胶囊：贴在输入框正上方的一排可点短句（与输入卡同宽居中、紧贴其上沿），
+   点一下就是把这句话当成下一轮用户消息发出去（帮用户省掉「下一步该怎么回 / 怎么做」
+   的措辞）。固定单行：条目不换行，超出宽度时横向滚动查看，每枚胶囊文字本身也不折行；
+   这里不显示滚动条（滚动由滚轮 / 触控板完成，见 FollowUpChips），入场按序淡入上移，
+   遵循系统的减少动态效果设置。 ── */
+.ai-followup-rail {
+  margin-bottom: 6px;
+}
+
+/* 不显示滚动条：保留滚动能力，只是把 ScrollArea 的横条藏掉（不留位、不占高度）。 */
+.ai-followup-rail [data-slot='scroll-area-scrollbar'] {
+  display: none;
+}
+
+.ai-followup-rail__scroll {
+  overscroll-behavior-x: contain;
+}
+
+/* 单行横排、按内容总宽撑开（width: max-content），这样视口宽度不够时才能横向滚动。 */
+.ai-followup-rail__content {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+}
+
+.ai-followup-chip {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 5px 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--card) 72%, transparent);
+  color: var(--foreground);
+  font-size: 12.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+  opacity: 0;
+  animation: ai-followup-chip-in 220ms ease-out forwards;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.ai-followup-chip:hover {
+  background: var(--accent);
+  border-color: color-mix(in srgb, var(--foreground) 22%, var(--border));
+}
+
+.ai-followup-chip:active {
+  transform: translateY(0.5px) scale(0.985);
+}
+
+.ai-followup-chip:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+@keyframes ai-followup-chip-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-followup-chip {
+    opacity: 1;
+    animation: none;
+    transition: none;
+  }
 }
 
 /* 用户那条没有操作条：编辑入口就是气泡本身（双击正文进编辑），

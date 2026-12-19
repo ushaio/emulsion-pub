@@ -11,7 +11,7 @@
 
 export type RemoteTarget = 'site' | 'mo'
 
-export type RemoteKind = 'blog' | 'story'
+export type RemoteKind = 'story'
 
 /** 一个远端目标上的基线引用。 */
 export interface RemoteRef {
@@ -134,12 +134,11 @@ export function isRemoteTarget(value: unknown): value is RemoteTarget {
 }
 
 function isRemoteKind(value: unknown): value is RemoteKind {
-  return value === 'blog' || value === 'story'
+  return value === 'story'
 }
 
 /** 从草稿键推断远端类型（与 articles.KindFor 同口径）。 */
 export function kindFromKey(key: string): RemoteKind | null {
-  if (key.startsWith('blog_draft_')) return 'blog'
   if (key.startsWith('story_editor_')) return 'story'
   return null
 }
@@ -158,7 +157,7 @@ export function publishKindForKey(key: string): RemoteKind | null {
 
 /** 拉取入库时按远端类型生成草稿键（复用现有前缀，让 KindFor / rekey 生效）。 */
 export function draftKeyForRemote(kind: RemoteKind, resourceId: string): string {
-  return kind === 'blog' ? `blog_draft_${resourceId}` : `story_editor_${resourceId}`
+  return `story_editor_${resourceId}`
 }
 
 function isRemoteRef(value: unknown): value is RemoteRef {

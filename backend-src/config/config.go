@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -1129,6 +1130,14 @@ func Load(customPath string) (*Config, error) {
 			if _, hasSetupFlag := rawUI["setup_completed"]; !hasSetupFlag && (cfg.API.LoginURL != "" || cfg.API.SavedUsername != "") {
 				cfg.UI.SetupCompleted = true
 			}
+		}
+	}
+	// 旧版本的连接弹窗只写 login_url、不写 base_url：站点根地址（协议 + 主机，
+	// 去掉 /login/<后缀>）始终由 login_url 派生，这里补齐，避免老配置升级后
+	// 「查看 → 自部署」因缺站点地址而不可点。
+	if loginURL := strings.TrimSpace(cfg.API.LoginURL); loginURL != "" {
+		if parsed, err := url.Parse(loginURL); err == nil && parsed.Scheme != "" && parsed.Host != "" {
+			cfg.API.BaseURL = (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host}).String()
 		}
 	}
 	cfg.AI.Normalize()

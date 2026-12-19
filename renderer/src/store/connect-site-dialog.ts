@@ -12,12 +12,20 @@ import { create } from 'zustand'
  */
 interface ConnectSiteDialogState {
   open: boolean
-  openDialog: () => void
+  /**
+   * 调用方所在的浮层层级（见 `lib/ui/overlay-layers.ts`）。
+   *
+   * 缺省 null → 走弹窗原语默认的 z-50；从发布抽屉（z-[130]）这类高一层浮层里打开时，
+   * 由调用方传入自己的层级，弹窗本体与遮罩都压到它上面，否则会被抽屉整块盖住。
+   */
+  layerZ: number | null
+  openDialog: (layerZ?: number) => void
   closeDialog: () => void
 }
 
 export const useConnectSiteDialog = create<ConnectSiteDialogState>((set) => ({
   open: false,
-  openDialog: () => set({ open: true }),
+  layerZ: null,
+  openDialog: (layerZ) => set({ open: true, layerZ: layerZ ?? null }),
   closeDialog: () => set({ open: false }),
 }))

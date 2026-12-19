@@ -2,9 +2,28 @@
   "name": "@mo-gallery/mo-editor",
   "version": "0.1.0",
   "private": true,
+  "description": "Emulsion 自研富文本编辑器：文档模型、命令、Markdown/HTML 序列化、受控 DOM 视图与 React 组件",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
-  "exports": { ".": "./src/index.ts", "./styles.css": "./src/mo-editor.css" },
-  "peerDependencies": { "react": "^19.0.0", "react-dom": "^19.0.0", "lucide-react": ">=0.400.0" }
+  "exports": {
+    ".": "./src/index.ts",
+    "./core": "./src/core/editor-core.ts",
+    "./model": "./src/model/schema.ts",
+    "./markdown": "./src/serialize/markdown.ts",
+    "./styles.css": "./src/mo-editor.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test tests/*.test.ts"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "^5.7.0"
+  }
 }

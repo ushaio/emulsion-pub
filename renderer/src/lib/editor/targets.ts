@@ -27,7 +27,7 @@ import type { NarrativeTipTapEditorHandle } from '@mo-gallery/tiptap-editor'
 import { requestDirectWriteConfirmation } from '@/lib/agent/permission'
 
 export type EditorKindName = 'milkdown' | 'tiptap' | 'mo-editor'
-export type EditorDocumentKind = 'story' | 'blog'
+export type EditorDocumentKind = 'story'
 
 /**
  * 编辑器能力。调用方据此决定「这个动作能不能做」，而不是去 try/catch。
@@ -206,7 +206,7 @@ export function resolveEditorTarget(params: {
   documentKind?: unknown
 }): AutomationTarget | null {
   const documentId = typeof params.documentId === 'string' ? params.documentId : ''
-  const documentKind = params.documentKind === 'blog' ? 'blog' : params.documentKind === 'story' ? 'story' : null
+  const documentKind = params.documentKind === 'story' ? 'story' : null
   if (documentId && documentKind) return targets.get(targetKey(documentKind, documentId)) ?? null
   if (documentId) return [...targets.values()].find((target) => target.documentId === documentId) ?? null
   return [...targets.values()].toSorted((left, right) => right.registeredAt - left.registeredAt)[0] ?? null

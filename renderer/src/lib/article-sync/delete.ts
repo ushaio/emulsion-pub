@@ -11,11 +11,9 @@
  * 因此删除范围必须由用户在弹窗里显式选择，这里只负责按选择执行。
  */
 import {
-  clearBlogDraftFromDB,
   clearDraftFromDB,
   clearStoryEditorDraftFromDB,
   getDraftRecord,
-  getAllBlogDraftsFromDB,
   getAllStoryEditorDraftsFromDB,
   saveDraftRecord,
 } from '@/lib/db/client-db'
@@ -31,9 +29,6 @@ import {
 } from './types'
 
 export type ArticleDeleteScope = 'local' | 'cloud' | 'both'
-
-const BLOG_DRAFT_PREFIX = 'blog_draft_'
-const NEW_BLOG_SUFFIX = 'new'
 
 export interface ArticleDeleteOutcome {
   /** 本地文章是否真的被删掉。 */
@@ -60,11 +55,6 @@ export function remoteRefsList(draft: unknown): RemoteRef[] {
 export async function deleteLocalArticle(key: string): Promise<void> {
   if (key === QUICK_STORY_KEY) {
     await clearDraftFromDB()
-    return
-  }
-  if (key.startsWith(BLOG_DRAFT_PREFIX)) {
-    const rest = key.slice(BLOG_DRAFT_PREFIX.length)
-    await clearBlogDraftFromDB(rest && rest !== NEW_BLOG_SUFFIX ? rest : undefined)
     return
   }
   // story_editor_<id>：clearStoryEditorDraftFromDB 接受完整键
@@ -151,10 +141,7 @@ export async function findLocalArticleForRemote(
   kind: RemoteKind,
   resourceId: string,
 ): Promise<LocalArticleRef | null> {
-  const drafts: unknown[] =
-    kind === 'blog'
-      ? ((await getAllBlogDraftsFromDB()) as unknown[])
-      : ((await getAllStoryEditorDraftsFromDB()) as unknown[])
+  const drafts: unknown[] = (await getAllStoryEditorDraftsFromDB()) as unknown[]
   for (const draft of drafts) {
     if (!draft || typeof draft !== 'object') continue
     const ref = getRemoteRef(draft, target)

@@ -35,8 +35,6 @@ export type ArticleMentionRef = {
 function articleKindLabel(kind: string, language: string): string {
   const zh = language === 'zh'
   switch (kind) {
-    case 'blog':
-      return zh ? '博客' : 'Blog'
     case 'story':
       return zh ? '故事' : 'Story'
     case 'quick_story':

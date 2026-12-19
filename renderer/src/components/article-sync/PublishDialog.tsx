@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ChevronRight, Cloud, EyeOff, Globe, Link2, Loader2, UploadCloud } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -57,24 +57,28 @@ function moImageSourceOf(platform: PublishPlatform | null): MoImageSource {
   return platform === 'site_mo_backup' ? 'site' : 'own'
 }
 
-/** 当前连接状态下能选哪些发布方式；缺哪个平台就把依赖它的方式去掉。 */
-function availablePlatforms(canSite: boolean, canMo: boolean): PublishPlatform[] {
-  return PLATFORM_ORDER.filter((platform) => {
-    const needsSite = platform !== 'mo'
-    const needsMo = platform === 'mo' || platform === 'site_mo_backup' || platform === 'both'
-    return (!needsSite || canSite) && (!needsMo || canMo)
-  })
+/** 某个发布方式当前还缺哪些平台的连接（按目标顺序）；空数组 = 可以发布。 */
+function missingTargetsOf(platform: PublishPlatform, availableTargets: RemoteTarget[]): RemoteTarget[] {
+  return PLATFORM_TARGETS[platform].filter((target) => !availableTargets.includes(target))
 }
 
-/** 打开时的默认方式：按已发布过的目标推断，一个都没发过时默认「站点 + 官网备份」。 */
+/**
+ * 连接站点弹窗要压过发布抽屉（`SyncDrawer` 是 z-[130]）：抽屉保持打开，
+ * 连接成功后它随 `availableTargets` 更新，用户刚才点的发布方式仍处于选中态。
+ */
+const CONNECT_DIALOG_LAYER_Z = 140
+
+/**
+ * 打开时的默认方式：按已连接的目标与已发布过的目标推断；一个目标都没连时先不选，
+ * 由用户点某个发布方式（缺站点连接会直接弹出连接站点窗口）再继续。
+ */
 function defaultPlatform(
   draft: Record<string, unknown> | null,
   canSite: boolean,
   canMo: boolean,
 ): PublishPlatform | null {
-  const platforms = availablePlatforms(canSite, canMo)
-  if (platforms.length === 0) return null
-  if (!(canSite && canMo)) return platforms[0]
+  if (!canSite && !canMo) return null
+  if (!(canSite && canMo)) return canSite ? 'site' : 'mo'
   const siteRef = getRemoteRef(draft, 'site')
   const moRef = getRemoteRef(draft, 'mo')
   if (siteRef && moRef) {
@@ -92,7 +96,9 @@ function defaultPlatform(
  * 然后依次发布。发布是唯一产生远端写的动作；编辑期不写远端。
  * - 可见性默认取该目标上次发布时的 `isPublished`（没发布过默认公开），避免把一篇「不可见」
  *   的文章重发时误设成公开。
- * - 「次 = 官网备份」「两者都」都要求已连接自部署站点：未连接时这两种方式不出现在选项里。
+ * - 发布方式始终四种都显示：依赖未连接平台的方式不会被隐藏，卡片上直接标出缺
+ *   「个人站点未连接 / MO 云未登录」；点需要站点的方式会就地弹出连接站点弹窗，
+ *   连接成功后随连接状态更新为可用，并保留刚才选中的方式。
  * - 正文里还有未上传占位图、且编辑器注册了补传入口时，主按钮直接变成「上传 N 张图并发布」；
  *   预判不到（或草稿变了）时仍由 `PendingUploadsError` 兜底。
  * - 某个目标命中冲突门禁（`PublishConflictError`）只影响它自己：交给调用方打开冲突面板，
@@ -232,8 +238,8 @@ export function PublishDialog({
   availableTargets: RemoteTarget[]
   onClose: () => void
   onConflict: (key: string, target: RemoteTarget) => void
-  /** 没有可用目标时的「去连接」入口；缺省则只显示提示文字。 */
-  onOpenConnect?: () => void
+  /** 没有可用目标时打开「连接站点」弹窗的入口；`layerZ` 为当前浮层层级（缺省走弹窗默认层级）。 */
+  onOpenConnect?: (layerZ?: number) => void
   t: (key: string) => string
 }) {
   const publishDraft = useArticleSync((state) => state.publishDraft)
@@ -243,6 +249,12 @@ export function PublishDialog({
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   /** 本次发布方式（主 / 次 / 两者都）；每次打开按已发布状态给默认值。 */
   const [platform, setPlatform] = useState<PublishPlatform | null>(null)
+  /**
+   * 用户亲手点过的发布方式。连接状态变化（比如刚连上个人站点）会重跑读取草稿的 effect，
+   * 这时保留他点的那个，而不是被「按当前连接推断」的默认值换掉。
+   */
+  const chosenPlatformRef = useRef<PublishPlatform | null>(null)
+  const loadedDraftKeyRef = useRef<string | null>(null)
   const [visibilityByTarget, setVisibilityByTarget] = useState<VisibilityMap>({})
   /** 兜底：发布时才发现的待传占位图数量（非 null = 主按钮切到「上传并发布」）。 */
   const [fallbackPendingCount, setFallbackPendingCount] = useState<number | null>(null)
@@ -259,9 +271,16 @@ export function PublishDialog({
   useEffect(() => {
     setFallbackPendingCount(null)
     if (!isOpen || !draftKey) {
+      chosenPlatformRef.current = null
+      loadedDraftKeyRef.current = null
       setRecord(null)
       setPlatform(null)
       return
+    }
+    // 换了一篇文章：上一轮亲手点的发布方式不沿用。
+    if (loadedDraftKeyRef.current !== draftKey) {
+      loadedDraftKeyRef.current = draftKey
+      chosenPlatformRef.current = null
     }
     let cancelled = false
     void getDraftRecord(draftKey)
@@ -275,7 +294,9 @@ export function PublishDialog({
           visibility[target] = ref && !ref.isPublished ? 'draft' : 'public'
         }
         setVisibilityByTarget(visibility)
-        setPlatform(defaultPlatform(draft, canSite, canMo))
+        // 连接成功后 availableTargets 会变、effect 重跑：用户点过的方式保留，
+        // 没点过才按连接状态与发布基线重新给默认值。
+        setPlatform(chosenPlatformRef.current ?? defaultPlatform(draft, canSite, canMo))
       })
       .catch((error) => {
         if (!cancelled) toast.error(getErrorMessage(error))
@@ -294,14 +315,38 @@ export function PublishDialog({
     return pendingUploadIdsOf(record).length
   }, [draftKey, fallbackPendingCount, record])
 
-  /** 当前可选的发布方式（按连接状态过滤）。 */
-  const platforms = useMemo(() => availablePlatforms(canSite, canMo), [canSite, canMo])
+  /** 当前发布方式还缺哪些平台的连接；空数组 = 可以发布。 */
+  const platformMissing = useMemo<RemoteTarget[]>(
+    () => (platform ? missingTargetsOf(platform, availableTargets) : []),
+    [availableTargets, platform],
+  )
+  const platformReady = !!platform && platformMissing.length === 0
 
-  /** 当前发布方式要写、且当前确实可用的目标（保序）。 */
-  const platformTargets = useMemo<RemoteTarget[]>(() => {
-    if (!platform) return []
-    return PLATFORM_TARGETS[platform].filter((target) => availableTargets.includes(target))
-  }, [availableTargets, platform])
+  /** 当前发布方式要写、且已就绪的全部目标（保序）；缺任一平台时为空，绝不半套发布。 */
+  const platformTargets = useMemo<RemoteTarget[]>(
+    () => (platform && platformReady ? PLATFORM_TARGETS[platform] : []),
+    [platform, platformReady],
+  )
+
+  /**
+   * 点一个发布方式：先选中；若它依赖未连接的平台则当场引导。
+   * - 缺个人站点 → 打开连接站点弹窗（悬在抽屉之上）；连接成功后这里随连接状态自动更新，
+   *   刚才点的方式保持选中，补上可见性设置并可发布。
+   * - 缺 MO 云登录 → 没有可复用的登录弹窗，给一条提示（卡片上也标着未登录）。
+   */
+  const handleSelectPlatform = (option: PublishPlatform) => {
+    if (busy) return
+    chosenPlatformRef.current = option
+    setPlatform(option)
+    const missing = missingTargetsOf(option, availableTargets)
+    if (missing.includes('site')) {
+      onOpenConnect?.(CONNECT_DIALOG_LAYER_Z)
+      return
+    }
+    if (missing.includes('mo')) {
+      toast.info(t('admin.articleSync.platform_login_mo_hint'))
+    }
+  }
 
   const close = () => {
     if (busy) return
@@ -361,7 +406,7 @@ export function PublishDialog({
   }
 
   const handlePublish = async () => {
-    if (!draftKey || platformTargets.length === 0 || !platform) return
+    if (!draftKey || !platform || !platformReady || platformTargets.length === 0) return
     const key = draftKey
     const moImageSource = moImageSourceOf(platform)
     for (const target of platformTargets) {
@@ -381,7 +426,7 @@ export function PublishDialog({
    * 与结果交给一条常驻 toast，于是用户能一边等着一边继续看正文。
    */
   const handleUploadAndPublish = async () => {
-    if (!draftKey || platformTargets.length === 0 || !platform) return
+    if (!draftKey || !platform || !platformReady || platformTargets.length === 0) return
     const key = draftKey
     const targets = platformTargets
     const moImageSource = moImageSourceOf(platform)
@@ -405,7 +450,6 @@ export function PublishDialog({
   }
 
   const uploadFirst = pendingCount > 0 && !!draftKey && hasPendingUploadsRunner(draftKey)
-  const noTargets = availableTargets.length === 0
 
   /** 「已发布到哪里」画哪几个节点：固定按 站点 → 官网 的顺序，只画当前可用的目标。 */
   const graphTargets = useMemo(
@@ -428,21 +472,19 @@ export function PublishDialog({
           <Button onClick={close} disabled={busy} variant="outline" size="sm">
             {t('common.cancel')}
           </Button>
-          {noTargets ? null : (
-            <Button
-              onClick={() => void (uploadFirst ? handleUploadAndPublish() : handlePublish())}
-              disabled={busy || !draftKey || platformTargets.length === 0}
-              variant="default"
-              size="sm"
-            >
-              {busy ? <Loader2 className="animate-spin" /> : <UploadCloud />}
-              {busy
-                ? t('admin.articleSync.publishing')
-                : uploadFirst
-                  ? t('admin.articleSync.upload_n_and_publish').replace('{count}', String(pendingCount))
-                  : t('admin.articleSync.publish')}
-            </Button>
-          )}
+          <Button
+            onClick={() => void (uploadFirst ? handleUploadAndPublish() : handlePublish())}
+            disabled={busy || !draftKey || !platformReady}
+            variant="default"
+            size="sm"
+          >
+            {busy ? <Loader2 className="animate-spin" /> : <UploadCloud />}
+            {busy
+              ? t('admin.articleSync.publishing')
+              : uploadFirst
+                ? t('admin.articleSync.upload_n_and_publish').replace('{count}', String(pendingCount))
+                : t('admin.articleSync.publish')}
+          </Button>
         </>
       }
     >
@@ -452,28 +494,10 @@ export function PublishDialog({
         {t('admin.articleSync.publish_hint')}
       </p>
 
-      {noTargets ? (
-        <div className="flex flex-col items-start gap-3 rounded-md border border-border px-3 py-3 text-xs text-muted-foreground">
-          <p>{t('admin.articleSync.publish_needs_connection')}</p>
-          {onOpenConnect ? (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                onClose()
-                onOpenConnect()
-              }}
-            >
-              <Link2 />
-              {t('admin.articleSync.connect_target')}
-            </Button>
-          ) : null}
-        </div>
-      ) : (
-        <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
           {/* 草稿记录是异步读的（`record` 为 null 时还没有基线），没读到之前整块不画：
-              否则会先闪一遍「全是未发布」，再变成真的已发布。 */}
-          {record ? (
+              否则会先闪一遍「全是未发布」，再变成真的已发布。没有已连接的目标时也不画。 */}
+          {record && graphTargets.length > 0 ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
                 {t('admin.articleSync.publish_state')}
@@ -532,27 +556,43 @@ export function PublishDialog({
             <span className="text-label-sm font-bold uppercase tracking-widest text-muted-foreground">
               {t('admin.articleSync.platform')}
             </span>
-            {/* 四个方式排成 2×2 的小格子：只留标题一行，说明按当前选中的那张单独出一行 ——
-                四段说明同时铺开会把「选哪个」变成读四句话。 */}
+            {/* 四个方式始终都排出 2×2 的小格子（哪怕个人站点还没连接）：
+                主行是方式名，缺连接的平台在副行标出状态；说明按当前选中的那张单独出一行。 */}
             <div className="grid grid-cols-2 gap-1.5">
-              {platforms.map((option) => {
+              {PLATFORM_ORDER.map((option) => {
                 const active = platform === option
+                const missing = missingTargetsOf(option, availableTargets)
+                const missingSite = missing.includes('site')
                 return (
                   <button
                     key={option}
                     type="button"
                     disabled={busy}
                     aria-pressed={active}
-                    onClick={() => setPlatform(option)}
+                    onClick={() => handleSelectPlatform(option)}
                     className={cn(
-                      'rounded-md border px-2.5 py-2 text-left text-label-sm font-medium transition-colors',
+                      'flex flex-col gap-0.5 rounded-md border px-2.5 py-2 text-left text-label-sm font-medium transition-colors',
                       active
                         ? 'border-primary bg-primary/5 text-foreground'
-                        : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+                        : missing.length > 0
+                          ? 'border-dashed border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground'
+                          : 'border-border text-muted-foreground hover:bg-muted/40 hover:text-foreground',
                       busy && 'cursor-not-allowed opacity-60',
                     )}
                   >
-                    {t(`admin.articleSync.platform_${option}`)}
+                    <span className="truncate">{t(`admin.articleSync.platform_${option}`)}</span>
+                    {missing.length > 0 ? (
+                      <span className="flex items-center gap-1 truncate text-nano font-normal leading-tight text-muted-foreground">
+                        {missingSite
+                          ? <Link2 className="size-3 shrink-0" />
+                          : <Cloud className="size-3 shrink-0" />}
+                        <span className="truncate">
+                          {missingSite
+                            ? t('admin.articleSync.platform_needs_site')
+                            : t('admin.articleSync.platform_needs_mo')}
+                        </span>
+                      </span>
+                    ) : null}
                   </button>
                 )
               })}
@@ -563,6 +603,15 @@ export function PublishDialog({
               </p>
             ) : null}
           </div>
+
+          {/* 选中的方式还缺连接时的状态说明：连接站点成功后这一段会自动换成对应提示 / 消失。 */}
+          {platform && platformMissing.length > 0 ? (
+            <p className="rounded-md border border-dashed border-border px-3 py-2 text-xs leading-5 text-muted-foreground">
+              {platformMissing.includes('site')
+                ? t('admin.articleSync.platform_connect_site_hint')
+                : t('admin.articleSync.platform_login_mo_hint')}
+            </p>
+          ) : null}
 
           {platformTargets.length > 0 ? (
             <div className="flex flex-col gap-1.5">
@@ -621,7 +670,6 @@ export function PublishDialog({
             </p>
           ) : null}
         </div>
-      )}
     </SyncDrawer>
   )
 }

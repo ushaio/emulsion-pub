@@ -202,7 +202,7 @@ export function PlatformMountDialog({
         <ScrollArea className="max-h-[52vh] rounded-lg border border-border" orientation="both">
           {drafts.length === 0 ? (
             <p className="px-3 py-10 text-center text-xs text-muted-foreground">
-              本地还没有可发布的文章（叙事编辑稿 / 博客草稿）。
+              本地还没有可发布的叙事文章。
             </p>
           ) : (
             <table className="w-full border-collapse text-sm">

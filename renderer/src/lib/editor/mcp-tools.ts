@@ -61,7 +61,7 @@ function failed(message: string): string {
 function targetParams(args: Record<string, unknown>): Record<string, unknown> {
   return {
     ...(typeof args.documentId === 'string' && args.documentId ? { documentId: args.documentId } : {}),
-    ...(args.documentKind === 'story' || args.documentKind === 'blog' ? { documentKind: args.documentKind } : {}),
+    ...(args.documentKind === 'story' ? { documentKind: args.documentKind } : {}),
   }
 }
 
@@ -190,7 +190,7 @@ export const EDITOR_TOOL_HANDLERS: Record<EditorToolName, EditorToolHandler> = {
 
   editor_open_document: async args => {
     const documentId = typeof args.documentId === 'string' ? args.documentId.trim() : ''
-    const documentKind = args.documentKind === 'blog' ? 'blog' : args.documentKind === 'story' ? 'story' : null
+    const documentKind = args.documentKind === 'story' ? 'story' : null
     if (!documentId || !documentKind) return failed('documentId 与 documentKind 都是必填。')
     const source = args.source === 'database' ? 'database' : 'draft'
     return ok(await runAutomation('open_document', { documentId, documentKind, source }))

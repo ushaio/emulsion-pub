@@ -77,7 +77,7 @@ export const useArticleSync = create<ArticleSyncState>()(persist((set, get) => (
 
   runPull: async (target) => {
     const task = pullChain.then(async () => {
-      set({ pulling: true, lastError: null, progress: { target, kind: 'blog', done: 0, total: 0 } })
+      set({ pulling: true, lastError: null, progress: { target, kind: 'story', done: 0, total: 0 } })
       try {
         const result = await pullTarget(target, (progress) => set({ progress }))
         if (result.pulled > 0) bumpDataRevision('article-sync')

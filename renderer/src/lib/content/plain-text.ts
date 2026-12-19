@@ -15,10 +15,14 @@
  * 只做纯文本推导，保留段落换行（粘贴到小红书靠它分段），不碰状态、不读全局。
  */
 
+import { moContentToMarkdown } from '@/lib/editor/mo-content'
+
 export interface RichTextSource {
   editorType?: string | null
   tiptapContent?: string | null
   milkContent?: string | null
+  /** mo-editor 自己的正文记录（原生文档模型 JSON），按内容判断时先转成 Markdown */
+  moContent?: string | null
 }
 
 
@@ -215,6 +219,12 @@ export function markdownToPlainText(value: string): string {
 export function pickRichText(source: RichTextSource): string {
   const tiptap = typeof source.tiptapContent === 'string' ? source.tiptapContent : ''
   const milk = typeof source.milkContent === 'string' ? source.milkContent : ''
+  if (source.editorType === 'mo-editor') {
+    const mo = moContentToMarkdown(source.moContent)
+    if (mo.trim()) return mo
+    // mo-editor 记录为空时按其它记录回退，避免整篇空白
+    return milk.trim() ? milk : tiptap
+  }
   const preferMilk = source.editorType === 'milkdown'
   const first = preferMilk ? milk : tiptap
   const second = preferMilk ? tiptap : milk

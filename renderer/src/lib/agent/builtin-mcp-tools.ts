@@ -19,6 +19,7 @@ const BUILTIN_MCP_TOOL_SUMMARIES: Record<string, string> = {
   article_propose_draft: '把写完的文章存成一篇新的本地草稿。',
   list_articles: '列出用户本地文章工作区里的文章：标题、分类、标签、字数与摘要。',
   read_article: '读取一篇文章的正文与素材；长正文可分段续读。',
+  read_conversation: '按 Session ID 读取本地数据库里一条历史 AI 对话的原始消息；长会话可分段续读。',
   library_search_assets: '在用户的本地资源库里检索素材：按时间、关键词、相机、标签筛选。',
   library_list: '列出用户登记过的资源库，以及当前打开的是哪一个。',
   get_current_datetime: '读取用户本机的当前日期、时间、星期与时区。',
@@ -28,7 +29,7 @@ const BUILTIN_MCP_TOOL_SUMMARIES: Record<string, string> = {
 
   // editor：写文档时的读写与草稿
   editor_status: '列出应用里当前挂载的编辑器，以及各自的可用能力。',
-  editor_open_document: '在编辑器里打开一篇故事或博客，并等它就绪。',
+  editor_open_document: '在编辑器里打开一篇叙事，并等它就绪。',
   editor_get_state: '读取编辑器现状：正文、正文格式与结构化内容。',
   editor_get_format_state: '读取光标处或选区的格式状态：块类型、标题级别、行内样式。',
   editor_set_content: '一次性替换编辑器全文。',

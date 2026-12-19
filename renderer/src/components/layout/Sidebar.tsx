@@ -2,7 +2,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
-  Settings, LogOut, ChevronUp, SquareArrowOutUpRight, EyeOff,
+  Settings, LogOut, ChevronUp, ChevronDown, MessageSquare, Plus, SquareArrowOutUpRight, EyeOff,
 } from 'lucide-react'
 import {
   ContextMenu,
@@ -11,6 +11,7 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/ContextMenu'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAuth } from '@/contexts/AuthContext'
 import { useOfficialAuth } from '@/contexts/OfficialAuthContext'
 import {
@@ -41,6 +42,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { useAiConversationBridge } from '@/hooks/useAiConversationBridge'
+import { useAiConversationSidebar } from '@/store/ai-conversation-sidebar'
+import { GetEditorAiConversationPage } from '@/lib/api/editor-ai-bridge'
+import { CONVERSATION_PAGE_SIZE, SCOPE_ID } from '@/lib/ai-assistant/chat/constants'
+import { SidebarConversations } from './SidebarConversations'
+import './Sidebar.css'
 
 /**
  * MO云 模式下隐藏的自部署专属入口（产品决策）：友链管理/存储整理虽有云分派或
@@ -201,9 +208,14 @@ export function Sidebar() {
   const setMenuHidden = useDesktopMenu((state) => state.setMenuHidden)
   const location = useLocation()
   const navigate = useNavigate()
+  const bridge = useAiConversationBridge()
 
   const [quotaOpen, setQuotaOpen] = useState(false)
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
+  // 「应用」分组的展开 / 收起：默认展开，收起后把空间让给对话列表。
+  const [appsOpen, setAppsOpen] = useState(true)
+  // 折叠态下点击「对话」图标弹出的会话浮层。
+  const [convoPopoverOpen, setConvoPopoverOpen] = useState(false)
   const lastMenuLocationsRef = useRef(new Map<string, string>())
   // 头像浮窗的开合规则与按钮文案都读共用实现：独立窗口标题栏用的也是同一个头像按钮，
   // 两处不该各写一份后走形。
@@ -253,8 +265,27 @@ export function Sidebar() {
     if (sidebarCollapsed) {
       userMenu.close()
       setQuotaOpen(false)
+    } else {
+      setConvoPopoverOpen(false)
     }
   }, [sidebarCollapsed, userMenu.close])
+
+  // AI 对话页还没挂载过（例如启动落点是别的菜单）时，侧栏自己拉一次首页会话，
+  // 让「对话」区块不显示空列表；页面挂载后会用自己的状态接管这份快照。
+  const sidebarReady = useAiConversationSidebar((state) => state.ready)
+  useEffect(() => {
+    if (sidebarReady) return
+    let cancelled = false
+    void GetEditorAiConversationPage(SCOPE_ID, 0, CONVERSATION_PAGE_SIZE)
+      .then((page) => {
+        if (cancelled) return
+        const current = useAiConversationSidebar.getState()
+        if (current.ready) return
+        current.hydrateConversations(page.items ?? [], Boolean(page.hasMore))
+      })
+      .catch(() => undefined)
+    return () => { cancelled = true }
+  }, [sidebarReady])
 
   // 可见性规则收在文件上方的 `isNavItemVisible` / `visibleNavGroupsFor`：侧栏渲染与默认
   // 落点（`useFirstVisibleMenuPath`）读的是同一份判定，别再在组件里各写一套。
@@ -266,6 +297,17 @@ export function Sidebar() {
     hiddenMenus,
   })
 
+  // AI 对话是主页面：不再作为一条独立菜单出现（通过「新建对话」/ 会话列表 / 标题栏进入），
+  // 其余入口按原分组拆成「工作台」（第一组：概览、资源库）与「应用」（其余分组拍平）。
+  const workspaceGroup = visibleNavGroups.find((group) => group.items.some((item) => item.menu === 'library' || item.menu === 'home'))
+  const workspaceItems = (workspaceGroup?.items ?? []).filter((item) => item.menu !== 'ai-assistant')
+  const appItems = visibleNavGroups
+    .filter((group) => group !== workspaceGroup)
+    .flatMap((group) => group.items)
+    .filter((item) => item.menu !== 'ai-assistant')
+
+  const newChatLabel = t('admin.sidebar_new_conversation', language)
+
   return (
     <aside
       className="desktop-sidebar flex h-full shrink-0 flex-col select-none"
@@ -273,114 +315,191 @@ export function Sidebar() {
       onDragStartCapture={(event) => event.preventDefault()}
       style={{
         width: sidebarCollapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)',
-        backgroundColor: 'var(--card)',
+        backgroundColor: 'var(--sidebar)',
         transition: 'width 220ms linear',
       }}
     >
 
 
       <TooltipProvider delayDuration={200}>
-      {/* 导航 */}
-      <ScrollArea className="flex-1 overflow-x-hidden" contentClassName="px-2 py-2" as="nav">
-        {visibleNavGroups.map((group, groupIndex) => (
-          <div
-            key={group.titleKey}
-            // 收起态没有标题，分组只靠间距会彻底看不出来，所以补一条上边框当地界。
-            className={groupIndex > 0 ? (sidebarCollapsed ? 'mt-3 border-t pt-3' : 'mt-4') : undefined}
-          >
-            {!sidebarCollapsed && (
-              <div
-                // 字号只能走 index.css 里真实存在的档位：`.text-nano` / `.text-micro`
-                // 这两个类**根本不存在**（只有 `.text-ui-nano` / `.text-ui-micro`），
-                // 写成前者会静默继承 16px，分组标题就成了整栏最显眼的字。
-                className="mb-1 px-3 text-caption font-medium tracking-wide"
-                style={{ color: 'var(--muted-foreground)' }}
+      {/* 新建对话：侧栏最上方的主操作 */}
+      {sidebarCollapsed ? (
+        <div className="desktop-sidebar-rail-new">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                size="icon"
+                onClick={bridge.newConversation}
+                className="desktop-sidebar-rail-new-btn"
+                aria-label={newChatLabel}
               >
-                {t(group.titleKey, language)}
+                <Plus size={16} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="right" sideOffset={8}>{newChatLabel}</TooltipContent>
+          </Tooltip>
+        </div>
+      ) : (
+        <div className="desktop-sidebar-new-wrap">
+          <Button
+            type="button"
+            onClick={bridge.newConversation}
+            className="desktop-sidebar-new-btn"
+          >
+            <Plus size={15} />
+            <span>{newChatLabel}</span>
+          </Button>
+        </div>
+      )}
+
+      {/* 导航：工作台 + 可折叠的应用分组。样式弱化，不抢对话列表的注意力。 */}
+      {(() => {
+        const renderNavItem = ({ path, icon: Icon, key, menu }: NavItem) => {
+          // 固定入口（资源库 / AI 助手 / 灵感）不给「隐藏菜单」——与设置页里
+          // 置灰的开关保持同一份判定（FIXED_DESKTOP_MENUS）。
+          const isFixed = FIXED_DESKTOP_MENUS.includes(menu)
+          const label = t(key, language)
+          // 导航项本体。收起态只显示图标，靠外层 Tooltip 补一个气泡；展开态文字就在
+          // 旁边，不需要再弹提示。`aria-label` 在收起时补上，读屏与原生提示语义一致。
+          const navLink = (
+            <NavLink
+              to={getMenuDestination(path)}
+              draggable={false}
+              aria-label={sidebarCollapsed ? label : undefined}
+              className={({ isActive }) =>
+                `desktop-sidebar-nav-item${isActive ? ' is-active' : ''}${sidebarCollapsed ? ' is-collapsed' : ''}`
+              }
+            >
+              <Icon size={16} aria-hidden="true" />
+              {!sidebarCollapsed && <span className="desktop-sidebar-nav-text">{label}</span>}
+            </NavLink>
+          )
+          return (
+            <ContextMenu key={path}>
+              {/* 触发器不能 asChild 挂到 NavLink 上：Radix 的 Trigger 总会塞一个
+                  style={{ WebkitTouchCallout: 'none' }}，而 Slot 合并 style 的规则是
+                  { ...槽位值, ...子元素值 } —— NavLink 的 style 是个函数，被展开后
+                  整份函数就没了，选中项的底色和两项的文字色（--accent /
+                  --muted-foreground）会一起丢掉。所以让 Trigger 自己渲染一个
+                  display:contents 的壳：不生成盒子，布局与改之前完全一致，
+                  NavLink 的 className 函数原样保留。 */}
+              <ContextMenuTrigger style={{ display: 'contents' }}>
+                {sidebarCollapsed ? (
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <div>{navLink}</div>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" sideOffset={8}>{label}</TooltipContent>
+                  </Tooltip>
+                ) : navLink}
+              </ContextMenuTrigger>
+              {/* 右键菜单：左侧导航不再挂 hover 图标，「在新窗口打开」与「隐藏菜单」
+                  都收进右键菜单。在新窗口打开由 Go 侧 app_menu_window.go 处理（同一路由
+                  再点只聚焦已有的那个窗口）；隐藏写的是 useDesktopMenu 的持久化 hidden
+                  列表，与「设置 · 菜单栏」是同一份偏好，去那里可以重新显示。
+                  固定入口在设置页是置灰项，这里同样不给点。 */}
+              <ContextMenuContent>
+                <ContextMenuItem
+                  onSelect={() => {
+                    void OpenMenuWindow(getMenuDestination(path), t(key, language)).catch(() => undefined)
+                  }}
+                >
+                  <SquareArrowOutUpRight size={14} />
+                  {t('common.open_in_new_window', language)}
+                </ContextMenuItem>
+                <ContextMenuItem
+                  disabled={isFixed}
+                  onSelect={() => {
+                    if (!isFixed) setMenuHidden(menu, true)
+                  }}
+                >
+                  <EyeOff size={14} />
+                  {t('common.hide_menu', language)}
+                  {isFixed && (
+                    <span className="ml-auto shrink-0 text-[10px] opacity-70">
+                      {t('common.hide_menu_fixed', language)}
+                    </span>
+                  )}
+                </ContextMenuItem>
+              </ContextMenuContent>
+            </ContextMenu>
+          )
+        }
+
+        if (sidebarCollapsed) {
+          return (
+            <ScrollArea className="flex-1 overflow-x-hidden" contentClassName="px-2 py-1">
+              {workspaceItems.map(renderNavItem)}
+              {appItems.length > 0 && (
+                <div className="desktop-sidebar-rail-divider" />
+              )}
+              {appItems.map(renderNavItem)}
+            </ScrollArea>
+          )
+        }
+
+        return (
+          <ScrollArea className="desktop-sidebar-nav overflow-x-hidden" contentClassName="px-2 pb-2" as="nav">
+            {workspaceGroup && workspaceItems.length > 0 && (
+              <div className="desktop-sidebar-group">
+                <div className="desktop-sidebar-section-label">{t(workspaceGroup.titleKey, language)}</div>
+                {workspaceItems.map(renderNavItem)}
               </div>
             )}
-            {group.items.map(({ path, icon: Icon, key, menu }) => {
-              // 固定入口（资源库 / AI 助手 / 灵感）不给「隐藏菜单」——与设置页里
-              // 置灰的开关保持同一份判定（FIXED_DESKTOP_MENUS）。
-              const isFixed = FIXED_DESKTOP_MENUS.includes(menu)
-              const label = t(key, language)
-              // 导航项本体。收起态只显示图标，靠外层 Tooltip 补一个气泡；展开态文字就在
-              // 旁边，不需要再弹提示。`aria-label` 在收起时补上，读屏与原生提示语义一致。
-              const navLink = (
-                <NavLink
-                  to={getMenuDestination(path)}
-                  draggable={false}
-                  aria-label={sidebarCollapsed ? label : undefined}
-                  className={({ isActive }) =>
-                    `desktop-nav-item mb-0.5 flex min-w-0 items-center whitespace-nowrap rounded-md py-2 text-sm transition-colors ${sidebarCollapsed ? 'justify-center px-0' : 'gap-3 px-3'} ${
-                      isActive
-                        ? 'font-medium'
-                        : 'hover:opacity-80'
-                    }`
-                  }
-                  style={({ isActive }) => ({
-                    backgroundColor: isActive ? 'var(--accent)' : 'transparent',
-                    color: isActive ? 'var(--accent-foreground)' : 'var(--muted-foreground)',
-                  })}
+            {appItems.length > 0 && (
+              <div className="desktop-sidebar-group">
+                <button
+                  type="button"
+                  className="desktop-sidebar-apps-toggle"
+                  aria-expanded={appsOpen}
+                  onClick={() => setAppsOpen((open) => !open)}
                 >
-                  <Icon size={18} />
-                  {!sidebarCollapsed && <span className="min-w-0 truncate">{label}</span>}
-                </NavLink>
-              )
-              return (
-                <ContextMenu key={path}>
-                  {/* 触发器不能 asChild 挂到 NavLink 上：Radix 的 Trigger 总会塞一个
-                      style={{ WebkitTouchCallout: 'none' }}，而 Slot 合并 style 的规则是
-                      { ...槽位值, ...子元素值 } —— NavLink 的 style 是个函数，被展开后
-                      整份函数就没了，选中项的底色和两项的文字色（--accent /
-                      --muted-foreground）会一起丢掉。所以让 Trigger 自己渲染一个
-                      display:contents 的壳：不生成盒子，布局与改之前完全一致，
-                      NavLink 的 style / className 函数原样保留。 */}
-                  <ContextMenuTrigger style={{ display: 'contents' }}>
-                    {sidebarCollapsed ? (
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <div>{navLink}</div>
-                        </TooltipTrigger>
-                        <TooltipContent side="right" sideOffset={8}>{label}</TooltipContent>
-                      </Tooltip>
-                    ) : navLink}
-                  </ContextMenuTrigger>
-                  {/* 右键菜单：左侧导航不再挂 hover 图标，「在新窗口打开」与「隐藏菜单」
-                      都收进右键菜单。在新窗口打开由 Go 侧 app_menu_window.go 处理（同一路由
-                      再点只聚焦已有的那个窗口）；隐藏写的是 useDesktopMenu 的持久化 hidden
-                      列表，与「设置 · 菜单栏」是同一份偏好，去那里可以重新显示。
-                      固定入口在设置页是置灰项，这里同样不给点。 */}
-                  <ContextMenuContent>
-                    <ContextMenuItem
-                      onSelect={() => {
-                        void OpenMenuWindow(getMenuDestination(path), t(key, language)).catch(() => undefined)
-                      }}
-                    >
-                      <SquareArrowOutUpRight size={14} />
-                      {t('common.open_in_new_window', language)}
-                    </ContextMenuItem>
-                    <ContextMenuItem
-                      disabled={isFixed}
-                      onSelect={() => {
-                        if (!isFixed) setMenuHidden(menu, true)
-                      }}
-                    >
-                      <EyeOff size={14} />
-                      {t('common.hide_menu', language)}
-                      {isFixed && (
-                        <span className="ml-auto shrink-0 text-[10px] opacity-70">
-                          {t('common.hide_menu_fixed', language)}
-                        </span>
-                      )}
-                    </ContextMenuItem>
-                  </ContextMenuContent>
-                </ContextMenu>
-              )
-            })}
-          </div>
-        ))}
-      </ScrollArea>
+                  <span>{t('admin.sidebar_apps', language)}</span>
+                  <ChevronDown size={13} aria-hidden="true" />
+                </button>
+                {appsOpen && appItems.map(renderNavItem)}
+              </div>
+            )}
+          </ScrollArea>
+        )
+      })()}
+
+      {/* 折叠态：对话图标 + 浮层（复用同一份会话列表） */}
+      {sidebarCollapsed && (
+        <div className="flex shrink-0 justify-center pb-1">
+          <Popover open={convoPopoverOpen} onOpenChange={setConvoPopoverOpen}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="desktop-sidebar-rail-btn"
+                aria-label={t('admin.ai_conversations', language)}
+                title={t('admin.ai_conversations', language)}
+              >
+                <MessageSquare size={17} />
+              </button>
+            </PopoverTrigger>
+            <PopoverContent
+              side="right"
+              align="end"
+              sideOffset={10}
+              className="w-[300px] gap-0 overflow-hidden rounded-[14px] p-0"
+            >
+              <SidebarConversations
+                className="h-[440px] max-h-[70vh]"
+                onNavigate={() => setConvoPopoverOpen(false)}
+              />
+            </PopoverContent>
+          </Popover>
+        </div>
+      )}
+
+      {/* 对话列表：侧栏下半部分的主力区域 */}
+      {!sidebarCollapsed && (
+        <div className="desktop-sidebar-convos">
+          <SidebarConversations />
+        </div>
+      )}
 
       {/* 官方账号与云服务/外观/语言浮窗（站点连接由标题栏 logo 管理）：内容与独立窗口
           标题栏上的头像按钮共用同一份实现，见 UserPreferencesMenu.tsx。 */}

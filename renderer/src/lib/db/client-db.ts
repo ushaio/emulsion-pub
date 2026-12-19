@@ -50,50 +50,10 @@ export interface StoryEditorDraftData extends ArticleContentDto {
   remotePhotoIds?: RemotePhotoIds;
 }
 
-// ============ Blog Draft Types ============
-export interface BlogDraftData extends ArticleContentDto {
-  writingHistory?: WritingEvent[] | null;
-  createdAt?: string;
-  id: string; // 'blog_draft_new' for new drafts, or 'blog_draft_<blogId>' for existing blogs
-  blogId?: string; // Original blog ID if editing an existing blog
-  title: string;
-  tiptapContent: string;
-  tiptapContentJson?: TiptapJsonContent | null;
-  milkContent?: string | null;
-  category: string;
-  tags: string;
-  isPublished: boolean;
-  /** 当前博客素材库关联的照片；与正文引用区分，允许先选材再插入。 */
-  photoIds?: string[];
-  /** 关联照片的轻量 DTO 快照，供离线素材与草稿恢复时显示预览。 */
-  photos?: Array<{
-    id: string
-    title: string
-    url: string | null
-    thumbnailUrl?: string | null
-    width?: number
-    height?: number
-    tags?: string
-    takenAt?: string
-    photoType?: string
-    isFeatured: boolean
-    createdAt: string
-  }>;
-  savedAt: number;
-  cloudSynced?: boolean;
-  /** 文章素材（本地文件 / 资源库项）：字节在文章文件夹，记录里只带指针。 */
-  files?: DraftFileEntry[];
-  /** 每目标远端基线（article-sync 写入；经 Extra 原样往返）。 */
-  remoteRefs?: RemoteRefs;
-  /** 每目标的本地素材 → 远端照片 id 映射。 */
-  remotePhotoIds?: RemotePhotoIds;
-}
-
 // ============ Constants ============
 const DB_NAME = 'mo-gallery-drafts';
 const STORE_NAME = 'drafts';
 const STORY_DRAFT_KEY = 'quick_story_draft';
-const BLOG_DRAFT_PREFIX = 'blog_draft_';
 const DB_VERSION = 1;
 const NATIVE_MIGRATION_KEY = 'mo-gallery-drafts-sqlite-migration-v1';
 
@@ -364,11 +324,12 @@ function normalizeStoredDraft<T>(data: T): T {
   const draft = data as T & {
     id: unknown; editorType?: EditorType; contentEditorTypes?: EditorType[];
     tiptapContent?: string; tiptapContentJson?: TiptapJsonContent | null;
-    content?: string; contentJson?: TiptapJsonContent | null; milkContent?: string | null;
+    content?: string; contentJson?: TiptapJsonContent | null; milkContent?: string | null; moContent?: string | null;
   };
-  if (typeof draft.id !== 'string' || !(draft.id === STORY_DRAFT_KEY || draft.id.startsWith(BLOG_DRAFT_PREFIX) || draft.id.startsWith(STORY_EDITOR_DRAFT_PREFIX))) return data;
-  const editorType = draft.editorType === 'milkdown' || draft.editorType === 'tiptap'
-    ? draft.editorType : typeof draft.milkContent === 'string' ? 'milkdown' : 'tiptap';
+  if (typeof draft.id !== 'string' || !(draft.id === STORY_DRAFT_KEY || draft.id.startsWith(STORY_EDITOR_DRAFT_PREFIX))) return data;
+  const editorType = draft.editorType === 'milkdown' || draft.editorType === 'tiptap' || draft.editorType === 'mo-editor'
+    ? draft.editorType
+    : typeof draft.moContent === 'string' ? 'mo-editor' : typeof draft.milkContent === 'string' ? 'milkdown' : 'tiptap';
   const { content: legacyContent, contentJson: legacyJson, ...rest } = draft;
   return {
     ...rest,
@@ -563,7 +524,7 @@ async function markDraftCloudSynced(key: string, expectedSavedAt?: number): Prom
   });
 }
 
-async function rekeyDraft(oldKey: string, newKey: string, documentId: string, identityField: 'blogId' | 'storyId'): Promise<void> {
+async function rekeyDraft(oldKey: string, newKey: string, documentId: string, identityField: 'storyId'): Promise<void> {
   if (oldKey === newKey) return;
   if (hasNativeDraftStorage()) {
     await ensureNativeDraftMigration();
@@ -678,155 +639,6 @@ export async function clearDraftFromDB(): Promise<void> {
   }
 }
 
-// ============ Blog Draft Functions ============
-
-/**
- * Get the draft key for a blog
- * @param blogId - The original blog ID, or undefined for new blog
- */
-function getBlogDraftKey(blogId?: string): string {
-  return blogId ? `${BLOG_DRAFT_PREFIX}${blogId}` : `${BLOG_DRAFT_PREFIX}new`;
-}
-
-export function markBlogDraftSynced(blogId?: string, expectedSavedAt?: number): Promise<void> {
-  return markDraftCloudSynced(getBlogDraftKey(blogId), expectedSavedAt);
-}
-
-export function rekeyBlogDraft(previousBlogId: string | undefined, blogId: string): Promise<void> {
-  return rekeyDraft(getBlogDraftKey(previousBlogId), getBlogDraftKey(blogId), blogId, 'blogId');
-}
-
-/**
- * Save a blog draft to IndexedDB
- */
-export async function saveBlogDraftToDB(data: {
-  blogId?: string;
-  title: string;
-  editorType: EditorType;
-  contentEditorTypes: EditorType[];
-  tiptapContent: string;
-  tiptapContentJson?: TiptapJsonContent | null;
-  milkContent?: string | null;
-  category: string;
-  tags: string;
-  isPublished: boolean;
-  photoIds?: string[];
-  photos?: BlogDraftData['photos'];
-  /** 写入时直接记录的同步状态（默认 false；保存到云端后补齐本地记录时传 true） */
-  cloudSynced?: boolean;
-  /** 文章素材：字节已在文章文件夹里，这里只带指针（storedName）。 */
-  files?: DraftFileEntry[];
-}, writingAction?: WritingAction): Promise<void> {
-  const draftData: BlogDraftData = {
-    id: getBlogDraftKey(data.blogId), blogId: data.blogId, title: data.title, tiptapContent: data.tiptapContent,
-    editorType: data.editorType, contentEditorTypes: data.contentEditorTypes,
-    milkContent: data.milkContent,
-    tiptapContentJson: data.tiptapContentJson, category: data.category, tags: data.tags, isPublished: data.isPublished, photoIds: data.photoIds, photos: data.photos, savedAt: Date.now(), cloudSynced: data.cloudSynced ?? false,
-    ...(data.files ? { files: data.files } : {}),
-  };
-  if (await saveNativeDraft(draftData as unknown as Record<string, unknown>, writingAction)) return;
-  try {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      
-      const request = store.put(draftData);
-
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-  } catch (error) {
-    console.error('Failed to save blog draft to IndexedDB:', error);
-    throw error;
-  }
-}
-
-/**
- * Get a specific blog draft from IndexedDB
- */
-export async function getBlogDraftFromDB(blogId?: string): Promise<BlogDraftData | undefined> {
-  const native = await getNativeDraft<BlogDraftData>(getBlogDraftKey(blogId));
-  if (native.available) return native.data;
-  try {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.get(getBlogDraftKey(blogId));
-
-      request.onsuccess = () => resolve(normalizeStoredDraft(request.result));
-      request.onerror = () => reject(request.error);
-    });
-  } catch (error) {
-    console.error('Failed to get blog draft from IndexedDB:', error);
-    return undefined;
-  }
-}
-
-/**
- * Get all blog drafts from IndexedDB
- */
-export async function getAllBlogDraftsFromDB(): Promise<BlogDraftData[]> {
-  const native = await listNativeDrafts<BlogDraftData>(BLOG_DRAFT_PREFIX);
-  if (native.available) return native.data;
-  try {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readonly');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.getAll();
-
-      request.onsuccess = () => {
-        const allDrafts = request.result as (StoryDraftData | BlogDraftData)[];
-        // Filter only blog drafts (those with id starting with BLOG_DRAFT_PREFIX)
-        const blogDrafts = allDrafts.filter(
-          (d): d is BlogDraftData => d.id.startsWith(BLOG_DRAFT_PREFIX)
-        );
-        resolve(blogDrafts.map(normalizeStoredDraft));
-      };
-      request.onerror = () => reject(request.error);
-    });
-  } catch (error) {
-    console.error('Failed to get all blog drafts from IndexedDB:', error);
-    return [];
-  }
-}
-
-/**
- * Clear a specific blog draft from IndexedDB
- */
-export async function clearBlogDraftFromDB(blogId?: string): Promise<void> {
-  if (await deleteNativeDraft(getBlogDraftKey(blogId))) return;
-  try {
-    const db = await openDB();
-    return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.delete(getBlogDraftKey(blogId));
-
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-  } catch (error) {
-    console.error('Failed to clear blog draft from IndexedDB:', error);
-  }
-}
-
-/**
- * Clear all blog drafts from IndexedDB
- */
-export async function clearAllBlogDraftsFromDB(): Promise<void> {
-  try {
-    const drafts = await getAllBlogDraftsFromDB();
-    for (const draft of drafts) {
-      await clearBlogDraftFromDB(draft.blogId);
-    }
-  } catch (error) {
-    console.error('Failed to clear all blog drafts from IndexedDB:', error);
-  }
-}
-
 // ============ Story Editor Draft Functions (for StoriesTab) ============
 export const STORY_EDITOR_DRAFT_PREFIX = 'story_editor_';
 
@@ -845,11 +657,11 @@ export function rekeyStoryEditorDraft(previousId: string | undefined, storyId: s
   return rekeyDraft(getStoryEditorDraftKey(previousId), getStoryEditorDraftKey(storyId), storyId, 'storyId');
 }
 
-async function getAllIndexedDraftRecords(): Promise<Array<StoryDraftData | StoryEditorDraftData | BlogDraftData>> {
+async function getAllIndexedDraftRecords(): Promise<Array<StoryDraftData | StoryEditorDraftData>> {
   const db = await openDB();
   return new Promise((resolve, reject) => {
     const request = db.transaction(STORE_NAME, 'readonly').objectStore(STORE_NAME).getAll();
-    request.onsuccess = () => { db.close(); resolve(request.result as Array<StoryDraftData | StoryEditorDraftData | BlogDraftData>); };
+    request.onsuccess = () => { db.close(); resolve(request.result as Array<StoryDraftData | StoryEditorDraftData>); };
     request.onerror = () => { db.close(); reject(request.error); };
   });
 }
@@ -872,6 +684,8 @@ export async function saveStoryEditorDraftToDB(data: {
   tiptapContent: string;
   tiptapContentJson?: TiptapJsonContent | null;
   milkContent?: string | null;
+  moContent?: string | null;
+  contentUpdatedAt?: ArticleContentDto['contentUpdatedAt'];
   isPublished: boolean;
   createdAt: string;
   /** 叙事日期（ISO）；缺省表示这篇老草稿还没有独立叙事日期，按 createdAt 处理。 */
@@ -888,6 +702,8 @@ export async function saveStoryEditorDraftToDB(data: {
     id: getStoryEditorDraftKey(data.storyId || data.draftId), storyId: data.storyId, title: data.title, tiptapContent: data.tiptapContent,
     editorType: data.editorType, contentEditorTypes: data.contentEditorTypes,
     milkContent: data.milkContent,
+    moContent: data.moContent,
+    contentUpdatedAt: data.contentUpdatedAt ?? null,
     tiptapContentJson: data.tiptapContentJson, isPublished: data.isPublished, createdAt: data.createdAt, storyDate: data.storyDate, coverPhotoId: data.coverPhotoId,
     coverCrop: data.coverCrop, pendingCoverId: data.pendingCoverId, photoIds: data.photoIds, savedAt: Date.now(), cloudSynced: data.cloudSynced ?? false, files: data.files,
   };
@@ -992,7 +808,6 @@ export async function clearAllStoryEditorDraftsFromDB(): Promise<void> {
 export async function clearAllDraftsFromDB(): Promise<void> {
   await Promise.all([
     clearDraftFromDB(),
-    clearAllBlogDraftsFromDB(),
     clearAllStoryEditorDraftsFromDB()
   ]);
 }
@@ -1001,31 +816,27 @@ export async function clearAllDraftsFromDB(): Promise<void> {
 
 export interface AllDraftsData {
   storyDraft: StoryDraftData | null;
-  blogDrafts: BlogDraftData[];
   storyEditorDrafts: StoryEditorDraftData[];
 }
 
 /**
- * Get all drafts (story + blog + story editor) for display in admin/logs
+ * Get all drafts (quick story + story editor) for display in admin/logs
  */
 export async function getAllDraftsFromDB(): Promise<AllDraftsData> {
   try {
-    const [storyDraft, blogDrafts, storyEditorDrafts] = await Promise.all([
+    const [storyDraft, storyEditorDrafts] = await Promise.all([
       getDraftFromDB(),
-      getAllBlogDraftsFromDB(),
       getAllStoryEditorDraftsFromDB()
     ]);
-    
+
     return {
       storyDraft: storyDraft || null,
-      blogDrafts,
       storyEditorDrafts
     };
   } catch (error) {
     console.error('Failed to get all drafts from IndexedDB:', error);
     return {
       storyDraft: null,
-      blogDrafts: [],
       storyEditorDrafts: []
     };
   }

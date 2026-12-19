@@ -8,16 +8,16 @@ import (
 	"testing"
 )
 
-// desktop 目录宣传十六个工具：读当前页面、按原文定位替换当前正文、联网检索、决策、
+// desktop 目录宣传十九个工具：读当前页面、按原文定位替换当前正文、联网检索、决策、
 // 读热点雷达、按链接往雷达里加素材、按 id 读照片拍摄元数据、把成文落为本地草稿，
 // 五条与应用本体同一层、跨页面的只读能力（文章列表 / 文章正文 / 资源库检索 /
-// 资源库清单 / 本机时钟），两条交互式工具（用户审批的跑命令、给用户出题），
-// 以及只在该模式下才真正生效的生图。
+// 资源库清单 / 本机时钟），按 Session ID 读历史会话（read_conversation），两条交互式
+// 工具（用户审批的跑命令、给用户出题），以及只在该模式下才真正生效的生图。
 // 多一个工具就是多一份「Agent 能做什么」的承诺，这里钉死它。
 func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 	tools := DesktopMCPTools()
-	if len(tools) != 18 {
-		t.Fatalf("expected exactly 18 desktop tools, got %v", DesktopMCPToolNames())
+	if len(tools) != 19 {
+		t.Fatalf("expected exactly 19 desktop tools, got %v", DesktopMCPToolNames())
 	}
 	if tools[0].Name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %s", tools[0].Name)
@@ -171,7 +171,17 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 			t.Fatalf("generate-image schema is missing %s: %s", field, imageSchema)
 		}
 	}
-	if names := DesktopMCPToolNames(); len(names) != 18 ||
+	if tools[18].Name != DesktopMCPReadConversation {
+		t.Fatalf("unexpected tool: %s", tools[18].Name)
+	}
+	// sessionId 必填：没有它找不到要读的那条会话；offset/limit 用于分段续读。
+	conversationSchema := string(tools[18].InputSchema)
+	for _, field := range []string{`"sessionId"`, `"offset"`, `"limit"`, `"required":["sessionId"]`} {
+		if !strings.Contains(conversationSchema, field) {
+			t.Fatalf("read-conversation schema is missing %s: %s", field, conversationSchema)
+		}
+	}
+	if names := DesktopMCPToolNames(); len(names) != 19 ||
 		names[0] != DesktopMCPPageReadContext ||
 		names[1] != DesktopMCPPageApplyEdit ||
 		names[2] != DesktopMCPWebSearch ||
@@ -189,7 +199,8 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 		names[14] != DesktopMCPAskUserQuestion ||
 		names[15] != DesktopMCPGenerateImage ||
 		names[16] != DesktopMCPLibraryReadView ||
-		names[17] != DesktopMCPLibraryUpdateView {
+		names[17] != DesktopMCPLibraryUpdateView ||
+		names[18] != DesktopMCPReadConversation {
 		t.Fatalf("unexpected tool names: %v", names)
 	}
 }
@@ -240,8 +251,8 @@ func TestDesktopMCPStdioServesItsOwnScene(t *testing.T) {
 
 	list := decodeLine(t, []byte(lines[1]))["result"].(map[string]any)
 	tools := list["tools"].([]any)
-	if len(tools) != 18 {
-		t.Fatalf("expected eighteen desktop tools, got %v", tools)
+	if len(tools) != 19 {
+		t.Fatalf("expected nineteen desktop tools, got %v", tools)
 	}
 	if name := tools[0].(map[string]any)["name"]; name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %v", name)

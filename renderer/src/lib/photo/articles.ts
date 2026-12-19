@@ -18,17 +18,17 @@
  * 这张照片，但它在本地草稿列表里本身就是只读、点不开的（DraftListView 给
  * `openable: false` + 「只读」标记），列出来却没有去处，故不收录。
  */
-import { getAllDraftsFromDB, type BlogDraftData, type StoryEditorDraftData } from '@/lib/db/client-db'
+import { getAllDraftsFromDB, type StoryEditorDraftData } from '@/lib/db/client-db'
 import { getRemotePhotoIds, type RemoteTarget } from '@/lib/article-sync/types'
 import { GetStories } from '@/lib/api/desktop-library'
 import type { StoryDTO } from '@/types/service-models'
 
-/** 本机文章的来源：叙事草稿（story_editor_*）或博客草稿（blog_draft_*）。 */
-export type LocalArticleKind = 'story' | 'blog'
+/** 本机文章的来源：只保留叙事草稿（story_editor_*）。 */
+export type LocalArticleKind = 'story'
 
 export interface LocalArticleRef {
   kind: LocalArticleKind
-  /** 草稿键：`story_editor_<storyId|draftId>` / `blog_draft_<blogId|new>`，打开编辑器时用它定位。 */
+  /** 草稿键：`story_editor_<storyId|draftId>`，打开编辑器时用它定位。 */
   draftKey: string
   title: string
   isPublished: boolean
@@ -84,7 +84,6 @@ export async function findPhotoArticles(photoId: string): Promise<PhotoArticles>
   const [drafts, site] = await Promise.all([
     getAllDraftsFromDB().catch(() => ({
       storyDraft: null,
-      blogDrafts: [] as BlogDraftData[],
       storyEditorDrafts: [] as StoryEditorDraftData[],
     })),
     GetStories().then(
@@ -98,16 +97,6 @@ export async function findPhotoArticles(photoId: string): Promise<PhotoArticles>
     if (!draftUsesPhoto(draft, photoId)) continue
     local.push({
       kind: 'story',
-      draftKey: draft.id,
-      title: draft.title,
-      isPublished: draft.isPublished,
-      savedAt: draft.savedAt,
-    })
-  }
-  for (const draft of drafts.blogDrafts) {
-    if (!draftUsesPhoto(draft, photoId)) continue
-    local.push({
-      kind: 'blog',
       draftKey: draft.id,
       title: draft.title,
       isPublished: draft.isPublished,

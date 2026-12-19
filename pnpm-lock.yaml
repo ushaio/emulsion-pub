@@ -139,15 +139,22 @@ importers:
 
   packages/mo-editor:
     dependencies:
-      lucide-react:
-        specifier: '>=0.400.0'
-        version: 1.73.0(@types/react@19.3.0)(react@19.3.1)
       react:
         specifier: ^19.0.0
         version: 19.3.1
       react-dom:
         specifier: ^19.0.0
         version: 19.3.1(react@19.3.1)
+    devDependencies:
+      '@types/react':
+        specifier: 19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: 19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      typescript:
+        specifier: ^5.7.0
+        version: 5.7.2
 
   packages/plugin-sdk:
     devDependencies:
@@ -297,6 +304,9 @@ importers:
       '@mo-gallery/milkdown':
         specifier: workspace:*
         version: link:../packages/milkdown
+      '@mo-gallery/mo-editor':
+        specifier: workspace:*
+        version: link:../packages/mo-editor
       '@mo-gallery/tiptap-editor':
         specifier: workspace:*
         version: link:../packages/tiptap-editor

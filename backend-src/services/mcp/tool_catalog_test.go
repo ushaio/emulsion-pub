@@ -64,6 +64,7 @@ func TestCatalogCoversToolNameConstants(t *testing.T) {
 			DesktopMCPArticleProposeDraft,
 			DesktopMCPListArticles,
 			DesktopMCPReadArticle,
+			DesktopMCPReadConversation,
 			DesktopMCPLibrarySearchAssets,
 			DesktopMCPLibraryList,
 			DesktopMCPCurrentDateTime,

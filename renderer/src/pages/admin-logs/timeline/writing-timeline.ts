@@ -4,7 +4,7 @@ import type { ArticlePublicLink } from '@/lib/article-sync/public-links'
 export interface WritingTimelineDocument {
   key: string
   title: string
-  kind: 'story' | 'blog'
+  kind: 'story'
   createdAt?: string
   /** 悬浮预览卡：与「文章」视图的行预览同源。 */
   savedAt: number

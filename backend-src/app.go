@@ -74,7 +74,6 @@ type App struct {
 	Photo              *media.PhotoService
 	Album              *media.AlbumService
 	Story              *content.StoryService
-	Blog               *content.BlogService
 	WeChat             *official.WeChatService
 	WeChatOfficial     *official.OfficialWeChatService
 	WeChatMaterials    *official.WeChatMaterialService
@@ -250,7 +249,6 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.Photo = media.NewPhotoService(a.Proxy)
 	a.Album = media.NewAlbumService(a.Proxy)
 	a.Story = content.NewStoryService(a.Proxy)
-	a.Blog = content.NewBlogService(a.Proxy)
 	a.WeChat = official.NewWeChatService(a.Proxy)
 	a.WeChatOfficial = official.NewOfficialWeChatService(a.cfg)
 	a.WeChatMaterials = official.NewWeChatMaterialService(a.Proxy)

@@ -45,6 +45,10 @@ export interface StorySnapshot {
   tiptapContent: string
   tiptapContentJson?: StoryDto['tiptapContentJson']
   milkContent?: string | null
+  /** mo-editor 自己的正文记录（原生文档模型 JSON） */
+  moContent?: string | null
+  /** 三条正文记录各自的最近更新时间 */
+  contentUpdatedAt?: StoryDto['contentUpdatedAt']
   isPublished: boolean
   createdAt: string
   storyDate: string

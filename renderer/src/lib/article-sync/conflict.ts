@@ -56,6 +56,8 @@ export type DraftWithContent = DraftRecord & {
   tiptapContent?: string
   tiptapContentJson?: unknown
   milkContent?: string | null
+  /** mo-editor 自己的正文记录（原生文档模型 JSON） */
+  moContent?: string | null
   category?: string
   tags?: string
   isPublished?: boolean
@@ -66,7 +68,6 @@ export type DraftWithContent = DraftRecord & {
   coverCrop?: unknown
   photoIds?: string[]
   cloudSynced?: boolean
-  blogId?: string
   storyId?: string
   files?: LocalFileEntry[]
 }
@@ -154,19 +155,13 @@ export function draftFromRemote(remote: RemoteArticle, key: string, withRef?: Re
     cloudSynced: false,
     remoteRefs: withRef ? { [withRef.target]: withRef } : {},
   }
-  if (remote.kind === 'blog') {
-    // 保留远端 id 作为业务关联，与既有编辑/发布链路一致（键 = blog_draft_<id>）。
-    draft.blogId = remote.id
-    if (remote.category !== undefined) draft.category = remote.category
-    if (remote.tags !== undefined) draft.tags = remote.tags
-  } else {
-    draft.storyId = remote.id
-    draft.createdAt = remote.createdAt ?? ''
-    draft.storyDate = remote.storyDate ?? remote.createdAt ?? ''
-    draft.photoIds = [...remote.photoIds]
-    if (remote.coverPhotoId !== undefined) draft.coverPhotoId = remote.coverPhotoId
-    if (remote.coverCrop !== undefined) draft.coverCrop = remote.coverCrop
-  }
+  if (remote.kind !== 'story') throw new Error('客户端只支持叙事文章')
+  draft.storyId = remote.id
+  draft.createdAt = remote.createdAt ?? ''
+  draft.storyDate = remote.storyDate ?? remote.createdAt ?? ''
+  draft.photoIds = [...remote.photoIds]
+  if (remote.coverPhotoId !== undefined) draft.coverPhotoId = remote.coverPhotoId
+  if (remote.coverCrop !== undefined) draft.coverCrop = remote.coverCrop
   return draft
 }
 
@@ -239,7 +234,6 @@ export function applyResolution(
   const copy = draftFromRemote(remote, copyKey)
   // 副本是独立文章，不再与原文章共享基线：remoteRefs 清空、业务 id 也清掉，
   // 让它成为「本地新建草稿」，后续各自独立同步。
-  delete copy.blogId
   delete copy.storyId
   return { created: { key: copyKey, draft: copy as DraftRecord } }
 }

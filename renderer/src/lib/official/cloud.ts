@@ -558,7 +558,7 @@ export interface CloudFilmRollDto {
   photos?: Photo[]
 }
 
-export type CloudArticleKind = 'blog' | 'story'
+export type CloudArticleKind = 'story'
 
 export interface CloudArticleDto {
   id: string
@@ -716,7 +716,7 @@ export async function listCloudArticles(kind: CloudArticleKind): Promise<CloudAr
  * 表现成「保存失败」。
  */
 function normalizeCloudArticleDto(row: CloudArticleDto): CloudArticleDto {
-  const editorType = row.editorType === 'tiptap' ? 'tiptap' : 'milkdown'
+  const editorType = row.editorType === 'tiptap' ? 'tiptap' : row.editorType === 'mo-editor' ? 'mo-editor' : 'milkdown'
   return {
     ...row,
     editorType,
@@ -1029,9 +1029,6 @@ export interface CloudOverview {
   storyCount?: number
   publishedStories?: number
   draftStories?: number
-  blogCount?: number
-  publishedBlogs?: number
-  draftBlogs?: number
   friendCount?: number
   commentCount?: number
   pendingComments?: number
@@ -1042,7 +1039,6 @@ export interface CloudOverview {
   /** 最近内容（官网已按 owner 会话输出 content 路径，这里折成本地代理地址）。 */
   recentPhotos?: CloudOverviewRecentPhoto[]
   recentStories?: CloudOverviewRecentArticle[]
-  recentBlogs?: CloudOverviewRecentArticle[]
 }
 
 function optionalCount(value: unknown): number | undefined {
@@ -1081,15 +1077,13 @@ export function getCloudOverview(year?: number): Promise<CloudOverview> {
         })
         continue
       }
-      if ((key === 'recentStories' || key === 'recentBlogs') && Array.isArray(value)) {
-        const articles = (value as Array<Record<string, unknown>>).map(item => ({
+      if (key === 'recentStories' && Array.isArray(value)) {
+        out.recentStories = (value as Array<Record<string, unknown>>).map(item => ({
           id: String(item.id),
           title: String(item.title ?? ''),
           createdAt: String(item.createdAt ?? ''),
           isPublished: item.isPublished === true,
         }))
-        if (key === 'recentStories') out.recentStories = articles
-        else out.recentBlogs = articles
         continue
       }
       const count = optionalCount(value)

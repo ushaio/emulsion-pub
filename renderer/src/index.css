@@ -207,7 +207,7 @@
   --sidebar-ring: oklch(0.708 0 0);
 
   /* app 自有布局变量 */
-  --sidebar-width: 210px;
+  --sidebar-width: 264px;
   --sidebar-collapsed-width: 64px;
 
   /* 资源库网格瓦片尺寸（底部缩放滑杆）。滑杆直接改写这个变量来驱动布局，

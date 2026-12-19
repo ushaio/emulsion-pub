@@ -78,6 +78,7 @@ function DialogContent({
   style,
   portal = true,
   overlayClassName,
+  overlayStyle,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & { scrollable?: boolean; scrollContentClassName?: string } & {
   showCloseButton?: boolean
@@ -95,6 +96,8 @@ function DialogContent({
   portal?: boolean
   /** 遮罩额外的类名，用来在非 Portal 模式下把遮罩也收进同一个定位祖先。 */
   overlayClassName?: string
+  /** 遮罩内联样式；给外部调用方按自身层级把遮罩一起抬高压过别的浮层。 */
+  overlayStyle?: React.CSSProperties
 }) {
   const enclosingZ = useEnclosingOverlayZ()
   const contentZ = resolveOverlayZ(layerZ, enclosingZ)
@@ -103,10 +106,11 @@ function DialogContent({
   // 必须走内联样式：className 的 z 会与调用方 / cn 打架，而 Radix Popper 会把 content
   // 的 computed z-index 复制到 data-radix-popper-content-wrapper 上，内联最稳。
   const scrimZ = layerZ === undefined && contentZ !== null ? contentZ - 1 : null
+  const scrimStyle = scrimZ === null ? overlayStyle : { ...overlayStyle, zIndex: scrimZ }
 
   const content = (
     <>
-      <DialogOverlay className={overlayClassName} style={scrimZ === null ? undefined : { zIndex: scrimZ }} />
+      <DialogOverlay className={overlayClassName} style={scrimStyle} />
       <ScrollAreaSurface enabled={scrollable} contentClassName={scrollContentClassName}><DialogPrimitive.Content
         data-slot="dialog-content"
         className={cn(

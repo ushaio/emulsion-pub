@@ -48,6 +48,9 @@ interface UseStoryDraftStateResult {
    * 可选传入一份「比 currentStory 更新」的快照：调用方刚把正文引用的图库素材补进
    * 素材库时，setState 还没回流，读闭包里的 currentStory 会把那几个 photoId 存丢。
    */
+  /** 切换编辑器已完成格式转换、但尚未手动保存：为 true 时禁止一切自动保存。 */
+  conversionPendingSave: boolean
+  markConversionPendingSave: () => void
   saveDraft: (storyOverride?: StoryDto, manual?: boolean) => Promise<boolean>
   resetDraftState: () => void
   acceptSavedStory: (story: StoryDto, sessionId: string) => boolean
@@ -61,6 +64,8 @@ function createSnapshot(story: StoryDto): StorySnapshot {
     tiptapContent: story.tiptapContent,
     tiptapContentJson: story.tiptapContentJson ?? null,
     milkContent: story.milkContent ?? null,
+    moContent: story.moContent ?? null,
+    contentUpdatedAt: story.contentUpdatedAt ?? null,
     isPublished: story.isPublished,
     createdAt: story.createdAt,
     storyDate: story.storyDate,
@@ -126,6 +131,21 @@ export function useStoryDraftState({
    */
   const [savedBaseline, setSavedBaseline] = useState<SavedBaseline | null>(null)
   const [draftRestoreDialog, setDraftRestoreDialog] = useState<DraftRestoreDialogState>({ isOpen: false, draft: null, story: null })
+  /**
+   * 切换编辑器完成了格式转换、但还没被用户手动保存。
+   * 转换结果可能因格式差异出错，必须经用户确认（手动保存）才能落盘；
+   * 这期间任何自动保存（防抖自动存、切文章补存、关窗兜底落盘）都被拦下。
+   */
+  const [conversionPendingSave, setConversionPendingSave] = useState(false)
+  const conversionPendingSaveRef = useRef(false)
+  const clearConversionPendingSave = useCallback(() => {
+    conversionPendingSaveRef.current = false
+    setConversionPendingSave(false)
+  }, [])
+  const markConversionPendingSave = useCallback(() => {
+    conversionPendingSaveRef.current = true
+    setConversionPendingSave(true)
+  }, [])
   // 图库是否已尝试加载（离线/空库时 allPhotos 恒为空，不能无限等待，否则编辑器打不开）
   const [photosHydrated, setPhotosHydrated] = useState(false)
   /**
@@ -167,7 +187,8 @@ export function useStoryDraftState({
     const sessionId = crypto.randomUUID()
     editorSessionRef.current = sessionId
     setEditorSessionId(sessionId)
-  }, [])
+    clearConversionPendingSave()
+  }, [clearConversionPendingSave])
 
   /**
    * 记录「磁盘上已经是什么」。
@@ -192,12 +213,13 @@ export function useStoryDraftState({
 
   const acceptSavedStory = useCallback((story: StoryDto, sessionId: string) => {
     if (editorSessionRef.current !== sessionId) return false
+    clearConversionPendingSave()
     setInitialStory(createSnapshot(story))
     // 这次云端保存写下去的正是 story 这份内容 ⇒ 落盘基线一并跟上，
     // 否则「刚保存完就退出」还会被判成有未保存改动
     takeSavedBaseline(story, { images: pendingImages, coverId: pendingCoverId })
     return true
-  }, [pendingCoverId, pendingImages, takeSavedBaseline])
+  }, [clearConversionPendingSave, pendingCoverId, pendingImages, takeSavedBaseline])
 
   const isDirty = !!(
     storyEditMode === 'editor' &&
@@ -208,6 +230,8 @@ export function useStoryDraftState({
       currentStory.editorType !== savedBaseline.story.editorType ||
       JSON.stringify([...currentStory.contentEditorTypes].sort()) !== JSON.stringify([...savedBaseline.story.contentEditorTypes].sort()) ||
       (currentStory.milkContent ?? null) !== savedBaseline.story.milkContent ||
+      (currentStory.moContent ?? null) !== savedBaseline.story.moContent ||
+      JSON.stringify(currentStory.contentUpdatedAt ?? null) !== JSON.stringify(savedBaseline.story.contentUpdatedAt ?? null) ||
       currentStory.tiptapContent !== savedBaseline.story.tiptapContent ||
       JSON.stringify(currentStory.tiptapContentJson ?? null) !== JSON.stringify(savedBaseline.story.tiptapContentJson ?? null) ||
       currentStory.isPublished !== savedBaseline.story.isPublished ||
@@ -235,6 +259,8 @@ export function useStoryDraftState({
    * 确认这一点（保存失败还照旧退出就是丢内容）。
    */
   const saveDraft = useCallback(async (storyOverride?: StoryDto, manual = false): Promise<boolean> => {
+    // 切换编辑器后的转换结果必须由用户手动保存：自动保存一律拦下，避免错误转换被静默落盘
+    if (!manual && conversionPendingSaveRef.current) return false
     // storyOverride 优先：它带着调用方刚补齐的素材（正文引用的图库图片），比 state 新。
     const story = storyOverride ?? currentStory
     if (!story) return false
@@ -257,6 +283,8 @@ export function useStoryDraftState({
           tiptapContent: story.tiptapContent,
           tiptapContentJson: story.tiptapContentJson ?? null,
           milkContent: story.milkContent ?? null,
+          moContent: story.moContent ?? null,
+          contentUpdatedAt: story.contentUpdatedAt ?? null,
           isPublished: story.isPublished,
           createdAt: story.createdAt,
           storyDate: story.storyDate,
@@ -271,6 +299,8 @@ export function useStoryDraftState({
       setLastSavedAt(Date.now())
       setDraftSaved(true)
       window.setTimeout(() => setDraftSaved(false), 2000)
+      // 用户手动保存成功 ⇒ 转换结果已被确认，解除自动保存门禁
+      if (manual) clearConversionPendingSave()
       // 落盘成功 ⇒ 基线跟到这次写下去的内容：从现在起 isDirty 只表示「又有改动还没写进文件」
       takeSavedBaseline(story, { images: pendingImages, coverId: pendingCoverId })
       return true
@@ -278,7 +308,7 @@ export function useStoryDraftState({
       console.error('Failed to save draft:', error)
       return false
     }
-  }, [currentStory, editorSessionId, enqueueDraftWrite, pendingCoverId, pendingImages, stories, takeSavedBaseline])
+  }, [clearConversionPendingSave, currentStory, editorSessionId, enqueueDraftWrite, pendingCoverId, pendingImages, stories, takeSavedBaseline])
 
   const markDraftSynced = useCallback(async (snapshot: StoryDto, storyId: string) => {
     await enqueueDraftWrite(async () => {
@@ -294,6 +324,8 @@ export function useStoryDraftState({
           tiptapContent: snapshot.tiptapContent,
           tiptapContentJson: snapshot.tiptapContentJson ?? null,
           milkContent: snapshot.milkContent ?? null,
+          moContent: snapshot.moContent ?? null,
+          contentUpdatedAt: snapshot.contentUpdatedAt ?? null,
           isPublished: snapshot.isPublished,
           createdAt: snapshot.createdAt,
           storyDate: snapshot.storyDate,
@@ -308,6 +340,8 @@ export function useStoryDraftState({
       }
       if (draft.title !== snapshot.title || draft.editorType !== snapshot.editorType
         || (draft.milkContent ?? null) !== (snapshot.milkContent ?? null)
+        || (draft.moContent ?? null) !== (snapshot.moContent ?? null)
+        || JSON.stringify(draft.contentUpdatedAt ?? null) !== JSON.stringify(snapshot.contentUpdatedAt ?? null)
         || draft.tiptapContent !== snapshot.tiptapContent
         || JSON.stringify(draft.tiptapContentJson ?? null) !== JSON.stringify(snapshot.tiptapContentJson ?? null)
         || draft.isPublished !== snapshot.isPublished
@@ -338,6 +372,8 @@ export function useStoryDraftState({
       tiptapContent: draft.tiptapContent,
       tiptapContentJson: draft.tiptapContentJson ?? null,
       milkContent: draft.milkContent ?? null,
+      moContent: draft.moContent ?? null,
+      contentUpdatedAt: draft.contentUpdatedAt ?? null,
       isPublished: draft.isPublished,
       createdAt: draft.createdAt || baseStory.createdAt,
       storyDate: draft.storyDate || draft.createdAt || baseStory.storyDate,
@@ -455,13 +491,15 @@ export function useStoryDraftState({
 
   useEffect(() => {
     if (storyEditMode !== 'editor' || !currentStory || !isDirty) return
+    // 切换编辑器后的转换结果必须由用户手动保存：这里不做防抖自动保存
+    if (conversionPendingSave) return
 
     const timer = window.setTimeout(() => {
       void saveDraft()
     }, AUTO_SAVE_DELAY)
 
     return () => window.clearTimeout(timer)
-  }, [currentStory, isDirty, pendingImages.length, saveDraft, storyEditMode])
+  }, [conversionPendingSave, currentStory, isDirty, pendingImages.length, saveDraft, storyEditMode])
 
   useEffect(() => {
     if (!editFromDraft || (editFromDraft.photoIds.length > 0 && allPhotos.length === 0 && !photosHydrated)) return
@@ -471,6 +509,8 @@ export function useStoryDraftState({
       if (cancelled) return
       beginEditorSession()
       const milkContent = editFromDraft.milkContent ?? null
+      const moContent = editFromDraft.moContent ?? null
+      const contentUpdatedAt = editFromDraft.contentUpdatedAt ?? null
       const restoredPhotos = editFromDraft.photoIds
         .map((id) => allPhotos.find((photo) => photo.id === id))
         .filter((photo): photo is PhotoDto => Boolean(photo))
@@ -486,6 +526,8 @@ export function useStoryDraftState({
         tiptapContent: editFromDraft.tiptapContent,
         tiptapContentJson: editFromDraft.tiptapContentJson ?? null,
         milkContent,
+        moContent,
+        contentUpdatedAt,
         isPublished: editFromDraft.isPublished,
         storyDate: editFromDraft.storyDate || editFromDraft.createdAt,
         createdAt: editFromDraft.createdAt,
@@ -509,6 +551,8 @@ export function useStoryDraftState({
         tiptapContent: editFromDraft.tiptapContent,
         tiptapContentJson: editFromDraft.tiptapContentJson ?? null,
         milkContent,
+        moContent,
+        contentUpdatedAt,
         isPublished: editFromDraft.isPublished,
         createdAt: editFromDraft.createdAt,
         storyDate: editFromDraft.storyDate || editFromDraft.createdAt,
@@ -528,6 +572,8 @@ export function useStoryDraftState({
     lastSavedAt,
     initialStory,
     isDirty,
+    conversionPendingSave,
+    markConversionPendingSave,
     draftRestoreDialog,
     createStoryWithDraftCheck,
     editStoryWithDraftCheck,

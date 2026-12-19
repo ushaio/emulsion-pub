@@ -76,6 +76,7 @@ export interface WechatArticlePreviewProps {
   editorType: EditorType
   tiptapContent: string
   milkContent?: string | null
+  moContent?: string | null
   photos?: PhotoDto[]
   /**
    * 待上传素材：正文里的占位卡（kind='upload'）按 uploadId 现取本地预览图，
@@ -123,6 +124,7 @@ export function WechatArticlePreview({
   editorType,
   tiptapContent,
   milkContent,
+  moContent,
   photos,
   pendingPhotos,
   imageUrls,
@@ -169,7 +171,7 @@ export function WechatArticlePreview({
   // （只写纯文本粘到公众号里会丢掉全部排版）。图片地址由适配层按本地站点规则解析。
   const copyAsWechatArticle = async () => {
     try {
-      await copyStoryAsWechatArticle({ title, editorType, tiptapContent, milkContent, photos }, cdnDomain)
+      await copyStoryAsWechatArticle({ title, editorType, tiptapContent, milkContent, moContent, photos }, cdnDomain)
       setCopyState('success')
       notify?.(tr('editor.copy_success'), 'success')
     } catch (error) {
@@ -240,6 +242,7 @@ export function WechatArticlePreview({
             editorType={editorType}
             tiptapContent={tiptapContent}
             milkContent={milkContent}
+            moContent={moContent}
             photos={photos}
             cdnDomain={cdnDomain}
             imageUrls={imageUrls}

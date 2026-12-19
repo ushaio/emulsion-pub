@@ -1,7 +1,7 @@
 import * as App from '@/../bindings/mo-gallery-desktop/app'
 import { CreateEditorAiConversation, GetAiHttpPort, GetAiImageDataURL } from './editor-ai-bridge'
 import { CreateAlbumParams, CreateFriendParams, ListPhotosParams } from '@/types/service-models'
-import type { AlbumDTO, PhotoDTO, FilmRollDTO as WireFilmRoll, BlogDTO, StoryDTO, CommentDTO as WireComment, FriendDTO as WireFriend, OverviewDTO as WireOverview, PaginatedResponse as WirePaginated, ListCommentsParams, UpdateFriendParams, ReorderFriendItem } from '@/types/service-models'
+import type { AlbumDTO, PhotoDTO, FilmRollDTO as WireFilmRoll, StoryDTO, CommentDTO as WireComment, FriendDTO as WireFriend, OverviewDTO as WireOverview, PaginatedResponse as WirePaginated, ListCommentsParams, UpdateFriendParams, ReorderFriendItem } from '@/types/service-models'
 import type { Album, Photo, FriendLink } from '@/types/index'
 import type { PhotoDto } from './types'
 import type { FilmRollDTO, PhotoDTO as FilmPhotoDTO } from '@/features/library/cloud/film-rolls/types'
@@ -330,41 +330,6 @@ export async function SetFilmRollFrameOrder(...args: Parameters<typeof App.SetFi
 
 // ── 文章 / 故事 ──
 
-export async function GetBlogs(): Promise<BlogDTO[]> {
-  if (isMo()) return await listCloudArticles('blog') as unknown as BlogDTO[]
-  return App.GetBlogs()
-}
-
-export async function CreateBlog(...args: Parameters<typeof App.CreateBlog>): Promise<BlogDTO> {
-  if (isMo()) {
-    const [params] = args
-    return await createCloudArticle('blog', { ...(params ?? {}) }) as unknown as BlogDTO
-  }
-  return requireWailsResult(await App.CreateBlog(...args), 'CreateBlog')
-}
-
-export async function UpdateBlog(...args: Parameters<typeof App.UpdateBlog>): Promise<BlogDTO> {
-  if (isMo()) {
-    const [id, params] = args
-    try {
-      return await updateCloudArticle(id, 'blog', { ...(params ?? {}) }) as unknown as BlogDTO
-    } catch (error) {
-      // 本地草稿（从未同步云端）恢复后首次保存：blogId 是草稿 UUID，官网没有
-      // 这篇文章（404）——回落创建，语义即「首次保存到云」。
-      if (error instanceof OfficialCloudError && error.status === 404) {
-        return await createCloudArticle('blog', { ...(params ?? {}) }) as unknown as BlogDTO
-      }
-      throw error
-    }
-  }
-  return requireWailsResult(await App.UpdateBlog(...args), 'UpdateBlog')
-}
-
-export async function DeleteBlog(id: string): Promise<void> {
-  if (isMo()) return deleteCloudArticle(id)
-  await App.DeleteBlog(id)
-}
-
 export async function GetStories(): Promise<StoryDTO[]> {
   if (isMo()) {
     const articles = await listCloudArticles('story')
@@ -564,7 +529,7 @@ export async function ReorderFriends(items: ReorderFriendItem[]): Promise<void> 
 function moOverviewToWire(overview: CloudOverview): WireOverview {
   const num = (value: number | undefined) => value ?? 0
   const draft = (total: number | undefined, published: number | undefined) =>
-    overview.draftAlbums !== undefined || overview.draftStories !== undefined || overview.draftBlogs !== undefined
+    overview.draftAlbums !== undefined || overview.draftStories !== undefined
       ? undefined
       : Math.max(0, num(total) - num(published))
   return {
@@ -573,7 +538,6 @@ function moOverviewToWire(overview: CloudOverview): WireOverview {
     filmCount: 0,
     albumCount: num(overview.albumCount),
     storyCount: num(overview.storyCount),
-    blogCount: num(overview.blogCount),
     filmRollCount: num(overview.filmRollCount),
     friendCount: num(overview.friendCount),
     commentCount: num(overview.commentCount),
@@ -590,11 +554,8 @@ function moOverviewToWire(overview: CloudOverview): WireOverview {
     draftAlbums: overview.draftAlbums ?? draft(overview.albumCount, overview.publishedAlbums) ?? 0,
     publishedStories: num(overview.publishedStories),
     draftStories: overview.draftStories ?? draft(overview.storyCount, overview.publishedStories) ?? 0,
-    publishedBlogs: num(overview.publishedBlogs),
-    draftBlogs: overview.draftBlogs ?? draft(overview.blogCount, overview.publishedBlogs) ?? 0,
     recentPhotos: (overview.recentPhotos ?? []) as unknown as WireOverview['recentPhotos'],
     recentStories: (overview.recentStories ?? []) as unknown as WireOverview['recentStories'],
-    recentBlogs: (overview.recentBlogs ?? []) as unknown as WireOverview['recentBlogs'],
     photosThisMonth: num(overview.photosThisMonth),
     photosThisYear: 0,
     monthlyPhotos: [],
