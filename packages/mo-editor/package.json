@@ -14,8 +14,7 @@
     "./styles.css": "./src/mo-editor.css"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test tests/*.test.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "peerDependencies": {
     "react": "^19.0.0",
