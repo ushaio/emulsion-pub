@@ -33,6 +33,9 @@ type OpsPlatformAccount struct {
 	DisplayName string `json:"displayName"`
 	// CustomName 只用于本客户端展示；留空时使用 DisplayName，不发送到社媒平台。
 	CustomName string `json:"customName,omitempty"`
+	// Group 是客户端侧的自定义分组（如「品牌号 / 矩阵号」），仅用于组织账号清单，
+	// 不发送到社媒平台；留空表示未分组。
+	Group string `json:"group,omitempty"`
 	// Handle 是平台上的人可读 ID：微信号、小红书号、UID 等。
 	Handle     string `json:"handle,omitempty"`
 	ProfileURL string `json:"profileUrl,omitempty"`
@@ -279,6 +282,7 @@ func (s *OpsAccountService) Save(input OpsPlatformAccount) (*OpsPlatformAccount,
 	input.Platform = strings.TrimSpace(input.Platform)
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
 	input.CustomName = strings.TrimSpace(input.CustomName)
+	input.Group = strings.TrimSpace(input.Group)
 	input.Handle = strings.TrimSpace(input.Handle)
 	input.ProfileURL = strings.TrimSpace(input.ProfileURL)
 	input.Note = strings.TrimSpace(input.Note)
@@ -333,7 +337,9 @@ func (s *OpsAccountService) Create(input OpsPlatformAccount) (*OpsPlatformAccoun
 	input.Platform = strings.TrimSpace(input.Platform)
 	input.DisplayName = strings.TrimSpace(input.DisplayName)
 	input.CustomName = strings.TrimSpace(input.CustomName)
+	input.Group = strings.TrimSpace(input.Group)
 	input.Handle = strings.TrimSpace(input.Handle)
+	input.Note = strings.TrimSpace(input.Note)
 	if input.Platform == "" {
 		return nil, errors.New("请选择平台")
 	}

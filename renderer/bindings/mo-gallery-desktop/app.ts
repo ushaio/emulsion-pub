@@ -401,10 +401,12 @@ export function ConfirmAppQuit(): $CancellablePromise<void> {
 
 /**
  * ConfirmPlatformLogin 确认账号信息后才创建账号记录。
- * 登录检测命中后会话停在 confirming，由用户在弹窗里确认（可修改账号名称 / 账号 ID）。
+ * 登录检测命中后会话停在 confirming，识别到的昵称 / 账号 ID / 头像直接作为账号资料落库
+ * （展示在弹窗里供核对，不再由用户改写）；用户在弹窗里补充软件侧的自定义名称、分组、
+ * 备注，三者都可选，其中自定义名称留空时列表使用识别到的昵称。
  */
-export function ConfirmPlatformLogin(sessionID: string, displayName: string, handle: string): $CancellablePromise<$models.platformLoginSnapshot> {
-    return $Call.ByID(1262481109, sessionID, displayName, handle).then(($result: any) => {
+export function ConfirmPlatformLogin(sessionID: string, customName: string, group: string, note: string): $CancellablePromise<$models.platformLoginSnapshot> {
+    return $Call.ByID(1262481109, sessionID, customName, group, note).then(($result: any) => {
         return $$createType31($result);
     });
 }

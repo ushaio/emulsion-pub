@@ -114,21 +114,23 @@ func TestXhsLoginWatcherWaitsForIdentity(t *testing.T) {
 		t.Fatalf("确认前应带出识别到的资料并关闭登录窗口: %+v closed=%v", snapshot, closed.Load())
 	}
 
-	confirmed, err := app.ConfirmPlatformLogin(session.id, "确认昵称", "654321")
+	confirmed, err := app.ConfirmPlatformLogin(session.id, "小号A", "核心号", "矩阵备注")
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	if confirmed.State != platformLoginSuccess || confirmed.Name != "确认昵称" || confirmed.Handle != "654321" {
-		t.Fatalf("确认后应成功并采用表单资料: %+v", confirmed)
+	if confirmed.State != platformLoginSuccess || confirmed.Name != "模拟账号" || confirmed.Handle != "123456789" {
+		t.Fatalf("确认后应成功并保留识别到的资料: %+v", confirmed)
 	}
 	accounts := app.OpsAccounts.List()
-	if len(accounts) != 1 || accounts[0].ID != accountID || accounts[0].DisplayName != "确认昵称" || accounts[0].Handle != "654321" {
-		t.Fatalf("账号应在确认后才创建: %+v", accounts)
+	if len(accounts) != 1 || accounts[0].ID != accountID || accounts[0].DisplayName != "模拟账号" || accounts[0].Handle != "123456789" ||
+		accounts[0].CustomName != "小号A" || accounts[0].Group != "核心号" || accounts[0].Note != "矩阵备注" {
+		t.Fatalf("账号应在确认后才创建，并带上自定义名称、分组与备注: %+v", accounts)
 	}
-	if persisted := ops.NewOpsAccountService().List(); len(persisted) != 1 || persisted[0].Handle != "654321" {
+	if persisted := ops.NewOpsAccountService().List(); len(persisted) != 1 || persisted[0].Handle != "123456789" ||
+		persisted[0].CustomName != "小号A" || persisted[0].Group != "核心号" || persisted[0].Note != "矩阵备注" {
 		t.Fatalf("account not persisted: %+v", persisted)
 	}
-	if _, err := app.ConfirmPlatformLogin(session.id, "重复确认", "000"); err == nil {
+	if _, err := app.ConfirmPlatformLogin(session.id, "", "", ""); err == nil {
 		t.Fatal("已确认的会话不能再次创建账号")
 	}
 	if len(app.OpsAccounts.List()) != 1 {

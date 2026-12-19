@@ -24,7 +24,7 @@ import { Activity, useCallback, useEffect, useId, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 
 import { useSearchParams } from 'react-router-dom'
-import { Columns3, Download, Ellipsis, Eye, EyeOff, LayoutGrid, Loader2, LogOut, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
+import { Columns3, Download, Ellipsis, Eye, EyeOff, LayoutGrid, Loader2, LogOut, PanelLeftClose, PanelLeftOpen, PanelTop, Pencil, Plus, RefreshCw, Search, ShieldCheck, Trash2, X } from 'lucide-react'
 import { Browser, Events } from '@wailsio/runtime'
 import { toast } from 'sonner'
 
@@ -38,6 +38,7 @@ import type { PlatformBrowserOpenResult } from '@/lib/desktop/platform-browser'
 import type { PlatformCaptureStatus } from '@/lib/desktop/electron-transport'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import {
   Dialog,
@@ -57,6 +58,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { socialAccountName, type OpsAccountLoginStatus } from '@/lib/social/accounts'
+import { PlatformAccountDialogContent } from '@/components/platform-login/PlatformAccountDialog'
 import {
   InputGroup,
   InputGroupAddon,
@@ -190,6 +192,9 @@ function canAuthorize(platform: PlatformDescriptor | null): boolean {
 /** X 的 Client ID 不是秘密，记在本机，省得每次重授权都翻一遍开发者后台。 */
 const X_CLIENT_ID_KEY = 'mo-gallery:ops:x-client-id'
 
+/** 左侧平台栏折叠状态记在本机：折叠成图标轨后，下次进来保持同一布局。 */
+const PLATFORM_RAIL_COLLAPSED_KEY = 'mo-gallery:ops:platform-rail-collapsed'
+
 /** Go 侧没答上来时的兜底显示（真实值由 GetOpsAccountRedirectURI 提供，两边必须一致）。 */
 const OpsAuthRedirectFallback = 'http://127.0.0.1:8787/callback'
 
@@ -198,6 +203,7 @@ interface DraftState {
   platform: string
   displayName: string
   customName: string
+  group: string
   handle: string
   profileUrl: string
   avatarUrl: string
@@ -210,6 +216,7 @@ const EMPTY_DRAFT: DraftState = {
   platform: 'wechat_mp',
   displayName: '',
   customName: '',
+  group: '',
   handle: '',
   profileUrl: '',
   avatarUrl: '',
@@ -223,6 +230,7 @@ function draftFromAccount(account: Account): DraftState {
     platform: account.platform ?? 'other',
     displayName: account.displayName ?? '',
     customName: account.customName ?? '',
+    group: account.group ?? '',
     handle: account.handle ?? '',
     profileUrl: account.profileUrl ?? '',
     avatarUrl: account.avatarUrl ?? '',
@@ -247,6 +255,25 @@ export function OpsAccountPage() {
   // 「全部平台」的两种视图：columns = 按平台分栏（一平台一列，栏内竖排），
   // grid = 按平台分组、组内用宫格（与具体平台视图同一套宫格）。
   const [allViewMode, setAllViewMode] = useState<'columns' | 'grid'>('columns')
+  // 左侧「社媒平台」栏折叠成图标轨：只留平台图标，悬停气泡补平台名与账号数。
+  const [platformRailCollapsed, setPlatformRailCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem(PLATFORM_RAIL_COLLAPSED_KEY) === '1'
+    } catch {
+      return false
+    }
+  })
+  const togglePlatformRail = useCallback(() => {
+    setPlatformRailCollapsed((prev) => {
+      const next = !prev
+      try {
+        localStorage.setItem(PLATFORM_RAIL_COLLAPSED_KEY, next ? '1' : '0')
+      } catch {
+        // 存不了也不影响本次会话的折叠切换
+      }
+      return next
+    })
+  }, [])
   // 搜索框只挂在「全部平台」工具条上，因此这个关键字也只影响那一栏的列表。
   const [accountQuery, setAccountQuery] = useState('')
   const [accountsMasked, setAccountsMasked] = useState(false)
@@ -273,6 +300,8 @@ export function OpsAccountPage() {
   const [loginDialogOpen, setLoginDialogOpen] = useState(false)
 
   const [draft, setDraft] = useState<DraftState | null>(null)
+  // 登录 / OAuth 账号的编辑弹窗（复用登录成功后的确认弹窗样式），与新建 / 手动登记的 draft 弹窗分开。
+  const [editAccount, setEditAccount] = useState<Account | null>(null)
   const [saving, setSaving] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<Account | null>(null)
   const [pendingLogout, setPendingLogout] = useState<Account | null>(null)
@@ -664,6 +693,13 @@ export function OpsAccountPage() {
   const openEdit = (account: Account) => {
     setProbe({ kind: 'idle', text: '' })
     setAuth(null)
+    // 登录 / OAuth 账号的昵称、ID、头像由平台决定：编辑时复用登录成功后的确认弹窗
+    // （只读展示平台资料 + 可改自定义名称 / 分组 / 备注）。手动登记账号没有平台资料，
+    // 仍走原有表单维护名称 / ID / 主页 / 头像。
+    if (accountEntryKind(account) !== 'manual') {
+      setEditAccount(account)
+      return
+    }
     setDraft(draftFromAccount(account))
   }
 
@@ -889,6 +925,7 @@ export function OpsAccountPage() {
           platform: draft.platform,
           displayName: draft.displayName,
           customName: draft.customName,
+          group: draft.group,
           handle: draft.handle,
           profileUrl: draft.profileUrl,
           avatarUrl: draft.avatarUrl,
@@ -1124,16 +1161,95 @@ export function OpsAccountPage() {
     </>
   )
 
+  const railToggle = (
+    <Button
+      type="button"
+      size="icon-xs"
+      variant="ghost"
+      onClick={togglePlatformRail}
+      className="text-muted-foreground"
+      aria-pressed={platformRailCollapsed}
+      aria-label={platformRailCollapsed
+        ? (isZh ? '展开平台栏' : 'Expand platform list')
+        : (isZh ? '折叠平台栏' : 'Collapse platform list')}
+      title={platformRailCollapsed
+        ? (isZh ? '展开平台栏' : 'Expand platform list')
+        : (isZh ? '折叠平台栏' : 'Collapse platform list')}
+    >
+      {platformRailCollapsed ? <PanelLeftOpen className="size-[13px]" /> : <PanelLeftClose className="size-[13px]" />}
+    </Button>
+  )
+
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden bg-background text-foreground">
       {/* 页头不再挂「添加账号」：分栏后每个平台表头右侧自带 + 按钮，页头那颗是重复入口。 */}
-      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={activeTab === 'accounts' ? headerActions : captureMenu}>{tabSwitcher}</PageHeader>
+      <PageHeader title={isZh ? '社媒平台' : 'Social platforms'} actions={activeTab === 'accounts' ? headerActions : captureMenu}>
+        {tabSwitcher}
+        {activeTab === 'accounts' ? railToggle : null}
+      </PageHeader>
 
       <Activity mode={activeTab === 'accounts' ? 'visible' : 'hidden'}>
       <div className="flex min-h-0 flex-1">
-        {/* 左栏：平台，纵向排列 */}
-        <aside className="flex min-h-0 w-52 shrink-0 flex-col border-r border-border/70">
-          <ScrollArea className="min-h-0 flex-1" contentClassName="py-2">
+        {/* 左栏：平台，纵向排列。折叠后收成图标轨，平台名与账号数由悬停气泡补上。 */}
+        <aside className={`flex min-h-0 shrink-0 flex-col border-r border-border/70 transition-[width] duration-200 ${platformRailCollapsed ? 'w-14' : 'w-52'}`}>
+          <TooltipProvider delayDuration={200}>
+          <ScrollArea className="min-h-0 flex-1" contentClassName={platformRailCollapsed ? 'flex flex-col items-center gap-1 px-1.5 py-2' : 'py-2'}>
+          {platformRailCollapsed ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={isZh ? `全部平台 · ${accounts.length} 个账号` : `All platforms · ${accounts.length} accounts`}
+                    aria-pressed={selectedPlatform === 'all'}
+                    onClick={() => {
+                      setSelectedPlatform('all')
+                      setSelectedAccountId(null)
+                      setSelectedPageKey(null)
+                    }}
+                    className={`flex size-9 items-center justify-center rounded-md transition-colors ${selectedPlatform === 'all' ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
+                  >
+                    <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"><LayoutGrid size={14} aria-hidden /></span>
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" sideOffset={8}>
+                  <span className="font-medium">{isZh ? '全部平台' : 'All platforms'}</span>
+                  <span className="text-muted-foreground tabular-nums">{isZh ? `${accounts.length} 个账号` : `${accounts.length} accounts`}</span>
+                </TooltipContent>
+              </Tooltip>
+              {platforms.map((platform) => {
+                const slug = platform.slug ?? 'other'
+                const count = accountCountByPlatform.get(slug) ?? 0
+                const selected = selectedPlatform === slug
+                return (
+                  <Tooltip key={slug}>
+                    <TooltipTrigger asChild>
+                      <button
+                        type="button"
+                        aria-label={`${platform.name} · ${isZh ? `${count} 个账号` : `${count} accounts`}`}
+                        aria-pressed={selected}
+                        onClick={() => {
+                          setSelectedPlatform(slug)
+                          setSelectedAccountId(null)
+                          setSelectedPageKey(null)
+                        }}
+                        className={`flex size-9 items-center justify-center rounded-md transition-colors ${selected ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
+                      >
+                        <span className={`flex size-6 shrink-0 items-center justify-center rounded-md ${PLATFORM_ACCENT[slug] ?? PLATFORM_ACCENT.other} ${count === 0 ? 'opacity-60' : ''}`}>
+                          <PlatformMark platform={slug} size={14} />
+                        </span>
+                      </button>
+                    </TooltipTrigger>
+                    <TooltipContent side="right" sideOffset={8}>
+                      <span className={`font-medium ${count === 0 ? 'opacity-70' : ''}`}>{platform.name}</span>
+                      <span className="text-muted-foreground tabular-nums">{isZh ? `${count} 个账号` : `${count} account${count === 1 ? '' : 's'}`}</span>
+                    </TooltipContent>
+                  </Tooltip>
+                )
+              })}
+            </>
+          ) : (
+          <>
           <button
             type="button"
             onClick={() => {
@@ -1218,7 +1334,45 @@ export function OpsAccountPage() {
               </div>
             )
           })}
+          </>
+          )}
           </ScrollArea>
+          {platformRailCollapsed ? (
+            openedAccounts.length === 0 ? null : (
+              <section className="flex max-h-[45%] shrink-0 flex-col items-center border-t border-border/70 py-2" aria-label={isZh ? '已打开的网页' : 'Open pages'}>
+                <ScrollArea className="min-h-0" contentClassName="flex flex-col items-center gap-1 px-1.5">
+                  {openedAccounts.map(({ key, account }) => {
+                    const active = webInstanceKey === key
+                    const name = accountDisplayName(account)
+                    const platformLabel = platformName.get(account.platform ?? 'other') ?? account.platform
+                    return (
+                      <Tooltip key={key}>
+                        <TooltipTrigger asChild>
+                          <button
+                            type="button"
+                            onClick={() => openAccountWeb(account)}
+                            aria-current={active ? 'page' : undefined}
+                            aria-label={isZh ? `切换到 ${name}` : `Switch to ${name}`}
+                            className={`flex size-9 items-center justify-center rounded-md transition-colors ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'}`}
+                          >
+                            {account.avatarUrl ? (
+                              <img src={account.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-5 shrink-0 rounded-full object-cover" />
+                            ) : (
+                              <PlatformMark platform={account.platform ?? 'other'} size={16} />
+                            )}
+                          </button>
+                        </TooltipTrigger>
+                        <TooltipContent side="right" sideOffset={8}>
+                          <span className="text-muted-foreground">{platformLabel}</span>
+                          <span className="font-medium">{renderAccountName(account)}</span>
+                        </TooltipContent>
+                      </Tooltip>
+                    )
+                  })}
+                </ScrollArea>
+              </section>
+            )
+          ) : (
           <section className="flex max-h-[45%] shrink-0 flex-col border-t border-border/70 py-2" aria-label={isZh ? '已打开的网页' : 'Open pages'}>
             <div className="mb-1 flex items-center gap-1 px-3 text-muted-foreground">
               <h2 className="flex min-w-0 flex-1 items-center gap-2 text-label font-medium">
@@ -1276,6 +1430,8 @@ export function OpsAccountPage() {
               })}
             </ScrollArea>
           </section>
+          )}
+          </TooltipProvider>
         </aside>
 
         {/* 右栏：选中平台的内容。内嵌网页打开时，它的地址栏在窗口标题栏中间（见上方 portal），
@@ -1586,6 +1742,48 @@ export function OpsAccountPage() {
         </DialogContent>
       </Dialog>
 
+      {/* 编辑平台账号（登录 / OAuth）：复用登录成功后的确认弹窗，不再单独画一套大表单。
+          平台识别到的头像 / 昵称 / 账号 ID 只读展示，只改 Emulsion 自己的自定义名称、分组与备注。 */}
+      <Dialog open={editAccount !== null} onOpenChange={(open) => (open ? undefined : setEditAccount(null))}>
+        {editAccount ? (
+          <PlatformAccountDialogContent
+            platform={editAccount.platform ?? 'other'}
+            platformName={platformName.get(editAccount.platform ?? 'other') ?? editAccount.platform ?? ''}
+            mode="edit"
+            formKey={editAccount.id ?? ''}
+            avatarUrl={editAccount.avatarUrl ?? ''}
+            name={editAccount.displayName ?? ''}
+            handle={editAccount.handle ?? ''}
+            initialValues={{
+              customName: editAccount.customName ?? '',
+              group: editAccount.group ?? '',
+              note: editAccount.note ?? '',
+            }}
+            onCancel={() => setEditAccount(null)}
+            onSubmit={async (values) => {
+              const saved = await SaveOpsAccount(
+                OpsPlatformAccount.createFrom({
+                  id: editAccount.id,
+                  platform: editAccount.platform,
+                  displayName: editAccount.displayName,
+                  customName: values.customName,
+                  handle: editAccount.handle,
+                  profileUrl: editAccount.profileUrl,
+                  avatarUrl: editAccount.avatarUrl,
+                  bindMethod: editAccount.bindMethod,
+                  group: values.group,
+                  note: values.note,
+                }),
+              )
+              if (!saved) throw new Error(isZh ? '保存失败' : 'Save failed')
+              toast.success(isZh ? '已更新账号' : 'Account updated')
+              setEditAccount(null)
+              await load()
+            }}
+          />
+        ) : null}
+      </Dialog>
+
       <Dialog open={draft !== null} onOpenChange={(open) => (open ? undefined : setDraft(null))}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -1648,8 +1846,8 @@ export function OpsAccountPage() {
                       ? '手动登记仅保存资料，不使用信息更新 / 自动发布等能力。'
                       : 'Manual entries are records only; auto refresh / publish are unavailable.'
                     : isZh
-                      ? '账号名称与 ID 由平台决定，此处只读；可修改下方自定义名称、备注等。'
-                      : 'Name and ID come from the platform and are read-only; edit the custom name / notes below.'}
+                      ? '账号名称与 ID 由平台决定，此处只读；可修改下方自定义名称、分组、备注等。'
+                      : 'Name and ID come from the platform and are read-only; edit the custom name / group / notes below.'}
                 </div>
               ) : isWechatDraft ? (
                 <div className="rounded-lg border border-border p-3 text-caption leading-relaxed text-muted-foreground">
@@ -1842,15 +2040,26 @@ export function OpsAccountPage() {
               </Field>
 
                 </fieldset>
-              <Field label={isZh ? '备注（可选）' : 'Note (optional)'}>
-                <Input
-                  value={draft.note}
-                  onChange={(event) => setDraft({ ...draft, note: event.target.value })}
-                  className={inputClass}
-                  style={inputStyle}
-                  placeholder={isZh ? '定位、内容方向、负责人' : 'Positioning, content angle, owner'}
-                />
-              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={isZh ? '分组（可选）' : 'Group (optional)'}>
+                  <Input
+                    value={draft.group}
+                    onChange={(event) => setDraft({ ...draft, group: event.target.value })}
+                    className={inputClass}
+                    style={inputStyle}
+                    placeholder={isZh ? '如：品牌号 / 矩阵号' : 'e.g. Brand / Matrix'}
+                  />
+                </Field>
+                <Field label={isZh ? '备注（可选）' : 'Note (optional)'}>
+                  <Input
+                    value={draft.note}
+                    onChange={(event) => setDraft({ ...draft, note: event.target.value })}
+                    className={inputClass}
+                    style={inputStyle}
+                    placeholder={isZh ? '定位、内容方向、负责人' : 'Positioning, content angle, owner'}
+                  />
+                </Field>
+              </div>
                 </>
               )}
             </div>

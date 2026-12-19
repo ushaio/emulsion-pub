@@ -341,13 +341,16 @@ func (a *App) runPlatformLogin(ctx context.Context, s *platformLoginSession) {
 }
 
 // createPlatformAccount 在用户确认后为登录账号创建记录（ID 与 profile 目录一致）。
-func (a *App) createPlatformAccount(accountId, platform, name, handle, avatar string) error {
+// name / handle / avatar 是登录时识别到的平台资料；customName / group / note 是用户在
+// 确认弹窗里补充的软件侧信息（自定义名称、分组、备注），都可选。
+func (a *App) createPlatformAccount(accountId, platform, name, handle, avatar, customName, group, note string) error {
 	if a.OpsAccounts == nil || accountId == "" {
 		return errors.New("账号服务未初始化")
 	}
 	if _, err := a.OpsAccounts.Create(ops.OpsPlatformAccount{
 		ID: accountId, Platform: platform, DisplayName: name, Handle: handle,
 		AvatarURL: avatar, BindMethod: "login", Connected: true,
+		CustomName: strings.TrimSpace(customName), Group: strings.TrimSpace(group), Note: strings.TrimSpace(note),
 	}); err != nil {
 		return err
 	}

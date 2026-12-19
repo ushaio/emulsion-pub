@@ -275,17 +275,17 @@ func (a *App) GetPlatformLoginState(sessionID string) (platformLoginSnapshot, er
 }
 
 // ConfirmPlatformLogin 确认账号信息后才创建账号记录。
-// 登录检测命中后会话停在 confirming，由用户在弹窗里确认（可修改账号名称 / 账号 ID）。
-func (a *App) ConfirmPlatformLogin(sessionID, displayName, handle string) (platformLoginSnapshot, error) {
+// 登录检测命中后会话停在 confirming，识别到的昵称 / 账号 ID / 头像直接作为账号资料落库
+// （展示在弹窗里供核对，不再由用户改写）；用户在弹窗里补充软件侧的自定义名称、分组、
+// 备注，三者都可选，其中自定义名称留空时列表使用识别到的昵称。
+func (a *App) ConfirmPlatformLogin(sessionID, customName, group, note string) (platformLoginSnapshot, error) {
 	s := platformLoginByID(strings.TrimSpace(sessionID))
 	if s == nil {
 		return platformLoginSnapshot{}, errors.New("登录会话不存在或已过期")
 	}
-	displayName = strings.TrimSpace(displayName)
-	handle = strings.TrimSpace(handle)
-	if displayName == "" {
-		return s.snapshot(), errors.New("请填写账号名称")
-	}
+	customName = strings.TrimSpace(customName)
+	group = strings.TrimSpace(group)
+	note = strings.TrimSpace(note)
 
 	s.mu.Lock()
 	if s.done || s.state != platformLoginConfirming {
@@ -296,9 +296,12 @@ func (a *App) ConfirmPlatformLogin(sessionID, displayName, handle string) (platf
 		s.mu.Unlock()
 		return s.snapshot(), errors.New("账号正在创建，请稍候")
 	}
+	name, handle := strings.TrimSpace(s.name), s.handle
+	if name == "" {
+		s.mu.Unlock()
+		return s.snapshot(), errors.New("未识别到账号名称，请重新登录")
+	}
 	s.confirmBusy = true
-	oldName, oldHandle := s.name, s.handle
-	s.name, s.handle = displayName, handle
 	avatar, wechatSession := s.avatar, s.wechatSession
 	s.updatedAt = time.Now()
 	s.mu.Unlock()
@@ -308,10 +311,9 @@ func (a *App) ConfirmPlatformLogin(sessionID, displayName, handle string) (platf
 		core.LogWeChat(s.logCtx, "login.session_saved", map[string]any{"success": err == nil, "error": err})
 	}
 
-	if err := a.createPlatformAccount(s.accountID, s.platform, displayName, handle, avatar); err != nil {
+	if err := a.createPlatformAccount(s.accountID, s.platform, name, handle, avatar, customName, group, note); err != nil {
 		s.mu.Lock()
 		s.confirmBusy = false
-		s.name, s.handle = oldName, oldHandle
 		s.updatedAt = time.Now()
 		s.mu.Unlock()
 		return s.snapshot(), err
@@ -323,7 +325,7 @@ func (a *App) ConfirmPlatformLogin(sessionID, displayName, handle string) (platf
 	if s.finish(platformLoginSuccess, "") {
 		a.emitPlatformLogin(s)
 	}
-	logLW("login success sid=%s account=%s platform=%s name=%q", s.id, s.accountID, s.platform, displayName)
+	logLW("login success sid=%s account=%s platform=%s name=%q", s.id, s.accountID, s.platform, name)
 	return s.snapshot(), nil
 }
 

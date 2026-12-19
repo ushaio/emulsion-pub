@@ -508,6 +508,12 @@ export class OpsPlatformAccount {
     "customName"?: string;
 
     /**
+     * Group 是客户端侧的自定义分组（如「品牌号 / 矩阵号」），仅用于组织账号清单，
+     * 不发送到社媒平台；留空表示未分组。
+     */
+    "group"?: string;
+
+    /**
      * Handle 是平台上的人可读 ID：微信号、小红书号、UID 等。
      */
     "handle"?: string;

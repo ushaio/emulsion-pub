@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Globe, Loader2, X } from 'lucide-react'
+import { Loader2, X } from 'lucide-react'
 import {
   HideAllPlatformWebViews,
   ListOpsPlatforms,
@@ -9,8 +9,8 @@ import {
 } from '@/../bindings/mo-gallery-desktop/app'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { PlatformMark } from '@/components/ui/PlatformMark'
+import { PlatformAccountDialogContent } from './PlatformAccountDialog'
 import { isTerminalLoginState, usePlatformLogin } from '@/store/platform-login'
 
 /**
@@ -23,6 +23,9 @@ import { isTerminalLoginState, usePlatformLogin } from '@/store/platform-login'
  * 于是用户看到的是一个完整的应用内弹窗，而不是「又弹了个窗」。
  *
  * 打开时还会 `HideAllPlatformWebViews()`：内嵌的平台网页同为原生表面，不先让位就会盖住遮罩。
+ *
+ * 登录成功后会话进入 confirming，这里整块换成 `PlatformAccountDialogContent` —— 与账号
+ * 清单里「编辑」账号复用同一个弹窗（头像 + 昵称 + 账号 ID 只读，自定义名称 / 分组 / 备注可填）。
  */
 
 /**
@@ -51,10 +54,6 @@ export function PlatformLoginDialog() {
 
   const holeRef = useRef<HTMLDivElement | null>(null)
   const [platformNames, setPlatformNames] = useState<Record<string, string>>({})
-  const [confirmName, setConfirmName] = useState('')
-  const [confirmHandle, setConfirmHandle] = useState('')
-  const [confirmError, setConfirmError] = useState('')
-  const [confirmBusy, setConfirmBusy] = useState(false)
 
   const open = Boolean(session) && !isTerminalLoginState(session?.state)
   const confirming = session?.state === 'confirming'
@@ -127,32 +126,6 @@ export function PlatformLoginDialog() {
     }
   }, [showLoginWeb, place])
 
-  useEffect(() => {
-    if (!confirming) return
-    setConfirmName(session?.name ?? '')
-    setConfirmHandle(session?.handle ?? '')
-    setConfirmError('')
-    setConfirmBusy(false)
-    // 只在进入确认态（或换了一次会话）时用识别资料初始化表单，不能覆盖用户正在改的输入。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [confirming, session?.sessionId])
-
-  const handleConfirm = useCallback(async () => {
-    if (confirmBusy) return
-    if (!confirmName.trim()) {
-      setConfirmError('请填写账号名称')
-      return
-    }
-    setConfirmBusy(true)
-    setConfirmError('')
-    try {
-      await confirm(confirmName, confirmHandle)
-    } catch (err) {
-      setConfirmError(err instanceof Error ? err.message : String(err))
-      setConfirmBusy(false)
-    }
-  }, [confirm, confirmBusy, confirmHandle, confirmName])
-
   // 终态：原生网页已在 Go 侧关掉，这里立刻收掉弹窗（等待方在 store 里已经结算）。
   useEffect(() => {
     if (!session || !isTerminalLoginState(session.state)) return
@@ -174,111 +147,68 @@ export function PlatformLoginDialog() {
         if (!next) void cancel()
       }}
     >
-      <DialogContent
-        showCloseButton={false}
-        className={
-          confirming
-            ? 'flex w-[min(520px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none'
-            : 'flex h-[min(780px,86vh)] w-[min(1080px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none'
-        }
-      >
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
-          <Globe className="size-4 text-muted-foreground" aria-hidden />
-          <DialogTitle>
-            {confirming
-              ? platformTitle
-                ? `${platformTitle} · 确认账号`
-                : '确认创建账号'
-              : platformTitle
-                ? `${platformTitle} · 登录`
-                : '登录平台账号'}
-          </DialogTitle>
-          <span className="ml-1 flex items-center gap-1.5 text-label-sm text-muted-foreground">
-            {working ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-            {status}
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="ml-auto text-muted-foreground"
-            onClick={() => void cancel()}
-            aria-label="关闭登录弹窗"
-          >
-            <X />
-          </Button>
-        </header>
+      {confirming && session ? (
+        <PlatformAccountDialogContent
+          platform={session.platform}
+          platformName={platformTitle}
+          mode="confirm"
+          formKey={session.sessionId}
+          avatarUrl={session.avatar}
+          name={session.name}
+          handle={session.handle}
+          statusText={status}
+          onCancel={() => void cancel()}
+          onSubmit={async (values) => {
+            await confirm(values.customName, values.group, values.note)
+          }}
+        />
+      ) : (
+        <DialogContent
+          showCloseButton={false}
+          className="flex h-[min(780px,86vh)] w-[min(1080px,92vw)] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
+        >
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-4">
+            <PlatformMark
+              platform={session?.platform ?? ''}
+              size={16}
+              className="shrink-0 text-muted-foreground"
+            />
+            <DialogTitle>
+              {platformTitle ? `${platformTitle} · 登录` : '登录平台账号'}
+            </DialogTitle>
+            <span className="ml-1 flex items-center gap-1.5 text-label-sm text-muted-foreground">
+              {working ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
+              {status}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="ml-auto text-muted-foreground"
+              onClick={() => void cancel()}
+              aria-label="关闭登录弹窗"
+            >
+              <X />
+            </Button>
+          </header>
 
-        {confirming ? (
-          <form
-            className="flex flex-col gap-4 px-4 py-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              void handleConfirm()
-            }}
-          >
-            <p className="text-caption leading-relaxed text-muted-foreground">
-              登录已完成。请确认下面的账号信息，点击「确认创建」后才会创建账号。
-            </p>
-            <div className="space-y-1.5">
-              <Label htmlFor="platform-login-confirm-name">账号名称</Label>
-              <Input
-                id="platform-login-confirm-name"
-                value={confirmName}
-                onChange={(event) => {
-                  setConfirmName(event.target.value)
-                  if (confirmError) setConfirmError('')
-                }}
-                disabled={confirmBusy}
-                autoFocus
-                placeholder="社媒平台上的账号名称"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="platform-login-confirm-handle">账号 ID（可选）</Label>
-              <Input
-                id="platform-login-confirm-handle"
-                value={confirmHandle}
-                onChange={(event) => setConfirmHandle(event.target.value)}
-                disabled={confirmBusy}
-                placeholder="平台账号 ID"
-              />
-            </div>
-            {confirmError ? (
-              <p role="alert" className="text-caption text-destructive">
-                {confirmError}
-              </p>
-            ) : null}
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <Button type="button" variant="outline" size="sm" onClick={() => void cancel()} disabled={confirmBusy}>
-                取消
-              </Button>
-              <Button type="submit" size="sm" disabled={confirmBusy}>
-                {confirmBusy ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}
-                确认创建
-              </Button>
-            </div>
-          </form>
-        ) : (
-          <>
-            {/* 这块空白由原生网页窗口覆盖，见文件头的说明。 */}
-            <div ref={holeRef} className="min-h-0 flex-1 bg-white" />
+          {/* 这块空白由原生网页窗口覆盖，见文件头的说明。 */}
+          <div ref={holeRef} className="min-h-0 flex-1 bg-white" />
 
-            <footer className="flex h-11 shrink-0 items-center gap-2 border-t bg-muted/30 px-4 text-label-sm text-muted-foreground">
-              <span>登录后请确认账号信息；确认创建后才会写入账号列表，同平台可并存多个账号。</span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="ml-auto"
-                onClick={() => void cancel()}
-              >
-                取消
-              </Button>
-            </footer>
-          </>
-        )}
-      </DialogContent>
+          <footer className="flex h-11 shrink-0 items-center gap-2 border-t bg-muted/30 px-4 text-label-sm text-muted-foreground">
+            <span>登录后请确认账号信息；确认创建后才会写入账号列表，同平台可并存多个账号。</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="ml-auto"
+              onClick={() => void cancel()}
+            >
+              取消
+            </Button>
+          </footer>
+        </DialogContent>
+      )}
     </Dialog>
   )
 }

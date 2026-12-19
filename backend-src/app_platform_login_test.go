@@ -188,17 +188,16 @@ func TestConfirmPlatformLoginRequiresConfirmingState(t *testing.T) {
 	s := newPlatformLoginSession("p#a", "p", "a", "t")
 	registerPlatformLogin(s)
 	app := &App{}
-	if _, err := app.ConfirmPlatformLogin(s.id, "账号名称", "账号ID"); err == nil {
+	if _, err := app.ConfirmPlatformLogin(s.id, "", "", ""); err == nil {
 		t.Fatal("pending 状态不能确认创建账号")
 	}
 	if s.snapshot().State != platformLoginPending {
 		t.Fatalf("失败的确认不应改变状态: %+v", s.snapshot())
 	}
 
-	s.setProfile("识别到的名称", "识别到的ID", "")
 	s.setState(platformLoginConfirming, "已识别账号，请确认后创建")
-	if _, err := app.ConfirmPlatformLogin(s.id, "  ", "账号ID"); err == nil {
-		t.Fatal("空账号名称应被拒绝")
+	if _, err := app.ConfirmPlatformLogin(s.id, "自定义名称", "分组", "备注"); err == nil {
+		t.Fatal("没有识别到账号名称时不能创建账号")
 	}
 	if s.snapshot().State != platformLoginConfirming {
 		t.Fatalf("校验失败应留在确认态: %+v", s.snapshot())

@@ -64,8 +64,8 @@ interface PlatformLoginStore {
   start: (platform: string) => Promise<platformLoginSnapshot>
   /** 用户关掉弹窗（× / 取消 / Esc）。 */
   cancel: () => Promise<void>
-  /** 登录识别的资料经用户确认（可修改账号名称 / 账号 ID）后才创建账号。 */
-  confirm: (displayName: string, handle: string) => Promise<void>
+  /** 登录识别的昵称 / 账号 ID / 头像经用户确认后创建账号；表单只补充软件侧的自定义名称、分组与备注。 */
+  confirm: (customName: string, group: string, note: string) => Promise<void>
   /** 兜底：拉一次权威状态（事件漏收或刚打开时用）。 */
   sync: () => Promise<void>
   /** 清掉会话（弹窗关闭动画之后）。 */
@@ -138,10 +138,10 @@ export const usePlatformLogin = create<PlatformLoginStore>((set, get) => ({
     }
   },
 
-  confirm: async (displayName, handle) => {
+  confirm: async (customName, group, note) => {
     const session = get().session
     if (!session || session.state !== 'confirming') return
-    settle(await ConfirmPlatformLogin(session.sessionId, displayName, handle))
+    settle(await ConfirmPlatformLogin(session.sessionId, customName, group, note))
   },
 
   sync: async () => {

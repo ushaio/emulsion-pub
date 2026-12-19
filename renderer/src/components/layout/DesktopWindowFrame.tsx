@@ -171,38 +171,61 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
       {showSidebar ? (
         <div
           data-site-menu-root
-          // `pr-3`：折叠按钮挂在 `-right-3`，它有一半落在左侧区外；补出这段内边距，
-          // 探出的那半颗按钮就只压在拖拽区上，不盖住任何控件（收起态同样受益）。
-          className="desktop-title-bar-leading relative flex h-full shrink-0 items-center pr-3"
+          className="desktop-title-bar-leading relative flex h-full shrink-0 items-center"
           style={{
             width: sidebarCollapsed ? 'var(--sidebar-collapsed-width)' : 'var(--sidebar-width)',
             transition: 'width 220ms linear',
           }}
         >
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={handleLogoClick}
-            title={logoLabel}
-            // 展开态右侧的 `pr-9` 是给折叠按钮（绝对定位在 -right-3）让位：图标右边缘停在
-            // 侧栏边框内侧，不与按钮圆重叠。收起态标题只有 logo，折叠按钮距左边缘约 21px，
-            // `px-2` 的右内边距恰好够用。
-            className={`window-no-drag desktop-chrome-identity flex h-full w-full min-w-0 items-center rounded-none text-left transition-[padding,gap,opacity] hover:bg-transparent hover:opacity-75 ${sidebarCollapsed ? 'justify-center px-2' : 'justify-start gap-2.5 px-4 pr-9'}`}
-            style={{ backgroundColor: 'transparent', color: 'var(--foreground)' }}
-            onDoubleClick={(event) => event.stopPropagation()}
+          <div
+            className={`window-no-drag flex h-full w-full min-w-0 items-center ${sidebarCollapsed ? 'justify-center px-2' : 'gap-2.5 px-4'}`}
           >
-            <img
-              src="/logo.png"
-              alt=""
-              aria-hidden="true"
-              className="size-6 shrink-0 object-contain"
-            />
+            {/* logo 位固定只占 24px：默认是 logo，悬浮（或键盘聚焦）时 logo 让位给
+                折叠 / 展开侧栏的按钮 —— 按钮就浮在 logo 的位置上，不再挂在侧栏边界的
+                `-right-3` 上（原先那半颗探出侧栏的圆按钮已去掉）。
+                隐藏 logo 只认悬浮与 `:focus-visible`，不能用 `group-focus-within` 或
+                `group-focus-visible`：前者在鼠标点完按钮后焦点仍留在按钮上，logo 会一直
+                不出现（得切走窗口失焦才恢复）；后者要求 group 元素自身聚焦，而聚焦的是
+                里面的按钮。用 `group-has-[:focus-visible]` 才能命中「内部按钮键盘聚焦」。
+                按钮自身带不透明的卡片底色，键盘聚焦时也盖住 logo。 */}
+            <div className="group/logo relative flex size-6 shrink-0 items-center justify-center">
+              <img
+                src="/logo.png"
+                alt=""
+                aria-hidden="true"
+                className="desktop-chrome-identity size-6 shrink-0 object-contain group-hover/logo:invisible group-has-[:focus-visible]/logo:invisible"
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+                className="absolute inset-0 rounded-md bg-[var(--card)] opacity-0 transition-opacity duration-150 group-hover/logo:opacity-100 focus-visible:opacity-100"
+                style={{ color: 'var(--muted-foreground)' }}
+                title={collapseLabel}
+                aria-label={collapseLabel}
+                aria-pressed={sidebarCollapsed}
+                onDoubleClick={(event) => event.stopPropagation()}
+              >
+                {sidebarCollapsed ? <PanelLeftOpen className="size-[13px]" /> : <PanelLeftClose className="size-[13px]" />}
+              </Button>
+            </div>
             {!sidebarCollapsed && (
-              <span className="truncate font-serif text-xs font-bold uppercase tracking-widest">
-                {siteTitle}
-              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={handleLogoClick}
+                title={logoLabel}
+                className="desktop-chrome-identity flex h-full min-w-0 flex-1 items-center justify-start rounded-none px-0 text-left transition-opacity hover:bg-transparent hover:opacity-75"
+                style={{ backgroundColor: 'transparent', color: 'var(--foreground)' }}
+                onDoubleClick={(event) => event.stopPropagation()}
+              >
+                <span className="truncate font-serif text-xs font-bold uppercase tracking-widest">
+                  {siteTitle}
+                </span>
+              </Button>
             )}
-          </Button>
+          </div>
           {siteMenuOpen && (
             <div
               role="menu"
@@ -249,24 +272,6 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
               )}
             </div>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="window-no-drag absolute -right-3 top-1/2 z-20 -translate-y-1/2 rounded-full border shadow-sm focus-visible:ring-2"
-            style={{
-              backgroundColor: 'var(--card)',
-              borderColor: 'var(--border)',
-              color: 'var(--muted-foreground)',
-            }}
-            title={collapseLabel}
-            aria-label={collapseLabel}
-            aria-pressed={sidebarCollapsed}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            {sidebarCollapsed ? <PanelLeftOpen className="size-[13px]" /> : <PanelLeftClose className="size-[13px]" />}
-          </Button>
         </div>
       ) : (
         <div className="desktop-title-bar-leading desktop-chrome-identity flex min-w-0 items-center gap-2.5 px-3">
