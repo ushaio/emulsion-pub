@@ -5,8 +5,8 @@ import { detectSystemLocale } from '@/lib/i18n'
 import { DEFAULT_ZINE_VIEW_OPTIONS, type ZineViewOptionKey, type ZineViewOptions } from '@/lib/zine/editor/view-options'
 import type { LibraryPhotoViewMode, LibraryTileCaptionPlacement, LibraryTileCorner } from '@/lib/library/view-modes'
 
-/** 深色模式配色族：neutral = 黑白（默认）；gold = 金色（对齐 web 端夜间配色）。 */
-export type NightPalette = 'neutral' | 'gold'
+/** 配色风格：`neutral` = 默认黑白；`gold` = 仅深色的金色夜间配色；`color` = 浅色与深色都生效的彩色主题。 */
+export type NightPalette = 'neutral' | 'gold' | 'color'
 
 /** 照片网格视图模式：取值统一定义在 lib/library/view-modes.ts，云端与本地共用。 */
 type PhotoViewMode = LibraryPhotoViewMode
@@ -85,8 +85,8 @@ interface AdminPreferences {
   language: 'zh' | 'en'
   theme: 'light' | 'dark' | 'system'
   /**
-   * 深色模式下的配色族：`neutral` = Nova 默认黑白；`gold` = 对齐 web 端夜间
-   * 「Midnight Vernissage」的金色文字与强调色。只影响深色，浅色恒为黑白。
+   * 配色风格：`neutral` = 默认黑白；`gold` = 仅深色使用的暖金夜间配色；
+   * `color` = 浅色与深色都生效的彩色主题。
    */
   nightPalette: NightPalette
   sidebarCollapsed: boolean

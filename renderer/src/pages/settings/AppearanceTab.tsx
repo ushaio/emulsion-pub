@@ -4,11 +4,11 @@ import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { Section, SettingRow } from './shared'
 
 /**
- * 外观：明暗模式 + 深色配色族。
+ * 外观：明暗模式 + 配色风格。
  *
- * 强调色（accent）已随 shadcn Nova 迁移整体废弃，这里不再有配色选择器；
- * 「深色配色」只是切换 nightPalette —— neutral 是 Nova 默认黑白，gold 对齐 web 端
- * 夜间「Midnight Vernissage」的金色文字与强调色，浅色模式不受影响。
+ * 强调色选择器已随 shadcn Nova 迁移废弃，现在由 nightPalette 提供三套配色：
+ * neutral 是 Nova 默认黑白；gold 对齐 web 端夜间「Midnight Vernissage」的金色
+ * 文字与强调色（仅深色生效）；color 是浅色与深色模式都生效的彩色主题。
  */
 export function AppearanceTab() {
   const { theme, setTheme, nightPalette, setNightPalette, language } = usePreferences()
@@ -23,10 +23,11 @@ export function AppearanceTab() {
   const nightChoices: { value: NightPalette; label: string }[] = [
     { value: 'neutral', label: zh ? '黑白' : 'Mono' },
     { value: 'gold', label: zh ? '金色' : 'Gold' },
+    { value: 'color', label: zh ? '彩色' : 'Color' },
   ]
 
   return (
-    <Section title={zh ? '外观' : 'Appearance'} description={zh ? '明暗模式与深色配色。' : 'Light/dark mode and dark palette.'}>
+    <Section title={zh ? '外观' : 'Appearance'} description={zh ? '明暗模式与配色风格。' : 'Light/dark mode and color palette.'}>
       <SettingRow title={zh ? '明暗外观' : 'Appearance'}>
         <ToggleGroup
           type="single"
@@ -48,8 +49,8 @@ export function AppearanceTab() {
         </ToggleGroup>
       </SettingRow>
       <SettingRow
-        title={zh ? '深色配色' : 'Dark palette'}
-        description={zh ? '深色模式下强调色与底色的配色（强调转金、正文浅灰）；浅色模式恒为黑白。' : 'Accent and surface colors in dark mode (gold accents, light-grey text). Light mode is always monochrome.'}
+        title={zh ? '配色风格' : 'Color palette'}
+        description={zh ? '黑白保持纯灰阶；金色在深色模式使用暖金强调；彩色在浅色与深色模式下都生效。' : 'Mono stays grayscale; gold adds warm gold accents in dark mode; color tints both light and dark mode.'}
       >
         <ToggleGroup
           type="single"
@@ -59,7 +60,7 @@ export function AppearanceTab() {
           onValueChange={(next) => {
             if (next) setNightPalette(next as NightPalette)
           }}
-          aria-label={zh ? '深色配色' : 'Dark palette'}
+          aria-label={zh ? '配色风格' : 'Color palette'}
           className="gap-1"
         >
           {nightChoices.map(({ value, label }) => (
