@@ -25,6 +25,7 @@ import {
   streamDesktopArticleAgentGenerate,
   streamDesktopZineAgentGenerate,
   type LocalAgentSummary,
+  type LocalStoryAiModelOption,
 } from '@/lib/api/editor-ai-local'
 import type { EditorAiMessageDto, StoryAiModelOption } from '@/lib/api/types'
 import { MAX_ATTACHED_IMAGES, MAX_IMAGE_SIZE } from './constants'
@@ -89,7 +90,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   // 不再像以前那样只在挂载时读一次（deps 为空，改了 Agent 也不更新）。
   const aiConfigRevision = useAiConfigStore(state => state.revision)
 
-  const [models, setModels] = useState<StoryAiModelOption[]>([])
+  const [models, setModels] = useState<LocalStoryAiModelOption[]>([])
   const [selectedModel, setSelectedModel] = useState('')
   const [reasoningEffort, setReasoningEffort] = useState<EditorAiReasoningEffort | 'default'>('default')
   const [agents, setAgents] = useState<LocalAgentSummary[]>([])
@@ -114,16 +115,15 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
   const attachmentsRef = useRef<AttachedImage[]>([])
   attachmentsRef.current = attachments
 
-  useEffect(() => {
-    let cancelled = false
-    void getLocalStoryAiModels().then(response => {
-      if (cancelled) return
+  const reloadModels = useCallback(async () => {
+    try {
+      const response = await getLocalStoryAiModels()
       const available = response.models
         .filter(isChatModel)
         .toSorted((left, right) => Number(supportsDirectEdit(right)) - Number(supportsDirectEdit(left)))
       setModels(available)
       setSelectedModel(current => {
-        if (current) return current
+        if (current && available.some(model => model.id === current)) return current
         // 与对话页同一份「上次选过的模型」：设置页的默认对话模型已下线，浮窗接着上次来。
         const lastUsed = usePreferences.getState().lastUsedModelId
         if (lastUsed && available.some(model => model.id === lastUsed)) return lastUsed
@@ -131,13 +131,20 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
           ? response.defaultModel
           : available[0]?.id ?? ''
       })
-    }).catch(() => {
-      if (!cancelled) toast.error(tr('admin.ai_ball_failed'))
-    })
-    return () => {
-      cancelled = true
+    } catch {
+      toast.error(tr('admin.ai_ball_failed'))
     }
-  }, [tr, settingsRevision])
+  }, [tr])
+
+  useEffect(() => {
+    void reloadModels()
+  }, [reloadModels, settingsRevision])
+
+  /** 顶部模型浮层的刷新按钮：重读 AI 配置与模型清单。 */
+  const refreshModels = useCallback(async () => {
+    await useAiConfigStore.getState().refresh({ force: true }).catch(() => null)
+    await reloadModels()
+  }, [reloadModels])
 
   useEffect(() => {
     let cancelled = false
@@ -581,6 +588,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
       agentLocked,
       onAgentSelect: setSelectedAgentId,
       onModelSelect: setSelectedModel,
+      onModelRefresh: refreshModels,
       reasoning: reasoningEffort,
       onReasoningChange: setReasoningEffort,
       mentionOpen: false,
@@ -594,7 +602,7 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     activeAgent, activeModel, addFiles, agents, attaching, attachmentError,
     attachments, busy, canSend, clearAttachments, conversationId, copiedId,
     copyMessage, draftRecovery, followUpSuggestions, handlePickFollowUp, handleSend, handleStop, instruction, language, messages, models,
-    options.expanded, options.docked, options.onToggleDocked, options.onClose, options.onToggleExpanded, options.scene, removeAttachment, renderMessage, runtime.activeConversation, selectedAgentId,
+    options.expanded, options.docked, options.onToggleDocked, options.onClose, options.onToggleExpanded, options.scene, refreshModels, removeAttachment, renderMessage, runtime.activeConversation, selectedAgentId,
     selectedModel, reasoningEffort, sending, tr, zine,
   ])
 

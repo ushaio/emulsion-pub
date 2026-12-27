@@ -119,6 +119,12 @@ interface AdminPreferences {
    */
   lastUsedModelId: string
   rememberUsedModel: (modelId: string) => void
+  /**
+   * 收藏的模型 id（`provider:model` 形式，与 lastUsedModelId 同口径）。
+   * 模型选择浮层左栏的「收藏」与每个模型行的星标都读写这份清单。
+   */
+  favoriteModelIds: string[]
+  toggleFavoriteModel: (modelId: string) => void
   setPhotoColumns: (n: number) => void
   setPhotoGridSize: (n: number) => void
   setPhotoViewMode: (mode: PhotoViewMode) => void
@@ -189,6 +195,15 @@ export const usePreferences = create<AdminPreferences>()(
       rememberUsedModel: (modelId) => set((state) => (
         state.lastUsedModelId === modelId ? state : { lastUsedModelId: modelId }
       )),
+      favoriteModelIds: [],
+      toggleFavoriteModel: (modelId) => set((state) => {
+        const current = Array.isArray(state.favoriteModelIds) ? state.favoriteModelIds : []
+        return {
+          favoriteModelIds: current.includes(modelId)
+            ? current.filter((id) => id !== modelId)
+            : [...current, modelId],
+        }
+      }),
       setPhotoColumns: (n) => set({ photoColumns: n }),
       setPhotoGridSize: (n) => set({ photoGridSize: n }),
       setPhotoViewMode: (mode) => set({ photoViewMode: mode }),

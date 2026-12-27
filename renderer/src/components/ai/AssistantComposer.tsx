@@ -2,7 +2,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEventHandler, KeyboardEventHandler, ReactNode, RefObject } from 'react'
 import { toast } from 'sonner'
-import { ArrowUp, Brain, ChevronDown, Image as ImageIcon, Loader2, MessageSquare, Paperclip, Quote, Settings2, Sparkles, Square, UserRound, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, Image as ImageIcon, Loader2, MessageSquare, Paperclip, Quote, Settings2, Sparkles, Square, UserRound, X } from 'lucide-react'
 import { useLanguage } from '@/contexts/LanguageContext'
 import type { EditorAiReasoningEffort } from '@mo-gallery/ai-agent'
 import type { AttachedImage } from '@/lib/ai-assistant/chat/types'
@@ -39,7 +39,6 @@ import { AgentPlazaDialog } from './AgentPlazaDialog'
 import { ExpertPopover } from './ExpertPopover'
 import { agentBackendIcon } from './agent-backend'
 import type { AiExpertProfile } from '@/pages/settings/ai/config'
-import { ReasoningPopover } from './ReasoningPopover'
 import { ParametersPopover } from './ParametersPopover'
 import { FollowUpChips } from './FollowUpChips'
 import './AssistantComposer.css'
@@ -119,6 +118,8 @@ export type AssistantComposerProps = {
   onModelSelect: (id: string) => void
   /** 打开模型面板时的回调：宿主据此按需拉取外部 CLI 自己的模型清单（不必一进页面就拉）。 */
   onModelPanelOpen?: () => void
+  /** 模型面板里刷新按钮的回调：重新拉取模型清单；不传则隐藏刷新按钮。 */
+  onModelRefresh?: () => void | Promise<void>
   /** 当前思考强度；不接思考控制的宿主（纸刊）可不传，控件随 onReasoningChange 一起消失。 */
   reasoning?: EditorAiReasoningEffort | 'default'
   onReasoningChange?: (value: EditorAiReasoningEffort | 'default') => void
@@ -170,7 +171,7 @@ export function AssistantComposer(props: AssistantComposerProps) {
   const navigate = useNavigate()
   const setSettingsTab = useSettingsNav((state) => state.setTab)
   const text = (zh: string, en: string) => locale === 'zh' ? zh : en
-  const [panel, setPanel] = useState<'parameters' | 'model' | 'reasoning' | 'agent' | 'expert' | null>(null)
+  const [panel, setPanel] = useState<'parameters' | 'model' | 'agent' | 'expert' | null>(null)
   /** 智能体广场弹窗（Agent 浮层里「更多」的出口）。 */
   const [plazaOpen, setPlazaOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -191,7 +192,6 @@ export function AssistantComposer(props: AssistantComposerProps) {
   const lastCaretRef = useRef(0)
   /** 输入法组合期间别去重建那棵子树，否则拼音会被打断。 */
   const composingRef = useRef(false)
-  const reasoningButtonRef = useRef<HTMLButtonElement>(null)
   const parameterButtonRef = useRef<HTMLButtonElement>(null)
   const dismissMentionRef = useRef(props.onDismissMention)
   dismissMentionRef.current = props.onDismissMention
@@ -377,11 +377,6 @@ export function AssistantComposer(props: AssistantComposerProps) {
     if (restoreFocus) expertButtonRef.current?.focus({ preventScroll: true })
   }, [])
 
-  const closeReasoning = useCallback((restoreFocus = false) => {
-    setPanel(null)
-    if (restoreFocus) reasoningButtonRef.current?.focus({ preventScroll: true })
-  }, [])
-
   const closeParameters = useCallback((restoreFocus = false) => {
     setPanel(null)
     if (restoreFocus) parameterButtonRef.current?.focus({ preventScroll: true })
@@ -448,21 +443,12 @@ export function AssistantComposer(props: AssistantComposerProps) {
     else if (optionRect.bottom > listRect.bottom) list.scrollTop += optionRect.bottom - listRect.bottom
   }, [id, mentionIndex, mentionVisible])
 
-  const openPanel = (next: 'parameters' | 'model' | 'reasoning' | 'agent' | 'expert') => {
+  const openPanel = (next: 'parameters' | 'model' | 'agent' | 'expert') => {
     dismissMentionRef.current()
     // 模型清单可能很大（codex 的 `debug models` 一次六百多 KB），只在真正要挑模型时让宿主去拉。
     if (next === 'model') props.onModelPanelOpen?.()
     setPanel(current => current === next ? null : next)
   }
-  // 界面上的思考强度：default 在请求里就是不发送该字段，这里沿用模型设置里的 omit 写法。
-  // reasoning 变为可选后，接了思考控制的宿主必传；这里兜底成 default 只为类型完整。
-  const reasoningLabel = !props.reasoning || props.reasoning === 'default' ? 'omit' : props.reasoning
-  // 底栏按钮上显示当前档位（默认 / 低 / 中 / 高），而不是一个泛称：
-  // 它开的是思考强度浮层，按钮写着「设置」既不对题、也看不出现在是哪一档。
-  const reasoningChipLabel = props.reasoning === 'low' ? t('admin.ai_reasoning_low')
-    : props.reasoning === 'medium' ? t('admin.ai_reasoning_medium')
-      : props.reasoning === 'high' ? t('admin.ai_reasoning_high')
-        : t('admin.ai_reasoning_default')
   const agentLabel = props.agentName?.trim() || text('选择 Agent', 'Choose Agent')
   // chip 的图标跟着这位 Agent 走，而不是写死一个机器人头：Mastra 是官方方标，外部 CLI
   // 用它自己那一家的 logo（Claude / Codex / opencode）。同一个「Agent 角色」换后端时，
@@ -674,16 +660,9 @@ export function AssistantComposer(props: AssistantComposerProps) {
                   className="assistant-composer-setting assistant-composer-model"
                   aria-label={text('选择模型', 'Choose model')} aria-haspopup="dialog" aria-expanded={panel === 'model' && !locked} aria-controls={panel === 'model' && !locked ? `${id}-model-settings` : undefined} title={props.modelLabelFull || props.modelLabel || text('选择模型', 'Choose model')}
                   onClick={() => openPanel('model')}>
-                  <Sparkles className="shrink-0" /><span className="truncate">{props.modelLabel || text('选择模型', 'Choose model')}</span><ChevronDown className="size-3 shrink-0" />
+                    <Sparkles className="shrink-0" /><span className="truncate">{props.modelLabel || text('选择模型', 'Choose model')}</span><ChevronDown className="size-3 shrink-0" />
                 </Button>
-                {!imageMode && props.onReasoningChange && <Button ref={reasoningButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
-                  className="assistant-composer-setting assistant-composer-reasoning"
-                  aria-label={`${text('思考强度', 'Reasoning effort')}: ${reasoningChipLabel}`} aria-haspopup="dialog" aria-expanded={panel === 'reasoning' && !locked} aria-controls={panel === 'reasoning' && !locked ? `${id}-reasoning` : undefined}
-                  title={`${text('思考强度', 'Reasoning effort')}: ${reasoningLabel}`}
-                  onClick={() => openPanel('reasoning')}>
-                  <Brain className="shrink-0" /><span>{text('思考', 'Reasoning')} · {reasoningChipLabel}</span><ChevronDown className="size-3 shrink-0" />
-                </Button>}
-                {imageMode && <Button ref={parameterButtonRef} type="button" variant="ghost" size="sm" disabled={locked}
+                {imageMode && <Button ref={parameterButtonRef}
                   className="assistant-composer-setting assistant-composer-parameters shrink-0"
                   aria-label={text('生成参数', 'Generation options')}
                   aria-haspopup="dialog" aria-expanded={panel === 'parameters' && !locked} aria-controls={panel === 'parameters' && !locked ? `${id}-parameters` : undefined}
@@ -749,9 +728,10 @@ export function AssistantComposer(props: AssistantComposerProps) {
           onSelect={props.onExpertSelect} onClose={closeExpert} onOpenPlaza={openAgentPlaza} />}
         {panel === 'model' && !locked && <ModelSettingsPopover id={`${id}-model-settings`} anchorRef={modelButtonRef}
           models={props.models} modelId={props.modelId}
-          onModelSelect={props.onModelSelect} onClose={closeModel} />}
-        {panel === 'reasoning' && !locked && !imageMode && props.onReasoningChange && <ReasoningPopover id={`${id}-reasoning`} anchorRef={reasoningButtonRef}
-          reasoning={props.reasoning ?? 'default'} onChange={props.onReasoningChange} onClose={closeReasoning} />}
+          onModelSelect={props.onModelSelect} onClose={closeModel}
+          reasoning={imageMode ? undefined : props.reasoning}
+          onReasoningChange={imageMode ? undefined : props.onReasoningChange}
+          onRefresh={props.onModelRefresh} />}
         {panel === 'parameters' && !locked && imageMode && <ParametersPopover id={`${id}-parameters`} anchorRef={parameterButtonRef}
           imageSize={props.imageSize} onImageSizeChange={props.onImageSizeChange}
           skills={props.skills} skillId={props.skillId} onSkillChange={props.onSkillChange} onClose={closeParameters} />}

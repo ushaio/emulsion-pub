@@ -14,7 +14,6 @@ import type {
   EditorAiMessageAppendInput,
   EditorAiMessageDto,
   EditorAiMessageStatus,
-  StoryAiModelsResponse,
 } from '@/lib/api/types'
 import {
   editorAiMessageMetadataSchema,
@@ -35,6 +34,7 @@ import {
   prepareDesktopImagePrompt,
   streamDesktopAgentGenerate,
   type AgentWorkspaceScope,
+  type LocalStoryAiModelsResponse,
 } from '@/lib/api/editor-ai-local'
 import { Skeleton } from '@/components/admin/Skeleton'
 import { AssistantComposer } from '@/components/ai/AssistantComposer'
@@ -252,7 +252,7 @@ export function AiAssistantPage() {
   const [hasMoreMessages, setHasMoreMessages] = useState(false)
   const [loadingEarlierMessages, setLoadingEarlierMessages] = useState(false)
   const [sending, setSending] = useState(false)
-  const [models, setModels] = useState<StoryAiModelsResponse | null>(null)
+  const [models, setModels] = useState<LocalStoryAiModelsResponse | null>(null)
   const [agents, setAgents] = useState<AiAgentOption[]>([])
   // 外部 CLI Agent 自己的模型清单：按需拉（codex 的 `debug models` 一次六百多 KB），
   // 同一份「预设 + 可执行文件 + 参数」只拉一次，key 相同就直接复用。
@@ -673,6 +673,30 @@ export function AiAssistantPage() {
     label: model.label || model.id,
     provider: AI_EXTERNAL_MODEL_SOURCE_LABELS[model.source ?? ''] ?? model.source ?? '',
   })), [externalModels])
+
+  /** 模型浮层搜索栏右侧的刷新：重读模型目录与 AI 配置，并重新拉取外部 CLI 的兜底清单。 */
+  const refreshModels = useCallback(async () => {
+    try {
+      const [data] = await Promise.all([
+        getLocalStoryAiModels(),
+        useAiConfigStore.getState().refresh({ force: true }).catch(() => null),
+      ])
+      if (data) {
+        setModels(data)
+        const nextChatModels = data.models.filter(supportsChat)
+        const nextImageModels = data.models.filter(supportsImageGeneration)
+        // 当前选择还在清单里就保留；被删掉的才回落到默认模型。
+        setSelectedModel(current => current && nextChatModels.some(model => model.id === current)
+          ? current : selectAvailableModel(nextChatModels, data.defaultModel))
+        setSelectedImageModel(current => current && nextImageModels.some(model => model.id === current)
+          ? current : selectAvailableModel(nextImageModels, data.defaultImageModel))
+      }
+      externalModelsKeyRef.current = ''
+      await loadExternalModels()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('common.error'))
+    }
+  }, [loadExternalModels, t])
 
   const handoffSignature = searchParams.get('handoffId') || searchParams.toString()
   const consumedHandoffRef = useRef('')
@@ -2812,6 +2836,7 @@ export function AiAssistantPage() {
             else setSelectedModel(modelId)
           }}
           onModelPanelOpen={() => void loadExternalModels()}
+          onModelRefresh={refreshModels}
           reasoning={reasoningEffort} onReasoningChange={setReasoningEffort}
           imageSize={selectedImageSize} onImageSizeChange={setSelectedImageSize}
           skills={officialSkills} skillId={selectedOfficialSkillId} onSkillChange={selectOfficialSkill}
