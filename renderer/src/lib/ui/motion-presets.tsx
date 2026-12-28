@@ -141,7 +141,7 @@ export function useRiseIn(duration = 0.22): EnterProps {
 
 /**
  * 左右翻页时的入场 props：next 从右侧 10px 进来，prev 从左侧。
- * 对应原先 UserQuestionBar.css 的 `uq-in-next` / `uq-in-prev`（170ms）。
+ * 对应提问卡翻页动效的入场方向（`uq-in-next` / `uq-in-prev`，170ms）。
  */
 export function usePanIn(direction: 'next' | 'prev', duration = 0.17): EnterProps {
   const reduceMotion = useReducedMotion()

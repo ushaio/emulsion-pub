@@ -201,9 +201,9 @@ async function request<T>(path: string, init: RequestInit = {}, map?: (data: T, 
   const base = session?.base_url?.replace(/\/+$/, '')
   const token = session?.token
   const scope = session?.cloud_scope ?? ''
-  if (expectedScope && expectedScope !== scope) throw loginRequiredError('SESSION_CHANGED', '官方账号已变更，请刷新资源库')
+  if (expectedScope && expectedScope !== scope) throw loginRequiredError('SESSION_CHANGED', 'MO 账号已变更，请刷新资源库')
   if (!token || !base || !scope) {
-    throw new OfficialCloudError(CLOUD_LOGIN_REQUIRED, 'MO云 需要先登录官方账号', 401)
+    throw new OfficialCloudError(CLOUD_LOGIN_REQUIRED, 'MO云需要先登录 MO 账号', 401)
   }
   let response: Response
   try {
@@ -230,14 +230,14 @@ async function request<T>(path: string, init: RequestInit = {}, map?: (data: T, 
   }
   const current = await loadOfficialSession()
   if (current?.cloud_scope !== scope) {
-    throw loginRequiredError('SESSION_CHANGED', '官方账号已变更，请刷新资源库')
+    throw loginRequiredError('SESSION_CHANGED', 'MO 账号已变更，请刷新资源库')
   }
   return map ? map(body.data, scope) : body.data
 }
 
 function authenticatedCloudImage(image: CloudImageItem, scope: string): CloudImageItem {
   if (image.requiresAuth !== true || typeof image.externalAccess !== 'boolean') {
-    throw new OfficialCloudError('UPGRADE_REQUIRED', '请先升级官网的 MO云 文件服务', 409)
+    throw new OfficialCloudError('UPGRADE_REQUIRED', '请先升级 MO云文件服务', 409)
   }
   const path = '/__mo-cloud/' + encodeURIComponent(scope) + '/' + encodeURIComponent(image.id) + '/content'
   const proxyUrl = new URL(path, window.location.href).toString()
@@ -312,7 +312,7 @@ export async function uploadCloudImage(
   const token = session?.token
   const scope = session?.cloud_scope ?? ''
   if (!token || !base || !scope) {
-    throw new OfficialCloudError(CLOUD_LOGIN_REQUIRED, 'MO云 需要先登录官方账号', 401)
+    throw new OfficialCloudError(CLOUD_LOGIN_REQUIRED, 'MO云需要先登录 MO 账号', 401)
   }
   const form = new FormData()
   form.append('file', file, file.name)
@@ -343,7 +343,7 @@ export async function uploadCloudImage(
       if (xhr.status >= 200 && xhr.status < 300 && body.success !== false && body.data) {
         try {
           const current = await loadOfficialSession()
-          if (current?.cloud_scope !== scope) throw loginRequiredError('SESSION_CHANGED', '官方账号已变更，请刷新资源库')
+          if (current?.cloud_scope !== scope) throw loginRequiredError('SESSION_CHANGED', 'MO 账号已变更，请刷新资源库')
           resolve({ ...body.data, image: authenticatedCloudImage(body.data.image, scope) })
         } catch (error) { reject(error) }
         return
@@ -1167,7 +1167,7 @@ export function generateCloudImage(params: { prompt: string, size?: string }): P
     body: JSON.stringify(params),
   }, (data, scope) => {
     const row = data as unknown as { image?: CloudImageItem; usage?: CloudUsage }
-    if (!row.image) throw new OfficialCloudError('REQUEST_FAILED', '官网未返回生图结果', 502)
+    if (!row.image) throw new OfficialCloudError('REQUEST_FAILED', 'MO云未返回生图结果', 502)
     return { image: authenticatedCloudImage(row.image, scope), usage: row.usage }
   })
 }
@@ -1226,7 +1226,7 @@ export function editCloudImage(params: { sourceImageId: string, referenceImageId
     body: JSON.stringify(params),
   }, (data, scope) => {
     const row = data as unknown as { image?: CloudImageItem, usage?: CloudUsage }
-    if (!row.image) throw new OfficialCloudError('REQUEST_FAILED', '官网未返回改图结果', 502)
+    if (!row.image) throw new OfficialCloudError('REQUEST_FAILED', 'MO云未返回改图结果', 502)
     return { image: authenticatedCloudImage(row.image, scope), usage: row.usage }
   })
 }

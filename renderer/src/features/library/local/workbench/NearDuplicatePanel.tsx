@@ -15,11 +15,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CopyCheck, Loader2, RefreshCw, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/components/ui/ContextMenu'
+import {
+  LIBRARY_TILE_GAP,
+  libraryTileGridStyle,
+  useLibraryTileRoot,
+} from '@/components/ui/library'
+import { usePreferences } from '@/store/preferences'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { localLibraryApi } from '@/features/library/local/api'
 import { localLibraryCopy } from '@/features/library/local/copy'
 import type { LocalAsset, NearDuplicateReport } from '@/features/library/local/types'
 import { AssetContextMenuItems, type LocalAssetContextMenuProps } from './asset-context-menu'
+import { AssetCard } from './LocalAssetGrid'
 
 interface Props {
   onClose: () => void
@@ -48,6 +55,14 @@ export function NearDuplicatePanel({ onClose, selectedId, onSelect, onOpen, menu
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [contextMenuAssetId, setContextMenuAssetId] = useState<string | null>(null)
+  // 瓦片直接复用资源浏览视图的 AssetCard（图注、类型角标、心标、云状态角标等都一致）；
+  // 圆角 / 图注落点 / 类型角标跟随资源库个性化偏好，网格列宽与间距共用瓦片尺寸变量与间距。
+  const corners = usePreferences((state) => state.libraryTileCorners)
+  const captionBelow = usePreferences((state) => state.libraryCaptionPlacement) === 'below'
+  const showTypeBadge = usePreferences((state) => state.libraryShowTypeBadge)
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  useLibraryTileRoot(scrollRef)
+  const getDragIds = useCallback((assetId: string) => [assetId], [])
   const [contextMenuOpen, setContextMenuOpen] = useState(false)
   const contextMenuAsset = useMemo(
     () => (report && contextMenuAssetId
@@ -154,7 +169,7 @@ export function NearDuplicatePanel({ onClose, selectedId, onSelect, onOpen, menu
           }}
         >
           <div className="min-h-0 flex-1">
-            <ScrollArea className="h-full" contentClassName="px-4 py-3">
+            <ScrollArea viewportRef={scrollRef} className="h-full" contentClassName="px-4 py-3">
               {error ? (
                 <div className="flex h-full items-center justify-center px-4 text-center text-xs text-destructive">
                   {copy.nearDuplicatesFailed}：{error}
@@ -186,36 +201,24 @@ export function NearDuplicatePanel({ onClose, selectedId, onSelect, onOpen, menu
                         <span>{copy.nearDuplicatesPhotos}：{group.assets.length}</span>
                         <span>· Δ{group.maxDistance}</span>
                       </div>
-                      <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-2">
-                        {group.assets.map((asset) => {
-                          const selected = asset.id === selectedId
-                          return (
-                            <button
-                              key={asset.id}
-                              type="button"
-                              data-near-dup-asset-id={asset.id}
-                              onClick={() => onSelect(asset)}
-                              onDoubleClick={() => onOpen(asset)}
-                              title={asset.fileName}
-                              className={`flex flex-col overflow-hidden rounded-md border bg-muted/30 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                selected
-                                  ? 'border-primary ring-2 ring-primary/50'
-                                  : 'border-border/60 hover:border-primary/40'
-                              }`}
-                            >
-                              <img
-                                src={asset.thumbnailUrl}
-                                alt={asset.displayTitle || asset.fileName}
-                                loading="lazy"
-                                draggable={false}
-                                className="aspect-square w-full object-cover"
-                              />
-                              <span className="truncate px-1.5 py-1 text-[10px] text-muted-foreground">
-                                {asset.displayTitle || asset.fileName}
-                              </span>
-                            </button>
-                          )
-                        })}
+                      <div className="grid" style={{ ...libraryTileGridStyle(), gap: LIBRARY_TILE_GAP }}>
+                        {group.assets.map((asset) => (
+                          <div key={asset.id} data-near-dup-asset-id={asset.id} className="aspect-square w-full">
+                            <AssetCard
+                              asset={asset}
+                              getDragIds={getDragIds}
+                              selected={asset.id === selectedId}
+                              focused={false}
+                              copy={copy}
+                              viewMode="crop"
+                              captionBelow={captionBelow}
+                              showTypeBadge={showTypeBadge}
+                              corners={corners}
+                              onSelect={(item) => onSelect(item)}
+                              onOpen={onOpen}
+                            />
+                          </div>
+                        ))}
                       </div>
                     </section>
                   ))}

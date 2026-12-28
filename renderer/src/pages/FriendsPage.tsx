@@ -19,7 +19,6 @@ import {
   ArrowUpRight,
   Eye,
   EyeOff,
-  GripVertical,
   Link2,
   Plus,
   RefreshCw,
@@ -846,55 +845,57 @@ export function FriendsPage() {
                             : undefined
                       }
                     >
-                      <Input
-                        type="url"
-                        value={form.url}
-                        onChange={(event) =>
-                          setForm((current) => ({
-                            ...current,
-                            url: event.target.value,
-                          }))
-                        }
-                        onBlur={() => {
-                          setUrlTouched(true);
-                          setForm((current) => ({
-                            ...current,
-                            url: normalizeUrl(current.url),
-                          }));
-                        }}
-                        placeholder="https://example.com"
-                        className={formInputClass}
-                        style={{
-                          borderColor:
-                            urlTouched && (urlEmpty || urlInvalid)
-                              ? "var(--destructive)"
-                              : "var(--border)",
-                        }}
-                      />
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => void handleFetchInfo()}
-                        disabled={fetchingInfo || !form.url.trim()}
-                        title={`${t("admin.friends_fetch", language)} · ${t(
-                          "admin.friends_fetch_hint",
-                          language,
-                        )}`}
-                        className="h-9 w-full gap-1.5 rounded-lg bg-transparent px-3 text-xs font-medium hover:bg-secondary disabled:cursor-wait disabled:opacity-50"
-                        style={{
-                          borderColor: "var(--border)",
-                          color: "var(--muted-foreground)",
-                        }}
-                      >
-                        {fetchingInfo ? (
-                          <RefreshCw size={13} className="animate-spin" />
-                        ) : (
-                          <Wand2 size={13} />
-                        )}
-                        {fetchingInfo
-                          ? t("admin.friends_fetching", language)
-                          : t("admin.friends_fetch", language)}
-                      </Button>
+                      <div className="relative">
+                        <Input
+                          type="url"
+                          value={form.url}
+                          onChange={(event) =>
+                            setForm((current) => ({
+                              ...current,
+                              url: event.target.value,
+                            }))
+                          }
+                          onBlur={() => {
+                            setUrlTouched(true);
+                            setForm((current) => ({
+                              ...current,
+                              url: normalizeUrl(current.url),
+                            }));
+                          }}
+                          placeholder="https://example.com"
+                          className={formInputClass}
+                          style={{
+                            borderColor:
+                              urlTouched && (urlEmpty || urlInvalid)
+                                ? "var(--destructive)"
+                                : "var(--border)",
+                            paddingRight: 36,
+                          }}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() => void handleFetchInfo()}
+                          disabled={fetchingInfo || !form.url.trim()}
+                          aria-label={
+                            fetchingInfo
+                              ? t("admin.friends_fetching", language)
+                              : t("admin.friends_fetch", language)
+                          }
+                          title={`${t("admin.friends_fetch", language)} · ${t(
+                            "admin.friends_fetch_hint",
+                            language,
+                          )}`}
+                          className="absolute right-1.5 top-1/2 h-7 w-7 -translate-y-1/2 rounded-md text-muted-foreground hover:bg-secondary hover:text-foreground disabled:cursor-wait disabled:opacity-50"
+                        >
+                          {fetchingInfo ? (
+                            <RefreshCw size={14} className="animate-spin" />
+                          ) : (
+                            <Wand2 size={14} />
+                          )}
+                        </Button>
+                      </div>
                     </Field>
                     <Field
                       label={t("admin.friends_description", language)}
@@ -1097,6 +1098,13 @@ function FriendRow({
 
   return (
     <div
+      draggable={canReorder}
+      onDragStart={(event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", friend.id);
+        onDragStart();
+      }}
+      onDragEnd={onDragEnd}
       onDragOver={(event) => {
         if (canReorder) event.preventDefault();
       }}
@@ -1105,34 +1113,19 @@ function FriendRow({
         event.preventDefault();
         onDrop();
       }}
+      title={
+        canReorder
+          ? t("admin.friends_drag", language)
+          : undefined
+      }
       className={`group relative flex w-full items-center gap-1 rounded-lg border border-transparent px-1 py-1.5 transition-colors ${
-        dragging ? "opacity-45" : ""
-      } ${!friend.isActive && !selected ? "opacity-70" : ""}`}
+        canReorder ? "cursor-grab active:cursor-grabbing" : ""
+      } ${dragging ? "opacity-45" : ""} ${
+        !friend.isActive && !selected ? "opacity-70" : ""
+      }`}
       style={{ backgroundColor: selected ? "var(--accent)" : undefined }}
     >
-      {/* 拖拽把手是 HTML5 拖拽源（draggable + dragStart/dragEnd），不是点击控件；
-          Button 的按下位移与拖拽语义冲突，保留原生 button */}
-      <button
-        type="button"
-        draggable={canReorder}
-        onDragStart={(event) => {
-          event.dataTransfer.effectAllowed = "move";
-          onDragStart();
-        }}
-        onDragEnd={onDragEnd}
-        aria-label={t("admin.friends_drag", language)}
-        title={
-          canReorder
-            ? t("admin.friends_drag", language)
-            : t("admin.friends_reorder_locked", language)
-        }
-        className={`shrink-0 rounded p-1 ${
-          canReorder ? "cursor-grab active:cursor-grabbing" : "cursor-default"
-        }`}
-        style={{ color: muted }}
-      >
-        <GripVertical size={14} />
-      </button>
+      {/* 整张卡片就是 HTML5 拖拽源（draggable + dragStart/dragEnd），不再单独放拖拽把手 */}
       <Button
         type="button"
         variant="ghost"

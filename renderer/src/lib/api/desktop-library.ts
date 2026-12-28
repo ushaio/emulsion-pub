@@ -6,7 +6,7 @@ import type { Album, Photo, FriendLink } from '@/types/index'
 import type { PhotoDto } from './types'
 import type { FilmRollDTO, PhotoDTO as FilmPhotoDTO } from '@/features/library/cloud/film-rolls/types'
 import { requireWailsResult } from '@/lib/desktop/wails-contracts'
-import { useCloudService } from '@/store/cloud-service'
+import { useCloudService, type CloudService } from '@/store/cloud-service'
 import {
   listCloudAlbums,
   getCloudAlbum,
@@ -53,9 +53,12 @@ import {
 /**
  * 云端资源库的统一数据入口：按云服务（自部署 / MO云）分派到对应后端，
  * 返回统一的本地模型形状。调用方（相册/胶卷/文章组件）不感知后端差异（R13）。
+ *
+ * `service` 省略时读 store 的站点优先默认值；云端资源库组件会把自己作用域内的
+ * 云服务（CloudScope）显式传进来，两朵云同时在线时才能各打各的后端。
  */
-function isMo() {
-  return useCloudService.getState().service === 'mo'
+function isMo(service?: CloudService) {
+  return (service ?? useCloudService.getState().service) === 'mo'
 }
 
 export function normalizeDesktopPhoto(photo: PhotoDTO | Photo): Photo {
@@ -159,13 +162,13 @@ function moStoryPhotos(articles: Array<Record<string, unknown>>, photos: Photo[]
 
 // ── 照片 ──
 
-export async function GetAllPhotos() {
-  if (isMo()) return listAllCloudPhotos()
+export async function GetAllPhotos(service?: CloudService) {
+  if (isMo(service)) return listAllCloudPhotos()
   return (await App.GetAllPhotos()).map(normalizeDesktopPhoto)
 }
 
-export async function GetFilmPhotos() {
-  if (isMo()) return listAllCloudPhotos().then(photos => photos.map(filmPhoto as unknown as (photo: Photo) => FilmPhotoDTO)) as unknown as FilmPhotoDTO[]
+export async function GetFilmPhotos(service?: CloudService) {
+  if (isMo(service)) return listAllCloudPhotos().then(photos => photos.map(filmPhoto as unknown as (photo: Photo) => FilmPhotoDTO)) as unknown as FilmPhotoDTO[]
   return (await App.GetAllPhotos()).map(filmPhoto)
 }
 
@@ -174,20 +177,20 @@ export async function GetPhotos(params: Partial<ListPhotosParams>) {
   return { ...page, data: page.data.map(normalizeDesktopPhoto) }
 }
 
-export async function GetTags(): Promise<string[]> {
-  if (isMo()) return listCloudSiteTags().then(rows => rows.map(row => row.tag))
+export async function GetTags(service?: CloudService): Promise<string[]> {
+  if (isMo(service)) return listCloudSiteTags().then(rows => rows.map(row => row.tag))
   return App.GetTags()
 }
 
 // ── 相册 ──
 
-export async function GetAlbums(): Promise<Album[]> {
-  if (isMo()) return await listCloudAlbums() as unknown as Album[]
+export async function GetAlbums(service?: CloudService): Promise<Album[]> {
+  if (isMo(service)) return await listCloudAlbums() as unknown as Album[]
   return (await App.GetAlbums()).map(album)
 }
 
-export async function CreateAlbum(params: Partial<CreateAlbumParams>): Promise<Album> {
-  if (isMo()) {
+export async function CreateAlbum(params: Partial<CreateAlbumParams>, service?: CloudService): Promise<Album> {
+  if (isMo(service)) {
     return await createCloudAlbum({
       name: params.name ?? '',
       description: params.description ?? null,
@@ -199,73 +202,87 @@ export async function CreateAlbum(params: Partial<CreateAlbumParams>): Promise<A
   return album(requireWailsResult(await App.CreateAlbum(new CreateAlbumParams(params)), 'CreateAlbum'))
 }
 
-export async function GetAlbum(...args: Parameters<typeof App.GetAlbum>): Promise<Album> {
-  if (isMo()) {
-    const result = await getCloudAlbum(args[0])
+export async function GetAlbum(id: string, service?: CloudService): Promise<Album> {
+  if (isMo(service)) {
+    const result = await getCloudAlbum(id)
     if (!result) throw new Error('相册不存在或已被删除')
     return result as unknown as Album
   }
-  return album(requireWailsResult(await App.GetAlbum(...args), 'GetAlbum'))
+  return album(requireWailsResult(await App.GetAlbum(id), 'GetAlbum'))
 }
 
-export async function UpdateAlbum(...args: Parameters<typeof App.UpdateAlbum>): Promise<Album> {
-  if (isMo()) {
-    const [id, params] = args
+export async function UpdateAlbum(
+  id: string,
+  params: Parameters<typeof App.UpdateAlbum>[1],
+  service?: CloudService,
+): Promise<Album> {
+  if (isMo(service)) {
     const { coverUrl: _coverUrl, ...patch } = (params ?? {}) as unknown as Record<string, unknown>
     return await updateCloudAlbum(id, patch) as unknown as Album
   }
-  return album(requireWailsResult(await App.UpdateAlbum(...args), 'UpdateAlbum'))
+  return album(requireWailsResult(await App.UpdateAlbum(id, params), 'UpdateAlbum'))
 }
 
-export async function AddPhotosToAlbum(...args: Parameters<typeof App.AddPhotosToAlbum>): Promise<Album> {
-  if (isMo()) {
-    const [id, photoIds] = args
-    return await addCloudAlbumPhotos(id, photoIds) as unknown as Album
+export async function AddPhotosToAlbum(
+  id: string,
+  photoIDs: string[],
+  service?: CloudService,
+): Promise<Album> {
+  if (isMo(service)) {
+    return await addCloudAlbumPhotos(id, photoIDs) as unknown as Album
   }
-  return album(requireWailsResult(await App.AddPhotosToAlbum(...args), 'AddPhotosToAlbum'))
+  return album(requireWailsResult(await App.AddPhotosToAlbum(id, photoIDs), 'AddPhotosToAlbum'))
 }
 
-export async function RemovePhotoFromAlbum(...args: Parameters<typeof App.RemovePhotoFromAlbum>): Promise<Album> {
-  if (isMo()) {
-    const [albumId, photoId] = args
-    return await removeCloudAlbumPhoto(albumId, photoId) as unknown as Album
+export async function RemovePhotoFromAlbum(
+  albumID: string,
+  photoID: string,
+  service?: CloudService,
+): Promise<Album> {
+  if (isMo(service)) {
+    return await removeCloudAlbumPhoto(albumID, photoID) as unknown as Album
   }
-  return album(requireWailsResult(await App.RemovePhotoFromAlbum(...args), 'RemovePhotoFromAlbum'))
+  return album(requireWailsResult(await App.RemovePhotoFromAlbum(albumID, photoID), 'RemovePhotoFromAlbum'))
 }
 
-export async function SetAlbumCover(...args: Parameters<typeof App.SetAlbumCover>): Promise<Album> {
-  if (isMo()) {
-    const [albumId, photoId] = args
-    return await setCloudAlbumCover(albumId, photoId) as unknown as Album
+export async function SetAlbumCover(
+  albumID: string,
+  photoID: string,
+  service?: CloudService,
+): Promise<Album> {
+  if (isMo(service)) {
+    return await setCloudAlbumCover(albumID, photoID) as unknown as Album
   }
-  return album(requireWailsResult(await App.SetAlbumCover(...args), 'SetAlbumCover'))
+  return album(requireWailsResult(await App.SetAlbumCover(albumID, photoID), 'SetAlbumCover'))
 }
 
 // DeleteAlbum / DeleteFilmRoll / GetTags 的直通导出需要按服务分派，因此包装。
-export async function DeleteAlbum(id: string): Promise<void> {
-  if (isMo()) return deleteCloudAlbum(id)
+export async function DeleteAlbum(id: string, service?: CloudService): Promise<void> {
+  if (isMo(service)) return deleteCloudAlbum(id)
   await App.DeleteAlbum(id)
 }
 
 // ── 胶卷 ──
 
-export async function GetFilmRolls(): Promise<FilmRollDTO[]> {
-  if (isMo()) return (await listCloudFilmRolls()).map(moFilmRoll)
+export async function GetFilmRolls(service?: CloudService): Promise<FilmRollDTO[]> {
+  if (isMo(service)) return (await listCloudFilmRolls()).map(moFilmRoll)
   return (await App.GetFilmRolls()).map(filmRoll)
 }
 
-export async function GetFilmRoll(...args: Parameters<typeof App.GetFilmRoll>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const result = await getCloudFilmRoll(args[0])
+export async function GetFilmRoll(id: string, service?: CloudService): Promise<FilmRollDTO> {
+  if (isMo(service)) {
+    const result = await getCloudFilmRoll(id)
     if (!result) throw new Error('胶卷不存在或已被删除')
     return moFilmRoll(result)
   }
-  return filmRoll(requireWailsResult(await App.GetFilmRoll(...args), 'GetFilmRoll'))
+  return filmRoll(requireWailsResult(await App.GetFilmRoll(id), 'GetFilmRoll'))
 }
 
-export async function CreateFilmRoll(...args: Parameters<typeof App.CreateFilmRoll>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const [params] = args
+export async function CreateFilmRoll(
+  params: Parameters<typeof App.CreateFilmRoll>[0],
+  service?: CloudService,
+): Promise<FilmRollDTO> {
+  if (isMo(service)) {
     const created = await createCloudFilmRoll({
       name: params?.name ?? '',
       brand: params?.brand ?? '',
@@ -276,62 +293,74 @@ export async function CreateFilmRoll(...args: Parameters<typeof App.CreateFilmRo
     })
     return moFilmRoll(created)
   }
-  return filmRoll(requireWailsResult(await App.CreateFilmRoll(...args), 'CreateFilmRoll'))
+  return filmRoll(requireWailsResult(await App.CreateFilmRoll(params), 'CreateFilmRoll'))
 }
 
-export async function UpdateFilmRoll(...args: Parameters<typeof App.UpdateFilmRoll>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const [id, params] = args
+export async function UpdateFilmRoll(
+  id: string,
+  params: Parameters<typeof App.UpdateFilmRoll>[1],
+  service?: CloudService,
+): Promise<FilmRollDTO> {
+  if (isMo(service)) {
     const { frameCount: _frameCount, ...patch } = (params ?? {}) as Record<string, unknown>
     return moFilmRoll(await updateCloudFilmRoll(id, patch))
   }
-  return filmRoll(requireWailsResult(await App.UpdateFilmRoll(...args), 'UpdateFilmRoll'))
+  return filmRoll(requireWailsResult(await App.UpdateFilmRoll(id, params), 'UpdateFilmRoll'))
 }
 
-export async function DeleteFilmRoll(id: string): Promise<void> {
-  if (isMo()) return deleteCloudFilmRoll(id)
+export async function DeleteFilmRoll(id: string, service?: CloudService): Promise<void> {
+  if (isMo(service)) return deleteCloudFilmRoll(id)
   await App.DeleteFilmRoll(id)
 }
 
-export async function AddPhotosToFilmRoll(...args: Parameters<typeof App.AddPhotosToFilmRoll>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const [id, photoIds] = args
-    return moFilmRoll(await addCloudFilmRollPhotos(id, photoIds))
+export async function AddPhotosToFilmRoll(
+  id: string,
+  photoIDs: string[],
+  service?: CloudService,
+): Promise<FilmRollDTO> {
+  if (isMo(service)) {
+    return moFilmRoll(await addCloudFilmRollPhotos(id, photoIDs))
   }
-  return filmRoll(requireWailsResult(await App.AddPhotosToFilmRoll(...args), 'AddPhotosToFilmRoll'))
+  return filmRoll(requireWailsResult(await App.AddPhotosToFilmRoll(id, photoIDs), 'AddPhotosToFilmRoll'))
 }
 
-export async function RemovePhotoFromFilmRoll(...args: Parameters<typeof App.RemovePhotoFromFilmRoll>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const [rollId, photoId] = args
-    return moFilmRoll(await removeCloudFilmRollPhoto(rollId, photoId))
+export async function RemovePhotoFromFilmRoll(
+  rollID: string,
+  photoID: string,
+  service?: CloudService,
+): Promise<FilmRollDTO> {
+  if (isMo(service)) {
+    return moFilmRoll(await removeCloudFilmRollPhoto(rollID, photoID))
   }
-  return filmRoll(requireWailsResult(await App.RemovePhotoFromFilmRoll(...args), 'RemovePhotoFromFilmRoll'))
+  return filmRoll(requireWailsResult(await App.RemovePhotoFromFilmRoll(rollID, photoID), 'RemovePhotoFromFilmRoll'))
 }
 
 // MO云 的帧序由 photoIds 有序数组表达；「按拍摄时间重排」在 MO云 等价于
 // 读取当前序（客户端随后可用 SetFilmRollFrameOrder 提交新顺序）。
-export async function ReorderFilmRollFrames(...args: Parameters<typeof App.ReorderFilmRollFrames>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const result = await getCloudFilmRoll(args[0])
+export async function ReorderFilmRollFrames(id: string, service?: CloudService): Promise<FilmRollDTO> {
+  if (isMo(service)) {
+    const result = await getCloudFilmRoll(id)
     if (!result) throw new Error('胶卷不存在或已被删除')
     return moFilmRoll(result)
   }
-  return filmRoll(requireWailsResult(await App.ReorderFilmRollFrames(...args), 'ReorderFilmRollFrames'))
+  return filmRoll(requireWailsResult(await App.ReorderFilmRollFrames(id), 'ReorderFilmRollFrames'))
 }
 
-export async function SetFilmRollFrameOrder(...args: Parameters<typeof App.SetFilmRollFrameOrder>): Promise<FilmRollDTO> {
-  if (isMo()) {
-    const [id, photoIds] = args
-    return moFilmRoll(await setCloudFilmRollOrder(id, photoIds))
+export async function SetFilmRollFrameOrder(
+  id: string,
+  filmPhotoIDs: string[],
+  service?: CloudService,
+): Promise<FilmRollDTO> {
+  if (isMo(service)) {
+    return moFilmRoll(await setCloudFilmRollOrder(id, filmPhotoIDs))
   }
-  return filmRoll(requireWailsResult(await App.SetFilmRollFrameOrder(...args), 'SetFilmRollFrameOrder'))
+  return filmRoll(requireWailsResult(await App.SetFilmRollFrameOrder(id, filmPhotoIDs), 'SetFilmRollFrameOrder'))
 }
 
 // ── 文章 / 故事 ──
 
-export async function GetStories(): Promise<StoryDTO[]> {
-  if (isMo()) {
+export async function GetStories(service?: CloudService): Promise<StoryDTO[]> {
+  if (isMo(service)) {
     const articles = await listCloudArticles('story')
     const needsPhotos = articles.some((article) => (article as { photoIds?: string[] }).photoIds?.length)
     const photos = needsPhotos ? await listAllCloudPhotos() : []
@@ -340,18 +369,16 @@ export async function GetStories(): Promise<StoryDTO[]> {
   return App.GetStories()
 }
 
-export async function CreateStory(...args: Parameters<typeof App.CreateStory>): Promise<StoryDTO> {
-  if (isMo()) {
-    const [params] = args
+export async function CreateStory(params: Parameters<typeof App.CreateStory>[0], service?: CloudService): Promise<StoryDTO> {
+  if (isMo(service)) {
     const { photoIds, ...rest } = (params ?? {}) as unknown as Record<string, unknown>
     return await createCloudArticle('story', { ...rest, ...(photoIds ? { photoIds } : {}) }) as unknown as StoryDTO
   }
-  return requireWailsResult(await App.CreateStory(...args), 'CreateStory')
+  return requireWailsResult(await App.CreateStory(params), 'CreateStory')
 }
 
-export async function UpdateStory(...args: Parameters<typeof App.UpdateStory>): Promise<StoryDTO> {
-  if (isMo()) {
-    const [id, params] = args
+export async function UpdateStory(id: string, params: Parameters<typeof App.UpdateStory>[1], service?: CloudService): Promise<StoryDTO> {
+  if (isMo(service)) {
     const { photoIds: _ignored, ...patch } = (params ?? {}) as unknown as Record<string, unknown>
     try {
       return await updateCloudArticle(id, 'story', patch) as unknown as StoryDTO
@@ -363,19 +390,18 @@ export async function UpdateStory(...args: Parameters<typeof App.UpdateStory>): 
       throw error
     }
   }
-  return requireWailsResult(await App.UpdateStory(...args), 'UpdateStory')
+  return requireWailsResult(await App.UpdateStory(id, params), 'UpdateStory')
 }
 
-export async function ReorderStoryPhotos(...args: Parameters<typeof App.ReorderStoryPhotos>): Promise<StoryDTO> {
-  if (isMo()) {
-    const [storyId, photoIds] = args
-    return await updateCloudArticle(storyId, 'story', { photoIds }) as unknown as StoryDTO
+export async function ReorderStoryPhotos(storyID: string, photoIDs: string[], service?: CloudService): Promise<StoryDTO> {
+  if (isMo(service)) {
+    return await updateCloudArticle(storyID, 'story', { photoIds: photoIDs }) as unknown as StoryDTO
   }
-  return requireWailsResult(await App.ReorderStoryPhotos(...args), 'ReorderStoryPhotos')
+  return requireWailsResult(await App.ReorderStoryPhotos(storyID, photoIDs), 'ReorderStoryPhotos')
 }
 
-export async function DeleteStory(id: string): Promise<void> {
-  if (isMo()) return deleteCloudArticle(id)
+export async function DeleteStory(id: string, service?: CloudService): Promise<void> {
+  if (isMo(service)) return deleteCloudArticle(id)
   await App.DeleteStory(id)
 }
 
@@ -650,6 +676,8 @@ export async function GenerateAiImage(params: {
   onStatus?: (stage: string) => void
   /** 取消信号：只对 self 通道有效（fetch 可直接中断）；MO云 请求一旦发出就撤不回来。 */
   signal?: AbortSignal
+  /** 指定走哪朵云（重试历史任务时按任务记录的通道传入）；省略时读站点优先默认值。 */
+  service?: CloudService
 }): Promise<AiImageGenerationResult> {
   // 参考图必须与目标图一起给：单独一张参考图会被下游当成底图（本地）或静默忽略
   // （官网），两种结果都与用户预期相反，宁可在这里直接报错。
@@ -657,11 +685,11 @@ export async function GenerateAiImage(params: {
     || (params.referenceCloudImageId && !params.targetCloudImageId)) {
     throw new Error('参考图需要与目标图一起提交')
   }
-  if (isMo()) {
+  if (isMo(params.service)) {
     // 宁可报错也不要静默降级：官网端点会忽略不认识的字段，蒙版发不出去就变成整图重绘，
     // 用户看到的是「涂抹完全没起作用」却又烧了一次配额。
     if (params.maskDataUrl) {
-      throw new OfficialCloudError('MASK_UNSUPPORTED', 'MO云 通道暂不支持局部重绘，请切换到自部署模式后重试', 400)
+      throw new OfficialCloudError('MASK_UNSUPPORTED', 'MO云通道暂不支持局部重绘，请切换到站点云通道后重试', 400)
     }
     try {
       // 有目标图才走官网改图端点（参考图搭车一起发）；没有就是纯文字生图。
@@ -677,7 +705,7 @@ export async function GenerateAiImage(params: {
       return { url: result.image.url, cloudImage: result.image }
     } catch (error: unknown) {
       if (error instanceof OfficialCloudError && error.status === 404) {
-        throw new OfficialCloudError('UPGRADE_REQUIRED', '当前官网版本尚未支持 MO云 AI 生图，请等待官网升级', 404)
+        throw new OfficialCloudError('UPGRADE_REQUIRED', '当前 MO云版本尚未支持 AI 生图，请等待 MO云升级', 404)
       }
       throw error
     }
@@ -741,8 +769,12 @@ export async function GenerateAiImage(params: {
  *   生成时就已经由官网落库了（见上面 `GenerateAiImage` 的 `cloudImage`），调用方应据此标成
  *   「已保存」而不是再存一遍，否则相册里会多出一张一模一样的图并再占一次配额。
  */
-export async function SaveAiImageToCloudLibrary(imageUrl: string, title: string): Promise<void> {
-  if (isMo()) {
+export async function SaveAiImageToCloudLibrary(
+  imageUrl: string,
+  title: string,
+  service?: CloudService,
+): Promise<void> {
+  if (isMo(service)) {
     const response = await fetch(imageUrl)
     if (!response.ok) throw new Error('读取图片失败')
     const blob = await response.blob()

@@ -958,7 +958,25 @@ func (a *App) GetOfficialSession() map[string]interface{} {
 
 func (a *App) currentOfficialToken() string { return a.officialCloudSession().Token }
 
+// siteCloudConnected 自部署站点云端是否已连接（与前端 AuthContext.isAuthenticated 同口径）：
+// 代理内存里有站点 token，或持久化 token 能解开且非空。
+//
+// 双连接并存后，需要二选一后端的少数 Go 绑定（微信公众号 / 素材）按「站点在线就优先站点，
+// 否则回落 MO云」分流，不再读 config.Cloud.Service（该字段只为兼容旧配置保留）。
+func (a *App) siteCloudConnected() bool {
+	if strings.TrimSpace(a.Proxy.Token()) != "" {
+		return true
+	}
+	if strings.TrimSpace(a.cfg.API.Token) == "" {
+		return false
+	}
+	decrypted, err := config.DecryptPassword(a.cfg.API.Token)
+	return err == nil && strings.TrimSpace(decrypted) != ""
+}
+
 // GetCloudService 返回云端入口当前使用的云服务（self = 自部署站点，mo = MO云）。
+//
+// Deprecated: 两朵云现在可同时连接，前端不再通过它做互斥切换；保留仅为兼容旧绑定。
 func (a *App) GetCloudService() string {
 	return config.NormalizeCloudService(a.cfg.Cloud.Service)
 }
@@ -1611,7 +1629,7 @@ func (a *App) UnbindLinuxDoAccount() error {
 // 两处都不在桌面端保存凭据，桌面端只做状态展示、跳转后台与解绑。
 
 func (a *App) GetWeChatBinding() (*official.WeChatBindingDTO, error) {
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatOfficial.GetBinding(session.BaseURL, session.Token)
 	}
@@ -1619,7 +1637,7 @@ func (a *App) GetWeChatBinding() (*official.WeChatBindingDTO, error) {
 }
 
 func (a *App) UnbindWeChatAccount() (*official.WeChatBindingDTO, error) {
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatOfficial.Unbind(session.BaseURL, session.Token)
 	}
@@ -1659,7 +1677,7 @@ func weChatMaterialFileFilters(materialType string) []application.FileFilter {
 
 // weChatMaterialContent 按当前云服务取素材原始字节与 Content-Type
 func (a *App) weChatMaterialContent(mediaID, kind, materialType string) ([]byte, string, error) {
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatMaterialsMO.GetContent(session.BaseURL, session.Token, mediaID, kind, materialType)
 	}
@@ -1668,7 +1686,7 @@ func (a *App) weChatMaterialContent(mediaID, kind, materialType string) ([]byte,
 
 // GetWeChatMaterials 拉取永久 / 临时素材列表（分页）
 func (a *App) GetWeChatMaterials(kind string, materialType string, offset int, count int) (*official.WeChatMaterialPage, error) {
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatMaterialsMO.ListMaterials(session.BaseURL, session.Token, kind, materialType, offset, count)
 	}
@@ -1677,7 +1695,7 @@ func (a *App) GetWeChatMaterials(kind string, materialType string, offset int, c
 
 // GetWeChatMaterialCapability 能力自检（微信业务错误原样下发，供 UI 展示 errcode）
 func (a *App) GetWeChatMaterialCapability() (*official.WeChatMaterialCapability, error) {
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatMaterialsMO.GetCapability(session.BaseURL, session.Token)
 	}
@@ -1697,7 +1715,7 @@ func (a *App) UploadWeChatMaterial(kind string, materialType string) (*official.
 	if strings.TrimSpace(filePath) == "" {
 		return nil, nil
 	}
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatMaterialsMO.UploadMaterial(session.BaseURL, session.Token, kind, materialType, "", "", filePath)
 	}
@@ -1706,7 +1724,7 @@ func (a *App) UploadWeChatMaterial(kind string, materialType string) (*official.
 
 // DeleteWeChatMaterial 删除素材（临时素材只从服务端索引移除）
 func (a *App) DeleteWeChatMaterial(mediaID string, kind string) error {
-	if a.GetCloudService() == config.CloudServiceMO {
+	if !a.siteCloudConnected() {
 		session := a.officialCloudSession()
 		return a.WeChatMaterialsMO.DeleteMaterial(session.BaseURL, session.Token, mediaID, kind)
 	}
@@ -2651,7 +2669,11 @@ func (a *App) DeleteOpsAccount(id string) error {
 	if a.OpsAccounts == nil {
 		return errors.New("运营账号服务未初始化")
 	}
-	return a.OpsAccounts.Delete(id)
+	if err := a.OpsAccounts.Delete(id); err != nil {
+		return err
+	}
+	a.emitEvent("ops:accounts-changed", nil)
+	return nil
 }
 
 // BeginOpsAccountAuth 发起一次本机回环授权（当前只有 X 的 PKCE 通道）。

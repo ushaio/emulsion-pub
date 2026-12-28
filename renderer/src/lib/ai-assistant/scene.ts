@@ -24,6 +24,13 @@ import { LIST_ARTICLES_TOOL, READ_ARTICLE_TOOL } from '@/lib/ai-assistant/tools/
 import { LIBRARY_LIST_TOOL, LIBRARY_SEARCH_TOOL } from '@/lib/ai-assistant/tools/library'
 import { LIBRARY_READ_VIEW_TOOL, LIBRARY_UPDATE_VIEW_TOOL } from '@/lib/ai-assistant/tools/library-view'
 import { OPS_ADD_LINK_TOOL, OPS_READ_RADAR_TOOL } from '@/lib/ai-assistant/tools/ops'
+import {
+  SOCIAL_DELETE_ACCOUNT_TOOL,
+  SOCIAL_LIST_ACCOUNTS_TOOL,
+  SOCIAL_LIST_PLATFORMS_TOOL,
+  SOCIAL_LOGIN_ACCOUNT_TOOL,
+  SOCIAL_SAVE_ACCOUNT_TOOL,
+} from '@/lib/ai-assistant/tools/social-accounts'
 import { PAGE_APPLY_EDIT_TOOL, PAGE_READ_CONTEXT_TOOL } from '@/lib/ai-assistant/tools/page'
 import {
   ZINE_OPERATIONS_GUIDE_TOOL,
@@ -31,7 +38,7 @@ import {
   ZINE_SUBMIT_OPERATIONS_TOOL,
 } from '@/lib/ai-assistant/tools/zine'
 
-export type AiSceneId = 'article' | 'ops' | 'zine' | 'library'
+export type AiSceneId = 'article' | 'ops' | 'zine' | 'library' | 'accounts'
 
 /** 判定场景需要的东西：路径与查询串（资源库的「本地」是靠 `?source=local` 区分的）。 */
 export type AiSceneLocation = {
@@ -75,6 +82,20 @@ export const AI_SCENES: readonly AiSceneDefinition[] = [
     fallbackLabel: 'the ops radar',
     primaryTools: [OPS_READ_RADAR_TOOL, OPS_ADD_LINK_TOOL],
     match: ({ pathname }) => pathname === '/ops' || pathname.startsWith('/ops/'),
+  },
+  {
+    id: 'accounts',
+    skillId: 'social-accounts',
+    label: 'the social platform accounts page (社媒平台 · 账号管理), with the user\'s social account list on screen',
+    fallbackLabel: 'the social accounts',
+    primaryTools: [
+      SOCIAL_LIST_ACCOUNTS_TOOL,
+      SOCIAL_LIST_PLATFORMS_TOOL,
+      SOCIAL_LOGIN_ACCOUNT_TOOL,
+      SOCIAL_SAVE_ACCOUNT_TOOL,
+      SOCIAL_DELETE_ACCOUNT_TOOL,
+    ],
+    match: ({ pathname }) => pathname === '/accounts' || pathname.startsWith('/accounts/'),
   },
   {
     id: 'zine',

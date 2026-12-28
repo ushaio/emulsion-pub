@@ -1,13 +1,13 @@
-/* 工具审批卡：与提问卡（UserQuestionBar）同一套浮窗行为。 */
+/* 工具审批卡：盖在输入框上的浮窗（模型提问卡已改为内联在消息流里，不再用这套浮窗）。 */
 
 /*
  * 审批卡也**盖住输入框**，不往上顶：审批期间用户要做的是「允许 / 拒绝」，输入框留着
  * 用不上；反过来插在输入框上方的话，卡片一出现整块对话就被顶高一截，批完再缩回去，
  * 来回跳。
  *
- * 定位基准与 .user-question-overlay 相同 —— 宿主（AiAssistantPage / ConversationPanel）
- * 里那层只包住输入框的 `relative`。bottom: 0 贴着输入框底边，卡片自己向上长，长多高都
- * 不会把消息区推走，最多压在消息上。容器本身完全透明：有底色的只有卡片自己。
+ * 定位基准是宿主（AiAssistantPage / ConversationPanel）里那层只包住输入框的 `relative`。
+ * bottom: 0 贴着输入框底边，卡片自己向上长，长多高都不会把消息区推走，最多压在消息上。
+ * 容器本身完全透明：有底色的只有卡片自己。
  */
 .agent-approval-overlay {
   position: absolute;

@@ -16,5 +16,5 @@ import { UserPreferencesPanel } from '@/components/layout/UserPreferencesMenu'
 import { registerNativePopupPanel } from '@/lib/desktop/native-popup'
 
 registerNativePopupPanel('user-preferences', function UserPreferencesNativePanel({ close }) {
-  return <UserPreferencesPanel onClose={close} className="w-[272px]" />
+  return <UserPreferencesPanel onClose={close} className="w-[320px]" />
 })

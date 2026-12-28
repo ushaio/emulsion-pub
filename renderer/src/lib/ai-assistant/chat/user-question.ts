@@ -1,13 +1,17 @@
 /**
- * 模型向用户提问的桥：工具在渲染进程里等，UI 在输入框上方弹出一张卡。
+ * 模型向用户提问的桥：工具在渲染进程里等，卡片作为消息流的一部分内联显示在 AI 回复里
+ * （与登录卡片 platform-login-card.ts / 落稿卡 draft/article.ts 同一个套路：模块级 store +
+ * useSyncExternalStore，execute 的 Promise 挂在这里）。
  *
  * 一次调用可以带好几个问题：每题有自己的选项（单选或多选）、自己的自由输入框，
  * 用户全部填完点「回复」才一次性提交 —— 中途点选项只是改变选中状态，不算回答。
  *
- * 和 agent-tool-approval 是同一个套路（模块级 store + useSyncExternalStore）：
- * execute 返回的 Promise 挂在这里，提交后 resolve，模型在同一轮里接着往下干。
- * 不复用审批桥是因为语义不同 —— 审批是「准不准」，这里是「你选哪个」，而且审批条对
- * execute 这类风险只给一次机会，聊天里却要能自由选。
+ * 卡片生命周期：
+ *   - active：还在等用户点选 / 填写；内建循环把 anchorMessageId 带进来，卡片跟着发起它的
+ *     那条助手消息走，外部 CLI 桥没有锚点，由宿主挂在消息流末尾；
+ *   - answered / cancelled / timeout：收尾态。卡片不消失，收成一行结果记录留在对话里，
+ *     用户点关闭（dismissUserQuestionCard）才移除 —— 这样切走对话再回来也能看到问过什么、
+ *     答了什么。
  */
 import { useMemo, useSyncExternalStore } from 'react'
 
@@ -36,12 +40,23 @@ export type UserQuestionSettlement =
   | { kind: 'cancelled' }
   | { kind: 'timeout' }
 
+/** 提问卡阶段：active = 还在等用户操作；其余是收尾态（卡片收成一行结果，留着当记录）。 */
+export type UserQuestionPhase = 'active' | 'answered' | 'cancelled' | 'timeout'
+
 /** 一张卡 = 一次调用带上来的一组问题。 */
 export type PendingUserQuestionSet = {
   id: string
   conversationId: string
+  /**
+   * 这张卡归属的助手消息 id（内建循环传）。有值时卡片跟着那条消息走；
+   * 外部 CLI 桥拿不到消息 id，留空 —— 由宿主把它放在消息流末尾。
+   */
+  anchorMessageId?: string
   questions: UserQuestionItem[]
   deadlineAt: number
+  phase: UserQuestionPhase
+  /** 已回复时留下的回答（收尾结果行展示用）。 */
+  answers?: UserQuestionAnswer[]
 }
 
 type PendingEntry = PendingUserQuestionSet & {
@@ -51,15 +66,15 @@ type PendingEntry = PendingUserQuestionSet & {
 /** 十分钟：足够用户离开一会儿再回来，又不至于让一轮对话无限挂着。 */
 const QUESTION_TIMEOUT_MS = 10 * 60 * 1000
 
-const pendingById = new Map<string, PendingEntry>()
+const cardsById = new Map<string, PendingEntry>()
 const listeners = new Set<() => void>()
 let snapshot: PendingUserQuestionSet[] = []
 
 function emitChange(): void {
-  snapshot = [...pendingById.values()].map((entry) => {
-    const pending = { ...entry }
-    delete (pending as Partial<PendingEntry>).settle
-    return pending
+  snapshot = [...cardsById.values()].map((entry) => {
+    const card = { ...entry }
+    delete (card as Partial<PendingEntry>).settle
+    return card
   })
   for (const listener of listeners) listener()
 }
@@ -78,39 +93,57 @@ export function hasUserQuestionSurface(): boolean {
   return listeners.size > 0
 }
 
-export function usePendingUserQuestions(conversationId: string | null): PendingUserQuestionSet[] {
+/** 宿主级挂载点：没有归属消息的卡（外部 CLI 桥发起）。 */
+export function usePendingUserQuestionsForConversation(conversationId: string | null): PendingUserQuestionSet[] {
+  const questions = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  return useMemo(() => {
+    if (!conversationId) return []
+    return questions.filter(item => !item.anchorMessageId && item.conversationId === conversationId)
+  }, [questions, conversationId])
+}
+
+/** 消息级挂载点：这条助手消息自己名下的提问卡（内建循环发起）。 */
+export function usePendingUserQuestionsForMessage(messageId: string | undefined): PendingUserQuestionSet[] {
   const questions = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
   return useMemo(
-    () => conversationId ? questions.filter(item => item.conversationId === conversationId) : [],
-    [questions, conversationId],
+    () => (messageId ? questions.filter(item => item.anchorMessageId === messageId) : []),
+    [questions, messageId],
   )
 }
 
 /** 提交整张卡的答案。UI 保证每题都有答案（选项或文字），这里不再校验，直接放行。 */
 export function replyUserQuestion(id: string, answers: UserQuestionAnswer[]): boolean {
-  const pending = pendingById.get(id)
-  if (!pending) return false
+  const pending = cardsById.get(id)
+  if (!pending || pending.phase !== 'active') return false
   pending.settle({ kind: 'answered', answers })
   return true
 }
 
 export function cancelUserQuestion(id: string): boolean {
-  const pending = pendingById.get(id)
-  if (!pending) return false
+  const pending = cardsById.get(id)
+  if (!pending || pending.phase !== 'active') return false
   pending.settle({ kind: 'cancelled' })
   return true
 }
 
-/** 中止这一轮时把还挂着的提问一起收掉，否则条子会留在界面上、Promise 也永远不 resolve。 */
+/** 关掉收尾态的卡片（只是移除界面记录；答案早已交给模型）。 */
+export function dismissUserQuestionCard(id: string): void {
+  const card = cardsById.get(id)
+  if (!card || card.phase === 'active') return
+  if (cardsById.delete(id)) emitChange()
+}
+
+/** 中止这一轮时把还挂着的提问一起收掉，否则卡片会留在界面上、Promise 也永远不 resolve。 */
 export function cancelUserQuestions(conversationId: string): void {
-  for (const pending of [...pendingById.values()]) {
-    if (pending.conversationId === conversationId) pending.settle({ kind: 'cancelled' })
+  for (const pending of [...cardsById.values()]) {
+    if (pending.conversationId === conversationId && pending.phase === 'active') pending.settle({ kind: 'cancelled' })
   }
 }
 
 export function requestUserQuestion(params: {
   id: string
   conversationId: string
+  anchorMessageId?: string
   questions: UserQuestionItem[]
   signal?: AbortSignal
   timeoutMs?: number
@@ -123,7 +156,17 @@ export function requestUserQuestion(params: {
     const settle = (settlement: UserQuestionSettlement) => {
       if (settled) return
       settled = true
-      pendingById.delete(params.id)
+      const current = cardsById.get(params.id)
+      if (current) {
+        const phase: UserQuestionPhase = settlement.kind === 'answered'
+          ? 'answered'
+          : settlement.kind === 'timeout' ? 'timeout' : 'cancelled'
+        cardsById.set(params.id, {
+          ...current,
+          phase,
+          ...(settlement.kind === 'answered' ? { answers: settlement.answers } : {}),
+        })
+      }
       clearTimeout(timeoutId)
       params.signal?.removeEventListener('abort', handleAbort)
       emitChange()
@@ -131,11 +174,13 @@ export function requestUserQuestion(params: {
     }
     const handleAbort = () => settle({ kind: 'cancelled' })
     const timeoutId = window.setTimeout(() => settle({ kind: 'timeout' }), timeoutMs)
-    pendingById.set(params.id, {
+    cardsById.set(params.id, {
       id: params.id,
       conversationId: params.conversationId,
+      ...(params.anchorMessageId ? { anchorMessageId: params.anchorMessageId } : {}),
       questions: params.questions,
       deadlineAt: Date.now() + timeoutMs,
+      phase: 'active',
       settle,
     })
     params.signal?.addEventListener('abort', handleAbort, { once: true })

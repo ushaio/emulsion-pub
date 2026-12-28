@@ -46,6 +46,18 @@ import {
   executeLibrarySearchAssets,
 } from '@/lib/ai-assistant/tools/library'
 import { CURRENT_DATETIME_TOOL, readCurrentDateTime } from '@/lib/ai-assistant/tools/datetime'
+import {
+  SOCIAL_DELETE_ACCOUNT_TOOL,
+  SOCIAL_LIST_ACCOUNTS_TOOL,
+  SOCIAL_LIST_PLATFORMS_TOOL,
+  SOCIAL_LOGIN_ACCOUNT_TOOL,
+  SOCIAL_SAVE_ACCOUNT_TOOL,
+  executeSocialDeleteAccount,
+  executeSocialListAccounts,
+  executeSocialListPlatforms,
+  executeSocialLoginAccount,
+  executeSocialSaveAccount,
+} from '@/lib/ai-assistant/tools/social-accounts'
 import { RUN_COMMAND_TOOL, executeRunCommand } from '@/lib/ai-assistant/tools/run-command'
 import { USER_QUESTION_TOOL, executeUserQuestion } from '@/lib/ai-assistant/tools/user-question'
 import { activeAgentConversationId, hasAgentConversationSurface } from '@/lib/ai-assistant/chat/active-surface'
@@ -136,6 +148,24 @@ registerAgentTools('desktop', {
   // 时钟只有一个来源：用户本机。桥这条路仍然由渲染层读，避免 Go 与 Node 各算一份。
   [CURRENT_DATETIME_TOOL]: async () => JSON.stringify(readCurrentDateTime()),
 
+  // 社媒平台 · 账号管理：与页面无关的账号清单。读接口直接回 JSON；写接口（保存 / 删除）
+  // 的审批由 Agent 业务权限闸门统一处理（见下方 mutations）。
+  [SOCIAL_LIST_PLATFORMS_TOOL]: async () => await executeSocialListPlatforms(),
+  [SOCIAL_LIST_ACCOUNTS_TOOL]: async invocation => await executeSocialListAccounts(invocation.arguments),
+  [SOCIAL_SAVE_ACCOUNT_TOOL]: async invocation => await executeSocialSaveAccount(invocation.arguments),
+  [SOCIAL_DELETE_ACCOUNT_TOOL]: async invocation => await executeSocialDeleteAccount(invocation.arguments),
+  // 添加 / 登录社媒账号：在用户此刻看着的对话里打开「添加社媒账号」卡片（与 ask_user_question
+  // 同一个 surface 约定）。卡片打开后立即返回（模型这一轮到此结束），用户后续在卡片里完成
+  // 选平台 → 登录接入 / 手动登记，卡片一直等用户、没有超时。
+  [SOCIAL_LOGIN_ACCOUNT_TOOL]: async invocation => {
+    const conversationId = bridgeConversationId()
+    if (!conversationId) return missingSurfaceEnvelope(SOCIAL_LOGIN_ACCOUNT_TOOL)
+    return await executeSocialLoginAccount(invocation.arguments, {
+      conversationId,
+      toolCallId: invocation.id,
+    })
+  },
+
   // 两条交互式工具：审批条与提问卡都长在对话里，而 MCP 调用不带会话身份。
   // 会话从 active-surface 取（用户此刻看着的那个对话）；没有对话就直接说明，
   // 而不是挂在那里等满 100 秒让整条桥超时。
@@ -211,4 +241,10 @@ registerAgentTools('desktop', {
   [OPS_ADD_LINK_TOOL]: 'commits-directly',
   // 生图要花钱，且图片以独立消息落库：内建那边是「工具调用即提交」，这里同口径。
   [GENERATE_IMAGE_TOOL]: 'commits-directly',
+  // 保存 / 删除社媒账号记录会直接落盘（confirm 档由权限闸门先弹审批卡）。
+  [SOCIAL_SAVE_ACCOUNT_TOOL]: 'commits-directly',
+  [SOCIAL_DELETE_ACCOUNT_TOOL]: 'commits-directly',
+  // 登录卡片本身就是确认环节（用户在卡片里扫码、再点「确认创建」才落库），confirm 档
+  // 不再叠第二张卡；只读档仍由权限闸门直接拒绝。
+  [SOCIAL_LOGIN_ACCOUNT_TOOL]: 'user-confirmed',
 })

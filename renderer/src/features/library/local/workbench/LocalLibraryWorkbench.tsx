@@ -6,7 +6,7 @@ import { LibraryPaletteFilter } from '@/components/ui/library/LibraryPaletteFilt
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { CollapseRegion } from '@/components/ui/CollapseRegion'
 import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { DragEvent as ReactDragEvent, ReactNode } from 'react'
+import type { DragEvent as ReactDragEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { createPortal } from 'react-dom'
 import type { CSSProperties } from 'react'
@@ -21,6 +21,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Toggle } from '@/components/ui/toggle'
 import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { LibraryNavItem, LibrarySidebarSection, LibraryStatusBar, LibraryTagSearchInput, LibraryToolbar, LibraryViewToggle, LibraryZoomSlider, libraryPhotoViewOptions } from '@/components/ui/library/index'
+import { isPinnedAtScrollTop, scheduleRepinToScrollTop } from '@/components/ui/library/pin-to-scroll-top'
 import { LivePhotoIcon } from '@/components/icons/LivePhotoIcon'
 import { useAuth } from '@/contexts/AuthContext'
 import { useLanguage } from '@/contexts/LanguageContext'
@@ -601,6 +602,10 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
   // 网格里显示的是不是「当前查询」的结果。是不是、以及该拿它怎么办（降级显示还是铺骨架），
   // 交给网格自己按这一条判：这里只负责把事实传下去，不再替它算「有没有内容」。
   const pagePending = pageQueryKey !== queryKey
+  // 冷等待：这一轮查询手上还没有任何落地过的结果（首次进库、换库、换范围时网格被主动清空）。
+  // `pageQueryKey` 还记着上一轮查询键时，说明上一批结果（哪怕是个空页）已经落地过 ——
+  // 换目录 / 改筛选 / 切换「不显示子文件夹」只是同批资源换种看法，原地保留等结果，不铺骨架。
+  const coldPending = pagePending && pageQueryKey === ''
   const activeQueryKeyRef = useRef(queryKey)
   const selectionQueryKeyRef = useRef(queryKey)
   activeQueryKeyRef.current = queryKey
@@ -909,6 +914,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
     pageSessionRef.current = snapshot.sessionId
     if (sessionChanged) {
       setPage(EMPTY_PAGE)
+      // 清空后的空页不属于任何查询：不让它冒充「当前查询已落地」，按冷等待铺骨架。
+      setPageQueryKey('')
       setFolderMovePlan(undefined)
       setOrganizeFolderTarget(null)
       setAssetFileOperation(null)
@@ -2078,6 +2085,69 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
       void moveFolderFromDrop(source, destination).finally(() => { dropMoveBusyRef.current = false })
     },
   })
+  /**
+   * 库根目录行正贴在滚动区顶部时折叠 / 展开文件夹区（点右侧箭头、双击行或方向键）：
+   * 文件夹树一收起，分区高度缩到只剩库根行，浏览器会把 scrollTop 夹回新的最大值，
+   * 库根行就跟着滚走了；操作后把它重新贴回滚动区顶部。没贴在顶部时不动滚动位置。
+   */
+  const toggleFoldersRootKeepingPinned = (target: HTMLElement | null) => {
+    const row = target?.closest<HTMLElement>('[data-local-library-import-folder]') ?? null
+    const pinned = isPinnedAtScrollTop(row)
+    toggleSection('localFolders')
+    if (pinned) scheduleRepinToScrollTop(row)
+  }
+
+  /**
+   * 文件夹树的键盘导航：焦点停在任一文件夹行时，↑/↓ 在可见的文件夹行之间上下选择
+   * （移动焦点并进入该文件夹），→ 展开（已展开则进入第一个子文件夹），← 折叠
+   * （已折叠则回到父文件夹 / 库根）。行按钮带 `data-folder-*` 标记，直接按 DOM 顺序
+   * 取当前可见的行，展开 / 折叠后无需另算索引。
+   */
+  const handleFolderTreeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+    const key = event.key
+    if (key !== 'ArrowUp' && key !== 'ArrowDown' && key !== 'ArrowLeft' && key !== 'ArrowRight') return
+    const node = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-folder-node]')
+    if (!node || !event.currentTarget.contains(node)) return
+    event.preventDefault()
+    const nodes = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-folder-node]'))
+    const index = nodes.indexOf(node)
+    if (index < 0) return
+    const focusAndSelect = (target: HTMLButtonElement | undefined) => {
+      if (!target) return
+      target.focus()
+      target.click()
+    }
+    if (key === 'ArrowUp' || key === 'ArrowDown') {
+      focusAndSelect(nodes[index + (key === 'ArrowDown' ? 1 : -1)])
+      return
+    }
+    const path = node.dataset.folderPath ?? ''
+    const hasChildren = node.dataset.folderHasChildren === 'true'
+    const expanded = node.dataset.folderExpanded === 'true'
+    const toggle = () => {
+      if (path === '') toggleFoldersRootKeepingPinned(node)
+      else toggleFolderCollapsed(path)
+    }
+    if (key === 'ArrowRight') {
+      if (!hasChildren) return
+      if (!expanded) {
+        toggle()
+        return
+      }
+      const firstChild = nodes.slice(index + 1).find((item) => item.dataset.folderParent === (node.dataset.folderId ?? ''))
+      focusAndSelect(firstChild)
+      return
+    }
+    if (hasChildren && expanded) {
+      toggle()
+      return
+    }
+    const parent = nodes.find((item) => item.dataset.folderId === (node.dataset.folderParent ?? ''))
+    // 根行 parent 为空串、自己的 id 也是空串：排除找到自己的情况；根行本身没有父级。
+    if (parent && parent !== node) focusAndSelect(parent)
+  }
+
   const renderFolderTree = (parentId = '', depth = 0): ReactNode => {
     const siblings = foldersByParentId.get(parentId)
     if (!siblings?.length) return null
@@ -2122,7 +2192,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                   if (node) folderTreeNodeRefs.current.set(item.relativePath, node)
                   else folderTreeNodeRefs.current.delete(item.relativePath)
                 }}
-                className={`group relative flex min-h-[28px] w-full items-center rounded-md text-xs transition-all duration-150 ${
+                className={`group relative flex min-h-[28px] w-full items-center rounded-md text-xs transition-all duration-150 has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-offset-[-2px] has-[button:focus-visible]:outline-ring ${
                   highlighted
                     ? 'bg-primary text-primary-foreground shadow-xs'
                     : selected
@@ -2134,14 +2204,8 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                 {renamingFolder?.relativePath === item.relativePath ? (
                   <div
                     className="flex min-h-[28px] w-full min-w-0 items-center gap-1.5 py-1 pr-2"
-                    style={{ paddingLeft: `${8 + Math.min(6, depth) * 10}px` }}
+                    style={{ paddingLeft: `${8 + (Math.min(6, depth) + 1) * 14}px` }}
                   >
-                    {children.length > 0 ? (
-                      <ChevronRight
-                        size={11}
-                        className={`mr-0.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
-                      />
-                    ) : <span className="mr-0.5 size-3.5 shrink-0" />}
                     <FolderIcon
                       size={14}
                       className={`shrink-0 transition-colors ${
@@ -2157,52 +2221,74 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                     />
                   </div>
                 ) : (
-                  /* 整行就是一个按钮：箭头、图标、名字、计数全在按钮内部，左缩进也做成按钮自己的
-                     padding —— 这样「展开 / 收起」的命中区就是整行（含缩进和右侧计数），不用再
-                     精确点中左边那个 16px 的小箭头。原来箭头是独立的 Button（只折叠、不切文件夹），
-                     名字区是另一个 button，命中区被切碎成两块，这也是之前难点的原因。
-                     点击语义：进入这个文件夹浏览，同时展开/收起它的子文件夹。 */
-                  <button
-                    type="button"
-                    aria-expanded={children.length > 0 ? !collapsed : undefined}
-                    onClick={() => {
-                      exitBrowseContexts()
-                      setAvailability('active')
-                      setFolder(item.relativePath)
-                      if (children.length > 0) toggleFolderCollapsed(item.relativePath)
-                    }}
-                    className="flex min-h-[28px] w-full min-w-0 items-center gap-1.5 rounded-md py-1 pr-2 text-left"
-                    style={{ paddingLeft: `${8 + Math.min(6, depth) * 10}px` }}
-                  >
-                    {children.length > 0 ? (
-                      <ChevronRight
-                        size={11}
-                        className={`mr-0.5 shrink-0 text-muted-foreground/60 transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
-                      />
-                    ) : <span className="mr-0.5 size-3.5 shrink-0" />}
-                    <FolderIcon
-                      size={14}
-                      className={`shrink-0 transition-colors ${
-                        highlighted
-                          ? 'text-primary-foreground'
-                          : selected
-                            ? 'text-primary'
-                            : 'text-muted-foreground/80 group-hover:text-foreground'
-                      }`}
-                    />
-                    <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                    <span
-                      className={`shrink-0 h-3.5 min-w-3.5 px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
-                        highlighted
-                          ? 'bg-primary-foreground/20 text-primary-foreground font-semibold'
-                          : selected
-                            ? 'bg-primary/15 text-primary font-semibold dark:bg-primary/25'
-                            : 'bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground'
-                      }`}
+                  /* 单击只进入这个文件夹浏览，不再顺带折叠它的子文件夹；展开 / 收起改为
+                     双击整行，或点右侧的折叠箭头（命中区仍是 20px 的小按钮，箭头与计数同列在右侧）。 */
+                  <>
+                    <button
+                      type="button"
+                      data-folder-node=""
+                      data-folder-id={item.id}
+                      data-folder-parent={parentId}
+                      data-folder-path={item.relativePath}
+                      data-folder-has-children={children.length > 0 ? 'true' : 'false'}
+                      data-folder-expanded={!collapsed ? 'true' : 'false'}
+                      aria-expanded={children.length > 0 ? !collapsed : undefined}
+                      onClick={() => {
+                        exitBrowseContexts()
+                        setAvailability('active')
+                        setFolder(item.relativePath)
+                      }}
+                      onDoubleClick={() => {
+                        if (children.length > 0) toggleFolderCollapsed(item.relativePath)
+                      }}
+                      className="flex min-h-[28px] min-w-0 flex-1 select-none items-center gap-1.5 rounded-md py-1 pr-1 text-left outline-none focus-visible:outline-none"
+                      /* 层级缩进：库根行图标在 8px 处，其下的文件夹从 22px 起、每深一层再加 14px，
+                         与主文件夹（库根）拉开明显的层级差。 */
+                      style={{ paddingLeft: `${8 + (Math.min(6, depth) + 1) * 14}px` }}
                     >
-                      {folderTreeAssetCounts.get(item.id) || 0}
-                    </span>
-                  </button>
+                      <FolderIcon
+                        size={14}
+                        className={`shrink-0 transition-colors ${
+                          highlighted
+                            ? 'text-primary-foreground'
+                            : selected
+                              ? 'text-primary'
+                              : 'text-muted-foreground/80 group-hover:text-foreground'
+                        }`}
+                      />
+                      <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                      <span
+                        className={`shrink-0 h-3.5 min-w-3.5 px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
+                          highlighted
+                            ? 'bg-primary-foreground/20 text-primary-foreground font-semibold'
+                            : selected
+                              ? 'bg-primary/15 text-primary font-semibold dark:bg-primary/25'
+                              : 'bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground'
+                        }`}
+                      >
+                        {folderTreeAssetCounts.get(item.id) || 0}
+                      </span>
+                    </button>
+                    {children.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          toggleFolderCollapsed(item.relativePath)
+                        }}
+                        onDoubleClick={(event) => event.stopPropagation()}
+                        aria-expanded={!collapsed}
+                        aria-label={collapsed ? copy.expand : copy.collapse}
+                        title={collapsed ? copy.expand : copy.collapse}
+                        className="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/60 outline-none transition-colors hover:bg-black/5 hover:text-foreground focus-visible:outline-none dark:hover:bg-white/10"
+                      >
+                        <ChevronRight
+                          size={11}
+                          className={`transition-transform duration-200 ${!collapsed ? 'rotate-90 text-foreground/75' : ''}`}
+                        />
+                      </button>
+                    ) : <span className="mr-1 size-5 shrink-0" />}
+                  </>
                 )}
               </div>
             </FolderContextTarget>
@@ -2859,8 +2945,9 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
             maxWidth: 236,
           }}
         >
-          <ScrollArea className="min-h-0 flex-1" contentClassName="px-2 space-y-0.5">
-            <div data-local-library-guide="nav" className="space-y-0.5">
+          {/* 上半的浏览入口（全部资源 / 收藏 / 视频 / Live Photo / 特征识别 / 相似图检查）固定不随滚动；
+              下面的文件夹、标签 / 集合、颜色、评分才在滚动区里滚。 */}
+          <div data-local-library-guide="nav" className="shrink-0 space-y-0.5 px-2 pb-1">
               <AllAssetsNavContextTarget copy={copy} onManageSidebar={() => setSidebarDialogOpen(true)}>
                 <LibraryNavItem active={!nearDupOpen && !peopleOpen && availability === 'active' && !favoritesOnly && !livePhotoOnly && !videoOnly && collectionIds.length === 0} icon={Layers} label={copy.allPhotos} count={snapshot.assetCount} onClick={() => enterBrowseScope('all')} />
               </AllAssetsNavContextTarget>
@@ -2890,8 +2977,18 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                 return <NearDuplicateNavItem key={key} label={copy.nearDuplicates} active={nearDupOpen} onClick={enterNearDuplicateOverlay} />
               })}
             </div>
-            <div data-local-library-guide="folders" className="mt-2.5 border-t border-border/70 pt-1.5 space-y-0.5">
-              <div data-local-library-import-folder="" data-file-drop-target="drop" {...folderDropHandlers('')}>
+          {/* 固定分隔线：把上方固定入口与下方滚动区隔开，不随滚动内容滚走。 */}
+          <div aria-hidden="true" className="mx-2 mb-1.5 shrink-0 border-t border-border/70" />
+          <ScrollArea className="min-h-0 flex-1" contentClassName="px-2 space-y-0.5">
+            <div data-local-library-guide="folders" className="space-y-0.5" onKeyDown={handleFolderTreeKeyDown}>
+              <div
+                data-local-library-import-folder=""
+                data-file-drop-target="drop"
+                {...folderDropHandlers('')}
+                /* 库根目录行同样粘在滚动区顶部：文件夹很多向下滚时根目录固定在顶端，
+                   滚到下一个分区（标签 / 集合）时被下一个固定标题顶走。 */
+                className="sticky top-0 z-10 rounded-md bg-card/90 backdrop-blur-md"
+              >
                 <FolderContextTarget
                   target={{ relativePath: '', name: copy.root, isRoot: true }} copy={copy}
                   onCreate={setCreateFolderParent} onOpenInFileManager={(target) => void openFolderInFileManager(target)} onRename={() => undefined} onMove={() => undefined} onProperties={setPropertiesFolder} onDelete={setDeleteFolderTarget} onToggleExclude={() => undefined}
@@ -2901,27 +2998,17 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                     const isSelected = !peopleOpen && availability === 'active' && !favoritesOnly && !livePhotoOnly && !videoOnly && !folder && collectionIds.length === 0
                     // 库根目录那一行也要能当「定位」的落点：库根照片的 relativePath 切出来是空串。
                     const isRevealed = revealedFolderPath === ''
+                    const rootChildren = foldersByParentId.get('')?.length ?? 0
                     return (
-                      /* 库根目录这一行保留原生 button：它要挂 ref 供「定位到文件夹」滚动命中，
-                         并且整行自带四种状态底色（投放目标 / 选中 / 悬停 / 闪烁高亮）与折叠命中区，
-                         Button 的 variant/size 会把这层行样式顶掉；配色已全部走 token。
-                         单击语义与子文件夹行一致：进入库根 + 展开/收起下面的文件夹区。箭头只是指示器，
-                         不再单独吃点击 —— 整行都是展开的命中区，不用双击。 */
-                      <button
-                        type="button"
-                        data-local-library-guide="library"
+                      /* 库根目录这一行：单击只「进入库根」切换浏览上下文，不再顺带折叠文件夹区；
+                         展开 / 收起改为双击整行，或点右侧的折叠箭头。整行保留原生 button 语义的行样式与
+                         折叠命中区，行内拆成「主按钮（选中）+ 右侧箭头按钮（折叠）」。 */
+                      <div
                         ref={(node) => {
                           if (node) folderTreeNodeRefs.current.set('', node)
                           else folderTreeNodeRefs.current.delete('')
                         }}
-                        onClick={() => {
-                          exitBrowseContexts()
-                          setAvailability('active')
-                          setFolder('')
-                          toggleSection('localFolders')
-                        }}
-                        aria-expanded={foldersOpen}
-                        className={`group relative flex min-h-[28px] w-full items-center rounded-md px-2 py-1 text-left text-xs transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${
+                        className={`group relative flex min-h-[28px] w-full items-center rounded-md text-xs transition-all duration-150 has-[button:focus-visible]:outline-2 has-[button:focus-visible]:outline-offset-[-2px] has-[button:focus-visible]:outline-ring ${
                           isTarget
                             ? 'bg-primary text-primary-foreground shadow-xs'
                             : isSelected
@@ -2930,45 +3017,65 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
                         }`}
                       >
                         {isRevealed ? <RevealFlashOverlay /> : null}
-                        <span
-                          aria-hidden="true"
-                          className="flex size-3.5 shrink-0 items-center justify-center rounded text-muted-foreground/60 transition-colors"
+                        <button
+                          type="button"
+                          data-local-library-guide="library"
+                          data-folder-node=""
+                          data-folder-id=""
+                          data-folder-parent=""
+                          data-folder-path=""
+                          data-folder-has-children={rootChildren > 0 ? 'true' : 'false'}
+                          data-folder-expanded={foldersOpen ? 'true' : 'false'}
+                          aria-expanded={rootChildren > 0 ? foldersOpen : undefined}
+                          onClick={() => {
+                            exitBrowseContexts()
+                            setAvailability('active')
+                            setFolder('')
+                          }}
+                          onDoubleClick={(event) => {
+                            if (rootChildren > 0) toggleFoldersRootKeepingPinned(event.currentTarget)
+                          }}
+                          className="flex min-h-[28px] min-w-0 flex-1 select-none items-center rounded-md px-2 py-1 text-left outline-none focus-visible:outline-none"
                         >
-                          <ChevronRight
-                            size={11}
-                            className={`transition-transform duration-200 ${foldersOpen ? 'rotate-90 text-foreground/75' : ''}`}
+                          <FolderOpen
+                            size={14}
+                            className={`shrink-0 transition-colors ${
+                              isTarget
+                                ? 'text-primary-foreground'
+                                : isSelected
+                                  ? 'text-primary'
+                                  : 'text-muted-foreground/80 group-hover:text-foreground'
+                            }`}
                           />
-                        </span>
-                        <FolderOpen
-                          size={14}
-                          className={`ml-1 shrink-0 transition-colors ${
-                            isTarget
-                              ? 'text-primary-foreground'
-                              : isSelected
-                                ? 'text-primary'
-                                : 'text-muted-foreground/80 group-hover:text-foreground'
-                          }`}
-                        />
-                        {/* 与子文件夹那一行对齐：那边的图标与名字之间是内层按钮的 `gap-2`（8px），
-                            这一行是同一个按钮里平铺的兄弟节点，没有 gap，所以靠 ml-2 补齐 ——
-                            少了它图标就像长在名字上。左起第一段间距（箭头 → 图标）仍由上面那个
-                            `ml-1` 给出 4px，与子文件夹的 `mr-1` 等价。 */}
-                        <span className="ml-1.5 min-w-0 flex-1 truncate font-medium" title={snapshot.rootPath}>{rootFolderName}</span>
-                        {/* 右侧与子文件夹那一列同形：都是「这里有多少个资源」的徽标 —— 它以前放的是
-                            文件夹名，而名字已经挪到左边，这一列才空出来给数量。口径取 snapshot.assetCount
-                            （整个库的可用资源数），与子文件夹的 folderTreeAssetCounts 一样是递归口径。 */}
-                        <span
-                          className={`ml-1.5 shrink-0 h-3.5 min-w-3.5 px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
-                            isTarget
-                              ? 'bg-primary-foreground/20 text-primary-foreground font-semibold'
-                              : isSelected
-                                ? 'bg-primary/15 text-primary font-semibold dark:bg-primary/25'
-                                : 'bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground'
-                          }`}
-                        >
-                          {snapshot.assetCount}
-                        </span>
-                      </button>
+                          <span className="ml-1.5 min-w-0 flex-1 truncate font-medium" title={snapshot.rootPath}>{rootFolderName}</span>
+                          <span
+                            className={`ml-1.5 shrink-0 h-3.5 min-w-3.5 px-1 inline-flex items-center justify-center rounded-full text-[10px] font-mono tabular-nums leading-none tracking-tight transition-colors ${
+                              isTarget
+                                ? 'bg-primary-foreground/20 text-primary-foreground font-semibold'
+                                : isSelected
+                                  ? 'bg-primary/15 text-primary font-semibold dark:bg-primary/25'
+                                  : 'bg-muted/70 text-muted-foreground group-hover:bg-muted group-hover:text-foreground'
+                            }`}
+                          >
+                            {snapshot.assetCount}
+                          </span>
+                        </button>
+                        {rootChildren > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(event) => toggleFoldersRootKeepingPinned(event.currentTarget)}
+                            aria-expanded={foldersOpen}
+                            aria-label={foldersOpen ? copy.collapse : copy.expand}
+                            title={foldersOpen ? copy.collapse : copy.expand}
+                            className="mr-1 flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/60 outline-none transition-colors hover:bg-black/5 hover:text-foreground focus-visible:outline-none dark:hover:bg-white/10"
+                          >
+                            <ChevronRight
+                              size={11}
+                              className={`transition-transform duration-200 ${foldersOpen ? 'rotate-90 text-foreground/75' : ''}`}
+                            />
+                          </button>
+                        ) : <span className="mr-1 size-5 shrink-0" />}
+                      </div>
                     )
                   })()}
                 </FolderContextTarget>
@@ -3156,7 +3263,7 @@ export function LocalLibraryWorkbench({ copy, snapshot, onSnapshot, onClose, act
               <Button type="button" variant="ghost" size="xs" onClick={() => setImageSearch(null)} className="ml-auto shrink-0 text-[11px]">{copy.imageSearchClear}</Button>
             </div>
           )}
-          <LocalAssetGrid assets={page.items} folders={currentChildFolders} loading={loading} pending={pagePending} total={page.total} copy={copy}
+          <LocalAssetGrid assets={page.items} folders={currentChildFolders} loading={loading} pending={pagePending} coldPending={coldPending} total={page.total} copy={copy}
             onMarqueeSelection={selectMarqueeAssets} onMarqueeActiveChange={setMarqueeActive} marqueeSelectableIds={selectableAssetIds}
             folderDropTarget={assetDropTargetFolder ?? folderDropTarget}
             folderInteractions={item => ({

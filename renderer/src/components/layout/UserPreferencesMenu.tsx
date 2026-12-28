@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Globe, Monitor, Moon, Sun } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { Cloud, Globe, Monitor, Moon, Sun, SunMoon, X } from 'lucide-react'
 
 import { t } from '@/lib/i18n'
 import { useOfficialAuth } from '@/contexts/OfficialAuthContext'
-import { useCloudService } from '@/store/cloud-service'
 import { usePreferences } from '@/store/preferences'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { CloudServiceSwitch } from './CloudServiceSwitch'
+import { Button } from '@/components/ui/button'
+import { PillSegmented } from '@/components/ui/pill-segmented'
+import { CloudServiceConnections } from './CloudServiceConnections'
 
 /**
  * 官方账号头像与「云服务 / 外观 / 语言」浮窗的共用实现。
@@ -42,12 +42,19 @@ export function useUserMenuPopover() {
   useEffect(() => {
     if (!open) return
     const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node
+      const target = e.target
+      if (!(target instanceof Node)) return
       if (rootRef.current?.contains(target)) return
+      // 浮窗里再弹出的门户对话框（登录 / 断开确认）被 portal 到 body，不在 root 内；
+      // 点击它们的内容不应把底下的偏好浮窗一起收掉。
+      if (target instanceof Element && target.closest('[data-user-preferences-portal]')) return
       setOpen(false)
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
+      if (e.key !== 'Escape') return
+      // 子对话框打开时 Escape 由它自己处理，不连带收起浮窗。
+      if (document.querySelector('[data-user-preferences-portal]')) return
+      setOpen(false)
     }
     document.addEventListener('mousedown', handleClickOutside)
     document.addEventListener('keydown', handleKeyDown)
@@ -66,8 +73,7 @@ export function useUserMenuPopover() {
  * 整个按钮就是这颗圆片，展开时它旁边还有用户名与折叠箭头。
  */
 export function UserAvatar({ size = 28 }: { size?: number }) {
-  const { user } = useOfficialAuth()
-  const cloudService = useCloudService((state) => state.service)
+  const { user, isAuthenticated: officialSignedIn } = useOfficialAuth()
 
   return (
     <div
@@ -84,15 +90,44 @@ export function UserAvatar({ size = 28 }: { size?: number }) {
         aria-hidden
         className={`absolute -bottom-0.5 -right-0.5 rounded-full border-2 border-[var(--card)] ${
           size >= 32 ? 'size-2.5' : 'size-2'
-        } ${cloudService === 'mo' ? 'bg-emerald-500 animate-pulse' : 'bg-primary/80'}`}
+        } ${officialSignedIn ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`}
       />
     </div>
   )
 }
 
 /**
- * 浮窗内容：云服务切换 + 外观 + 语言。外壳（实色底、圆角、阴影与宽度）也在这里，
+ * 偏好浮窗里的单个分组：浅色小标签 + 控件。标签只做定位，不抢控件的视觉重心，
+ * 所以用弱化的灰与 11px 字号，图标也跟着压暗。
+ */
+function PreferenceSection({
+  icon: Icon,
+  label,
+  children,
+}: {
+  icon: ComponentType<{ className?: string }>
+  label: string
+  children: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center gap-1.5 px-0.5">
+        <Icon className="size-3.5 shrink-0 text-muted-foreground/70" />
+        <span className="text-xs font-medium leading-none tracking-wide text-muted-foreground">
+          {label}
+        </span>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * 浮窗内容：云服务连接状态 + 外观 + 语言。外壳（实色底、大圆角、分层投影与宽度）也在这里，
  * 调用方只给定位类名——侧栏从底边向上弹，独立窗口标题栏从下方展开。
+ *
+ * 视觉约定：云服务是两行独立连接状态（自部署 / MO云，可同时连接），外观与语言走同一套
+ * 「胶囊轨道 + 抬起选中片」（PillSegmented）；面板里只有外框与标题栏下方一条发丝线。
  */
 export function UserPreferencesPanel({
   className = '',
@@ -102,100 +137,64 @@ export function UserPreferencesPanel({
   onClose?: () => void
 }) {
   const { language, theme, setTheme, setLanguage } = usePreferences()
+  const zh = language === 'zh'
 
   return (
     <div
       role="dialog"
-      aria-label={t('admin.config', language)}
-      className={`desktop-dialog-surface rounded-xl border p-3 shadow-2xl ${className}`}
+      aria-label={t('admin.preferences', language)}
+      className={`desktop-dialog-surface rounded-2xl border p-3.5 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.22),0_4px_12px_-4px_rgba(0,0,0,0.08)] dark:shadow-[0_18px_44px_-10px_rgba(0,0,0,0.6)] ${className}`}
       style={{ backgroundColor: 'var(--popover)', borderColor: 'var(--border)' }}
     >
-      <div className="relative z-10 flex flex-col gap-3">
-        {/* 云服务切换 */}
-        <CloudServiceSwitch onClose={onClose} />
-
-        {/* 分割线 */}
-        <div
-          className="border-t"
-          style={{ borderColor: 'color-mix(in srgb, var(--border) 60%, transparent)' }}
-        />
-
-        {/* 外观切换 */}
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between px-0.5">
-            <div className="flex items-center gap-1.5">
-              {theme === 'dark' ? (
-                <Moon size={14} className="text-muted-foreground" />
-              ) : theme === 'light' ? (
-                <Sun size={14} className="text-muted-foreground" />
-              ) : (
-                <Monitor size={14} className="text-muted-foreground" />
-              )}
-              <span className="text-xs font-semibold text-foreground">
-                {language === 'zh' ? '外观' : 'Appearance'}
-              </span>
-            </div>
-          </div>
-
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            className="w-full gap-1"
-            aria-label={language === 'zh' ? '外观切换' : 'Appearance'}
-            value={theme}
-            onValueChange={(next) => {
-              if (next) setTheme(next as 'light' | 'dark' | 'system')
-            }}
-          >
-            {themeOptions.map(({ value, label, icon: Icon }) => (
-              <ToggleGroupItem
-                key={value}
-                value={value}
-                aria-label={t(label, language)}
-                className="flex-1 gap-1.5 px-2"
-              >
-                <Icon className="size-3.5" aria-hidden="true" />
-                <span className="text-ui-sm">{t(label, language)}</span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+      <div className="relative z-10 flex flex-col">
+        {/* 标题栏 */}
+        <div className="mb-3 flex items-center justify-between border-b border-border/60 pb-2 pl-0.5">
+          <span className="text-[13px] font-semibold tracking-tight text-foreground">
+            {t('admin.preferences', language)}
+          </span>
+          {onClose && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              onClick={onClose}
+              className="-mr-1 text-muted-foreground/70 hover:bg-black/[0.05] hover:text-foreground dark:hover:bg-white/10 [&_svg]:size-3.5"
+              aria-label={t('common.close', language)}
+            >
+              <X />
+            </Button>
+          )}
         </div>
 
-        {/* 分割线 */}
-        <div
-          className="border-t"
-          style={{ borderColor: 'color-mix(in srgb, var(--border) 60%, transparent)' }}
-        />
+        <div className="flex flex-col gap-3.5">
+          {/* 云服务连接状态（自部署站点与 MO云 各自独立，可同时在线） */}
+          <PreferenceSection icon={Cloud} label={t('admin.cloud_service', language)}>
+            <CloudServiceConnections onClose={onClose} />
+          </PreferenceSection>
 
-        {/* 语言切换 */}
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between px-0.5">
-            <div className="flex items-center gap-1.5">
-              <Globe size={14} className="text-muted-foreground" />
-              <span className="text-xs font-semibold text-foreground">
-                {language === 'zh' ? '语言' : 'Language'}
-              </span>
-            </div>
-          </div>
+          {/* 外观切换 */}
+          <PreferenceSection icon={SunMoon} label={zh ? '外观' : 'Appearance'}>
+            <PillSegmented
+              ariaLabel={zh ? '外观切换' : 'Appearance'}
+              value={theme}
+              onChange={(next) => setTheme(next as 'light' | 'dark' | 'system')}
+              options={themeOptions.map(({ value, label, icon }) => ({
+                value,
+                label: t(label, language),
+                icon,
+              }))}
+            />
+          </PreferenceSection>
 
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            className="w-full gap-1"
-            aria-label={language === 'zh' ? '语言切换' : 'Language'}
-            value={language}
-            onValueChange={(next) => {
-              if (next) setLanguage(next as 'zh' | 'en')
-            }}
-          >
-            {languageOptions.map(({ value, label }) => (
-              <ToggleGroupItem key={value} value={value} className="flex-1">
-                <span className="text-ui-sm">{label}</span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+          {/* 语言切换 */}
+          <PreferenceSection icon={Globe} label={zh ? '语言' : 'Language'}>
+            <PillSegmented
+              ariaLabel={zh ? '语言切换' : 'Language'}
+              value={language}
+              onChange={(next) => setLanguage(next as 'zh' | 'en')}
+              options={languageOptions.map(({ value, label }) => ({ value, label }))}
+            />
+          </PreferenceSection>
         </div>
       </div>
     </div>
@@ -203,16 +202,13 @@ export function UserPreferencesPanel({
 }
 
 /**
- * 头像按钮的 `title` / `aria-label`：用户名 +「当前云服务」，两处按钮共用同一份文案，
- * 免得独立窗口那头漏掉云服务那一半。
+ * 头像按钮的 `title` / `aria-label`：用户名 +「偏好设置」，两处按钮共用同一份文案，
+ * 免得独立窗口那头漏掉。
  */
 export function useUserMenuLabel(): string {
   const { user } = useOfficialAuth()
-  const cloudService = useCloudService((state) => state.service)
   const { language } = usePreferences()
 
   const name = user?.username || t('admin.official_account', language)
-  return `${name} · ${
-    cloudService === 'mo' ? t('admin.cloud_service_mo', language) : t('admin.cloud_service_self', language)
-  }`
+  return `${name} · ${t('admin.preferences', language)}`
 }

@@ -73,6 +73,11 @@ func TestCatalogCoversToolNameConstants(t *testing.T) {
 			DesktopMCPGenerateImage,
 			DesktopMCPLibraryReadView,
 			DesktopMCPLibraryUpdateView,
+			DesktopMCPSocialListPlatforms,
+			DesktopMCPSocialListAccounts,
+			DesktopMCPSocialSaveAccount,
+			DesktopMCPSocialDeleteAccount,
+			DesktopMCPSocialLoginAccount,
 		}},
 		{catalogSceneZine, []string{
 			ZineMCPReadSpread,

@@ -1,6 +1,7 @@
 /**
- * 「问用户」工具（ask_user_question）：模型卡在「只有用户才知道」的地方时，弹一张卡片，
- * 而不是在正文里写一大段问题等用户自己回。
+ * 「问用户」工具（ask_user_question）：模型卡在「只有用户才知道」的地方时，在 AI 回复里
+ * 内联显示一张选择卡片（消息流的一部分，不弹窗也不盖输入框），而不是在正文里写一大段
+ * 问题等用户自己回。
  *
  * 为什么比正文提问好：正文里的问题经常被当成"汇报"滑过去，用户还得组织语言再打一遍。
  * 点选项是一下手的事，也能自由输入；答案会作为工具结果回到模型手里，它接着往下干，
@@ -26,7 +27,7 @@ const MAX_QUESTIONS = 5
 const MAX_OPTIONS = 6
 
 const USER_QUESTION_DESCRIPTION = [
-  'Ask the user one or more questions and wait for the answers. A card appears in the chat listing every question you send; each one shows clickable options plus a box for typing a custom answer, and nothing is submitted until the user presses 回复.',
+  'Ask the user one or more questions and wait for the answers. A card appears inline in your reply in the chat listing every question you send; each one shows clickable options plus a box for typing a custom answer, and nothing is submitted until the user presses 回复.',
   'Use it when you genuinely need the user to decide something before you can continue: which of several directions to take, a value only they know, a detail they must supply. Do NOT use it to confirm your own plan ("这样行吗") or to report progress.',
   'Put every related question in ONE call (up to 5). Do not fire several cards in a row — the user answers them all at once and submits once.',
   'Per question: give 2-4 short concrete options in the user\'s language when the choice is narrow; set multiSelect true only when picking several at the same time is genuinely allowed; keep allowFreeText on unless your options already exhaust the possible answers.',
@@ -71,7 +72,7 @@ const USER_QUESTION_INPUT_SCHEMA = {
 
 /** 追加到本轮用户消息前的说明：模型看不见自己的工具表，只看得到这段文字。 */
 export const USER_QUESTION_HINT = [
-  '【向用户提问】需要用户本人拍板或补信息时，用 ask_user_question 弹卡片让他点选或自己填，不要在正文里写一长串问题让人再打一遍。',
+  '【向用户提问】需要用户本人拍板或补信息时，用 ask_user_question 在 AI 回复里显示一张选择卡片让他点选或自己填，不要在正文里写一长串问题让人再打一遍。',
   `一次调用可以把要问的几项一起交上来（最多 ${MAX_QUESTIONS} 个）：卡片上每题一行，用户填完点「回复」一次性提交。所以相关的几项请放进同一次调用，别连着弹好几张卡。`,
   '每题可以给 2-4 个选项；只有确实允许多个答案同时成立时才把 multiSelect 打开；留出 allowFreeText 让用户可以自己写 —— 他想到的答案经常比你列的更贴。',
   '不要拿它做确认（「这样可以吗」），也不要把已经问过、用户已经答过的东西再问一遍。',
@@ -118,7 +119,7 @@ function readQuestions(value: unknown): UserQuestionItem[] {
 
 export async function executeUserQuestion(
   args: unknown,
-  context: { signal?: AbortSignal; toolCallId?: string } | undefined,
+  context: { signal?: AbortSignal; toolCallId?: string; anchorMessageId?: string } | undefined,
   conversationId: string,
   options?: { timeoutMs?: number },
 ): Promise<unknown> {
@@ -141,6 +142,7 @@ export async function executeUserQuestion(
   const settlement = await requestUserQuestion({
     id: context?.toolCallId || `ask-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     conversationId,
+    ...(context?.anchorMessageId ? { anchorMessageId: context.anchorMessageId } : {}),
     questions,
     signal: context?.signal,
     // 桥上的调用有 100 秒硬上限：等不到默认的十分钟，由调用方给一个更短的时限，
@@ -161,7 +163,7 @@ export async function executeUserQuestion(
     const waited = options?.timeoutMs ? `约 ${Math.round(options.timeoutMs / 1000)} 秒` : '十分钟'
     return {
       timeout: true,
-      message: `用户${waited}没有回答，卡片已收起。直接在正文里用一句话问他，不要再弹同一张卡。`,
+      message: `用户${waited}没有回答，这张提问卡已超时收起（对话里只留一行超时记录）。直接在正文里用一句话问他，不要再弹同一张卡。`,
     }
   }
   return {
@@ -171,14 +173,22 @@ export async function executeUserQuestion(
 }
 
 /**
- * 给内建模型装「问用户」工具。和审批一样按会话分组，保证卡片只出现在当前对话里。
+ * 给内建模型装「问用户」工具。和审批一样按会话分组，保证卡片只出现在当前对话里；
+ * anchorMessageId 让卡片挂在发起它的那条助手消息下面（内联在 AI 回复里）。
  */
-export function buildUserQuestionTools(input: { conversationId: string }): Record<string, EditorAiRuntimeTool> {
+export function buildUserQuestionTools(input: {
+  conversationId: string
+  anchorMessageId?: string
+}): Record<string, EditorAiRuntimeTool> {
   return {
     [USER_QUESTION_TOOL]: {
       description: USER_QUESTION_DESCRIPTION,
       inputSchema: USER_QUESTION_INPUT_SCHEMA as unknown as Record<string, unknown>,
-      execute: async (value: unknown, context) => executeUserQuestion(value, context, input.conversationId),
+      execute: async (value: unknown, context) => executeUserQuestion(
+        value,
+        context ? { ...context, anchorMessageId: input.anchorMessageId } : { anchorMessageId: input.anchorMessageId },
+        input.conversationId,
+      ),
     },
   }
 }

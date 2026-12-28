@@ -1,0 +1,27 @@
+/*
+ * 对话消息流里的登录卡片（区别于弹窗 / 输入框浮层）：作为对话的一部分内联排布，
+ * 与成文落稿卡（.ai-article-draft）同宽同风格：跟着消息走、不遮挡其他内容。
+ *
+ * 卡片里那块「洞」由原生登录网页覆盖（见 PlatformLoginInline.tsx 文件头）。它要有足够的
+ * 高度给扫码页（二维码 + 扫码按钮），窗口太矮时跟着视口缩。
+ */
+.ai-platform-login {
+  margin-top: 0.75rem;
+}
+
+.ai-platform-login__card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+
+/* 收尾后的结果行：弱化一点，与进行中的卡片区分开 */
+.ai-platform-login__card--ended {
+  background: color-mix(in srgb, var(--muted) 40%, var(--background));
+}
+
+.ai-platform-login__hole {
+  height: min(46vh, 400px);
+  min-height: 240px;
+}

@@ -713,7 +713,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                     <span>{marketplace.sourceName}</span>
                     <span>{listedMarketplacePlugins.length} 个插件</span>
                     {hiddenMarketplacePluginCount > 0 && (
-                      <span className="flex items-center gap-1"><HardDrive size={12} />已隐藏 {hiddenMarketplacePluginCount} 个「存储与上传」类插件（MO云 模式不适用）</span>
+                      <span className="flex items-center gap-1"><HardDrive size={12} />已隐藏 {hiddenMarketplacePluginCount} 个「存储与上传」类插件（站点未连接时不适用）</span>
                     )}
                     {marketplace.stale ? (
                       <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400"><TriangleAlert size={12} />离线缓存</span>
@@ -848,7 +848,7 @@ export function StorageTab({ mode = 'sources' }: { mode?: 'sources' | 'plugins' 
                   <p className="mt-2 text-xs" style={{ color: 'var(--muted-foreground)' }}>尚未安装系统插件</p>
                   {hiddenInstalledPluginCount > 0 && (
                     <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                      MO云 模式下已隐藏 {hiddenInstalledPluginCount} 个「存储与上传」类插件
+                      站点未连接时已隐藏 {hiddenInstalledPluginCount} 个「存储与上传」类插件
                     </p>
                   )}
                 </div>

@@ -10,13 +10,20 @@ import type { ConversationRenameTarget } from '@/lib/ai-assistant/chat/types'
  * `AiAssistantPage` 持有——那里还牵着消息缓存、草稿、发送中断等一大串状态，
  * 不把状态搬出来。AI 对话页每次可见时把快照写进这里，并登记一组操作命令；
  * 页面被 `<Activity mode="hidden">` 缓存到后台时 effect 会销毁、命令清空，
- * 此时侧栏仍能展示最后一次快照，点击会话 / 新建则写入 `request` 并跳回
- * `/ai-assistant`，由页面在再次可见后消费。
+ * 此时侧栏仍能展示最后一次快照：
+ * - 点击会话 / 新建写入 `request` 并跳回 `/ai-assistant`，由页面在再次可见后消费；
+ * - 改名 / 删除 / 生成标题由侧栏直接就地完成（调接口并更新这里保存的快照），
+ *   完成的变更记进 `pendingOps`，页面重新可见后并入它自己的状态，不跳转页面。
  */
 
 export type AiConversationSidebarRequest =
   | { type: 'new' }
   | { type: 'switch'; id: string }
+
+/** 侧栏在页面不可见时直接完成的会话变更，等页面重新可见后并入其状态。 */
+export type AiConversationSidebarOp =
+  | { type: 'remove'; id: string }
+  | { type: 'update'; conversation: EditorAiConversationDto }
 
 export interface AiConversationSidebarCommands {
   onNew: () => void
@@ -51,11 +58,19 @@ interface AiConversationSidebarState extends AiConversationSidebarSnapshot {
   commands: AiConversationSidebarCommands | null
   /** 页面不可见时侧栏留下的待办：回到 AI 对话页后由页面消费。 */
   request: AiConversationSidebarRequest | null
+  /** 页面不可见时侧栏直接完成的变更：回到 AI 对话页后由页面并入自己的会话列表。 */
+  pendingOps: AiConversationSidebarOp[]
   setSnapshot: (snapshot: AiConversationSidebarSnapshot) => void
   /** 侧栏在 AI 对话页从未挂载过时自己拉一次首页会话（之后由页面接管）。 */
   hydrateConversations: (conversations: EditorAiConversationDto[], hasMoreConversations: boolean) => void
   setCommands: (commands: AiConversationSidebarCommands | null) => void
   setRequest: (request: AiConversationSidebarRequest | null) => void
+  /** 侧栏就地删除成功后：从快照移除并记一条待并入操作。 */
+  removeConversation: (id: string) => void
+  /** 侧栏就地改名 / 生成标题成功后：更新快照里的会话并记一条待并入操作。 */
+  updateConversation: (conversation: EditorAiConversationDto) => void
+  /** 取出并清空待并入操作（由 AI 对话页在可见时调用）。 */
+  takePendingOps: () => AiConversationSidebarOp[]
 }
 
 const EMPTY_SNAPSHOT: AiConversationSidebarSnapshot = {
@@ -73,13 +88,28 @@ const EMPTY_SNAPSHOT: AiConversationSidebarSnapshot = {
   generatingTitleId: null,
 }
 
-export const useAiConversationSidebar = create<AiConversationSidebarState>()((set) => ({
+export const useAiConversationSidebar = create<AiConversationSidebarState>()((set, get) => ({
   ...EMPTY_SNAPSHOT,
   commands: null,
   request: null,
+  pendingOps: [],
   setSnapshot: (snapshot) => set(snapshot),
   hydrateConversations: (conversations, hasMoreConversations) =>
     set({ ready: true, conversations, hasMoreConversations }),
   setCommands: (commands) => set({ commands }),
   setRequest: (request) => set({ request }),
+  removeConversation: (id) => set((state) => ({
+    conversations: state.conversations.filter(conversation => conversation.id !== id),
+    armedDeleteId: state.armedDeleteId === id ? null : state.armedDeleteId,
+    pendingOps: [...state.pendingOps, { type: 'remove', id }],
+  })),
+  updateConversation: (conversation) => set((state) => ({
+    conversations: state.conversations.map(item => item.id === conversation.id ? conversation : item),
+    pendingOps: [...state.pendingOps, { type: 'update', conversation }],
+  })),
+  takePendingOps: () => {
+    const ops = get().pendingOps
+    if (ops.length > 0) set({ pendingOps: [] })
+    return ops
+  },
 }))

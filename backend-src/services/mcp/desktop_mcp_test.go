@@ -8,16 +8,17 @@ import (
 	"testing"
 )
 
-// desktop 目录宣传十九个工具：读当前页面、按原文定位替换当前正文、联网检索、决策、
+// desktop 目录宣传二十四个工具：读当前页面、按原文定位替换当前正文、联网检索、决策、
 // 读热点雷达、按链接往雷达里加素材、按 id 读照片拍摄元数据、把成文落为本地草稿，
 // 五条与应用本体同一层、跨页面的只读能力（文章列表 / 文章正文 / 资源库检索 /
 // 资源库清单 / 本机时钟），按 Session ID 读历史会话（read_conversation），两条交互式
-// 工具（用户审批的跑命令、给用户出题），以及只在该模式下才真正生效的生图。
+// 工具（用户审批的跑命令、给用户出题），只在该模式下才真正生效的生图，以及社媒平台
+// 账号管理五条（平台清单 / 账号清单 / 保存账号 / 删除账号 / 对话内登录卡片）。
 // 多一个工具就是多一份「Agent 能做什么」的承诺，这里钉死它。
 func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 	tools := DesktopMCPTools()
-	if len(tools) != 19 {
-		t.Fatalf("expected exactly 19 desktop tools, got %v", DesktopMCPToolNames())
+	if len(tools) != 24 {
+		t.Fatalf("expected exactly 24 desktop tools, got %v", DesktopMCPToolNames())
 	}
 	if tools[0].Name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %s", tools[0].Name)
@@ -181,7 +182,53 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 			t.Fatalf("read-conversation schema is missing %s: %s", field, conversationSchema)
 		}
 	}
-	if names := DesktopMCPToolNames(); len(names) != 19 ||
+	if tools[19].Name != DesktopMCPSocialListPlatforms || tools[20].Name != DesktopMCPSocialListAccounts {
+		t.Fatalf("unexpected tools: %s / %s", tools[19].Name, tools[20].Name)
+	}
+	// 平台清单没有入参：空 object 就够了；账号清单的三个入参都可选。
+	if schema := string(tools[19].InputSchema); !strings.Contains(schema, `"properties":{}`) {
+		t.Fatalf("social_list_platforms should take no arguments: %s", schema)
+	}
+	accountsSchema := string(tools[20].InputSchema)
+	for _, field := range []string{`"platform"`, `"query"`, `"includeLoginStatus"`} {
+		if !strings.Contains(accountsSchema, field) {
+			t.Fatalf("social-list-accounts schema is missing %s: %s", field, accountsSchema)
+		}
+	}
+	if tools[21].Name != DesktopMCPSocialSaveAccount {
+		t.Fatalf("unexpected tool: %s", tools[21].Name)
+	}
+	// 保存账号：id 可选（不传=新建），platform / displayName / bindMethod 都在 schema 里。
+	saveSchema := string(tools[21].InputSchema)
+	for _, field := range []string{`"id"`, `"platform"`, `"displayName"`, `"customName"`, `"group"`, `"handle"`, `"profileUrl"`, `"note"`, `"enum":["manual","login","oauth"]`} {
+		if !strings.Contains(saveSchema, field) {
+			t.Fatalf("social-save-account schema is missing %s: %s", field, saveSchema)
+		}
+	}
+	if tools[22].Name != DesktopMCPSocialDeleteAccount {
+		t.Fatalf("unexpected tool: %s", tools[22].Name)
+	}
+	// 删除账号：id 必填 —— 没有 id 就不知道删哪一个。
+	deleteSchema := string(tools[22].InputSchema)
+	for _, field := range []string{`"id"`, `"required":["id"]`} {
+		if !strings.Contains(deleteSchema, field) {
+			t.Fatalf("social-delete-account schema is missing %s: %s", field, deleteSchema)
+		}
+	}
+	if tools[23].Name != DesktopMCPSocialLoginAccount {
+		t.Fatalf("unexpected tool: %s", tools[23].Name)
+	}
+	// 添加社媒账号卡片：platform 可选 —— 不给就由用户在卡片里选平台，给了就从该平台的录入方式开始。
+	loginSchema := string(tools[23].InputSchema)
+	for _, field := range []string{`"platform"`, `"additionalProperties":false`} {
+		if !strings.Contains(loginSchema, field) {
+			t.Fatalf("social-login-account schema is missing %s: %s", field, loginSchema)
+		}
+	}
+	if strings.Contains(loginSchema, `"required"`) {
+		t.Fatalf("social-login-account platform should be optional: %s", loginSchema)
+	}
+	if names := DesktopMCPToolNames(); len(names) != 24 ||
 		names[0] != DesktopMCPPageReadContext ||
 		names[1] != DesktopMCPPageApplyEdit ||
 		names[2] != DesktopMCPWebSearch ||
@@ -200,7 +247,12 @@ func TestDesktopMCPToolCatalogAdvertisesPageReadAndApplyEdit(t *testing.T) {
 		names[15] != DesktopMCPGenerateImage ||
 		names[16] != DesktopMCPLibraryReadView ||
 		names[17] != DesktopMCPLibraryUpdateView ||
-		names[18] != DesktopMCPReadConversation {
+		names[18] != DesktopMCPReadConversation ||
+		names[19] != DesktopMCPSocialListPlatforms ||
+		names[20] != DesktopMCPSocialListAccounts ||
+		names[21] != DesktopMCPSocialSaveAccount ||
+		names[22] != DesktopMCPSocialDeleteAccount ||
+		names[23] != DesktopMCPSocialLoginAccount {
 		t.Fatalf("unexpected tool names: %v", names)
 	}
 }
@@ -251,8 +303,8 @@ func TestDesktopMCPStdioServesItsOwnScene(t *testing.T) {
 
 	list := decodeLine(t, []byte(lines[1]))["result"].(map[string]any)
 	tools := list["tools"].([]any)
-	if len(tools) != 19 {
-		t.Fatalf("expected nineteen desktop tools, got %v", tools)
+	if len(tools) != 24 {
+		t.Fatalf("expected twenty-four desktop tools, got %v", tools)
 	}
 	if name := tools[0].(map[string]any)["name"]; name != DesktopMCPPageReadContext {
 		t.Fatalf("unexpected tool: %v", name)

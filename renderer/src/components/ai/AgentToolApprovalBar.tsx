@@ -15,7 +15,7 @@ const RISK_LABELS: Record<string, string> = {
 const TIMEOUT_SECONDS = Math.round(AGENT_TOOL_APPROVAL_TIMEOUT_MS / 1000)
 
 /**
- * 工具审批卡：外形与位置都对齐模型提问卡（UserQuestionBar）——盖在输入框上，不插在上方。
+ * 工具审批卡：盖在输入框上，不插在上方（模型提问卡已改为内联在消息流里，不走这套浮窗）。
  *
  * 不再占一行是有原因的：插在输入框上方时，卡片一出现整块对话被顶高、批完又缩回去，
  * 来回跳；而它要的注意力恰好和输入框是同一块地方，浮上来既不动布局，也紧挨着用户的手。

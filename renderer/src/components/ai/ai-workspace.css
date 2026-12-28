@@ -880,6 +880,12 @@
   position: relative;
 }
 
+/* 灵感条靠滚轮 / 翻页钮横向切换，不显示水平滚动条；Radix 的 ScrollBar 仍需挂载，
+   viewport 才会开启横向滚动，所以只隐藏视觉不卸载节点。 */
+.ai-inspiration__viewport .app-scrollbar[data-orientation='horizontal'] {
+  display: none;
+}
+
 .ai-inspiration__scroll {
   overscroll-behavior-x: contain;
   scroll-snap-type: x proximity;

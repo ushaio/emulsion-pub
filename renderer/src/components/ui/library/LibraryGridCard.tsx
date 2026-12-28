@@ -182,12 +182,13 @@ export function LibraryCardMediaStack({
  * 「外部下方」的文件名条：常显、不透明、不与图片重叠。
  *
  * 底色取 `--card`（瓦片本身是 `--muted`），在图下方划出一条可读的窄带；
+ * 名字靠左左对齐、大小靠右右对齐，不留左右内边距（单纯与瓦片左右边缘对齐），
  * 名字过长时截断，大小固定在右侧。
  */
 export function LibraryCardCaptionBelow({ name, meta }: { name: ReactNode; meta?: ReactNode }) {
   return (
     <span
-      className="flex shrink-0 items-center gap-2 border-t px-2"
+      className="flex w-full shrink-0 items-center justify-between gap-2 border-t px-0 text-left"
       style={{
         height: LIBRARY_CAPTION_BELOW_HEIGHT,
         backgroundColor: 'var(--card)',
@@ -195,9 +196,9 @@ export function LibraryCardCaptionBelow({ name, meta }: { name: ReactNode; meta?
         color: 'var(--foreground)',
       }}
     >
-      <b className="min-w-0 flex-1 truncate text-[11px] font-medium tracking-wide">{name}</b>
+      <b className="min-w-0 flex-1 truncate text-left text-[11px] font-medium tracking-wide">{name}</b>
       {meta != null && (
-        <span className="shrink-0 text-[10px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>{meta}</span>
+        <span className="ml-auto shrink-0 text-right text-[10px] tabular-nums" style={{ color: 'var(--muted-foreground)' }}>{meta}</span>
       )}
     </span>
   )
@@ -218,21 +219,23 @@ export function LibraryCardFilmFrame() {
  *
  * 淡入依赖外壳上的 `group`：设置页的效果预览把外壳也照搬了，因此预览里的淡入
  * 与资源库里的一致，不需要额外的「常显」开关。
+ * 与下方常显条同一套对齐：文件名靠左左对齐，大小靠右右对齐；浮层铺在图片上，
+ * 左右留 6px 内边距免得文字贴瓦片边缘看晕（下方常显条不留在图外，不占间距）。
  */
 export function LibraryCardCaption({ name, meta }: { name: ReactNode; meta?: ReactNode }) {
   return (
     <span
-      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center gap-2 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+      className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between gap-2 text-left opacity-0 transition-opacity duration-150 group-hover:opacity-100"
       style={{
-        padding: '28px 10px 8px',
+        padding: '28px 6px 8px',
         color: '#ffffff',
         background:
           'linear-gradient(transparent, rgba(0,0,0,0.28) 45%, rgba(0,0,0,0.78))',
       }}
     >
-      <b className="truncate text-[11px] font-medium tracking-wide drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">{name}</b>
+      <b className="min-w-0 flex-1 truncate text-left text-[11px] font-medium tracking-wide drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">{name}</b>
       {meta != null && (
-        <span className="shrink-0 text-[11px] opacity-80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">{meta}</span>
+        <span className="ml-auto shrink-0 text-right text-[11px] opacity-80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">{meta}</span>
       )}
     </span>
   )

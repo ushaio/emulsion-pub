@@ -1,4 +1,6 @@
 import { clearLibrarySelectionOnBackground, handleLibrarySelectionKey } from '@/components/ui/library/selection-events'
+import { LibrarySelectionBar, LibraryCountBar, LibraryScrollArea, LibraryGridContent, useLibraryGridWidth, libraryCardShellClassName, libraryThumbnailClassName, libraryTileStyle, LibraryCardBadge, LibraryCardFocusRing, LIBRARY_TILE_GAP, useLibraryTileDerived, useLibraryTileRoot } from '@/components/ui/library'
+import { usePreferences } from '@/store/preferences'
 import { FaceSelectionToolbar } from './FaceSelectionToolbar'
 import { selectLibraryItem, type LibrarySelectionIntent } from '@/lib/library/selection'
 /**
@@ -12,11 +14,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   Check,
+  ChevronRight,
   Eye,
   EyeOff,
   ImagePlus,
   Loader2,
   Merge,
+  PawPrint,
+  Pencil,
   Trash2,
   UserMinus,
   Users,
@@ -91,6 +96,19 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
   const [removeFaceTarget, setRemoveFaceTarget] = useState<PersonFaceDTO | null>(null)
   const [assignTarget, setAssignTarget] = useState('')
   const selectionAnchor = useRef<string | null>(null)
+  // 瓦片形状跟随资源库「设置 › 资源库 › 个性化 › 瓦片形状」偏好，与资源浏览视图同一套外壳。
+  const corners = usePreferences((state) => state.libraryTileCorners)
+  // 网格与「全部资源」视图同一套布局：瓦片尺寸取 --mo-library-tile、列数按容器宽度
+  // 与瓦片尺寸算（与 LocalAssetGrid 同公式），间距取 LIBRARY_TILE_GAP。
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  useLibraryTileRoot(scrollRef)
+  const { gridRef, gridWidth } = useLibraryGridWidth()
+  const tileColumns = useLibraryTileDerived(
+    useCallback((tile: number) => Math.max(1, Math.floor(gridWidth / tile)), [gridWidth]),
+  )
+  const tileSide = gridWidth > 0
+    ? Math.max(1, Math.round((gridWidth - Math.max(0, tileColumns - 1) * LIBRARY_TILE_GAP) / tileColumns))
+    : 0
 
   const load = useCallback(
     async (faceOffset = 0) => {
@@ -267,113 +285,6 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col" data-recognition-detail="">
-      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-        <Button variant="outline" size="sm" onClick={onBack} className="text-xs">
-          <ArrowLeft className="size-3" />
-          {copy.back}
-        </Button>
-        {renaming ? (
-          <span className="flex items-center gap-1.5">
-            <Input
-              autoFocus
-              value={nameDraft}
-              onChange={(event) => setNameDraft(event.target.value)}
-              placeholder={copy.renamePlaceholder}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void runAction(() => renamePersonGroup(personId, nameDraft)).then((success) => { if (success) setRenaming(false) })
-                if (event.key === 'Escape') setRenaming(false)
-              }}
-              className="h-7 w-40 border-border bg-input px-2 text-xs"
-            />
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => void runAction(() => renamePersonGroup(personId, nameDraft)).then((success) => { if (success) setRenaming(false) })}
-              className="text-xs font-medium"
-            >
-              <Check className="size-3" />
-              {copy.save}
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setRenaming(false)
-                setNameDraft(detail?.name ?? '')
-              }}
-              className="text-xs"
-            >
-              {copy.cancel}
-            </Button>
-          </span>
-        ) : (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setRenaming(true)}
-            className="min-w-0 gap-1.5 px-1.5 text-sm font-medium"
-            title={copy.rename}
-          >
-            <span className="max-w-[220px] truncate">{label}</span>
-          </Button>
-        )}
-        <span className="text-xs text-muted-foreground">
-          {peopleText(copy.faceTotal, { count: detail?.faceTotal ?? 0 })}
-          {detail && detail.excludedCount > 0 && ` · ${peopleText(copy.excludedCount, { count: detail.excludedCount })}`}
-        </span>
-        <span className="flex-1" />
-        {detail?.state !== 'confirmed' && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void runAction(() => setPersonGroupState(personId, 'confirmed'))}
-            className="text-xs"
-          >
-            <Check className="size-3" />
-            {copy.confirmGroup}
-          </Button>
-        )}
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => void runAction(() => setPersonGroupState(personId, detail?.state === 'hidden' ? 'candidate' : 'hidden'))}
-          className="text-xs"
-        >
-          {detail?.state === 'hidden' ? <Eye className="size-3" /> : <EyeOff className="size-3" />}
-          {detail?.state === 'hidden' ? copy.restoreGroup : copy.hideGroup}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy || !detail}
-          onClick={() => {
-            setMergeTarget('')
-            setMergeOpen(true)
-            void loadMergeTargets()
-          }}
-          className="text-xs"
-        >
-          <Merge className="size-3" />
-          {copy.merge}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={busy}
-          onClick={() => setDeleteOpen((open) => !open)}
-          className="text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-        >
-          <Trash2 className="size-3" />
-          {copy.deleteGroup}
-        </Button>
-        <Button size="sm" onClick={() => onShowInGallery(personId)} className="text-xs font-medium">
-          <Users className="size-3" />
-          {copy.showInGallery}
-        </Button>
-      </div>
-
       <AlertDialog open={mergeOpen} onOpenChange={(open) => { if (!busy) setMergeOpen(open) }}>
         <AlertDialogContent>
           <AlertDialogHeader icon={Merge}><AlertDialogTitle>{copy.mergeSelected}</AlertDialogTitle><AlertDialogDescription>{copy.mergeHint}</AlertDialogDescription></AlertDialogHeader>
@@ -442,6 +353,73 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
         </AlertDialogContent>
       </AlertDialog>
 
+      {/* 分组操作做成底部悬浮工具栏（与选中人脸时的 FaceSelectionToolbar 同一套定位与壳体）；
+          批选了人脸时让位给后者，两组操作不同时堆在底边。 */}
+      {selected.size === 0 && detail && (
+        <div className="pointer-events-none absolute inset-x-3 bottom-4 z-30 flex justify-center" data-recognition-action-bar="">
+          <LibrarySelectionBar className="max-w-full">
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-0.5">
+              {detail.state !== 'confirmed' && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => void runAction(() => setPersonGroupState(personId, 'confirmed'))}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  <Check className="size-3.5" />
+                  {copy.confirmGroup}
+                </Button>
+              )}
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => void runAction(() => setPersonGroupState(personId, detail.state === 'hidden' ? 'candidate' : 'hidden'))}
+                className="h-8 gap-1.5 text-xs"
+              >
+                {detail.state === 'hidden' ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+                {detail.state === 'hidden' ? copy.restoreGroup : copy.hideGroup}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setMergeTarget('')
+                  setMergeOpen(true)
+                  void loadMergeTargets()
+                }}
+                className="h-8 gap-1.5 text-xs"
+              >
+                <Merge className="size-3.5" />
+                {copy.merge}
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => setDeleteOpen((open) => !open)}
+                className="h-8 gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+              >
+                <Trash2 className="size-3.5" />
+                {copy.deleteGroup}
+              </Button>
+              <div className="mx-0.5 h-4 w-px" style={{ backgroundColor: 'var(--border)' }} />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onShowInGallery(personId)}
+                className="h-8 gap-1.5 text-xs font-medium"
+              >
+                <Users className="size-3.5" />
+                {copy.showInGallery}
+              </Button>
+            </div>
+          </LibrarySelectionBar>
+        </div>
+      )}
+
       {selected.size > 0 && (
         <FaceSelectionToolbar copy={copy} count={selected.size} busy={busy} targets={otherGroups}
           onRemove={() => setRemoveConfirmOpen(true)}
@@ -449,9 +427,89 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
           onClear={clearSelection} />
       )}
 
-      <ScrollArea className="min-h-0 flex-1" contentClassName="p-4 pb-24"
+      <LibraryScrollArea viewportRef={scrollRef} className="min-h-0 flex-1"
         onClick={(event) => clearLibrarySelectionOnBackground(event, clearSelection)}
         onKeyDown={(event) => handleLibrarySelectionKey(event, selectAllFaces, clearSelection)}>
+        {/* 顶栏与「全部资源」视图的粘性计数栏一致（LibraryCountBar + px-1.5）：左侧图标 +
+            面包屑式标题（返回 / 分组名，点名字进入重命名），右侧张数胶囊；滚动时贴在顶部。 */}
+        <LibraryCountBar
+          className="px-1.5"
+          icon={kind === 'animals' ? PawPrint : Users}
+          title={renaming ? (
+            <span className="flex min-w-0 items-center gap-1">
+              <Input
+                autoFocus
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                placeholder={copy.renamePlaceholder}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void runAction(() => renamePersonGroup(personId, nameDraft)).then((success) => { if (success) setRenaming(false) })
+                  if (event.key === 'Escape') setRenaming(false)
+                }}
+                className="h-6 w-36 border-border bg-input px-1.5 text-[11px]"
+              />
+              <Button
+                size="xs"
+                disabled={busy}
+                onClick={() => void runAction(() => renamePersonGroup(personId, nameDraft)).then((success) => { if (success) setRenaming(false) })}
+                className="h-6 px-1.5 text-[11px] font-medium"
+              >
+                <Check className="size-3" />
+                {copy.save}
+              </Button>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => {
+                  setRenaming(false)
+                  setNameDraft(detail?.name ?? '')
+                }}
+                className="h-6 px-1.5 text-[11px]"
+              >
+                {copy.cancel}
+              </Button>
+            </span>
+          ) : (
+            <nav aria-label={label} title={label} className="min-w-0">
+              <ol className="flex min-w-0 items-center whitespace-nowrap">
+                <li className="flex min-w-0 shrink-0 items-center">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="none"
+                    onClick={onBack}
+                    title={copy.back}
+                    className="h-6 shrink-0 gap-1 rounded-sm px-0.5 text-left text-[length:inherit] text-inherit underline-offset-2 hover:underline focus-visible:underline focus-visible:ring-1 focus-visible:ring-inset"
+                  >
+                    <ArrowLeft aria-hidden="true" className="size-3 shrink-0" />
+                    <span>{copy.back}</span>
+                  </Button>
+                </li>
+                <li className="flex min-w-0 items-center">
+                  <ChevronRight aria-hidden="true" className="size-2.5 shrink-0 opacity-45" />
+                  <button
+                    type="button"
+                    onClick={() => setRenaming(true)}
+                    title={copy.rename}
+                    className="group inline-flex h-6 min-w-0 items-center gap-1 rounded-sm px-0.5 text-left text-[length:inherit] text-inherit underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                  >
+                    <span className="max-w-[220px] truncate font-medium text-foreground">{label}</span>
+                    <Pencil className="size-2.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+                  </button>
+                </li>
+              </ol>
+            </nav>
+          )}
+          count={(
+            <>
+              {peopleText(copy.faceTotal, { count: detail?.faceTotal ?? 0 })}
+              {detail && detail.excludedCount > 0 && ` · ${peopleText(copy.excludedCount, { count: detail.excludedCount })}`}
+            </>
+          )}
+        />
+        {/* 内容区与「全部资源」视图同壳：LibraryGridContent 给同一份左右内边距
+            （左 6px、右给滚动条留 12px），底部多留出悬浮工具栏的高度。 */}
+        <LibraryGridContent ref={gridRef} className="pb-24">
         {error ? (
           <p className="py-10 text-center text-xs text-destructive">{error}</p>
         ) : loading && faces.length === 0 ? (
@@ -462,8 +520,10 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
           <p className="py-10 text-center text-xs text-muted-foreground">{copy.emptyTitle}</p>
         ) : (
           <>
-            <p className="mb-2 text-xs text-muted-foreground">{copy.faceHint}</p>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
+          <div
+            className="grid"
+            style={{ gridTemplateColumns: `repeat(${tileColumns}, minmax(0, 1fr))`, gap: LIBRARY_TILE_GAP, paddingBottom: LIBRARY_TILE_GAP }}
+          >
               {faces.map((face, index) => {
                 const isSelected = selected.has(face.faceId)
                 const isCover = detail?.coverFaceId === face.faceId
@@ -471,37 +531,37 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
                   <div
                     key={face.faceId}
                     data-recognition-face-card=""
-                    className="group relative aspect-square overflow-hidden rounded-lg border"
+                    className={libraryCardShellClassName('w-full', corners)}
                     style={{
-                      borderColor: isSelected ? 'var(--primary)' : 'var(--border)',
-                      backgroundColor: 'var(--muted)',
-                      boxShadow: isSelected ? '0 0 0 2px color-mix(in srgb, var(--primary) 45%, transparent)' : undefined,
+                      ...libraryTileStyle(),
+                      ...(tileSide > 0 ? { height: tileSide } : { aspectRatio: '1 / 1' }),
                     }}
                   >
                     <Button type="button" variant="ghost" disabled={busy}
                       aria-label={peopleText(copy.sourceImageLabel, { index: index + 1 })}
                       aria-pressed={isSelected} data-recognition-face={face.faceId}
-                      className="size-full rounded-[inherit] p-0 focus-visible:ring-2 focus-visible:ring-inset"
+                      className="size-full rounded-[inherit] p-0 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
                       onClick={(event) => selectFace(face, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey })}
                       onKeyDown={(event) => {
                         if (event.key !== ' ' && event.key !== 'Enter') return
                         event.preventDefault()
                         selectFace(face, { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey })
                       }}>
-                      {face.url && <img src={face.url} alt="" draggable={false} loading="lazy" className="size-full object-cover" />}
+                      {face.url && <img src={face.url} alt="" draggable={false} loading="lazy" className={libraryThumbnailClassName('crop')} />}
                     </Button>
-                    <span className="pointer-events-none absolute top-1 left-1 flex gap-1">
+                    <span className="pointer-events-none absolute top-2 left-2 z-20 flex items-center gap-1">
                       {isCover && (
-                        <span className="rounded bg-black/55 px-1 text-[9px] text-white">{copy.done}</span>
+                        <LibraryCardBadge>{copy.done}</LibraryCardBadge>
                       )}
                       {face.quality === 'low' && (
-                        <span className="rounded bg-black/55 px-1 text-[9px] text-white">{copy.lowQuality}</span>
+                        <LibraryCardBadge>{copy.lowQuality}</LibraryCardBadge>
                       )}
                     </span>
-                    <span className="absolute top-1 right-1 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
+                    <span className="absolute top-1 right-1 z-20 flex gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
                       {coverFace(face)}
                       {removeFace(face)}
                     </span>
+                    <LibraryCardFocusRing active={isSelected} />
                   </div>
                 )
               })}
@@ -522,7 +582,8 @@ export function PersonDetail({ personId, kind, copy, onBack, onChanged, onShowIn
             )}
           </>
         )}
-      </ScrollArea>
+        </LibraryGridContent>
+      </LibraryScrollArea>
     </div>
   )
 }

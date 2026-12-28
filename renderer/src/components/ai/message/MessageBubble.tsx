@@ -23,6 +23,9 @@ import { AssistantTrace } from './AssistantTrace'
 import { MessageContent } from './MessageContent'
 import { LIBRARY_SEARCH_RESULT_KIND, pickLibrarySearchCardOutput, type LibrarySearchItem } from '@/lib/ai-assistant/tools/library-result'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
+import { PlatformLoginInline } from '@/components/ai/PlatformLoginInline'
+import { UserQuestionInline } from '@/components/ai/UserQuestionInline'
+import { AccountConnectInline } from '@/components/ai/AccountConnectInline'
 import { LibrarySearchResults } from './LibrarySearchResults'
 import { collectImageFileNames } from './remarkImageFileNames'
 import { useState, useMemo, type ReactNode } from 'react'
@@ -381,6 +384,12 @@ export function DesktopMessageBubble({ message, persistedMessageId, trace, copie
 
             {/* 落稿确认卡跟着这条消息走：原稿与改动后的正文左右对照。 */}
             <ArticleDraftInline messageId={saveMessageId} language={language} />
+            {/* 登录卡片（social_login_account）跟着这条消息走：扫码 / 确认账号都在卡片里，完成后留一行结果。 */}
+            <PlatformLoginInline messageId={saveMessageId} />
+            {/* 模型提问卡（ask_user_question）跟着这条消息走：点选项 / 填写后回复，收尾留一行记录。 */}
+            <UserQuestionInline messageId={saveMessageId} />
+            {/* 添加社媒账号卡片（social_login_account）跟着这条消息走：选平台 / 登录接入 / 手动登记，无超时。 */}
+            <AccountConnectInline messageId={saveMessageId} />
           </>
         )}
 

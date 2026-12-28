@@ -20,7 +20,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { resolveAssetUrl } from '@/lib/api'
 import { invalidateDesktopCache } from '@/lib/cache/app-cache'
 import { loadSiteScopedResource } from '@/lib/cache/persistent-cache'
-import { useCloudService } from '@/store/cloud-service'
+import { useCloudScope } from '@/features/library/cloud/cloud-scope'
 import { useDataRevision } from '@/hooks/useDataRevision'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { usePreferences } from '@/store/preferences'
@@ -57,6 +57,7 @@ export function CloudAlbums({
   onAlbumsChanged,
 }: CloudAlbumsProps = {}) {
   const { language } = usePreferences()
+  const cloudService = useCloudScope()
   // 云身份变化信号：云服务切换 / MO 会话 scope 轮换后驱动相册与照片重拉。
   const cloudScopeRevision = useDataRevision('cloud-scope')
   const [albums, setAlbums] = useState<Album[]>([])
@@ -89,27 +90,26 @@ export function CloudAlbums({
   }, [createMode, handoffPhotoIds])
 
   const fetchAlbums = useCallback(async (force = false) => {
-    // 相册数据经 desktop-library 按云服务分派（MO云 写官网站点接口）；这里在读的时候
-    // 直接取 store 当前值，不再把 cloudService 放进依赖（云身份变化由 cloud-scope 信号驱动）。
+    // 相册数据经 desktop-library 按作用域云服务分派（MO云 写官网站点接口）。
     // 持久缓存只按自部署站点身份分域，MO云 直连不落（见 loadSiteScopedResource）。
     setLoading(true)
     try {
-      const result = await loadSiteScopedResource(useCloudService.getState().service, 'albums', () => appApi().GetAlbums(), { force })
+      const result = await loadSiteScopedResource(cloudService, 'albums', () => appApi().GetAlbums(cloudService), { force })
       setAlbums((result ?? []).map(normalizeAlbum))
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     } finally {
       setLoading(false)
     }
-  }, [language])
+  }, [cloudService, language])
 
   const fetchPhotos = useCallback(async () => {
     try {
-      setPhotos(await appApi().GetAllPhotos())
+      setPhotos(await appApi().GetAllPhotos(cloudService))
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [language])
+  }, [cloudService, language])
 
   useCachedPageEffect(() => {
     void fetchAlbums()
@@ -126,7 +126,7 @@ export function CloudAlbums({
     setLoadingCurrentAlbum(true)
 
     try {
-      const fullAlbum = normalizeAlbum(await appApi().GetAlbum(album.id))
+      const fullAlbum = normalizeAlbum(await appApi().GetAlbum(album.id, cloudService))
       if (requestId !== currentAlbumRequestIdRef.current) return
       setCurrentAlbum(fullAlbum)
       setAlbums(current => current.map(item => item.id === fullAlbum.id ? fullAlbum : item))
@@ -136,7 +136,7 @@ export function CloudAlbums({
     } finally {
       if (requestId === currentAlbumRequestIdRef.current) setLoadingCurrentAlbum(false)
     }
-  }, [language])
+  }, [cloudService, language])
 
   const handleCreateAlbum = useCallback(() => {
     currentAlbumRequestIdRef.current += 1
@@ -207,16 +207,16 @@ export function CloudAlbums({
         sortOrder: wasExisting ? currentAlbum.sortOrder : albums.length,
       }
       const saved = wasExisting
-        ? await appApi().UpdateAlbum(currentAlbum.id, payload)
-        : await appApi().CreateAlbum(payload)
-      let fullAlbum = normalizeAlbum(await appApi().GetAlbum(saved.id))
+        ? await appApi().UpdateAlbum(currentAlbum.id, payload, cloudService)
+        : await appApi().CreateAlbum(payload, cloudService)
+      let fullAlbum = normalizeAlbum(await appApi().GetAlbum(saved.id, cloudService))
 
       // 首页「建相册」交接：新建成功后把选中照片自动加入
       const handoffIds = pendingHandoffPhotoIdsRef.current
       if (!wasExisting && handoffIds?.length) {
         pendingHandoffPhotoIdsRef.current = null
         try {
-          fullAlbum = normalizeAlbum(await appApi().AddPhotosToAlbum(fullAlbum.id, handoffIds))
+          fullAlbum = normalizeAlbum(await appApi().AddPhotosToAlbum(fullAlbum.id, handoffIds, cloudService))
           invalidateDesktopCache(['photos'])
           toast.success(t('admin.photos_added', language))
         } catch (error) {
@@ -235,12 +235,12 @@ export function CloudAlbums({
     } finally {
       setSaving(false)
     }
-  }, [albums.length, currentAlbum, fetchAlbums, language, onAlbumsChanged])
+  }, [albums.length, cloudService, currentAlbum, fetchAlbums, language, onAlbumsChanged])
 
   const handleDelete = useCallback(async (album: Album) => {
     if (!confirm(t('admin.album_delete_confirm', language))) return
     try {
-      await appApi().DeleteAlbum(album.id)
+      await appApi().DeleteAlbum(album.id, cloudService)
       if (currentAlbum?.id === album.id) setCurrentAlbum(null)
       toast.success(t('common.deleted', language))
       await fetchAlbums(true)
@@ -248,11 +248,11 @@ export function CloudAlbums({
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [currentAlbum?.id, fetchAlbums, language])
+  }, [cloudService, currentAlbum?.id, fetchAlbums, language])
 
   const togglePublished = useCallback(async (album: Album) => {
     try {
-      const updated = normalizeAlbum(await appApi().UpdateAlbum(album.id, { isPublished: !album.isPublished }))
+      const updated = normalizeAlbum(await appApi().UpdateAlbum(album.id, { isPublished: !album.isPublished }, cloudService))
       await fetchAlbums(true)
       invalidateDesktopCache(['overview'])
       if (currentAlbum?.id === updated.id) {
@@ -261,13 +261,13 @@ export function CloudAlbums({
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [currentAlbum?.id, fetchAlbums, language])
+  }, [cloudService, currentAlbum?.id, fetchAlbums, language])
 
   const handleAddPhotos = useCallback(async () => {
     if (!currentAlbum?.id || selectedPhotoIds.size === 0) return
     setSaving(true)
     try {
-      const updated = normalizeAlbum(await appApi().AddPhotosToAlbum(currentAlbum.id, Array.from(selectedPhotoIds)))
+      const updated = normalizeAlbum(await appApi().AddPhotosToAlbum(currentAlbum.id, Array.from(selectedPhotoIds), cloudService))
       setCurrentAlbum(updated)
       setSelectedPhotoIds(new Set())
       setShowPhotoSelector(false)
@@ -281,12 +281,12 @@ export function CloudAlbums({
     } finally {
       setSaving(false)
     }
-  }, [currentAlbum?.id, fetchAlbums, language, onAlbumsChanged, selectedPhotoIds])
+  }, [cloudService, currentAlbum?.id, fetchAlbums, language, onAlbumsChanged, selectedPhotoIds])
 
   const handleRemovePhoto = useCallback(async (photoId: string) => {
     if (!currentAlbum?.id) return
     try {
-      const updated = normalizeAlbum(await appApi().RemovePhotoFromAlbum(currentAlbum.id, photoId))
+      const updated = normalizeAlbum(await appApi().RemovePhotoFromAlbum(currentAlbum.id, photoId, cloudService))
       setCurrentAlbum(updated)
       await fetchAlbums(true)
       invalidateDesktopCache(['photos'])
@@ -295,12 +295,12 @@ export function CloudAlbums({
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [currentAlbum?.id, fetchAlbums, language, onAlbumsChanged])
+  }, [cloudService, currentAlbum?.id, fetchAlbums, language, onAlbumsChanged])
 
   const handleSetCover = useCallback(async (photoId: string) => {
     if (!currentAlbum?.id) return
     try {
-      const updated = normalizeAlbum(await appApi().SetAlbumCover(currentAlbum.id, photoId))
+      const updated = normalizeAlbum(await appApi().SetAlbumCover(currentAlbum.id, photoId, cloudService))
       setCurrentAlbum(updated)
       await fetchAlbums(true)
       toast.success(t('admin.cover_set', language))
@@ -308,7 +308,7 @@ export function CloudAlbums({
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [currentAlbum?.id, fetchAlbums, language, onAlbumsChanged])
+  }, [cloudService, currentAlbum?.id, fetchAlbums, language, onAlbumsChanged])
 
   const availablePhotos = useMemo(() => {
     const currentPhotoIds = new Set(currentAlbum?.photos?.map(photo => photo.id) ?? [])

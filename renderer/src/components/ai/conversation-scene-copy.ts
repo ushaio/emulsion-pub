@@ -1,4 +1,4 @@
-import { BookMarked, Images, LayoutTemplate, Sparkles, TrendingUp } from 'lucide-react'
+import { BookMarked, Images, LayoutTemplate, Sparkles, TrendingUp, Users } from 'lucide-react'
 import type { AiSceneId } from '@/lib/ai-assistant/scene'
 
 interface PromptItem {
@@ -21,6 +21,7 @@ export const SCENE_MARK_ICON: Record<EmptyStateScene, typeof Sparkles> = {
   library: Images,
   zine: LayoutTemplate,
   ops: TrendingUp,
+  accounts: Users,
 }
 
 /**
@@ -119,6 +120,28 @@ export const SCENE_EMPTY_STATE_COPY: Record<EmptyStateScene, Record<'zh' | 'en',
         { tag: 'Extract', text: 'Pull the three most valuable points out of this batch' },
         { tag: 'Angles', text: 'Give me five workable story angles from this batch' },
         { tag: 'Gaps', text: 'What angle is missing here? I can add links' },
+      ],
+    },
+  },
+  accounts: {
+    zh: {
+      eyebrow: '社媒平台',
+      title: '这些账号，怎么管？',
+      promptsLabel: '当前账号清单',
+      prompts: [
+        { tag: '盘点', text: '看下我现在登记了哪些社媒账号，按平台列一下' },
+        { tag: '查登录态', text: '检查一下现在哪些账号的登录态已经掉线了' },
+        { tag: '登录接入', text: '帮我扫码登录接入一个新账号，平台是小红书' },
+      ],
+    },
+    en: {
+      eyebrow: 'Social accounts',
+      title: 'Manage these accounts',
+      promptsLabel: 'Current account list',
+      prompts: [
+        { tag: 'Inventory', text: 'List the social accounts I have registered, grouped by platform' },
+        { tag: 'Login state', text: 'Check which accounts are signed out right now' },
+        { tag: 'Sign in', text: 'Let me scan a QR code to sign in and add a Xiaohongshu account' },
       ],
     },
   },

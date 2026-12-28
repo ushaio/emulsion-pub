@@ -117,7 +117,7 @@ function MoCommentsConfigSection() {
     return (
       <Section title="评论配置">
         <p className="text-xs" style={{ color: 'var(--muted-foreground)' }}>
-          官网版本较旧，暂不支持在此维护评论开关；升级官网后自动可用。
+          MO云版本较旧，暂不支持在此维护评论开关；升级后自动可用。
         </p>
       </Section>
     )
@@ -128,11 +128,11 @@ function MoCommentsConfigSection() {
   const loading = settings === null
 
   return (
-    <Section title="评论设置" description="管理 MO 云个人站点（/user/{用户名}）的访客互动。">
+    <Section title="评论设置" description="管理 MO云个人站点（/user/{用户名}）的访客互动。">
       <div className="divide-y divide-border/40">
         <SettingRow
           title="开启访客评论"
-          description="允许已登录官方账号的访客在个人主页发表评论"
+          description="允许已登录 MO 账号的访客在个人主页发表评论"
           action={
             <SwitchRow
               checked={commentsEnabled}

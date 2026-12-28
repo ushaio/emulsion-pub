@@ -108,7 +108,11 @@ export function AiImageJobCard({ job, language, onDelete, onRetry, onEdit }: AiI
     /^https?:/i.test(job.imageUrl),
     async () => {
       try {
-        await SaveAiImageToCloudLibrary(job.imageUrl, job.title)
+        await SaveAiImageToCloudLibrary(
+          job.imageUrl,
+          job.title,
+          job.request?.channel === 'cloud' ? 'mo' : job.request?.channel === 'local' ? 'self' : undefined,
+        )
         toast.success(en ? 'Saved to cloud library' : '已保存至云端资源库')
       } catch (error) {
         toast.error(error instanceof Error ? error.message : en ? 'Failed to save' : '保存失败')

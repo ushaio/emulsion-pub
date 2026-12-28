@@ -13,7 +13,6 @@ import {
 } from '@/lib/official/cloud'
 import { t } from '@/lib/i18n'
 import { sidebarPopoverZClass } from '@/lib/ui/overlay-layers'
-import { useCloudService } from '@/store/cloud-service'
 import { usePreferences } from '@/store/preferences'
 
 export interface MoCloudQuotaWidgetProps {
@@ -37,7 +36,6 @@ export interface MoCloudQuotaWidgetProps {
  */
 export function MoCloudQuotaWidget({ collapsed, open, onOpenChange }: MoCloudQuotaWidgetProps) {
   const language = usePreferences((state) => state.language)
-  const cloudService = useCloudService((state) => state.service)
   const { isAuthenticated } = useOfficialAuth()
 
   const [summary, setSummary] = useState<CloudQuotaSummary | null>(null)
@@ -47,8 +45,8 @@ export function MoCloudQuotaWidget({ collapsed, open, onOpenChange }: MoCloudQuo
 
   const containerRef = useRef<HTMLDivElement | null>(null)
 
-  // 只有 MO云 模式且官方账号已登录时才有「MO云空间」可言；自部署站点下整块隐藏。
-  const visible = cloudService === 'mo' && isAuthenticated
+  // 两朵云可同时连接：官方账号在线（MO云 已连接）就显示容量，不再要求站点未连接。
+  const visible = isAuthenticated
 
   const refresh = useCallback(async () => {
     setLoading(true)

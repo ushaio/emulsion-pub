@@ -45,6 +45,7 @@ async function runCropRepaint(
     targetImageUrl: plan.cropDataUrl,
     onStatus: context.onStatus,
     signal: context.signal,
+    service: request.channel === 'cloud' ? 'mo' : 'self',
   })
   context.onStatus?.('正在把生成结果贴回原图...')
   const imageUrl = await compositeRepaintResult(targetDataUrl, result.url, maskDataUrl, plan.rect)
@@ -83,6 +84,7 @@ export async function runAiImageJob(
     maskDataUrl: request.mode === 'repaint' ? request.maskDataUrl : undefined,
     onStatus: context.onStatus,
     signal: context.signal,
+    service: request.channel === 'cloud' ? 'mo' : 'self',
   })
   return { imageUrl: result.url }
 }

@@ -19,7 +19,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from '@/component
 import { LivePhotoIcon } from '@/components/icons/LivePhotoIcon'
 import { formatTimecode, isAudioAsset, isPhotoAsset, isVideoAsset } from '@/features/library/local/types'
 import type { FolderItem, LocalAsset } from '@/features/library/local/types'
-import { LibraryCountBar, LibraryEmptyStateBlock, formatLibraryCardSize, LibraryCardBadge, LibraryCardCaption, LibraryCardCaptionBelow, LibraryCardFavorite, LibraryCardFocusRing, LibraryCardMediaStack, LibraryJustifiedRows, LibraryMasonryColumns, layoutLibraryMasonryColumns, libraryCardShellClassName, libraryJustifiedTileStyle, libraryThumbnailClassName, libraryTileStyle, LIBRARY_TILE_GAP, LIBRARY_MASONRY_MARGIN, useLibraryTileDerived, useLibraryTileRoot } from '@/components/ui/library/index'
+import { LibraryCountBar, LibraryEmptyStateBlock, formatLibraryCardSize, setLibraryTileSize, LibraryCardBadge, LibraryCardCaption, LibraryCardCaptionBelow, LibraryCardFavorite, LibraryCardFocusRing, LibraryCardMediaStack, LibraryJustifiedRows, LibraryMasonryColumns, layoutLibraryMasonryColumns, libraryCardShellClassName, libraryJustifiedTileStyle, libraryThumbnailClassName, libraryTileStyle, LIBRARY_TILE_GAP, LIBRARY_MASONRY_MARGIN, useLibraryTileDerived, useLibraryTileRoot } from '@/components/ui/library/index'
 import type { LibraryPhotoViewMode, LibraryTileCorner } from '@/lib/library/view-modes'
 import { usePreferences } from '@/store/preferences'
 import { useStableHandlers } from '@/hooks/useStableHandlers'
@@ -74,7 +74,9 @@ function CountBarCheckbox({ checked, onChange, children }: { checked: boolean, o
     <label
       className={cn(
         'flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-[11px] transition-all select-none',
-        'focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50',
+        // 焦点环只跟键盘焦点走（`has-[:focus-visible]`）：`focus-within` 连鼠标点击也算焦点，
+        // 点一下开关后外圈就会一直挂着一层浅灰阴影，直到焦点移走。
+        'has-[:focus-visible]:border-ring has-[:focus-visible]:ring-3 has-[:focus-visible]:ring-ring/50',
         checked
           ? 'border-primary/30 bg-primary/10 font-medium text-primary hover:border-primary/40 hover:bg-primary/15 dark:border-primary/40 dark:bg-primary/15'
           : 'border-input bg-input/40 text-muted-foreground hover:bg-muted hover:text-foreground dark:bg-input/30'
@@ -103,6 +105,13 @@ interface Props extends LocalAssetContextMenuProps {
    * 灰块再换成空状态。
    */
   pending?: boolean
+  /**
+   * `pending` 属于「冷等待」：手上压根没有上一批落地过的结果（首次进库、换库、换范围时
+   * 主动清空了网格），而不是同批资源换种看法。只有冷等待才铺骨架；换目录 / 改筛选 /
+   * 切换「不显示子文件夹」时上一批结果（哪怕它是空页）已经落地过，保持原样等新结果，
+   * 连空页也不能先闪一下骨架宫格。
+   */
+  coldPending?: boolean
   total: number
   emptyTitle?: string
   emptyHint?: string
@@ -146,7 +155,7 @@ export interface AssetCardProps {
   onOpen: (asset: LocalAsset) => void
 }
 
-const AssetCard = memo(function AssetCard(props: AssetCardProps) {
+export const AssetCard = memo(function AssetCard(props: AssetCardProps) {
   const { asset, getDragIds, selected, focused, copy, viewMode, captionBelow, showTypeBadge, corners, onSelect, onOpen } = props
   const [failedThumbnailUrl, setFailedThumbnailUrl] = useState<string | null>(null)
   const [hovering, setHovering] = useState(false)
@@ -335,7 +344,7 @@ const FolderStripCard = memo(function FolderStripCard({ folder, copy, onOpen, ca
           onOpen(folder)
         }
       }}
-      className={cn('flex h-auto flex-col items-stretch gap-0 overflow-hidden rounded-xl border border-[color:var(--folder-card-border)] bg-card p-0 text-left hover:border-primary/35 hover:bg-card focus:outline-none focus:ring-2 focus:ring-primary/40', highlighted && 'bg-primary/10 ring-2 ring-primary ring-inset')}
+      className={cn('flex h-auto flex-col items-stretch gap-0 overflow-hidden rounded-xl border border-[color:var(--folder-card-border)] bg-card p-0 text-left hover:border-primary/35 hover:bg-card focus-visible:ring-2 focus-visible:ring-primary/40', highlighted && 'bg-primary/10 ring-2 ring-primary ring-inset')}
       data-library-folder-drop-active={highlighted || undefined}
       data-file-drop-target="drop"
       style={{ width: cardWidth, '--folder-card-border': 'color-mix(in srgb, var(--border) 65%, transparent)' } as CSSProperties}
@@ -365,7 +374,7 @@ function isWindowChromeHidden() {
 }
 
 export function LocalAssetGrid({
-  assets, folders, selectedIds, focusedId, previewId, loading, pending = false, total, copy, emptyTitle, emptyHint, canUpload, storageSources, storageSourcesLoading, viewMode, pathSegments, pathRootCount, pathIsSelection = false, directFolderOnly, onDirectFolderOnlyChange, resetKey, onSelectAll, onClearSelection,
+  assets, folders, selectedIds, focusedId, previewId, loading, pending = false, coldPending = false, total, copy, emptyTitle, emptyHint, canUpload, storageSources, storageSourcesLoading, viewMode, pathSegments, pathRootCount, pathIsSelection = false, directFolderOnly, onDirectFolderOnlyChange, resetKey, onSelectAll, onClearSelection,
   onSelect, onOpen, onOpenFolder, onOpenFolderPath, onOpenInFileManager, onRevealInSidebar, onSearchByImage, imageSearchReason, onClipboard, onUpload, onUploadSettings, onUploadToStorage, onRefreshStorageSources, onDelete, onRename, onMove, onRestore, onRetryPreview, onRecheckMissing, onRemoveMissing, onMarqueeSelection, onMarqueeActiveChange, marqueeSelectableIds, folderInteractions, folderDropTarget,
 }: Props) {
   const rootRef = useRef<HTMLDivElement>(null)
@@ -384,6 +393,24 @@ export function LocalAssetGrid({
   // 缩放滑杆的 CSS 变量只写这个滚动容器子树：它只包卡片，不含侧栏 / 工具栏 / 详情面板，
   // 避免拖动时整份文档重算 computed style（否则每帧十几毫秒，拖动不跟手）。
   useLibraryTileRoot(assetScrollRef)
+  // Ctrl + 滚轮（触控板捏合在 Chromium 里同样以 ctrlKey 的 wheel 送达）缩放瓦片尺寸，
+  // 写的是底部缩放滑杆共用的那份共享值；React 的 onWheel 是被动监听，这里挂原生非被动监听。
+  useEffect(() => {
+    const viewport = assetScrollRef.current
+    if (!viewport) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey || event.deltaY === 0) return
+      event.preventDefault()
+      const delta = event.deltaMode === 1
+        ? event.deltaY * 32
+        : event.deltaMode === 2
+          ? event.deltaY * 400
+          : event.deltaY
+      setLibraryTileSize(getLibraryTileSize() - delta * 0.08)
+    }
+    viewport.addEventListener('wheel', onWheel, { passive: false })
+    return () => viewport.removeEventListener('wheel', onWheel)
+  }, [])
   const { gridRef, gridWidth: width } = useLibraryGridWidth()
   const assetIds = useMemo(() => assets.map(asset => asset.id), [assets])
   const { captureClick: captureMarqueeClick, draftIds } = useAssetMarquee({
@@ -475,12 +502,14 @@ export function LocalAssetGrid({
   }, [resetKey, virtualizer])
 
   const gridStyle = useMemo(() => ({ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }), [columns])
-  // 三个判定都从 `pending`（手上这批内容属不属于当前查询）派生，彼此不要再各自去猜 `loading`：
+  // 四个判定都从 `pending`（手上这批内容属不属于当前查询）派生，彼此不要再各自去猜 `loading`：
   // - 有内容但不属于本次查询：原处降级显示，只在计数位报「正在加载」（stale）；
-  // - 有请求在飞、手上一条内容都没有、这批内容也不属于本次查询：真的还没有任何结果 → 骨架；
+  // - 冷等待（`coldPending`）且手上一条内容都没有：真的还没有任何结果 → 骨架；
+  // - 同批资源换看法（换目录 / 改筛选 / 切换「不显示子文件夹」）时，上一批哪怕是个空页也已
+  //   经落地过：空页就继续显示空状态，不能因为 `loading` 翻成 true 就切成骨架灰块；
   // - 已经知道结果就是空的（垫上来的缓存页是空页、或请求已落地）→ 直接空状态，不垫灰块。
   const stale = pending && assets.length > 0
-  const showSkeleton = loading && pending
+  const showSkeleton = loading && pending && coldPending && assets.length === 0
   const isEmpty = !showSkeleton && assets.length === 0
   const locationHeader = (
     <LibraryCountBar
@@ -492,10 +521,9 @@ export function LocalAssetGrid({
           label={pathIsSelection ? copy.selectedFilePath : copy.currentFolderPath} onOpen={onOpenFolderPath} />
       }
       count={
-        // 两种情况下计数不是「本次结果」：这批资源属于上一次查询（stale），或者新范围刚开查、
-        // 网格已清空还在等首屏（loading 且没有内容）——那会儿 total 还是 0，写「0 个」等于
-        // 先说没有、再冒出几千个。两种都换成加载指示。
-        stale || showSkeleton ? (
+        // 只要这批资源还不属于本次查询（`pending`），计数就不是「本次结果」：旧内容原地保留、
+        // 或者空页继续显示空态等结果 —— 这会儿的 total 还是上一次查询的数，换成加载指示。
+        pending ? (
           <span className="flex items-center gap-1.5"><Loader2 size={11} className="animate-spin" />{copy.loading}</span>
         ) : (
           <>
@@ -602,7 +630,7 @@ export function LocalAssetGrid({
             {/* 换目录/换侧栏时这批资源还是上一次查询的：留在原处等新数据落地，不做淡出/压暗
                 （那一下渐变观感不好，本地库回得快时反而更扎眼）。 */}
             {/* isolate：网格内容自成层叠上下文，卡片内部的角标 / 复选框（z-10 / z-20 / z-30）不会压住上方的粘性计数栏。 */}
-            <LibraryGridContent ref={gridRef} className={folderSize > 0 ? 'isolate pt-2' : 'isolate'} aria-busy={stale || showSkeleton}>
+            <LibraryGridContent ref={gridRef} className={folderSize > 0 ? 'isolate pt-2' : 'isolate'} aria-busy={pending}>
             {showSkeleton ? (
               // 骨架与真实网格共用同一份 gridStyle 与行高：数据落地时不发生布局跳动。
               // 用一整块 animate-pulse 而不是每格各自动画 —— 那是同一个合成层上的一次透明度变化。

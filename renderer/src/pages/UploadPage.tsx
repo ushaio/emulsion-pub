@@ -22,7 +22,7 @@ import {CheckDuplicates, GetFileThumbnail, PrepareClipboardUpload, PrepareLocalA
 import { formatLibraryError } from '@/features/library/local/api'
 import { FILE_DROP_EVENT, fileDropPaths, hasNativeFileDropChannel, type FileDropEventPayload } from '@/lib/desktop/file-drop-event'
 import type * as services from '@/types/service-models'
-import { cloudCapabilities, useCloudService } from '@/store/cloud-service'
+import { cloudCapabilities, useCloudService, type CloudService } from '@/store/cloud-service'
 import { CLOUD_MAX_FILE_BYTES } from '@/lib/official/cloud'
 import { toast } from 'sonner'
 import {
@@ -135,12 +135,14 @@ let uploadPageDraftState: UploadPageDraftState = {
   useCustomPrefix: false,
 }
 
-export function UploadPage() {
+export function UploadPage({ service: serviceProp }: { service?: CloudService } = {}) {
   const pendingIntent = useUploadIntentStore(state => state.pending)
   const { language } = usePreferences()
-  // 两朵云共用这一个上传页，链路（字节怎么出去、往哪写元数据）在页面内按云服务分派：
+  // 两朵云共用这一个上传页，链路（字节怎么出去、往哪写元数据）按来源绑定的云服务分派：
   // 自部署 → Go 上传队列（站点/插件，需要站点会话）；MO云 → 前端直传官网（只需官方账号）。
-  const cloudService = useCloudService((state) => state.service)
+  // 资源库从「自部署 / MO云」页签进来时显式传入 service；独立使用时回落到站点优先默认值。
+  const fallbackService = useCloudService((state) => state.service)
+  const cloudService = serviceProp ?? fallbackService
   const isMo = cloudService === 'mo'
   // 能力声明与资源库共用：MO云 的照片没有胶片元数据，「数码/胶片」分区随之收起。
   const capabilities = cloudCapabilities(cloudService)
@@ -819,6 +821,8 @@ export function UploadPage() {
 
   return (
     <>
+      {/* 上传目标（自部署 / MO云 官方）作为角标挂在资源库顶栏标题右侧（见 ResourceLibrary），
+          这里只保留自部署的数码 / 胶片切换；MO云 没有胶片元数据，整条收起。 */}
       {capabilities.photoTypeFilter && (
         <div className="flex shrink-0 items-center border-b border-border/70 px-6 py-2">
           <SegmentedTabs
@@ -847,6 +851,7 @@ export function UploadPage() {
                     （components/admin/UploadParamsPanel.tsx）：选项数据与存储源取数都在面板内，
                     本页只把面板交回的参数映射成 UploadSettings 并持久化草稿。 */}
                 <UploadParamsPanel
+                  service={cloudService}
                   mode={isMo ? 'digital' : uploadType}
                   fileCount={items.length}
                   onSettingsChange={handlePanelSettingsChange}
@@ -865,7 +870,7 @@ export function UploadPage() {
                 <CloudUpload size={16} className="size-4" />
                 {isMo
                   ? `上传 ${pendingCount} 个文件到 MO云`
-                  : (!settings.storageSourceId ? '请先选择存储源' : `上传 ${pendingCount} 个文件`)}
+                  : (!settings.storageSourceId ? '请先选择存储源' : `上传 ${pendingCount} 个文件到站点云`)}
               </Button>
             </div>
           </ScrollArea>
@@ -939,7 +944,7 @@ export function UploadPage() {
                   <p className="text-sm font-medium mb-1.5">{preparingLabel || (isMo ? '粘贴照片到此处，或点击选择文件' : '拖拽、粘贴照片到此处，或点击选择文件')}</p>
                   <p className="text-xs font-normal text-muted-foreground">
                     {isMo
-                      ? `直传官网云相册 · JPG、PNG、WebP 等 · 单图上限 ${formatSize(CLOUD_MAX_FILE_BYTES)}`
+                      ? `直传 MO云空间 · JPG、PNG、WebP 等 · 单图上限 ${formatSize(CLOUD_MAX_FILE_BYTES)}`
                       : '支持 JPG、PNG、WebP、AVIF、TIFF 格式'}
                   </p>
                 </Button>

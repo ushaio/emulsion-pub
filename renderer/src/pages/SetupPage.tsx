@@ -60,16 +60,16 @@ export function SetupPage({ initialState, onComplete }: Props) {
 
   const copy = useMemo(() => zh ? {
     eyebrow: '首次启动', title: '欢迎使用 Emulsion',
-    body: '登录官方账号后即可使用。可选择性连接你的自建站点，未连接时本地功能照常可用。',
-    officialStep: '官方账号', siteStep: '连接站点', next: '下一步', back: '上一步',
+    body: '登录 MO 账号后即可使用。可选择性连接你的站点，未连接时本地功能照常可用。',
+    officialStep: 'MO 账号', siteStep: '连接站点', next: '下一步', back: '上一步',
     finish: '完成并进入', skip: '暂不连接站点', optional: '可选',
-    officialLoggedIn: '已登录官方账号', siteConnected: '已连接站点', required: '必填',
+    officialLoggedIn: '已登录 MO 账号', siteConnected: '已连接站点', required: '必填',
     saving: '正在保存...', saveError: '保存失败，请重试',
     stepLabel: (current: number, total: number) => `步骤 ${current} / ${total}`,
   } : {
     eyebrow: 'FIRST RUN', title: 'Welcome to Emulsion',
-    body: 'Sign in with your official account to continue. Connecting your self-hosted site is optional — local features work without it.',
-    officialStep: 'Official account', siteStep: 'Connect site', next: 'Continue', back: 'Back',
+    body: 'Sign in with your MO account to continue. Connecting your site is optional — local features work without it.',
+    officialStep: 'MO account', siteStep: 'Connect site', next: 'Continue', back: 'Back',
     finish: 'Finish and enter', skip: 'Skip for now', optional: 'Optional',
     officialLoggedIn: 'Signed in', siteConnected: 'Site connected', required: 'Required',
     saving: 'Saving...', saveError: 'Could not save setup. Try again.',

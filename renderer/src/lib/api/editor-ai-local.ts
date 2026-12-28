@@ -62,6 +62,7 @@ import { buildOpsTools, buildOpsToolsHint } from '@/lib/ai-assistant/tools/ops'
 import { WEB_SEARCH_TOOL_HINT, buildWebSearchTools } from '@/lib/ai-assistant/tools/web-search'
 import { DECIDE_TOOL_HINT, buildDecisionTools } from '@/lib/ai-assistant/tools/decision'
 import { ARTICLE_TOOLS_HINT, buildArticleTools } from '@/lib/ai-assistant/tools/article'
+import { SOCIAL_ACCOUNT_TOOLS_HINT, buildSocialAccountTools } from '@/lib/ai-assistant/tools/social-accounts'
 import { CONVERSATION_TOOLS_HINT, buildConversationTools } from '@/lib/ai-assistant/tools/conversation'
 import { PHOTOS_CONTEXT_TOOL_HINT, buildPhotosTools } from '@/lib/ai-assistant/tools/photos'
 import { buildLibrarySearchToolHint, buildLibrarySearchTools } from '@/lib/ai-assistant/tools/library'
@@ -1358,6 +1359,18 @@ async function streamStoryAiGenerateForTarget(
       opsHint = buildOpsToolsHint()
     }
 
+    // 社媒平台 · 账号管理：与页面无关，始终摆在模型面前；写操作由权限闸门在 confirm 档弹审批卡。
+    // 真实登录（social_login_account）的卡片内联在当前对话的消息流里（挂在这条助手消息下），
+    // 所以把 conversationId 与 anchorMessageId 都带进去。
+    let socialAccountsHint = ''
+    if (supportsTools) {
+      runtimeTools = {
+        ...(runtimeTools || {}),
+        ...buildSocialAccountTools({ conversationId: input.conversationId, anchorMessageId: assistantMessage.id }),
+      }
+      socialAccountsHint = SOCIAL_ACCOUNT_TOOLS_HINT
+    }
+
     // 影集（zine）：与页面 / 运营工具不同，这里不按「有没有打开」增删工具。能力面
     // 已经统一，目标没打开时工具会回一句可读的原因，模型据此请用户先打开项目。
     // 唯一例外是「没有任务」的输入（“123”这类），那一轮不摆任何可操作工具，免得
@@ -1406,12 +1419,15 @@ async function streamStoryAiGenerateForTarget(
     const oneShotEssay = supportsTools && /一键成文|自动成文|直接写|one shot|instant essay/i.test(input.prompt || '')
     let oneShotEssayHint = ''
 
-    // 向用户提问（ask_user_question）：模型卡在「只有用户才知道」的地方时弹一张选择卡，
-    // 用户在输入框上方点一下或写一句，答案作为工具结果回到模型手里。
-    // 聊天与生图两种模式都装 —— 槽位问答、方案二选一都会用到它。
+    // 向用户提问（ask_user_question）：模型卡在「只有用户才知道」的地方时，在 AI 回复里
+    // 内联显示一张选择卡（挂在这条助手消息下面），用户点选或写一句，答案作为工具结果回到
+    // 模型手里。聊天与生图两种模式都装 —— 槽位问答、方案二选一都会用到它。
     let userQuestionHint = ''
     if (supportsTools && !oneShotEssay) {
-      runtimeTools = { ...(runtimeTools || {}), ...buildUserQuestionTools({ conversationId: input.conversationId }) }
+      runtimeTools = {
+        ...(runtimeTools || {}),
+        ...buildUserQuestionTools({ conversationId: input.conversationId, anchorMessageId: assistantMessage.id }),
+      }
       userQuestionHint = USER_QUESTION_HINT
     }
     if (oneShotEssay) {
@@ -1487,7 +1503,7 @@ async function streamStoryAiGenerateForTarget(
     })
     const missingRequiredTools = requiredTools.filter(name => !runtimeTools?.[name])
     if (missingRequiredTools.length > 0) throw new Error(`本轮缺少 Skill 必需工具：${missingRequiredTools.join('、')}`)
-    const turnContext = [intentHint, attachmentHint, requiredSkillContext, builtinSkillContext, libraryViewHint, userQuestionHint, oneShotEssayHint, articleDraftHint, imageToolHint, agentExtensionSystemContext, pageContextHint, opsHint, zineToolsHint, editorToolsHint, articleToolsHint, conversationToolsHint, photosToolsHint, datetimeToolHint, webSearchHint, decideHint].filter(Boolean).join('\n\n')
+    const turnContext = [intentHint, attachmentHint, requiredSkillContext, builtinSkillContext, libraryViewHint, userQuestionHint, oneShotEssayHint, articleDraftHint, imageToolHint, agentExtensionSystemContext, pageContextHint, opsHint, socialAccountsHint, zineToolsHint, editorToolsHint, articleToolsHint, conversationToolsHint, photosToolsHint, datetimeToolHint, webSearchHint, decideHint].filter(Boolean).join('\n\n')
     if (turnContext) {
       // 追加到当前用户消息而不是首条 system 提示：技能匹配随每轮输入变化，
       // 改动 system 会让请求前缀每轮不同，prefix cache 永远无法命中

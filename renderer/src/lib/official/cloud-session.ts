@@ -48,6 +48,6 @@ export async function getOfficialToken(): Promise<string | null> {
 export async function getOfficialBaseUrl(): Promise<string> {
   const session = await loadOfficialSession()
   const base = (session?.base_url ?? '').trim()
-  if (!base) throw new Error('官方服务器地址未配置')
+  if (!base) throw new Error('MO 服务器地址未配置')
   return base.replace(/\/+$/, '')
 }

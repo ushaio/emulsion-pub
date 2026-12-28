@@ -7,7 +7,9 @@ import { usePreferences } from '@/store/preferences'
 import { useAiConfigStore } from '@/store/ai-config'
 import { useDataRevision } from '@/hooks/useDataRevision'
 import { AgentToolApprovalBar } from '@/components/ai/AgentToolApprovalBar'
-import { UserQuestionBar } from '@/components/ai/UserQuestionBar'
+import { UserQuestionInline } from '@/components/ai/UserQuestionInline'
+import { AccountConnectInline } from '@/components/ai/AccountConnectInline'
+import { PlatformLoginInline } from '@/components/ai/PlatformLoginInline'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { Button } from '@/components/ui/button'
 import { ConversationWelcome, ConversationStarters } from '@/components/ai/ConversationWelcome'
@@ -538,15 +540,14 @@ export function useFloatingChatCapability(options: FloatingChatCapabilityOptions
     welcome: <ConversationWelcome scene={options.scene} />,
     starters: <ConversationStarters scene={options.scene} inputRef={composerRef} setInput={setInstruction} />,
     renderMessage,
-    // 成文落稿卡是对话内容的一部分：跟着消息流走，而不是浮在输入框上方。
-    messageFooter: <>{zine.footer}<ArticleDraftInline conversationId={conversationId} language={language} /></>,
-    // 工具审批卡与提问卡都盖在输入框上（宿主 ConversationPanel 那层 relative 是共同定位基准），
+    // 成文落稿卡 / 登录卡 / 提问卡都是对话内容的一部分：跟着消息流走，而不是浮在输入框上方。
+    messageFooter: <>{zine.footer}<ArticleDraftInline conversationId={conversationId} language={language} /><PlatformLoginInline conversationId={conversationId} /><UserQuestionInline conversationId={conversationId} /><AccountConnectInline conversationId={conversationId} /></>,
+    // 工具审批卡盖在输入框上（宿主 ConversationPanel 那层 relative 是定位基准），
     // 不占一行、也不往消息区顶部飘：工具在后台跑，浮窗打开时就该在要动手的地方看见它。
     // 失败草稿的「恢复」入口也在这里：失败会弹 toast，toast 没接住时这颗按钮是兜底。
     composerNotice: <>
       {zine.notice}
       <AgentToolApprovalBar conversationId={conversationId} />
-      <UserQuestionBar conversationId={conversationId} />
       {draftRecovery}
     </>,
     composer: {

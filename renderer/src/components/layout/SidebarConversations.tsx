@@ -1,5 +1,6 @@
 import { Loader2, MessageSquare, Search, X } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Button } from '@/components/ui/button'
@@ -7,16 +8,24 @@ import { Input } from '@/components/ui/input'
 import { ConversationRow } from '@/components/ai/ConversationRow'
 import { useLanguage } from '@/contexts/LanguageContext'
 import { useAiConversationBridge } from '@/hooks/useAiConversationBridge'
+import { DeleteEditorAiConversation, UpdateEditorAiConversation } from '@/lib/api/editor-ai-bridge'
+import { generateEditorAiConversationTitle } from '@/lib/api/editor-ai-local'
+import type { EditorAiConversationDto } from '@/lib/api/types'
 import { useAiConversationSidebar } from '@/store/ai-conversation-sidebar'
 import '@/components/ai/ai-workspace.css'
 import './Sidebar.css'
+
+/** 与 AI 对话页一致的两次点击删除确认窗口。 */
+const DELETE_ARM_TIMEOUT_MS = 3000
 
 /**
  * 全局侧栏下半部分的「对话」区块。
  *
  * 会话数据与操作来自 `useAiConversationSidebar` 桥（由 AiAssistantPage 同步与登记）；
- * 在别的页面里命令为空，此时仍可浏览最近一次同步的列表，点击会话 / 加载更多走
- * `useAiConversationBridge`——写入 request 并跳回 `/ai-assistant`。
+ * 在别的页面里命令为空，此时仍可浏览最近一次同步的列表：
+ * - 点击会话 / 新建走 `useAiConversationBridge`——写入 request 并跳回 `/ai-assistant`；
+ * - 改名 / 删除 / 生成标题就地完成（直接调接口、更新桥里的快照，并把变更记进
+ *   `pendingOps` 等 AI 对话页重新可见后并入），不跳转页面。
  * 折叠态下同一组件放进浮层（Popover）里复用。
  */
 export function SidebarConversations({
@@ -49,6 +58,105 @@ export function SidebarConversations({
     conversationTitleDraft,
     generatingTitleId,
   } = sidebar
+
+  // ── 页面命令未登记（AI 对话页被隐藏 / 尚未挂载）时的就地操作状态 ──
+  const [localDeleteArmedId, setLocalDeleteArmedId] = useState<string | null>(null)
+  const localDeleteArmTimerRef = useRef<number | null>(null)
+  const [localDeletingId, setLocalDeletingId] = useState<string | null>(null)
+  const [localRenameId, setLocalRenameId] = useState<string | null>(null)
+  const [localTitleDraft, setLocalTitleDraft] = useState('')
+  const [localGeneratingTitleId, setLocalGeneratingTitleId] = useState<string | null>(null)
+
+  const clearLocalDeleteArm = () => {
+    if (localDeleteArmTimerRef.current !== null) {
+      window.clearTimeout(localDeleteArmTimerRef.current)
+      localDeleteArmTimerRef.current = null
+    }
+    setLocalDeleteArmedId(null)
+  }
+
+  useEffect(() => () => {
+    if (localDeleteArmTimerRef.current !== null) {
+      window.clearTimeout(localDeleteArmTimerRef.current)
+      localDeleteArmTimerRef.current = null
+    }
+  }, [])
+
+  const startLocalRename = (conversation: EditorAiConversationDto) => {
+    clearLocalDeleteArm()
+    setLocalTitleDraft(conversation.title || t('admin.ai_new_chat'))
+    setLocalRenameId(conversation.id)
+  }
+
+  const commitLocalTitle = async (id: string) => {
+    if (localRenameId !== id) return
+    const conversation = useAiConversationSidebar.getState().conversations.find(item => item.id === id)
+    const title = localTitleDraft.replace(/\s+/g, ' ').trim()
+    setLocalRenameId(null)
+    if (!conversation || !title || title === conversation.title) return
+    const previous = conversation
+    useAiConversationSidebar.getState().updateConversation({ ...conversation, title, updatedAt: new Date().toISOString() })
+    try {
+      await UpdateEditorAiConversation(id, { title })
+    } catch (error) {
+      useAiConversationSidebar.getState().updateConversation(previous)
+      toast.error(error instanceof Error ? error.message : t('admin.ai_rename_failed'))
+    }
+  }
+
+  const generateLocalTitle = async (id: string) => {
+    if (localGeneratingTitleId) return
+    clearLocalDeleteArm()
+    setLocalRenameId(null)
+    setLocalGeneratingTitleId(id)
+    try {
+      const updated = await generateEditorAiConversationTitle(id)
+      useAiConversationSidebar.getState().updateConversation(updated)
+      toast.success(t('admin.ai_generate_title_success'))
+    } catch (error) {
+      const message = error instanceof Error && error.message === 'AI_CONVERSATION_EMPTY'
+        ? t('admin.ai_generate_title_empty')
+        : error instanceof Error && error.message !== 'AI_TITLE_EMPTY'
+          ? error.message
+          : t('admin.ai_generate_title_failed')
+      toast.error(message)
+    } finally {
+      setLocalGeneratingTitleId(current => current === id ? null : current)
+    }
+  }
+
+  const deleteLocalConversation = async (id: string) => {
+    if (localDeletingId) return
+    setLocalDeletingId(id)
+    try {
+      await DeleteEditorAiConversation(id)
+      useAiConversationSidebar.getState().removeConversation(id)
+      toast.success(t('admin.ai_conversation_deleted'))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('common.error'))
+    } finally {
+      setLocalDeletingId(current => current === id ? null : current)
+    }
+  }
+
+  const handleLocalDeleteClick = (id: string) => {
+    // 两次点击：第一次只是武装（图标换勾），同一条再点一次才真删；3 秒自动撤回。
+    if (localDeleteArmedId === id) {
+      clearLocalDeleteArm()
+      void deleteLocalConversation(id)
+      return
+    }
+    clearLocalDeleteArm()
+    setLocalDeleteArmedId(id)
+    localDeleteArmTimerRef.current = window.setTimeout(() => {
+      localDeleteArmTimerRef.current = null
+      setLocalDeleteArmedId(null)
+    }, DELETE_ARM_TIMEOUT_MS)
+  }
+
+  // 页面命令已登记时沿用页面状态；否则用侧栏自己的就地操作状态。
+  const effectiveDeletingId = commands ? deletingConversationId : localDeletingId
+  const effectiveGeneratingTitleId = commands ? generatingTitleId : localGeneratingTitleId
 
   const search = query.trim().toLocaleLowerCase()
   const today = new Date()
@@ -135,6 +243,9 @@ export function SidebarConversations({
                 <h3 className="desktop-sidebar-conv-label">{group.label}</h3>
                 {group.items.map(convo => {
                   const replying = replyingConversationId === convo.id
+                  const renaming = commands
+                    ? renameTarget?.id === convo.id && renameTarget.surface === 'sidebar'
+                    : localRenameId === convo.id
                   return (
                     <ConversationRow
                       key={convo.id}
@@ -142,25 +253,37 @@ export function SidebarConversations({
                       active={bridge.onAiPage && activeConversation === convo.id}
                       busy={loading}
                       replying={replying}
-                      deleting={deletingConversationId === convo.id}
-                      deleteArmed={armedDeleteId === convo.id}
-                      renaming={renameTarget?.id === convo.id && renameTarget.surface === 'sidebar'}
-                      titleDraft={conversationTitleDraft}
-                      renameDisabled={replying || generatingTitleId === convo.id || deletingConversationId !== null}
-                      generatingTitle={generatingTitleId === convo.id}
-                      generateTitleDisabled={loading || replying || generatingTitleId !== null || deletingConversationId !== null}
-                      deleteDisabled={replying || deletingConversationId !== null}
+                      deleting={effectiveDeletingId === convo.id}
+                      deleteArmed={commands ? armedDeleteId === convo.id : localDeleteArmedId === convo.id}
+                      renaming={renaming}
+                      titleDraft={commands ? conversationTitleDraft : localTitleDraft}
+                      renameDisabled={replying || effectiveGeneratingTitleId === convo.id || effectiveDeletingId !== null}
+                      generatingTitle={effectiveGeneratingTitleId === convo.id}
+                      generateTitleDisabled={loading || replying || effectiveGeneratingTitleId !== null || effectiveDeletingId !== null}
+                      deleteDisabled={replying || effectiveDeletingId !== null}
                       t={t}
                       onSwitch={() => {
                         bridge.switchConversation(convo.id)
                         onNavigate?.()
                       }}
-                      onStartRename={() => commands?.onStartRename(convo.id, 'sidebar')}
-                      onCommitTitle={() => commands?.onCommitTitle(convo.id)}
-                      onTitleDraftChange={value => commands?.onTitleDraftChange(value)}
-                      onCancelRename={() => commands?.onCancelRename()}
-                      onDeleteClick={() => commands?.onDeleteClick(convo.id)}
-                      onGenerateTitle={() => commands?.onGenerateTitle(convo.id)}
+                      onStartRename={() => (
+                        commands ? commands.onStartRename(convo.id, 'sidebar') : startLocalRename(convo)
+                      )}
+                      onCommitTitle={() => (
+                        commands ? commands.onCommitTitle(convo.id) : void commitLocalTitle(convo.id)
+                      )}
+                      onTitleDraftChange={value => (
+                        commands ? commands.onTitleDraftChange(value) : setLocalTitleDraft(value)
+                      )}
+                      onCancelRename={() => (
+                        commands ? commands.onCancelRename() : setLocalRenameId(null)
+                      )}
+                      onDeleteClick={() => (
+                        commands ? commands.onDeleteClick(convo.id) : handleLocalDeleteClick(convo.id)
+                      )}
+                      onGenerateTitle={() => (
+                        commands ? commands.onGenerateTitle(convo.id) : void generateLocalTitle(convo.id)
+                      )}
                     />
                   )
                 })}

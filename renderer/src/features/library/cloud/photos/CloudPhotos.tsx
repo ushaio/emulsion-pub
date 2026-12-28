@@ -45,7 +45,8 @@ import {
 import { useCachedPageEffect } from "@/hooks/useCachedPageEffect";
 import { useDataRevision } from "@/hooks/useDataRevision";
 import type { Album, Photo, PaginatedResponse } from "@/types/index";
-import { useCloudService } from "@/store/cloud-service";
+import { useCloudScope } from "@/features/library/cloud/cloud-scope";
+import { librarySourceForCloudService } from "@/features/library/source";
 import {
   listCloudImages,
   deleteCloudImage,
@@ -142,9 +143,9 @@ interface CloudPhotosProps {
 }
 
 export function CloudPhotos(props: CloudPhotosProps = {}) {
-  const service = useCloudService(state => state.service);
+  const service = useCloudScope();
   const { cloudScope } = useOfficialAuth();
-  if (service === "mo" && !cloudScope) return <div className="p-6 text-sm text-muted-foreground">正在恢复 MO 云会话…</div>;
+  if (service === "mo" && !cloudScope) return <div className="p-6 text-sm text-muted-foreground">正在恢复 MO云会话…</div>;
   return <CloudPhotosContent key={service + ":" + (service === "mo" ? cloudScope : "site")} {...props} />;
 }
 
@@ -170,7 +171,7 @@ function CloudPhotosContent({
   const filters = usePhotoFilters();
   const { token, logout } = useAuth();
   const navigate = useNavigate();
-  const cloudService = useCloudService((state) => state.service);
+  const cloudService = useCloudScope();
   const { cloudScope } = useOfficialAuth();
   // 云身份变化信号：切换云服务 / MO 会话 scope 轮换后触发列表重建。
   // 外层用 key 强制重挂载已能覆盖大部分场景，但重挂载后若 filterKey 未变，
@@ -507,7 +508,7 @@ function CloudPhotosContent({
           return;
         }
         if (filters.albumId) {
-          const album = (await GetAlbum(filters.albumId)) as unknown as Album;
+          const album = (await GetAlbum(filters.albumId, cloudService)) as unknown as Album;
           if (requestId !== fetchRequestIdRef.current) return;
 
           const albumPhotos = filterAndSortAlbumPhotos(
@@ -635,7 +636,7 @@ function CloudPhotosContent({
     (async () => {
       try {
         const result = await loadPersistentResource("tags", async () =>
-          normalizePhotoTags(await GetTags()),
+          normalizePhotoTags(await GetTags(cloudService)),
         );
         setTags(result);
       } catch (error) {
@@ -1816,7 +1817,7 @@ function CloudPhotosContent({
                 icon={ImageOff}
                 title={t("admin.no_photos", language)}
                 actionLabel={t("admin.upload", language)}
-                onAction={() => navigate("/library?source=cloud&action=upload")}
+                onAction={() => navigate(`/library?source=${librarySourceForCloudService(cloudService)}&action=upload`)}
               />
             ) : (
               <>

@@ -58,6 +58,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { socialAccountName, type OpsAccountLoginStatus } from '@/lib/social/accounts'
+import { PLATFORM_WEB_URL, addBlockedReason, platformSupportsLogin } from '@/lib/social/platform-capabilities'
 import { PlatformAccountDialogContent } from '@/components/platform-login/PlatformAccountDialog'
 import {
   InputGroup,
@@ -109,42 +110,6 @@ function AccountText({ value, masked, label }: { value: string; masked: boolean;
   )
 }
 
-/** 每个平台对应的网页版首页；右侧内容区直接嵌入它，复用应用 WebView 里的登录态。 */
-const PLATFORM_WEB_URL: Record<string, string> = {
-  wechat_mp: 'https://mp.weixin.qq.com/',
-  xiaohongshu: 'https://www.xiaohongshu.com/',
-  weibo: 'https://weibo.com/',
-  bilibili: 'https://member.bilibili.com/',
-  douyin: 'https://creator.douyin.com/',
-  zhihu: 'https://www.zhihu.com/creator',
-  shipinhao: 'https://channels.weixin.qq.com/',
-  instagram: 'https://www.instagram.com/',
-  threads: 'https://www.threads.net/',
-  x: 'https://x.com/',
-}
-
-/**
- * 暂时不开放「新增账号」的平台 → 给用户看的原因。
- *
- * 与 Go 侧 `platformAddDisabled`（app_platform_web.go）保持一致，这里是同一份语义的第二处落点：
- * 前端负责把入口置灰并给出解释，Go 侧负责在 `OpenPlatformWindow` 里兜底拦截。
- *
- * ⚠ 注意语义只是「不能再加新号」：这些平台**已有账号**照常可用——左栏仍列出、
- * 点开仍能看内嵌网页（`PLATFORM_WEB_URL` 不变）、「信息更新 / 退出账号」也不受影响。
- * Meta 系（Instagram / Threads）与 X 的自动化风控过严（接口常返回 checkpoint_required），
- * 先关掉新增入口；将来风控放宽或改走官方 OAuth 后删掉对应条目即可恢复。
- */
-const PLATFORM_ADD_DISABLED: Record<string, string> = {
-  instagram: 'Instagram（Meta）风控过严，暂不支持新增账号',
-  threads: 'Threads（Meta）风控过严，暂不支持新增账号',
-  x: 'X 风控过严，暂不支持新增账号',
-}
-
-function addBlockedReason(slug?: string): string {
-  if (!slug) return ''
-  return PLATFORM_ADD_DISABLED[slug] ?? ''
-}
-
 /** 后端已经找不到这条账号记录（例如登录误建的占位账号在别处被清理，界面还残留一行）。 */
 function isAccountMissingError(cause: unknown): boolean {
   const message = cause instanceof Error ? cause.message : String(cause ?? '')
@@ -161,12 +126,6 @@ async function deleteAccountRecord(id: string): Promise<void> {
   } catch (cause) {
     if (!isAccountMissingError(cause)) throw cause
   }
-}
-
-/** 该平台是否已实现「应用内登录接入」：有网页版入口且未被暂时禁用新增。 */
-function platformSupportsLogin(slug?: string): boolean {
-  if (!slug) return false
-  return Boolean(PLATFORM_WEB_URL[slug]) && !addBlockedReason(slug)
 }
 
 type EntryKind = 'login' | 'manual' | 'oauth'
@@ -1017,7 +976,7 @@ export function OpsAccountPage() {
     const name = accountDisplayName(account)
     const menuLabel = isZh ? `${name}的更多操作` : `More actions for ${name}`
     return (
-      <div key={account.id} className="relative flex min-w-0 items-center rounded-lg border border-border/60 bg-card transition-colors hover:border-border focus-within:border-ring">
+      <div key={account.id} className="relative flex min-w-0 items-center rounded-lg border border-border/60 bg-card transition-colors hover:border-border has-[:focus-visible]:border-ring">
         <Button type="button" variant="ghost" size="none" title={name}
           className={`min-w-0 flex-1 gap-2 ${tile ? 'flex-col self-stretch px-3 py-4' : 'justify-start px-2.5 py-2 text-left'}`}
           onClick={() => { if (!openAccountWeb(account)) openEdit(account) }}>

@@ -1,0 +1,58 @@
+/*
+ * 对话消息流里的提问卡（区别于浮在输入框上的弹层）：作为对话的一部分内联排布，
+ * 与登录卡片（.ai-platform-login）/ 成文落稿卡（.ai-article-draft）同宽同风格：
+ * 跟着消息走、不遮挡输入框，题目与选项按内容自然展开，不再被浮层高度裁掉。
+ */
+
+.ai-user-question {
+  margin-top: 0.75rem;
+}
+
+.ai-user-question__card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+
+/* 收尾后的结果行：弱化一点，与进行中的卡片区分开 */
+.ai-user-question__card--ended {
+  background: color-mix(in srgb, var(--muted) 40%, var(--background));
+}
+
+/* 选项瓦片：与「社媒平台」页的账号宫格同一套（min item width 120 → 这里 140 留出文字宽度）。
+   不再用竖排单选框；能对上平台 / 账号的选项带品牌标或头像。 */
+.uq-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 0.5rem;
+}
+
+/* 翻页入场动效见 src/lib/ui/motion-presets.tsx 的 usePanIn（Motion 接管）。 */
+.uq-panel {
+  /* 题目高度不一致时，翻页不该把卡片撑高缩短地抖一下 */
+  will-change: opacity, transform;
+}
+
+/* 箭头只用颜色表达可点：底色悬停交给 Nova Button 的 ghost 变体 */
+.uq-arrow {
+  color: var(--muted-foreground);
+  transition: color 140ms ease;
+}
+
+.uq-arrow:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+/* 页码点的宽度与颜色由内联样式控制，这里只留过渡 */
+.uq-dot {
+  transition: width 160ms ease, background-color 160ms ease;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .uq-dot,
+  .uq-arrow {
+    transition: none;
+  }
+}

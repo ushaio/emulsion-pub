@@ -41,7 +41,9 @@ import { AssistantComposer } from '@/components/ai/AssistantComposer'
 import { useComposerRecovery } from '@/components/ai/useComposerRecovery'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { AgentToolApprovalBar } from '@/components/ai/AgentToolApprovalBar'
-import { UserQuestionBar } from '@/components/ai/UserQuestionBar'
+import { UserQuestionInline } from '@/components/ai/UserQuestionInline'
+import { AccountConnectInline } from '@/components/ai/AccountConnectInline'
+import { PlatformLoginInline } from '@/components/ai/PlatformLoginInline'
 import { ArticleDraftInline } from '@/components/ai/ArticleDraftInline'
 import { ConversationMessageList } from '@/components/ai/ConversationMessageList'
 import { useConversationIdentity } from '@/components/ai/useConversationIdentity'
@@ -2391,6 +2393,42 @@ export function AiAssistantPage() {
   const sidebarRequest = useAiConversationSidebar(state => state.request)
   const sidebarCommandsRef = useRef<AiConversationSidebarCommands | null>(null)
   useEffect(() => {
+    // 页面隐藏期间侧栏就地完成的变更（删除 / 改名 / 生成标题）：先并入页面自己的状态，
+    // 再同步快照，避免页面的旧列表把侧栏刚删掉的会话又写回去。
+    const pendingOps = useAiConversationSidebar.getState().takePendingOps()
+    if (pendingOps.length > 0) {
+      let activeRemoved = false
+      for (const op of pendingOps) {
+        if (op.type !== 'remove') continue
+        conversationCacheRef.current.delete(op.id)
+        composerDraftsRef.current.delete(op.id)
+        forgetConversationAgent(op.id)
+        if (activeConversationRef.current === op.id) {
+          activeConversationRef.current = null
+          activeRemoved = true
+        }
+      }
+      setConversations(prev => {
+        let next = prev
+        for (const op of pendingOps) {
+          if (op.type === 'remove') {
+            if (next.some(item => item.id === op.id)) next = next.filter(item => item.id !== op.id)
+          } else if (next.some(item => item.id === op.conversation.id)) {
+            next = next.map(item => item.id === op.conversation.id ? op.conversation : item)
+          }
+        }
+        return next
+      })
+      if (activeRemoved) {
+        setActiveConversation(null)
+        setMessages([])
+        setHasMoreMessages(false)
+        setLoadingConversation(false)
+        setQuotedMessage(null)
+      }
+      if (pendingOps.some(op => op.type === 'remove' && renameTarget?.id === op.id)) setRenameTarget(null)
+    }
+
     const previous = useAiConversationSidebar.getState()
     // 页面加载（loading）期间不要把侧栏已水合的列表清成空：只有页面自己已经拿到会话、
     // 或加载结束时才覆盖列表。
@@ -2732,7 +2770,7 @@ export function AiAssistantPage() {
               loadingEarlierMessages={loadingEarlierMessages}
               onLoadEarlier={() => void loadEarlierMessages()}
               loadEarlierLabel={t('admin.ai_load_earlier_messages')}
-              footer={<ArticleDraftInline conversationId={activeConversation} language={language} />}
+              footer={<><ArticleDraftInline conversationId={activeConversation} language={language} /><PlatformLoginInline conversationId={activeConversation} /><UserQuestionInline conversationId={activeConversation} /><AccountConnectInline conversationId={activeConversation} /></>}
               renderMessage={(msg) => {
                 const forks = forkGroups.find(group => group.messageId === msg.id)?.forks ?? []
                 return (
@@ -2809,12 +2847,10 @@ export function AiAssistantPage() {
         </>
         )}
 
-        {/* 这层 relative 是工具审批卡与模型提问卡的共同定位基准：两张卡都盖住输入框、自己
-            向上长，卡片多高都只压住消息区，不会把整块对话顶上去再缩回来。放在消息区顶部
-            也不行——展开的执行过程越长，正在滚动的对话越容易把卡推到视野之外。 */}
+        {/* 这层 relative 是工具审批卡的定位基准：审批卡盖住输入框、自己向上长，不把整块
+            对话顶上去再缩回来。提问卡与登录卡、落稿卡一样已经内联在消息流里（footer 挂载）。 */}
         <div className="ai-chat-composer-host relative shrink-0">
           <AgentToolApprovalBar conversationId={activeConversation} />
-          <UserQuestionBar conversationId={activeConversation} />
           {composerRecovery}
 
           <AssistantComposer

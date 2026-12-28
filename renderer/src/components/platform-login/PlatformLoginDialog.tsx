@@ -47,6 +47,8 @@ const FALLBACK_STATE_TEXT: Record<string, string> = {
 
 export function PlatformLoginDialog() {
   const session = usePlatformLogin((state) => state.session)
+  // 只有 dialog 自己发起的登录才弹窗；AI 对话里的登录卡片（owner = ai-card）由卡片自己摆网页。
+  const owner = usePlatformLogin((state) => state.owner)
   const cancel = usePlatformLogin((state) => state.cancel)
   const sync = usePlatformLogin((state) => state.sync)
   const confirm = usePlatformLogin((state) => state.confirm)
@@ -55,9 +57,9 @@ export function PlatformLoginDialog() {
   const holeRef = useRef<HTMLDivElement | null>(null)
   const [platformNames, setPlatformNames] = useState<Record<string, string>>({})
 
-  const open = Boolean(session) && !isTerminalLoginState(session?.state)
-  const confirming = session?.state === 'confirming'
-  const showLoginWeb = Boolean(session) && (session?.state === 'pending' || session?.state === 'scanning')
+  const open = owner === 'dialog' && Boolean(session) && !isTerminalLoginState(session?.state)
+  const confirming = owner === 'dialog' && session?.state === 'confirming'
+  const showLoginWeb = owner === 'dialog' && Boolean(session) && (session?.state === 'pending' || session?.state === 'scanning')
   const platformTitle = useMemo(() => {
     const slug = session?.platform ?? ''
     return platformNames[slug] || slug
@@ -127,11 +129,12 @@ export function PlatformLoginDialog() {
   }, [showLoginWeb, place])
 
   // 终态：原生网页已在 Go 侧关掉，这里立刻收掉弹窗（等待方在 store 里已经结算）。
+  // AI 卡片发起的登录（owner = ai-card）不归弹窗收尾，别把它的终态快照提前清掉。
   useEffect(() => {
-    if (!session || !isTerminalLoginState(session.state)) return
+    if (owner !== 'dialog' || !session || !isTerminalLoginState(session.state)) return
     const id = window.setTimeout(() => dismiss(), 0)
     return () => window.clearTimeout(id)
-  }, [dismiss, session])
+  }, [dismiss, owner, session])
 
   // Go 侧的 message 是按平台下发的权威文案（含「正在读取账号资料」「窗口已关闭」这类过程信息），
   // 有就优先用它，没有才退回状态兜底文案。

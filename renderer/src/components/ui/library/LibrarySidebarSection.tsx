@@ -1,8 +1,9 @@
-import type { ReactElement, ReactNode } from 'react'
+import { useRef, type ReactElement, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { ChevronRight, Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { isPinnedAtScrollTop, repinToScrollTop } from './pin-to-scroll-top'
 
 interface LibrarySidebarSectionProps {
   open: boolean
@@ -43,10 +44,16 @@ export function LibrarySidebarSection({
   className = '',
   children,
 }: LibrarySidebarSectionProps) {
+  const headerRef = useRef<HTMLDivElement | null>(null)
   const triggerButton = (
     <button
       type="button"
-      onClick={onToggle}
+      onClick={() => {
+        // 标题正贴在滚动区顶部时折叠 / 展开：分区高度变化会把标题顶走，操作后把它重新贴回顶部。
+        const pinned = isPinnedAtScrollTop(headerRef.current)
+        onToggle()
+        if (pinned) requestAnimationFrame(() => repinToScrollTop(headerRef.current))
+      }}
       aria-expanded={open}
       aria-label={open ? collapseLabel : expandLabel}
       title={open ? collapseLabel : expandLabel}
@@ -72,7 +79,10 @@ export function LibrarySidebarSection({
 
   return (
     <div className={cn("group/section mb-1 mt-3.5", className)}>
-      <div className="flex h-7 items-center justify-between px-1">
+      {/* 分组标题条粘在滚动区顶部：列表很长时（如集合很多）标题停在上方，
+          滚到下一个分区时被下一个分区标题顶走。半透明卡片底 + 毛玻璃与侧栏同质感，
+          避免下面的条目从标题后面透出来。 */}
+      <div ref={headerRef} className="sticky top-0 z-10 flex h-7 items-center justify-between rounded-md bg-card/90 px-1 backdrop-blur-md">
         <div className="flex min-w-0 flex-1 items-center">
           {titleWrapper ? titleWrapper(triggerButton) : triggerButton}
         </div>

@@ -1,18 +1,21 @@
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
-import { Check, ChevronLeft, ChevronRight, MessageCircleQuestion, X } from 'lucide-react'
+import { Check, CheckCircle2, ChevronLeft, ChevronRight, MessageCircleQuestion, X, XCircle } from 'lucide-react'
 import { motion } from 'motion/react'
+import { ListOpsAccounts, ListOpsPlatforms } from '@/../bindings/mo-gallery-desktop/app'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PlatformMark } from '@/components/ui/PlatformMark'
 import { usePanIn } from '@/lib/ui/motion-presets'
 import {
   cancelUserQuestion,
+  dismissUserQuestionCard,
   replyUserQuestion,
-  usePendingUserQuestions,
+  usePendingUserQuestionsForConversation,
+  usePendingUserQuestionsForMessage,
   type PendingUserQuestionSet,
   type UserQuestionItem,
 } from '@/lib/ai-assistant/chat/user-question'
-import './UserQuestionBar.css'
+import './UserQuestionInline.css'
 
 type AnswerDraft = { selected: string[]; text: string }
 
@@ -22,26 +25,120 @@ function isAnswered(answer: AnswerDraft): boolean {
   return answer.selected.length > 0 || answer.text.trim().length > 0
 }
 
+function answerText(selected: string[], text: string): string {
+  return [selected.join('、'), text.trim()].filter(Boolean).join('；')
+}
+
 /**
- * 模型提问卡：贴在输入框上方（和 AgentToolApprovalBar 同一个位置、同一套配色）。
+ * 选项可能是一句人话（「用平台昵称」），也可能是平台 / 账号（「小红书」「小红书「云里有只猫」」）。
+ * 能对上社媒平台页的数据时，选项按社媒平台页的卡片样式渲染（平台色标 / 头像 + 名称），
+ * 对不上的退回普通文本卡片 —— 不再用一排单选框。
+ */
+type PlatformVisual = { slug: string; name: string }
+type AccountVisual = {
+  platform: string
+  displayName: string
+  customName?: string
+  handle?: string
+  avatarUrl?: string
+  remoteName?: string
+}
+type OptionDirectory = { platforms: PlatformVisual[]; accounts: AccountVisual[] }
+
+type OptionVisual =
+  | { kind: 'account'; platform: string; platformName?: string; label: string; sublabel?: string; avatarUrl?: string }
+  | { kind: 'platform'; platform: string; label: string; sublabel?: string }
+  | { kind: 'plain'; label: string }
+
+function normalizeOptionText(value: string): string {
+  return value.toLowerCase().replace(/\s+/g, '')
+}
+
+function accountLabel(account: AccountVisual): string {
+  return account.customName?.trim() || account.displayName?.trim() || account.handle?.trim() || account.platform || ''
+}
+
+function resolveOptionVisual(option: string, directory: OptionDirectory | null): OptionVisual {
+  const norm = normalizeOptionText(option)
+  if (directory && norm) {
+    // 先从选项文字里认平台（取最长匹配，免得「微信视频号」被「微信」截胡），
+    // 后面用来给同名账号消歧 —— 同一个人在多个平台都有号时，「小红书「云里有只猫」」与
+    // 「抖音「云里有只猫」」要分别落到对应平台的那条账号上。
+    let optionPlatform: PlatformVisual | null = null
+    let optionPlatformScore = 0
+    for (const platform of directory.platforms) {
+      for (const candidate of [platform.name, platform.slug]) {
+        const key = normalizeOptionText(candidate ?? '')
+        if (key && norm.includes(key) && key.length > optionPlatformScore) {
+          optionPlatform = platform
+          optionPlatformScore = key.length
+        }
+      }
+    }
+
+    let bestAccount: AccountVisual | null = null
+    let bestScore = 0
+    for (const account of directory.accounts) {
+      for (const candidate of [account.customName, account.displayName, account.remoteName, account.handle]) {
+        const name = (candidate ?? '').trim()
+        if (name.length < 2) continue
+        const key = normalizeOptionText(name)
+        if (!key || !norm.includes(key)) continue
+        const platformMatches = Boolean(optionPlatform && account.platform === optionPlatform.slug)
+        const score = key.length + (platformMatches ? 10000 : 0)
+        if (score > bestScore) {
+          bestAccount = account
+          bestScore = score
+        }
+      }
+    }
+    if (bestAccount) {
+      const platformName = directory.platforms.find(entry => entry.slug === bestAccount.platform)?.name
+      return {
+        kind: 'account',
+        platform: bestAccount.platform || 'other',
+        ...(platformName ? { platformName } : {}),
+        label: accountLabel(bestAccount) || option,
+        ...(platformName || bestAccount.platform ? { sublabel: platformName || bestAccount.platform } : {}),
+        ...(bestAccount.avatarUrl ? { avatarUrl: bestAccount.avatarUrl } : {}),
+      }
+    }
+    if (optionPlatform) {
+      return { kind: 'platform', platform: optionPlatform.slug || 'other', label: optionPlatform.name || option }
+    }
+  }
+  return { kind: 'plain', label: option }
+}
+
+/**
+ * 模型提问卡（ask_user_question）：作为消息流的一部分内联显示在 AI 回复里，
+ * 与登录卡片（PlatformLoginInline）/ 成文落稿卡（ArticleDraftInline）同一个挂载套路：
  *
- * 一次可以带好几个问题，但一张卡同时只显示一题 —— 多个问题竖着堆下来，卡片会顶到
- * 输入框上沿之外，越往下填越像在填表。改成翻页：左右箭头、页码点、⌥ 上下方向键都能
- * 换题，答完的题目在页码点上留一个实心点，回头能看到哪几题已经填过。
+ *   - 内建模型循环：卡片挂在发起它的那条助手消息下面（messageId）；
+ *   - 外部 CLI 桥没有消息锚点，由宿主挂在消息流末尾（conversationId）。
+ *
+ * 一张卡可以带好几个问题，但一张卡同时只显示一题 —— 多个问题竖着堆下来，卡片会变得很长。
+ * 用翻页：左右箭头、页码点、⌥ 上下方向键都能换题，答完的题目在页码点上留一个实心点。
  *
  * 点选项只改选中状态，必须点「回复」才把整张卡的答案一起交给模型；单选题目选完会
- * 自动跳到下一道没答的题（选项一次定死，留着不动只是让用户多点一次箭头）。自己写答案
- * 的那一格例外——回车表示「这题写完了」，直接翻下一题，最后一题答完才提交。
+ * 自动跳到下一道没答的题。自己写答案的那一格例外——回车表示「这题写完了」，直接翻下一题。
+ *
+ * 收尾（已回复 / 已跳过 / 超时）后卡片不消失，收成一行结果记录留在对话里，用户点关闭才移除。
  */
-export function UserQuestionBar({ conversationId }: { conversationId: string | null }) {
-  const questions = usePendingUserQuestions(conversationId)
+export function UserQuestionInline({ conversationId, messageId }: {
+  /** 宿主级挂载点：显示没有归属消息的卡（外部 CLI 桥发起）。 */
+  conversationId?: string | null
+  /** 消息级挂载点：只显示这条助手消息自己的提问卡。 */
+  messageId?: string
+}) {
+  const byMessage = usePendingUserQuestionsForMessage(messageId)
+  const byConversation = usePendingUserQuestionsForConversation(messageId ? null : conversationId ?? null)
+  const questions = messageId ? byMessage : byConversation
   if (questions.length === 0) return null
   return (
-    <ScrollArea className="user-question-overlay">
-      <div className="mx-auto max-w-[44rem] space-y-2 px-3 py-3">
-        {questions.map((questionSet) => <UserQuestionCard key={questionSet.id} questionSet={questionSet} />)}
-      </div>
-    </ScrollArea>
+    <div className="ai-user-question space-y-2">
+      {questions.map((questionSet) => <UserQuestionCard key={questionSet.id} questionSet={questionSet} />)}
+    </div>
   )
 }
 
@@ -49,7 +146,7 @@ function UserQuestionCard({ questionSet }: { questionSet: PendingUserQuestionSet
   const [answers, setAnswers] = useState<Record<string, AnswerDraft>>({})
   const [index, setIndex] = useState(0)
   const [direction, setDirection] = useState<'next' | 'prev'>('next')
-  // 翻页方向决定新面板从哪一侧滑入；170ms 与原 advanceTimer 同节奏。
+  // 翻页方向决定新面板从哪一侧滑入；170ms 与 advanceTimer 同节奏。
   const pan = usePanIn(direction, 0.17)
   const advanceTimer = useRef<number | null>(null)
 
@@ -68,6 +165,30 @@ function UserQuestionCard({ questionSet }: { questionSet: PendingUserQuestionSet
 
   useEffect(() => () => {
     if (advanceTimer.current !== null) window.clearTimeout(advanceTimer.current)
+  }, [])
+
+  // 平台 / 账号目录：选项能对上就按社媒平台页的卡片样式渲染（色标 / 头像 + 名称）。
+  const [optionDirectory, setOptionDirectory] = useState<OptionDirectory | null>(null)
+  useEffect(() => {
+    let alive = true
+    void Promise.all([
+      ListOpsPlatforms().catch(() => []),
+      ListOpsAccounts().catch(() => []),
+    ]).then(([platforms, accounts]) => {
+      if (!alive) return
+      setOptionDirectory({
+        platforms: (platforms ?? []).map(entry => ({ slug: entry.slug ?? '', name: entry.name ?? '' })),
+        accounts: (accounts ?? []).map(entry => ({
+          platform: entry.platform ?? '',
+          displayName: entry.displayName ?? '',
+          ...(entry.customName ? { customName: entry.customName } : {}),
+          ...(entry.handle ? { handle: entry.handle } : {}),
+          ...(entry.avatarUrl ? { avatarUrl: entry.avatarUrl } : {}),
+          ...(entry.remoteName ? { remoteName: entry.remoteName } : {}),
+        })),
+      })
+    })
+    return () => { alive = false }
   }, [])
 
   const goTo = useCallback((next: number) => {
@@ -151,13 +272,47 @@ function UserQuestionCard({ questionSet }: { questionSet: PendingUserQuestionSet
     }
   }
 
+  // 收尾态：收成一行结果留在对话里，用户点关闭才移除。
+  if (questionSet.phase !== 'active') {
+    const answered = questionSet.phase === 'answered'
+    const answeredText = (questionSet.answers ?? [])
+      .map(answer => answerText(answer.selected, answer.text))
+      .filter(Boolean)
+      .join(' / ')
+    const summary = answered
+      ? `已回复${answeredText ? `：${answeredText}` : ''}`
+      : questionSet.phase === 'timeout' ? '提问超时，已收起' : '已跳过提问'
+    return (
+      <div className="ai-user-question__card ai-user-question__card--ended">
+        <div className="flex items-center gap-2 px-3 py-2.5">
+          {answered
+            ? <CheckCircle2 size={15} className="shrink-0" style={{ color: 'var(--primary)' }} />
+            : <XCircle size={15} className="shrink-0" style={{ color: 'var(--muted-foreground)' }} />}
+          <MessageCircleQuestion size={15} className="shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1 truncate text-xs font-medium" title={summary}>{summary}</div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            onClick={() => dismissUserQuestionCard(questionSet.id)}
+            className="size-5 shrink-0 rounded-sm text-muted-foreground hover:text-foreground"
+            title="关闭"
+            aria-label="关闭"
+          >
+            <X />
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   const heading = total === 1 ? item.question : `需要你确认 ${total} 项`
   const hasOptions = item.options.length > 0
   const answer = answerOf(item.id)
 
   return (
     <div
-      className="uq-card rounded-md border"
+      className="ai-user-question__card"
       style={{ borderColor: 'var(--border)', backgroundColor: 'var(--background)' }}
       onKeyDown={handleKeyDown}
     >
@@ -258,32 +413,48 @@ function UserQuestionCard({ questionSet }: { questionSet: PendingUserQuestionSet
           )}
 
           {hasOptions && (
-            <div className={`flex flex-col gap-1.5 ${total > 1 || item.multiSelect ? 'mt-2' : ''}`}>
+            <div className={`uq-options ${total > 1 || item.multiSelect ? 'mt-2' : ''}`}>
               {item.options.map((option) => {
                 const active = answer.selected.includes(option)
+                const visual = resolveOptionVisual(option, optionDirectory)
+                const iconPlatform = visual.kind === 'plain' ? null : visual.platform
                 return (
-                  <Button
+                  <button
                     key={option}
                     type="button"
-                    variant="outline"
-                    size="sm"
                     onClick={() => toggleOption(item, option)}
                     aria-pressed={active}
-                    className={active
-                      ? 'uq-option h-auto w-full justify-start gap-2 rounded-md border-primary bg-primary/10 px-2.5 py-[7px] text-left text-[11px] leading-snug font-normal text-foreground'
-                      : 'uq-option h-auto w-full justify-start gap-2 rounded-md px-2.5 py-[7px] text-left text-[11px] leading-snug font-normal text-muted-foreground'}
+                    title={option}
+                    className={`uq-option relative flex min-w-0 flex-col items-center justify-center gap-2 rounded-lg border px-3 py-4 text-center transition-colors ${
+                      active
+                        ? 'border-primary bg-primary/10 text-foreground'
+                        : 'border-border/60 bg-card text-muted-foreground hover:border-border hover:bg-accent/40 hover:text-foreground'
+                    }`}
                   >
-                    <span
-                      className={`uq-mark flex h-3 w-3 shrink-0 items-center justify-center ${item.multiSelect ? 'rounded-[3px]' : 'rounded-full'}`}
-                      style={{
-                        border: `1px solid ${active ? 'var(--primary)' : 'color-mix(in srgb, var(--border) 90%, var(--foreground))'}`,
-                        backgroundColor: active ? 'var(--primary)' : 'transparent',
-                      }}
-                    >
-                      {active && <Check size={9} strokeWidth={3} style={{ color: 'var(--background)' }} />}
+                    {/* 图标 / 头像与社媒平台页的账号瓦片同一套：圆形头像，没有头像时退回平台品牌标。 */}
+                    {iconPlatform && (
+                      <span className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted">
+                        {visual.kind === 'account' && visual.avatarUrl
+                          ? <img src={visual.avatarUrl} alt="" referrerPolicy="no-referrer" className="size-full object-cover" />
+                          : <PlatformMark platform={iconPlatform} size={20} />}
+                      </span>
+                    )}
+                    <span className="flex min-w-0 max-w-full flex-col items-center">
+                      <span className={`text-ui-sm font-medium ${visual.kind === 'plain' ? 'line-clamp-2 break-words' : 'w-full truncate'}`}>{visual.label}</span>
+                      {visual.kind !== 'plain' && visual.sublabel ? (
+                        <span className="w-full truncate text-label font-normal text-muted-foreground">{visual.sublabel}</span>
+                      ) : null}
                     </span>
-                    <span className="min-w-0 flex-1">{option}</span>
-                  </Button>
+                    {active && (
+                      <span
+                        className="absolute top-1.5 right-1.5 flex size-4 items-center justify-center rounded-full"
+                        style={{ backgroundColor: 'var(--primary)' }}
+                        aria-hidden
+                      >
+                        <Check size={10} strokeWidth={3} style={{ color: 'var(--background)' }} />
+                      </span>
+                    )}
+                  </button>
                 )
               })}
             </div>

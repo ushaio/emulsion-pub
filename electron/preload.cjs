@@ -84,6 +84,13 @@ contextBridge.exposeInMainWorld('__EMULSION__', {
     trackGuest: (webContentsId, instanceKey, kind) =>
       ipcRenderer.send('emulsion:platform-capture:track', { webContentsId, instanceKey, kind }),
   },
+  /**
+   * AI 对话里内联登录卡片的摆位：卡片在消息流里的位置由渲染层量好传给主进程，
+   * 主进程据此把登录 WebContentsView 摆进卡片里的「洞」（与弹窗的居中固定几何分开）。
+   */
+  platformLogin: {
+    place: (payload) => ipcRenderer.send('emulsion:platform-login:place', payload),
+  },
   /** 内嵌平台页：登记 webview guest（供 new-tab 归组）与接收「开新标签页」通知。 */
   pane: {
     registerGuest: (webContentsId, instanceKey) =>

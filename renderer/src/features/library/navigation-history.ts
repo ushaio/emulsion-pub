@@ -61,7 +61,7 @@ export function notifyLocalLibraryViewChanged() {
 
 export interface LibraryNavigationSnapshot {
   source: LibrarySource
-  /** 记录当时的云服务：自部署与 MO云 的相册 id 互不相通，切了服务就不能沿用旧记录。 */
+  /** 记录当时的云服务：自部署与 MO云 的相册 id 互不相通，切了来源就不能沿用旧记录。 */
   cloudService: string
   local: {
     /** 当前打开的资源库；换了库（或没打开库）时历史不能沿用，见 `identityOf`。 */
@@ -109,9 +109,15 @@ export function captureLibraryNavigation(
 ): LibraryNavigationSnapshot {
   const local = useLocalLibraryStore.getState()
   const cloud = usePhotoFilters.getState()
+  const cloudService =
+    source === 'mo-cloud'
+      ? 'mo'
+      : source === 'cloud'
+        ? 'self'
+        : useCloudService.getState().service
   return {
     source,
-    cloudService: useCloudService.getState().service,
+    cloudService,
     local: {
       libraryId: local.snapshot?.libraryId ?? '',
       folder: local.folder,

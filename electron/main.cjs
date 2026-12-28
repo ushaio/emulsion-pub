@@ -431,6 +431,12 @@ const loginAccountBySession = new Map()
 const loginKeyByAccount = new Map()
 /** 登录窗口的「洞」矩形可能先于窗口创建到达（Go 开窗与前端摆位是两条异步链路），先暂存，窗口一建好就套用。 */
 const pendingLoginPlacement = new Map()
+/**
+ * AI 对话卡片（内联在消息流里）发来的显式登录视图矩形：accountId → { x, y, w, h }。
+ * 登录视图可能还没建好就先到了摆位请求，先记在这里，openLoginView 建好时直接套用。
+ * 有显式矩形的视图按它摆；没有（账号页 / 发布矩阵的登录弹窗）仍用居中固定几何（computeLoginHole）。
+ */
+const aiLoginRects = new Map()
 
 // ── 平台网页调试桥（S1 方案 B）─────────────────────────────────────────────
 // Go 侧不再连全局 CDP 端口，而是经 -electron-callback 调用这里，由主进程对该 key 对应的
@@ -604,6 +610,25 @@ function applyLoginHole(entry) {
   if (!entry || entry.view.webContents.isDestroyed() || !entry.win || entry.win.isDestroyed()) return
   const [W, H] = entry.win.getContentSize()
   if (W < 100 || H < 100) return
+  // AI 对话卡片发来的显式矩形（内联在消息流里的「洞」）：按它摆；滚出窗口 / 切走对话时整块隐藏。
+  if (entry.explicitRect) {
+    const r = entry.explicitRect
+    if (r.hidden || r.x + r.w <= 0 || r.y + r.h <= 0 || r.x >= W || r.y >= H) {
+      // 只把 bounds 挪到窗口外不够稳（实测 WebContentsView 的负坐标/1px 尺寸会被系统钳回原处，
+      // 原生层继续盖在别的对话上）：隐藏一律走 setVisible(false)。
+      entry.view.setVisible(false)
+      return
+    }
+    entry.view.setVisible(true)
+    entry.view.setBounds({
+      x: Math.round(r.x),
+      y: Math.round(r.y),
+      width: Math.max(1, Math.round(r.w)),
+      height: Math.max(1, Math.round(r.h)),
+    })
+    return
+  }
+  entry.view.setVisible(true)
   entry.view.setBounds(computeLoginHole(entry.win))
 }
 
@@ -637,9 +662,12 @@ function openLoginView(key, spec) {
     return { action: 'deny' }
   })
   owner.contentView.addChildView(view)
+  view.setVisible(false)
   view.setBounds({ x: -10000, y: -10000, width: 100, height: 100 })
   view.webContents.loadURL(String(spec.url))
   const entry = { view, win: owner, key, onResize: null }
+  // AI 对话卡片先到的摆位矩形：直接用它，别先按弹窗的居中几何闪一下再跳到卡片里。
+  if (accountId && aiLoginRects.has(accountId)) entry.explicitRect = aiLoginRects.get(accountId)
   loginViews.set(key, entry)
   platformCapture.track(key, view.webContents, 'login')
   if (accountId) loginKeyByAccount.set(accountId, key)
@@ -695,7 +723,10 @@ function closeLoginView(key) {
   pendingLoginPlacement.delete(key)
   if (!entry) return
   const accountId = loginAccountIdFromKey(key)
-  if (accountId) loginKeyByAccount.delete(accountId)
+  if (accountId) {
+    loginKeyByAccount.delete(accountId)
+    aiLoginRects.delete(accountId)
+  }
   try { if (entry.win && !entry.win.isDestroyed() && entry.onResize) entry.win.removeListener('resize', entry.onResize) } catch {}
   try { if (entry.win && !entry.win.isDestroyed()) entry.win.contentView.removeChildView(entry.view) } catch {}
   try { if (!entry.view.webContents.isDestroyed()) entry.view.webContents.close() } catch {}
@@ -1269,6 +1300,34 @@ ipcMain.handle('emulsion:call', async (event, payload) => {
     return result
   }
   return handleRuntime(object, method, args, callerWindow)
+})
+
+// AI 对话卡片（内联在消息流里的登录卡片）摆位：卡片的位置由渲染层量好（CSS px，相对窗口内容区），
+// 这里按显式矩形 setBounds —— 与弹窗的居中固定几何（computeLoginHole）分开，卡片随消息滚动而移动。
+ipcMain.on('emulsion:platform-login:place', (event, payload) => {
+  if (!isTrustedSender(event)) return
+  const sessionId = String((payload && payload.sessionId) || '')
+  const accountId = sessionId ? loginAccountBySession.get(sessionId) : ''
+  if (!accountId) return
+  const hidden = Boolean(payload && payload.hidden)
+  const rect = {
+    x: Math.round(Number(payload && payload.x) || 0),
+    y: Math.round(Number(payload && payload.y) || 0),
+    w: Math.max(1, Math.round(Number(payload && payload.w) || 0)),
+    h: Math.max(1, Math.round(Number(payload && payload.h) || 0)),
+    hidden,
+  }
+  if (!hidden && (rect.w < 2 || rect.h < 2)) return
+  if (!hidden) aiLoginRects.set(accountId, rect)
+  const key = loginKeyByAccount.get(accountId)
+  const entry = key ? loginViews.get(key) : null
+  if (!entry || entry.view.webContents.isDestroyed()) return
+  if (!hidden) {
+    const win = renderWindow(event.sender)
+    if (win) rebindLoginView(entry, win)
+  }
+  entry.explicitRect = rect
+  applyLoginHole(entry)
 })
 
 ipcMain.handle('emulsion:env', async (event) => {

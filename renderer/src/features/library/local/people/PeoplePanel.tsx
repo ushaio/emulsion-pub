@@ -86,16 +86,34 @@ interface Props {
   onShowInGallery?: (personId: string) => void
 }
 
+/** 当前标签面板登记给顶层标签栏工具栏的状态：是否就绪、是否加载中、刷新动作。 */
+interface RecognitionPanelToolbar {
+  ready: boolean
+  loading: boolean
+  refresh: () => void
+}
+
 export function PeoplePanel(props: Props) {
   const { lang } = useLanguage()
   const copy = peopleCopy[lang]
   const [kind, setKind] = useState<RecognitionKind>('people')
+  // 搜索与状态筛选提到标签栏同一行的右侧（输入框 flex-1 填满剩余宽度），
+  // 状态由当前激活的标签面板登记（ready / loading / refresh）。
+  const [nameFilter, setNameFilter] = useState('')
+  const [stateFilter, setStateFilter] = useState<PersonGroupState>('')
+  const [toolbar, setToolbar] = useState<RecognitionPanelToolbar | null>(null)
+  const filterCopy = recognitionCopy(lang, kind)
+  const showFilters = Boolean(toolbar?.ready) && !props.openPersonId
   return (
     <Tabs value={kind} activationMode="manual" onValueChange={(value) => {
       if (value !== 'people' && value !== 'animals') return
       props.onFocusPersonChange?.(null)
       props.onSelectSource(null)
       props.onOpenPersonChange(null)
+      // 切换标签后新面板重新开始：筛选与登记状态都清空（与原先面板重挂载一致）。
+      setNameFilter('')
+      setStateFilter('')
+      setToolbar(null)
       setKind(value)
     }} className="h-full min-h-0 gap-0 bg-background">
       <LibraryToolbar className="min-h-11 pb-0">
@@ -103,17 +121,51 @@ export function PeoplePanel(props: Props) {
           <TabsTrigger value="people" className="px-3 aria-selected:border-foreground/25"><Users />{copy.peopleTab}</TabsTrigger>
           <TabsTrigger value="animals" className="px-3 aria-selected:border-foreground/25"><PawPrint />{copy.animalsTab}</TabsTrigger>
         </TabsList>
+        {showFilters && (
+          <>
+            <div className="flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-input bg-background px-2.5 transition-colors focus-within:border-ring">
+              <Search className="size-3.5 shrink-0 text-muted-foreground" />
+              <Input
+                aria-label={filterCopy.searchPlaceholder}
+                value={nameFilter}
+                onChange={(event) => setNameFilter(event.target.value)}
+                placeholder={filterCopy.searchPlaceholder}
+                className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 dark:bg-transparent"
+              />
+              {nameFilter && <Button variant="ghost" size="icon-sm" onClick={() => setNameFilter('')} aria-label={filterCopy.clearSearch} title={filterCopy.clearSearch}><X /></Button>}
+            </div>
+            <ToggleGroup type="single" value={stateFilter || 'all'} onValueChange={(value) => { if (value) setStateFilter(value === 'all' ? '' : value as PersonGroupState) }} aria-label={filterCopy.filterState} spacing={0} className="shrink-0 rounded-md bg-muted/50 p-0.5">
+              {STATE_FILTERS.map((item) => <ToggleGroupItem key={item.labelKey} value={item.value || 'all'} className="h-7 px-2 text-xs data-[state=on]:bg-background data-[state=on]:shadow-sm">{filterCopy[item.labelKey]}</ToggleGroupItem>)}
+            </ToggleGroup>
+            <Button variant="ghost" size="icon-sm" disabled={toolbar?.loading} onClick={() => toolbar?.refresh()} title={filterCopy.refresh} aria-label={filterCopy.refresh}><RefreshCw className={toolbar?.loading ? 'animate-spin' : undefined} /></Button>
+          </>
+        )}
       </LibraryToolbar>
       {(['people', 'animals'] as const).map((value) => (
         <TabsContent key={value} value={value} className="min-h-0 flex-1">
-          <RecognitionGroupsPanel {...props} kind={value} />
+          <RecognitionGroupsPanel
+            {...props}
+            kind={value}
+            nameFilter={nameFilter}
+            stateFilter={stateFilter}
+            onNameFilterChange={setNameFilter}
+            onStateFilterChange={setStateFilter}
+            onToolbarChange={setToolbar}
+          />
         </TabsContent>
       ))}
     </Tabs>
   )
 }
 
-function RecognitionGroupsPanel({ kind, onClose, onSelectSource, onFocusPersonChange, openPersonId, onOpenPersonChange, reloadKey = 0, onPersonChanged, onShowInGallery }: Props & { kind: RecognitionKind }) {
+function RecognitionGroupsPanel({ kind, onClose, onSelectSource, onFocusPersonChange, openPersonId, onOpenPersonChange, reloadKey = 0, onPersonChanged, onShowInGallery, nameFilter, stateFilter, onNameFilterChange: setNameFilter, onStateFilterChange: setStateFilter, onToolbarChange }: Props & {
+  kind: RecognitionKind
+  nameFilter: string
+  stateFilter: PersonGroupState
+  onNameFilterChange: (value: string) => void
+  onStateFilterChange: (value: PersonGroupState) => void
+  onToolbarChange?: (toolbar: RecognitionPanelToolbar | null) => void
+}) {
   const { lang } = useLanguage()
   const navigate = useNavigate()
   const setSettingsTab = useSettingsNav((state) => state.setTab)
@@ -138,8 +190,6 @@ function RecognitionGroupsPanel({ kind, onClose, onSelectSource, onFocusPersonCh
   const [groups, setGroups] = useState<PersonGroupDTO[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [stateFilter, setStateFilter] = useState<PersonGroupState>('')
-  const [nameFilter, setNameFilter] = useState('')
   // 一级列表有三层「当前」：勾选集合（决定批量工具栏）、聚焦项（右栏显示的那一个），
   // 以及上层持有的二级详情开关（openPersonId）。裸点击只改聚焦，勾选才进集合
   // ——与资源网格的 selectGridAsset 同一套语义。
@@ -267,6 +317,11 @@ function RecognitionGroupsPanel({ kind, onClose, onSelectSource, onFocusPersonCh
   }, [onPersonChanged, refreshGroups, status?.state])
 
   const modelReady = models?.state === 'ready'
+  // 把顶层标签栏右侧筛选工具栏要用的状态登记上去；卸载时撤回（切换标签 / 关闭面板）。
+  useEffect(() => {
+    onToolbarChange?.({ ready: modelReady, loading, refresh: () => void refreshGroupsRef.current() })
+    return () => onToolbarChange?.(null)
+  }, [onToolbarChange, modelReady, loading, refreshGroups])
   const modelView = recognitionModelState(models, probing, modelsBusy, modelError)
   const modelTitle = {
     ready: copy.modelReady,
@@ -554,18 +609,6 @@ function RecognitionGroupsPanel({ kind, onClose, onSelectSource, onFocusPersonCh
 
   return (
     <div className="relative flex h-full min-h-0 flex-col bg-background">
-      {!openPersonId && modelReady && <LibraryToolbar>
-        <div className="flex h-8 min-w-40 flex-1 items-center gap-2 rounded-md border border-input bg-background px-2.5 focus-within:ring-2 focus-within:ring-ring/50">
-          <Search className="size-3.5 shrink-0 text-muted-foreground" />
-          <Input aria-label={copy.searchPlaceholder} value={nameFilter} onChange={(event) => setNameFilter(event.target.value)} placeholder={copy.searchPlaceholder} className="h-7 min-w-0 flex-1 border-0 bg-transparent px-0 text-xs shadow-none focus-visible:ring-0 dark:bg-transparent" />
-          {nameFilter && <Button variant="ghost" size="icon-sm" onClick={() => setNameFilter('')} aria-label={copy.clearSearch} title={copy.clearSearch}><X /></Button>}
-        </div>
-        <ToggleGroup type="single" value={stateFilter || 'all'} onValueChange={(value) => { if (value) setStateFilter(value === 'all' ? '' : value as PersonGroupState) }} aria-label={copy.filterState} spacing={0} className="shrink-0 rounded-md bg-muted/50 p-0.5">
-          {STATE_FILTERS.map((item) => <ToggleGroupItem key={item.labelKey} value={item.value || 'all'} className="h-7 px-2 text-xs data-[state=on]:bg-background data-[state=on]:shadow-sm">{copy[item.labelKey]}</ToggleGroupItem>)}
-        </ToggleGroup>
-        <Button variant="ghost" size="icon-sm" disabled={loading || !modelReady} onClick={() => void refreshGroups()} title={copy.refresh} aria-label={copy.refresh}><RefreshCw className={loading ? 'animate-spin' : undefined} /></Button>
-      </LibraryToolbar>}
-
       {!modelReady && (
         // 与资源库其它空状态同款：图标块 + 标题 + 说明 + 主操作，不再是浮在中间的卡片。
         <div className="flex min-h-0 flex-1 items-center justify-center p-6">

@@ -1,6 +1,6 @@
 import { Activity, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ChevronLeft, ChevronRight, Cloud, HardDrive, Settings, Upload } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Cloud, HardDrive, Server, Settings, Upload } from "lucide-react";
 import { WechatIcon } from "@/components/icons/WechatIcon";
 import { Button } from "@/components/ui/button";
 import { useSearchParams } from "react-router-dom";
@@ -18,12 +18,13 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useOfficialAuth } from "@/contexts/OfficialAuthContext";
 import { SegmentedTabs } from "@/components/ui/SegmentedTabs";
 import { usePreferences } from "@/store/preferences";
-import { useCloudService } from "@/store/cloud-service";
 import { t } from "@/lib/i18n";
 import { usePortalTarget } from "@/hooks/usePortalTarget";
 import { localLibraryCopy } from "@/features/library/local/copy";
 import { LocalLibrarySettingsDialog } from "@/features/library/local/entry/LocalLibrarySettingsDialog";
 import {
+  cloudServiceForLibrarySource,
+  isCloudLibrarySource,
   isLibrarySource,
   SOURCE_STORAGE_KEY,
   WECHAT_SOURCE_ENABLED,
@@ -31,9 +32,8 @@ import {
 } from "./source";
 
 export function ResourceLibrary() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated: siteConnected } = useAuth();
   const { isAuthenticated: isOfficialAuthenticated } = useOfficialAuth();
-  const cloudService = useCloudService((state) => state.service);
   const language = usePreferences((state) => state.language);
   const [searchParams, setSearchParams] = useSearchParams();
   const copy = localLibraryCopy[language];
@@ -50,20 +50,38 @@ export function ResourceLibrary() {
   // 与当前来源标签页无关：云端 / MO云 / 本地 / 微信哪一页在显示都常驻。
   const optionsSlot = usePortalTarget("[data-library-options-title-bar-slot]");
 
-  // 「云端」这一侧可不可用取决于当前云服务要谁的登录：自部署站点看站点会话，
-  // MO云 看官方账号（应用启动门禁本就要求它，这里只是别把两种登录混为一谈）。
-  const cloudAvailable =
-    cloudService === "mo" ? isOfficialAuthenticated : isAuthenticated;
+  // 两朵云**各自独立、可以同时在连接**：自部署看站点会话，MO云 看官方账号。
+  // 各自连上就各自出现一个来源页签，不再通过切换谁「生效」来二选一。
+  const siteCloudAvailable = siteConnected;
+  const moCloudAvailable = isOfficialAuthenticated;
+  const cloudAvailable = siteCloudAvailable || moCloudAvailable;
+  // 本地库的「上传至云端」这类不带来源的入口默认落到自部署云端（连上时），否则 MO云。
+  const preferredCloudSource = siteCloudAvailable ? "cloud" : "mo-cloud";
+
+  const availableSources = useMemo<LibrarySource[]>(
+    () => [
+      ...(siteCloudAvailable ? (["cloud"] as const) : []),
+      ...(moCloudAvailable ? (["mo-cloud"] as const) : []),
+      "local" as const,
+      ...(WECHAT_SOURCE_ENABLED ? (["wechat"] as const) : []),
+    ],
+    [moCloudAvailable, siteCloudAvailable],
+  );
 
   const source = useMemo<LibrarySource>(() => {
-    if (!cloudAvailable) return "local";
-
     const querySource = searchParams.get("source");
-    if (isLibrarySource(querySource)) return querySource;
+    // 旧的 `?source=cloud` 深链在站点未连接时落到 MO云（旧版的云端入口），不把用户卡在不可用来源上。
+    if (querySource === "cloud" && !siteCloudAvailable && moCloudAvailable) return "mo-cloud";
+    if (isLibrarySource(querySource) && availableSources.includes(querySource)) return querySource;
 
     const storedSource = window.localStorage.getItem(SOURCE_STORAGE_KEY);
-    return isLibrarySource(storedSource) ? storedSource : "cloud";
-  }, [cloudAvailable, searchParams]);
+    if (isLibrarySource(storedSource) && availableSources.includes(storedSource)) return storedSource;
+    return availableSources[0];
+  }, [availableSources, moCloudAvailable, searchParams, siteCloudAvailable]);
+
+  const activeCloudService = isCloudLibrarySource(source)
+    ? cloudServiceForLibrarySource(source)
+    : null;
 
   useEffect(() => {
     if (cloudAvailable)
@@ -84,20 +102,20 @@ export function ResourceLibrary() {
     }
   }, [cloudAvailable, searchParams, setSearchParams, source]);
 
-  const uploadVisible = cloudAvailable && source === "cloud" && uploadOpen;
+  const uploadVisible = activeCloudService !== null && uploadOpen;
   useEffect(() => {
     if (uploadVisible) {
       setUploadVisited(true);
       uploadPanelRef.current?.focus();
-    } else if (previousUploadVisibleRef.current && source === "cloud") {
+    } else if (previousUploadVisibleRef.current && activeCloudService !== null) {
       uploadButtonRef.current?.focus();
     }
     previousUploadVisibleRef.current = uploadVisible;
-  }, [source, uploadVisible, uploadVisited]);
+  }, [activeCloudService, uploadVisible, uploadVisited]);
 
   const toggleUpload = () => setSearchParams(current => {
     const next = new URLSearchParams(current);
-    next.set("source", "cloud");
+    if (!isCloudLibrarySource(source)) next.set("source", preferredCloudSource);
     if (uploadOpen) next.delete("action");
     else next.set("action", "upload");
     return next;
@@ -119,18 +137,30 @@ export function ResourceLibrary() {
     [setSearchParams, source],
   );
 
-  // 「云端」是一个整体：自部署与 MO云 都归在同一个 TAB 下，两者的切换入口只有左侧
-  // 菜单栏头像浮窗里的 CloudServiceSwitch（见 UserPreferencesMenu）。TAB 文案不再随
-  // 云服务改名 —— 否则同一块资源库在两种云下会被读成两个不同的页面，而它们共用的
-  // 正是同一套侧栏/工具栏/浏览区。
-  const cloudTabLabel = t("admin.resource_library_cloud", language);
+  // 两朵云各占一个来源页签（自部署 / MO云），本地与公众号照旧；标签文案直接使用
+  // 云服务名称，避免「云端」这一个大词同时指代两个后端。
+  const selfCloudLabel = t("admin.cloud_service_self", language);
+  const moCloudLabel = t("admin.cloud_service_mo", language);
 
   const sources = [
-    {
-      value: "cloud" as const,
-      label: cloudTabLabel,
-      icon: Cloud,
-    },
+    ...(siteCloudAvailable
+      ? [
+          {
+            value: "cloud" as const,
+            label: selfCloudLabel,
+            icon: Server,
+          },
+        ]
+      : []),
+    ...(moCloudAvailable
+      ? [
+          {
+            value: "mo-cloud" as const,
+            label: moCloudLabel,
+            icon: Cloud,
+          },
+        ]
+      : []),
     {
       value: "local" as const,
       label: t("admin.resource_library_local", language),
@@ -148,6 +178,7 @@ export function ResourceLibrary() {
         ]
       : []),
   ];
+  const activeSourceLabel = sources.find((item) => item.value === source)?.label ?? "";
 
   // 方向键 / Home / End 的键盘导航不再手写：SegmentedTabs 内部（Nova ToggleGroup）
   // 已经做了「切值 + 把焦点带到新选项」，这里少一份重复实现就少一处会走样的行为。
@@ -161,9 +192,9 @@ export function ResourceLibrary() {
   // 相册详情同样是 URL 上的浏览位置（`?view=albums&manage=<id>`），历史里一并记下；
   // 胶卷详情当前是页面内部状态，暂不参与回放。
   const albumManageId =
-    source === "cloud" && cloudView === "albums" ? searchParams.get("manage") : null;
+    isCloudLibrarySource(source) && cloudView === "albums" ? searchParams.get("manage") : null;
   const albumTab: "overview" | "photos" =
-    source === "cloud" && cloudView === "albums" && searchParams.get("tab") === "photos"
+    isCloudLibrarySource(source) && cloudView === "albums" && searchParams.get("tab") === "photos"
       ? "photos"
       : "overview";
   const applyNavigation = useCallback(
@@ -178,7 +209,7 @@ export function ResourceLibrary() {
           next.delete("create");
           next.delete("manage");
           next.delete("tab");
-          if (snapshot.source === "cloud") {
+          if (isCloudLibrarySource(snapshot.source)) {
             if (snapshot.cloud.view === "photos") next.delete("view");
             else next.set("view", snapshot.cloud.view);
             if (snapshot.cloud.view === "albums" && snapshot.cloud.manageId) {
@@ -238,6 +269,49 @@ export function ResourceLibrary() {
             <span className="truncate text-[1.05rem] font-semibold tracking-[-0.02em]">
               {uploadVisible ? t("admin.page_upload", language) : t("admin.resource_library", language)}
             </span>
+            {/* 上传视图的目标云切换：紧贴「上传」标题右侧。两朵云都在线时是可直接切换的分段：
+                切换只改来源（保持 ?action=upload），UploadPage 随之按新的 service 重挂载并切换上传链路；
+                只有一朵云可用时退回静态角标，说明本次上传去向。 */}
+            {uploadVisible && activeCloudService !== null && (
+              siteCloudAvailable && moCloudAvailable ? (
+                <SegmentedTabs
+                  size="sm"
+                  fill={false}
+                  className="ml-2 shrink-0"
+                  ariaLabel={language === "zh" ? "切换上传目标" : "Switch upload target"}
+                  value={activeCloudService}
+                  onChange={(next) => switchSource(next === "mo" ? "mo-cloud" : "cloud")}
+                  options={[
+                    { value: "self" as const, label: language === "zh" ? "站点云" : "Site Cloud", icon: Server },
+                    { value: "mo" as const, label: language === "zh" ? "MO云" : "MO Cloud", icon: Cloud },
+                  ]}
+                  itemAttributes={(value) => ({ "data-upload-target": value })}
+                />
+              ) : (
+                <span
+                  data-upload-target={activeCloudService}
+                  title={
+                    activeCloudService === "mo"
+                      ? language === "zh"
+                        ? "本次上传到 MO云空间"
+                        : "Uploading to MO Cloud"
+                      : language === "zh"
+                        ? "本次上传到站点云"
+                        : "Uploading to Site Cloud"
+                  }
+                  className="ml-2 inline-flex shrink-0 items-center gap-1 rounded-full border border-border/70 bg-card px-2 py-0.5 text-[11px] font-medium leading-none text-muted-foreground"
+                >
+                  {activeCloudService === "mo"
+                    ? <Cloud className="size-3" aria-hidden="true" />
+                    : <Server className="size-3" aria-hidden="true" />}
+                  <span>
+                    {activeCloudService === "mo"
+                      ? "MO云"
+                      : (language === "zh" ? "站点云" : "Site Cloud")}
+                  </span>
+                </span>
+              )
+            )}
           </div>
           {!uploadVisible && (
             <div className="flex shrink-0 items-center gap-1.5">
@@ -298,7 +372,7 @@ export function ResourceLibrary() {
               云端胶卷页的「新建胶卷」来自 `CloudFilmRolls`（都用 `usePortalTarget` +
               `createPortal`）。槽位恒定存在，投放什么、是否投放由各页自判。 */}
           <div data-library-toolbar-slot="" className={uploadVisible ? "hidden" : "flex shrink-0 items-center gap-2"} />
-          {source === "cloud" && cloudAvailable && (
+          {activeCloudService !== null && (
             <Button ref={uploadButtonRef} type="button" size="sm" variant={uploadOpen ? "outline" : "default"} onClick={toggleUpload}>
               {uploadOpen ? <ArrowLeft /> : <Upload />}
               {uploadOpen ? (language === "zh" ? "返回资源库" : "Back to library") : (language === "zh" ? "上传" : "Upload")}
@@ -307,28 +381,23 @@ export function ResourceLibrary() {
         </div>
       </div>
 
-      {/* 三个来源标签页常驻挂载（只切显示）。大图浏览的「仅浏览区域」不靠这一层：
-          各页把预览渲染在自己的浏览区 `<main data-library-browse-region>` 里，浮层
-          按根节点所在的那块 DOM 区域决定占位（见 components/ui/browse-area.tsx）。 */}
+      {/* 来源标签页：云端来源（自部署 / MO云）只在当前选中时挂载，避免隐藏的另一个
+          CloudLibrary 实例继续请求；本地与公众号沿用常驻挂载（只切显示）。 */}
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {cloudAvailable && (
+        {activeCloudService !== null && (
           <div
-            id="resource-library-cloud"
+            id={`resource-library-${source}`}
             role="tabpanel"
-            aria-label={cloudTabLabel}
-            className={
-              source === "cloud"
-                ? "flex min-h-0 flex-1 flex-col overflow-hidden"
-                : "hidden"
-            }
+            aria-label={activeSourceLabel}
+            className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
             <div aria-hidden={uploadOpen || undefined} inert={uploadOpen} className={uploadOpen ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>
-              <CloudLibrary />
+              <CloudLibrary key={activeCloudService} service={activeCloudService} />
             </div>
             {uploadVisited && (
               <Activity mode={uploadVisible ? "visible" : "hidden"}>
                 <div ref={uploadPanelRef} tabIndex={-1} aria-label={t("admin.page_upload", language)} className="flex min-h-0 flex-1 flex-col outline-none">
-                  <UploadPage />
+                  <UploadPage key={activeCloudService} service={activeCloudService} />
                 </div>
               </Activity>
             )}

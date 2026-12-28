@@ -1,6 +1,6 @@
 // ⚠️ 此文件由 `pnpm gen:agent-tools` 生成，不要手改。
 //
-// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 12729b20d2f686c8dd1ed3211bf76bdd448698b68b1cd9ba70d0a6a32a985851）
+// 来源：backend-src/services/mcp/catalog.json（desktop/zine/editor 投影 sha256 be037c25c67b7f89957458556f557c42cb9691f6b370a0b74d324224b49b0937）
 // 生成脚本：scripts/gen-agent-tools-catalog.mjs
 //
 // 为什么要这份副本：渲染层跑在 Vite 里，不适合跨根引用 backend-src 下的文件；
@@ -398,7 +398,7 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
   },
   {
     name: "ask_user_question",
-    description: "Ask the user one or more questions and wait for the answers. A card appears in the AI conversation the user currently has open; every question you send is listed on it, each with clickable options plus a box for typing a custom answer, and nothing is submitted until the user presses 回复. Use it only when you genuinely need the user to decide something before you can continue — which direction to take, a value only they know, a detail they must supply. Do NOT use it to confirm your own plan (\"这样行吗\") or to report progress. Put every related question in ONE call (up to 5): they answer them all at once and submit once, so do not fire several cards in a row. Wait limits: if no AI conversation is open the card has nowhere to appear and the call is refused at once; if the user does not answer within about 85 seconds the card is withdrawn and you get a timeout — then ask in one plain sentence in your reply instead of re-firing the card. Per question give 2-4 short concrete options in the user's language when the choice is narrow, set multiSelect true only when several answers can hold at the same time, and keep allowFreeText on unless your options already exhaust the answer. The answers come back as the tool result, one entry per question (selected list plus any typed text); continue the task with them — do not repeat the questions or restate the answers.",
+    description: "Ask the user one or more questions and wait for the answers. A card appears inline in your reply in the AI conversation the user currently has open; every question you send is listed on it, each with clickable options plus a box for typing a custom answer, and nothing is submitted until the user presses 回复. Use it only when you genuinely need the user to decide something before you can continue — which direction to take, a value only they know, a detail they must supply. Do NOT use it to confirm your own plan (\"这样行吗\") or to report progress. Put every related question in ONE call (up to 5): they answer them all at once and submit once, so do not fire several cards in a row. Wait limits: if no AI conversation is open the card has nowhere to appear and the call is refused at once; if the user does not answer within about 85 seconds the card is withdrawn and you get a timeout — then ask in one plain sentence in your reply instead of re-firing the card. Per question give 2-4 short concrete options in the user's language when the choice is narrow, set multiSelect true only when several answers can hold at the same time, and keep allowFreeText on unless your options already exhaust the answer. The answers come back as the tool result, one entry per question (selected list plus any typed text); continue the task with them — do not repeat the questions or restate the answers.",
     inputSchema: {
       "type": "object",
       "properties": {
@@ -587,6 +587,119 @@ const DESKTOP_TOOLS: readonly AgentToolSpec[] = [
       "required": [
         "sessionId"
       ],
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "social_list_platforms",
+    description: "List the social platforms the Emulsion social accounts page (社媒平台 · 账号管理) knows. Each entry carries the platform slug, display name, how it can be connected (pkce / server / manual) with a short hint, and what to type into the account ID and profile URL fields. Call this before creating or filtering by a platform so you use the exact slug and ID format. Read-only.",
+    inputSchema: {
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "social_list_accounts",
+    description: "List the user's social platform accounts (社媒平台 · 账号管理): the accounts content is to be published to. Each account carries id, platform, displayName, customName, group, handle, profileUrl, bindMethod (manual / login / oauth), connected, note, avatarUrl and timestamps. It never includes cookies, tokens or secrets. Pass platform (slug or Chinese name, e.g. \"xiaohongshu\" or \"小红书\") to keep one platform only, and query to filter by name / handle / group / note. Pass includeLoginStatus true to also check each account's live login state (logged_in / logged_out / no_login / unknown) — it reads the account's persistent browser partition and opens no window, but may take several seconds per account. Read-only. Use the returned ids for social_save_account and social_delete_account — never guess an id.",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "description": "Optional platform slug or Chinese name to filter by, e.g. \"xiaohongshu\" or \"小红书\". Omit to list every platform."
+        },
+        "query": {
+          "type": "string",
+          "description": "Optional keyword matched against the account name, alias, handle, group and note."
+        },
+        "includeLoginStatus": {
+          "type": "boolean",
+          "description": "Also check each account's live login state (default false). Slower — it reads each account's persisted login cookies."
+        }
+      },
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "social_save_account",
+    description: "Create a new social platform account record, or update an existing one (社媒平台 · 账号管理). Pass id (the exact id from social_list_accounts) to update; omit id to create. On update, only the fields you pass are changed. platform accepts a slug from social_list_platforms or its Chinese name (required when creating); displayName is the account name (required when creating). customName is a local alias, group a free-form client grouping (e.g. 品牌号 / 矩阵号), handle the platform ID (微信号, 小红书号, UID, @handle), profileUrl the profile page, note a free note. bindMethod: manual (default; a record only, no login state — use this when the user just wants to register an account here), login or oauth only when the user explicitly says the account already has local login state. This records profile metadata only: it never stores cookies or tokens and cannot sign an account in. When the user wants to actually sign in / bind an account (扫码登录 / 验证码 / 账号密码), use social_login_account instead — it shows an interactive login card inside this conversation. Writes the account list, so it follows the Agent permission mode: confirm mode waits for the user's approval, read-only refuses. Returns JSON {\"ok\":true,\"account\":{...}} or {\"ok\":false,\"reason\":\"...\"} — report the real outcome.",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The exact account id returned by social_list_accounts to update an existing account. Omit to create a new one."
+        },
+        "platform": {
+          "type": "string",
+          "description": "Platform slug from social_list_platforms or its Chinese name, e.g. \"xiaohongshu\" or \"小红书\". Required when creating; omit on update to keep the current platform."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "The account name shown in the list. Required when creating; omit on update to keep it."
+        },
+        "customName": {
+          "type": "string",
+          "description": "Optional local alias used only in this app (leave empty to clear)."
+        },
+        "group": {
+          "type": "string",
+          "description": "Optional client-side group, e.g. 品牌号 / 矩阵号 (leave empty to clear)."
+        },
+        "handle": {
+          "type": "string",
+          "description": "Optional platform ID: 微信号, 小红书号, UID, @handle (leave empty to clear)."
+        },
+        "profileUrl": {
+          "type": "string",
+          "description": "Optional profile page URL (leave empty to clear)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional free-form note (leave empty to clear)."
+        },
+        "bindMethod": {
+          "type": "string",
+          "enum": [
+            "manual",
+            "login",
+            "oauth"
+          ],
+          "description": "How the record was added. Defaults to manual for new accounts; omit on update to keep the current value."
+        }
+      },
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "social_delete_account",
+    description: "Delete one social platform account record by its exact id (from social_list_accounts). This removes the account from the user's list and clears the local login state / saved credential for it; it does not delete the account on the platform itself. Confirm with the user which account they mean before calling. Delete operation, so it follows the Agent permission mode: confirm mode waits for approval, read-only refuses. Returns JSON {\"ok\":true,\"id\":...} or {\"ok\":false,\"reason\":\"...\"}.",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The exact account id returned by social_list_accounts. Never guess an id."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+  },
+  {
+    name: "social_login_account",
+    description: "Open the「添加社媒账号」(add / sign in a social account) card inside this AI conversation. The card is part of the conversation message stream and replaces the 社媒平台 · 账号管理 page interaction for adding an account — the same flow as that page: pick a platform (platform tiles), then pick how to add it (登录接入 sign-in, or 手动登记 manual record), then for sign-in the platform's real login page (QR scan / verification code / password) opens right inside the conversation and the same card turns into the account confirmation form (optional custom name / group / note) before the account is created; for manual entry a short form saves a profile record. After it finishes the card stays as a one-line result until the user closes it. The tool returns IMMEDIATELY after showing the card — the turn ends there, and the card stays in the conversation waiting for the user with NO timeout (do not wait for the login result and do not poll it). Then briefly tell the user to continue in the card (e.g. 「在回复里的卡片中选择平台」). Call it whenever the user wants to log in to / add / bind a social account (登录账号 / 添加账号 / 登录接入 / 扫码登录 / 验证码登录 / 绑定账号). platform is optional: pass the platform slug from social_list_platforms (or its Chinese name) when the user already named the platform — the card starts at the entry-method step for that platform; omit it to let the user pick the platform in the card. Do NOT use ask_user_question to ask which platform or which entry method — the card handles all of that. Do NOT call social_login_account a second time for the same request: the card opened for it is still in the conversation. Never ask the user to type passwords or QR codes in the chat. Read-only permission mode refuses; other modes rely on the card's own confirmation step. Returns JSON {\"ok\":true,\"shown\":true,\"step\":\"platform\"|\"method\",\"platform\":\"...\"} — report that the card is shown; do not claim an account was created (the user completes it in the card).",
+    inputSchema: {
+      "type": "object",
+      "properties": {
+        "platform": {
+          "type": "string",
+          "description": "Optional platform slug from social_list_platforms or its Chinese name, e.g. \"xiaohongshu\" or \"小红书\". When omitted the card starts by letting the user pick a platform; when given the card starts at the entry-method step (登录接入 / 手动登记) for that platform."
+        }
+      },
       "additionalProperties": false
     },
   },
@@ -1071,4 +1184,4 @@ export const AGENT_TOOL_CATALOG: Record<AgentToolScene, readonly AgentToolSpec[]
   editor: EDITOR_TOOLS,
 }
 
-export const AGENT_TOOL_CATALOG_SHA256 = "12729b20d2f686c8dd1ed3211bf76bdd448698b68b1cd9ba70d0a6a32a985851"
+export const AGENT_TOOL_CATALOG_SHA256 = "be037c25c67b7f89957458556f557c42cb9691f6b370a0b74d324224b49b0937"

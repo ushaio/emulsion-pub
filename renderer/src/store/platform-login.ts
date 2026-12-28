@@ -20,6 +20,11 @@ import type { platformLoginSnapshot } from '@/../bindings/mo-gallery-desktop/mod
  * `CancelPlatformLogin` + `ops:platform-login` 事件），这里把它包成一个**可 await 的
  * 单例流程**：任何页面调 `start(platform)` 就弹出同一个登录弹窗，成功 resolve 出账号。
  * 弹窗本体只渲染一次（`DesktopWindowFrame`），所以多个入口共用，不会各开一个。
+ *
+ * 两种承载体（`owner`）：
+ *   - `dialog`（默认）：全应用唯一的登录弹窗（`PlatformLoginDialog`），账号页 / 发布矩阵用；
+ *   - `ai-card`：AI 对话里的登录卡片（`PlatformLoginInline`）驱动，弹窗据此让位、不抢着弹。
+ * 同一时刻只允许一个登录会话，谁是发起方就由谁把登录页摆进自己的「洞」里。
  */
 
 /** 与 Go 侧 `platformLoginSnapshot.state` 对齐；后四个是终态。 */
@@ -57,11 +62,16 @@ export function isSilentLoginFailure(cause: unknown): boolean {
   return cause instanceof PlatformLoginError && cause.state === 'canceled'
 }
 
+/** 谁在承载这次登录：账号页 / 发布矩阵的全局弹窗，还是 AI 对话里的登录卡片。 */
+export type PlatformLoginOwner = 'dialog' | 'ai-card'
+
 interface PlatformLoginStore {
   /** 当前登录会话；null = 没有弹窗。终态快照会保留一瞬，直到 `dismiss` 收尾。 */
   session: platformLoginSnapshot | null
+  /** 承载这次登录的界面；全局弹窗只在 owner 为 dialog 时打开。 */
+  owner: PlatformLoginOwner
   /** 发起一次登录：成功 resolve 新账号，失败 / 取消 / 超时 reject。 */
-  start: (platform: string) => Promise<platformLoginSnapshot>
+  start: (platform: string, options?: { owner?: PlatformLoginOwner }) => Promise<platformLoginSnapshot>
   /** 用户关掉弹窗（× / 取消 / Esc）。 */
   cancel: () => Promise<void>
   /** 登录识别的昵称 / 账号 ID / 头像经用户确认后创建账号；表单只补充软件侧的自定义名称、分组与备注。 */
@@ -109,17 +119,21 @@ function ensureEventSubscription(): void {
 
 export const usePlatformLogin = create<PlatformLoginStore>((set, get) => ({
   session: null,
+  owner: 'dialog',
 
-  start: async (platform) => {
+  start: async (platform, options) => {
+    const owner = options?.owner ?? 'dialog'
     const active = get().session
     if (active && !isTerminalLoginState(active.state)) {
-      throw new Error('已有平台登录在进行中，请先完成或关闭当前弹窗')
+      throw new Error('已有平台登录在进行中，请先完成或取消当前登录')
     }
     ensureEventSubscription()
     // 上一轮的等待方在开新一轮时已无意义（它自己的会话早已结束）。
     waiter = null
+    // 上一轮的终态快照立刻让位：新一轮的 pending 别把旧登录的「成功 / 失败」亮出来。
+    set({ session: null, owner })
     const snapshot = await StartPlatformLogin(platform)
-    set({ session: snapshot })
+    set({ session: snapshot, owner })
     return new Promise<platformLoginSnapshot>((resolve, reject) => {
       waiter = { resolve, reject }
       // 极短路径：Go 侧可能已经写成终态（例如窗口没开起来）。

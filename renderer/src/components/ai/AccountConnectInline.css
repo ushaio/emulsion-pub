@@ -1,0 +1,75 @@
+/*
+ * 对话消息流里的「添加社媒账号」卡片：与登录卡片（.ai-platform-login）、成文落稿卡
+ * （.ai-article-draft）同宽同风格 —— 跟着消息走、不遮挡输入框，也没有超时。
+ */
+
+.ai-account-connect {
+  margin-top: 0.75rem;
+}
+
+.ai-account-connect__card {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+
+/* 完成后的结果行：弱化一点，与进行中的卡片区分开 */
+.ai-account-connect__card--ended {
+  background: color-mix(in srgb, var(--muted) 40%, var(--background));
+}
+
+/* 平台瓦片：与「社媒平台」页的账号宫格 / 提问卡里的平台瓦片同一套（圆形平台标 + 名称） */
+.ai-account-connect__platforms {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 0.5rem;
+}
+
+.ai-account-connect__platform {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 0.85rem 0.5rem;
+  color: var(--muted-foreground);
+  text-align: center;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.ai-account-connect__platform:hover:not(:disabled) {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--accent) 40%, var(--card));
+  color: var(--foreground);
+}
+
+/* 录入方式的两块大按钮：图标 + 标题 + 说明（与页面「添加账号」的两种录入方式对齐） */
+.ai-account-connect__method {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 0.75rem;
+  border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  border-radius: 8px;
+  background: var(--card);
+  padding: 0.75rem;
+  color: var(--foreground);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.ai-account-connect__method:hover {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--accent) 40%, var(--card));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ai-account-connect__platform,
+  .ai-account-connect__method {
+    transition: none;
+  }
+}

@@ -14,7 +14,6 @@ import { WeChatPublishDialog } from '@/components/wechat-publish/WeChatPublishDi
 import { PlatformCaptureController } from '@/components/wechat-web/PlatformCaptureController'
 import { MoCloudNotificationWidget } from './MoCloudNotificationWidget'
 import { useDesktopSiteIdentity, usePersonalSiteUrl } from './useDesktopSiteIdentity'
-import { useCloudService } from '@/store/cloud-service'
 import { useConnectSiteDialog } from '@/store/connect-site-dialog'
 import { ThemeAppearance } from '@/contexts/ThemeContext'
 import { requestAppClose } from '@/lib/desktop/app-close-guard'
@@ -79,14 +78,14 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
   const { language, sidebarCollapsed, setSidebarCollapsed } = usePreferences()
   const userMenu = useUserMenuPopover()
   const userMenuLabel = useUserMenuLabel()
-  const { user: officialUser } = useOfficialAuth()
+  const { user: officialUser, isAuthenticated: officialSignedIn } = useOfficialAuth()
   // 站点连接状态变化后重新拉取配置，保持跳转地址同步。
   const { isAuthenticated: siteConnected, logout: siteLogout } = useAuth()
   const { siteTitle, siteUrl } = useDesktopSiteIdentity(siteConnected)
-  // MO云 模式下「站点」是官网个人主页 /user/{username}：logo 跳转与菜单指向它。
-  const cloudService = useCloudService((state) => state.service)
+  // 两朵云可同时连接：MO云 的个人主页始终按官方账号可用；跳转优先自部署站点，
+  // 站点未连接时才落到官方个人主页。
   const personalSiteUrl = usePersonalSiteUrl()
-  const moConnected = cloudService === 'mo' && !!personalSiteUrl
+  const moConnected = officialSignedIn && !!personalSiteUrl
   const [isMaximised, setIsMaximised] = useState(false)
   const [isFocused, setIsFocused] = useState(true)
   const [siteMenuOpen, setSiteMenuOpen] = useState(false)
@@ -139,10 +138,11 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
     }
   }
 
+  const jumpUrl = siteConnected && siteUrl ? siteUrl : personalSiteUrl || siteUrl
+
   const handleJumpSite = () => {
     setSiteMenuOpen(false)
-    const url = personalSiteUrl || siteUrl
-    if (url) Browser.OpenURL(url)
+    if (jumpUrl) Browser.OpenURL(jumpUrl)
   }
 
   const handleDisconnectSite = async () => {
@@ -156,7 +156,6 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
   const minimizeLabel = t('admin.window_minimize', language)
   const maximizeLabel = t(isMaximised ? 'admin.window_restore' : 'admin.window_maximize', language)
   const closeLabel = t('admin.window_close', language)
-  const jumpUrl = personalSiteUrl || siteUrl
   const logoLabel = siteConnected || moConnected
     ? (jumpUrl ? t('admin.open_site', language, { url: jumpUrl }) : undefined)
     : t('admin.connect_site', language)
@@ -307,7 +306,7 @@ function DesktopTitleBar({ variant = 'main' }: { variant?: WindowFrameVariant })
               {userMenu.open && (
                 <UserPreferencesPanel
                   onClose={userMenu.close}
-                  className="window-no-drag absolute left-0 top-full z-50 mt-1 w-[272px]"
+                  className="window-no-drag absolute left-0 top-full z-50 mt-1 w-[320px]"
                 />
               )}
             </div>

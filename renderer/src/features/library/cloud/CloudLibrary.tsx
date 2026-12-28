@@ -26,7 +26,9 @@ import { CloudAlbums } from "@/features/library/cloud/albums/CloudAlbums";
 import { CloudFilmRolls } from "@/features/library/cloud/film-rolls/CloudFilmRolls";
 import { CloudLibrarySidebarDialog } from "@/features/library/cloud/dialogs/CloudLibrarySidebarDialog";
 import { CloudPhotos } from "@/features/library/cloud/photos/CloudPhotos";
-import { cloudCapabilities, useCloudService } from "@/store/cloud-service";
+import { cloudCapabilities, useCloudService, type CloudService } from "@/store/cloud-service";
+import { CloudScopeProvider } from "@/features/library/cloud/cloud-scope";
+import { librarySourceForCloudService } from "@/features/library/source";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { LibraryNavItem, LibrarySidebarSection } from "@/components/ui/library/index";
 import { Button } from "@/components/ui/button";
@@ -91,15 +93,33 @@ interface CloudLibraryProps {
   selectionMode?: boolean;
   existingPhotoIds?: string[];
   onSelectionChange?: (photos: Photo[]) => void;
+  /** 绑定到哪一朵云；省略时回落到站点优先的默认云服务。 */
+  service?: CloudService;
 }
 
-export function CloudLibrary({
+/**
+ * 云端资源库外壳：把 `service` 作为作用域传给子树（CloudPhotos / CloudAlbums /
+ * CloudFilmRolls 通过 `useCloudScope()` 读取并传给按云分派的 API）。
+ */
+export function CloudLibrary(props: CloudLibraryProps = {}) {
+  const { service, ...rest } = props;
+  const fallback = useCloudService((state) => state.service);
+  const scoped: CloudService = service ?? fallback;
+  return (
+    <CloudScopeProvider service={scoped}>
+      <CloudLibraryContent {...rest} cloudService={scoped} />
+    </CloudScopeProvider>
+  );
+}
+
+function CloudLibraryContent({
   selectionMode = false,
   existingPhotoIds = [],
   onSelectionChange,
-}: CloudLibraryProps = {}) {
-  const cloudService = useCloudService((state) => state.service);
+  cloudService,
+}: CloudLibraryProps & { cloudService: CloudService }) {
   const capabilities = cloudCapabilities(cloudService);
+  const librarySource = librarySourceForCloudService(cloudService);
   const language = usePreferences((state) => state.language);
   const sections = useLibrarySections((state) => state.sections);
   const toggleSection = useLibrarySections((state) => state.toggleSection);
@@ -188,14 +208,14 @@ export function CloudLibrary({
           loadSiteScopedResource(
             cloudService,
             "albums",
-            () => appApi().GetAlbums(),
+            () => appApi().GetAlbums(cloudService),
             { force },
           ),
           loadSiteScopedResource(
             cloudService,
             "tags",
             async () =>
-              normalizePhotoTags(await appApi().GetTags()),
+              normalizePhotoTags(await appApi().GetTags(cloudService)),
             { force },
           ),
         ]);
@@ -222,7 +242,7 @@ export function CloudLibrary({
       const tagResult = await loadSiteScopedResource(
         cloudService,
         "tags",
-        async () => normalizePhotoTags(await appApi().GetTags()),
+        async () => normalizePhotoTags(await appApi().GetTags(cloudService)),
         { force: true },
       );
       setTags(tagResult);
@@ -239,7 +259,7 @@ export function CloudLibrary({
       const result = await loadSiteScopedResource(
         cloudService,
         "albums",
-        () => appApi().GetAlbums(),
+        () => appApi().GetAlbums(cloudService),
         { force: true },
       );
       setAlbums(result ?? []);
@@ -291,7 +311,7 @@ export function CloudLibrary({
     setFeatured(null);
     setColorLabels([]);
     setRatingRange(null, null);
-    setSearchParams({ source: "cloud" }, { replace: true });
+    setSearchParams({ source: librarySource }, { replace: true });
   }, [
     setAlbumId,
     setSelectedTags,
@@ -310,7 +330,7 @@ export function CloudLibrary({
     setPhotoType(null);
     setFileFormats([]);
     setFeatured(true);
-    setSearchParams({ source: "cloud" }, { replace: true });
+    setSearchParams({ source: librarySource }, { replace: true });
   }, [
     setAlbumId,
     setSelectedTags,
@@ -327,7 +347,7 @@ export function CloudLibrary({
     setPhotoType(null);
     setFileFormats([]);
     setFeatured(null);
-    setSearchParams({ source: "cloud", view: "film-rolls" }, { replace: true });
+    setSearchParams({ source: librarySource, view: "film-rolls" }, { replace: true });
   }, [
     setAlbumId,
     setSelectedTags,
@@ -345,7 +365,7 @@ export function CloudLibrary({
       setPhotoType(nextPhotoType);
       setFileFormats([]);
       setFeatured(null);
-      setSearchParams({ source: "cloud" }, { replace: true });
+      setSearchParams({ source: librarySource }, { replace: true });
     },
     [
       setAlbumId,
@@ -371,7 +391,7 @@ export function CloudLibrary({
           ? selectedTags.filter((item) => item !== nextTag)
           : [...selectedTags, nextTag],
       );
-      setSearchParams({ source: "cloud" }, { replace: true });
+      setSearchParams({ source: librarySource }, { replace: true });
     },
     [selectedTags, setAlbumId, setSelectedTags, setSearchParams],
   );
@@ -390,7 +410,7 @@ export function CloudLibrary({
       setPendingView("photos");
       setAlbumId(null);
       setFeatured(null);
-      setSearchParams({ source: "cloud" }, { replace: true });
+      setSearchParams({ source: librarySource }, { replace: true });
       if ("colorLabels" in patch) setColorLabels(patch.colorLabels ?? []);
       if ("ratingMin" in patch || "ratingMax" in patch)
         setRatingRange(patch.ratingMin ?? null, patch.ratingMax ?? null);
@@ -406,7 +426,7 @@ export function CloudLibrary({
       setFileFormats([]);
       setFeatured(null);
       setAlbumId(id);
-      setSearchParams({ source: "cloud" }, { replace: true });
+      setSearchParams({ source: librarySource }, { replace: true });
     },
     [
       setAlbumId,
@@ -425,7 +445,7 @@ export function CloudLibrary({
     setPhotoType(null);
     setFileFormats([]);
     setFeatured(null);
-    setSearchParams({ source: "cloud", view: "albums" }, { replace: true });
+    setSearchParams({ source: librarySource, view: "albums" }, { replace: true });
   }, [
     setAlbumId,
     setSelectedTags,
@@ -444,7 +464,7 @@ export function CloudLibrary({
     setFileFormats([]);
     setFeatured(null);
     setSearchParams(
-      { source: "cloud", view: "albums", create: "1" },
+      { source: librarySource, view: "albums", create: "1" },
       { replace: true },
     );
   }, [
@@ -465,7 +485,7 @@ export function CloudLibrary({
       setFileFormats([]);
       setFeatured(null);
       setSearchParams(
-        { source: "cloud", view: "albums", manage: id, tab },
+        { source: librarySource, view: "albums", manage: id, tab },
         { replace: true },
       );
     },
@@ -486,7 +506,7 @@ export function CloudLibrary({
       try {
         const updated = await appApi().UpdateAlbum(album.id, {
           isPublished: !album.isPublished,
-        });
+        }, cloudService);
         await fetchAlbums(true);
         invalidateDesktopCache(["overview"]);
         toast.success(
@@ -503,14 +523,14 @@ export function CloudLibrary({
         setUpdatingAlbumId(null);
       }
     },
-    [fetchAlbums, language, updatingAlbumId],
+    [cloudService, fetchAlbums, language, updatingAlbumId],
   );
 
   const deleteAlbum = useCallback(async () => {
     const target = deleteTarget;
     if (!target) return;
     try {
-      await appApi().DeleteAlbum(target.id);
+      await appApi().DeleteAlbum(target.id, cloudService);
       await fetchAlbums(true);
       invalidateDesktopCache(["overview", "photos"]);
       if (albumId === target.id) setAlbumId(null);
@@ -522,6 +542,7 @@ export function CloudLibrary({
     }
   }, [
     albumId,
+    cloudService,
     deleteTarget,
     fetchAlbums,
     language,
@@ -548,7 +569,7 @@ export function CloudLibrary({
       if (photoIds.length === 0 || albumDropBusyId) return;
       setAlbumDropBusyId(album.id);
       try {
-        await appApi().AddPhotosToAlbum(album.id, photoIds);
+        await appApi().AddPhotosToAlbum(album.id, photoIds, cloudService);
         invalidateDesktopCache(["photos", "overview"]);
         await fetchAlbums(true);
         toast.success(t("admin.photos_added", language));
@@ -558,7 +579,7 @@ export function CloudLibrary({
         setAlbumDropBusyId(null);
       }
     },
-    [albumDropBusyId, fetchAlbums, language],
+    [albumDropBusyId, cloudService, fetchAlbums, language],
   );
 
   // 与本地资源库 OrganizationNavigation 的 dropHandlers 同一套协议：

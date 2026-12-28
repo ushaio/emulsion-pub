@@ -11,7 +11,7 @@ import { SelectDropdown } from '@/components/ui/SelectDropdown'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { invalidateDesktopCache } from '@/lib/cache/app-cache'
 import { loadSiteScopedResource } from '@/lib/cache/persistent-cache'
-import { useCloudService } from '@/store/cloud-service'
+import { useCloudScope } from '@/features/library/cloud/cloud-scope'
 import { useDataRevision } from '@/hooks/useDataRevision'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { usePortalTarget } from '@/hooks/usePortalTarget'
@@ -46,6 +46,7 @@ import type {
 
 export function CloudFilmRolls() {
   const { language } = usePreferences()
+  const cloudService = useCloudScope()
   // 云身份变化信号：云服务切换 / MO 会话 scope 轮换后驱动胶卷与照片重拉。
   const cloudScopeRevision = useDataRevision('cloud-scope')
   const [rolls, setRolls] = useState<FilmRollDTO[]>([])
@@ -80,27 +81,26 @@ export function CloudFilmRolls() {
   }, [sort])
 
   const fetchRolls = useCallback(async (force = false) => {
-    // 胶卷数据经 desktop-library 按云服务分派（MO云 写官网站点接口）；这里在读的时候
-    // 直接取 store 当前值，不再把 cloudService 放进依赖（云身份变化由 cloud-scope 信号驱动）。
+    // 胶卷数据经 desktop-library 按作用域云服务分派（MO云 写官网站点接口）。
     // 持久缓存只按自部署站点身份分域，MO云 直连不落（见 loadSiteScopedResource）。
     setLoading(true)
     try {
-      const data = await loadSiteScopedResource(useCloudService.getState().service, 'film-rolls', () => appApi().GetFilmRolls(), { force })
+      const data = await loadSiteScopedResource(cloudService, 'film-rolls', () => appApi().GetFilmRolls(cloudService), { force })
       setRolls((data ?? []).map(normalizeRoll))
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     } finally {
       setLoading(false)
     }
-  }, [language])
+  }, [cloudService, language])
 
   const fetchPhotos = useCallback(async () => {
     try {
-      setPhotos(await appApi().GetAllPhotos())
+      setPhotos(await appApi().GetAllPhotos(cloudService))
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [language])
+  }, [cloudService, language])
 
   useCachedPageEffect(() => {
     void fetchRolls()
@@ -118,7 +118,7 @@ export function CloudFilmRolls() {
     if (tab === 'photos') {
       setLoadingCurrentRoll(true)
       try {
-        const full = await appApi().GetFilmRoll(roll.id)
+        const full = await appApi().GetFilmRoll(roll.id, cloudService)
         if (requestId === currentRollRequestIdRef.current) setCurrentRoll(normalizeRoll(full))
       } catch (error) {
         toast.error(errorMessage(error, t('common.error', language)))
@@ -126,7 +126,7 @@ export function CloudFilmRolls() {
         if (requestId === currentRollRequestIdRef.current) setLoadingCurrentRoll(false)
       }
     }
-  }, [language])
+  }, [cloudService, language])
 
   const handleCreateRoll = useCallback(() => {
     currentRollRequestIdRef.current += 1
@@ -165,9 +165,9 @@ export function CloudFilmRolls() {
         endDate: currentRoll.endDate || null,
       }
       const result = currentRoll.id
-        ? await appApi().UpdateFilmRoll(currentRoll.id, payload)
-        : await appApi().CreateFilmRoll(payload)
-      const full = await appApi().GetFilmRoll(result.id)
+        ? await appApi().UpdateFilmRoll(currentRoll.id, payload, cloudService)
+        : await appApi().CreateFilmRoll(payload, cloudService)
+      const full = await appApi().GetFilmRoll(result.id, cloudService)
       setCurrentRoll(normalizeRoll(full))
       setActiveTab('photos')
       toast.success(t(currentRoll.id ? 'admin.film_roll_updated' : 'admin.film_roll_created', language))
@@ -178,7 +178,7 @@ export function CloudFilmRolls() {
     } finally {
       setSaving(false)
     }
-  }, [currentRoll, fetchRolls, language])
+  }, [cloudService, currentRoll, fetchRolls, language])
 
   const handleDelete = useCallback(async () => {
     if (!pendingDelete) return
@@ -190,7 +190,7 @@ export function CloudFilmRolls() {
     }
 
     try {
-      await appApi().DeleteFilmRoll(pendingDelete.id)
+      await appApi().DeleteFilmRoll(pendingDelete.id, cloudService)
       toast.success(t('common.deleted', language))
       if (currentRoll?.id === pendingDelete.id) {
         const next = rolls.find(roll => roll.id !== pendingDelete.id)
@@ -204,13 +204,13 @@ export function CloudFilmRolls() {
       toast.error(errorMessage(error, t('common.error', language)))
       setPendingDelete(null)
     }
-  }, [currentRoll?.id, fetchRolls, language, openRoll, pendingDelete, rolls])
+  }, [cloudService, currentRoll?.id, fetchRolls, language, openRoll, pendingDelete, rolls])
 
   const handleAddPhotos = useCallback(async () => {
     if (!currentRoll?.id || selectedPhotoIds.size === 0) return
     setSaving(true)
     try {
-      const updated = await appApi().AddPhotosToFilmRoll(currentRoll.id, Array.from(selectedPhotoIds))
+      const updated = await appApi().AddPhotosToFilmRoll(currentRoll.id, Array.from(selectedPhotoIds), cloudService)
       setCurrentRoll(normalizeRoll(updated))
       setSelectedPhotoIds(new Set())
       setShowPhotoSelector(false)
@@ -225,12 +225,12 @@ export function CloudFilmRolls() {
     } finally {
       setSaving(false)
     }
-  }, [currentRoll?.id, fetchPhotos, fetchRolls, language, selectedPhotoIds])
+  }, [cloudService, currentRoll?.id, fetchPhotos, fetchRolls, language, selectedPhotoIds])
 
   const handleRemovePhoto = useCallback(async (photoId: string) => {
     if (!currentRoll?.id) return
     try {
-      const updated = await appApi().RemovePhotoFromFilmRoll(currentRoll.id, photoId)
+      const updated = await appApi().RemovePhotoFromFilmRoll(currentRoll.id, photoId, cloudService)
       setCurrentRoll(normalizeRoll(updated))
       toast.success(t('admin.photo_removed', language))
       await fetchRolls(true)
@@ -239,20 +239,20 @@ export function CloudFilmRolls() {
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     }
-  }, [currentRoll?.id, fetchPhotos, fetchRolls, language])
+  }, [cloudService, currentRoll?.id, fetchPhotos, fetchRolls, language])
 
   const handleReorderFrames = useCallback(async () => {
     if (!currentRoll?.id) return
     setSaving(true)
     try {
-      setCurrentRoll(normalizeRoll(await appApi().ReorderFilmRollFrames(currentRoll.id)))
+      setCurrentRoll(normalizeRoll(await appApi().ReorderFilmRollFrames(currentRoll.id, cloudService)))
       toast.success(t('admin.film_roll_frames_reordered', language))
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
     } finally {
       setSaving(false)
     }
-  }, [currentRoll?.id, language])
+  }, [cloudService, currentRoll?.id, language])
 
   // 拖拽排序：先乐观更新本地顺序，再提交到后端；失败时回滚重载
   const handleReorderByDrag = useCallback(async (orderedIds: string[]) => {
@@ -265,21 +265,21 @@ export function CloudFilmRolls() {
     }
     setSaving(true)
     try {
-      const updated = await appApi().SetFilmRollFrameOrder(currentRoll.id, orderedIds)
+      const updated = await appApi().SetFilmRollFrameOrder(currentRoll.id, orderedIds, cloudService)
       setCurrentRoll(normalizeRoll(updated))
       toast.success(t('admin.film_roll_frames_reordered', language))
       await fetchRolls(true)
     } catch (error) {
       toast.error(errorMessage(error, t('common.error', language)))
       try {
-        setCurrentRoll(normalizeRoll(await appApi().GetFilmRoll(currentRoll.id)))
+        setCurrentRoll(normalizeRoll(await appApi().GetFilmRoll(currentRoll.id, cloudService)))
       } catch {
         // 回滚失败时保留本地状态，等待用户手动刷新
       }
     } finally {
       setSaving(false)
     }
-  }, [currentRoll, fetchRolls, language])
+  }, [cloudService, currentRoll, fetchRolls, language])
 
   const brands = useMemo(() => Array.from(new Set(rolls.map(roll => roll.brand))).sort(), [rolls])
   const filteredRolls = useMemo(() => {

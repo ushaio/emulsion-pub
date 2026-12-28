@@ -6,7 +6,7 @@ import { GetAlbums, GetFilmRolls, GetStories } from '@/lib/api/desktop-library'
 import { loadSiteScopedResource } from '@/lib/cache/persistent-cache'
 import { useCachedPageEffect } from '@/hooks/useCachedPageEffect'
 import { useDataRevision } from '@/hooks/useDataRevision'
-import { useCloudService } from '@/store/cloud-service'
+import { useCloudService, type CloudService } from '@/store/cloud-service'
 // 存储源清单读桌面插件注册表（Go 绑定）：上传最终走 uploadWithStoragePlugin，
 // 源 id 必须是注册表里的那个 id（加载与过滤见下面的 useEffect）。
 import { GetStorageSources } from '@/../bindings/mo-gallery-desktop/app'
@@ -90,6 +90,8 @@ interface UploadParamsPanelProps {
   titleRequired?: boolean
   /** 画廊可见性文案（MO云 的对应维度是站点元数据「站内展示」）。 */
   galleryVisibilityLabel?: string
+  /** 绑定的云服务（资源库的云端来源传入）；省略时回落到站点优先的默认云服务。 */
+  service?: CloudService
 }
 
 // 原手写开关（自绘滑块）已换成 Nova Switch，保留同一组受控语义。
@@ -120,8 +122,10 @@ export function UploadParamsPanel({
   showStorage = true,
   titleRequired = false,
   galleryVisibilityLabel = '在画廊中显示',
+  service: serviceProp,
 }: UploadParamsPanelProps) {
-  const cloudService = useCloudService((state) => state.service)
+  const fallbackService = useCloudService((state) => state.service)
+  const cloudService = serviceProp ?? fallbackService
   const relatedDataRevision = useDataRevision('albums', 'stories', 'film-rolls', 'storage-sources')
   // 插件名按界面语言取索引文案，口径与设置页一致
   const language = usePreferences((state) => state.language)
@@ -145,18 +149,18 @@ export function UploadParamsPanel({
     void (async () => {
       const failed: string[] = []
       try {
-        setAlbums(await loadSiteScopedResource<Album[]>(cloudService, 'albums', GetAlbums) || [])
+        setAlbums(await loadSiteScopedResource<Album[]>(cloudService, 'albums', () => GetAlbums(cloudService)) || [])
       } catch {
         failed.push('相册')
       }
       try {
-        setStories(await loadSiteScopedResource<services.StoryDTO[]>(cloudService, 'stories', GetStories) || [])
+        setStories(await loadSiteScopedResource<services.StoryDTO[]>(cloudService, 'stories', () => GetStories(cloudService)) || [])
       } catch {
         failed.push('故事')
       }
       if (mode === 'film') {
         try {
-          setFilmRolls(await loadSiteScopedResource<FilmRollDTO[]>(cloudService, 'film-rolls', GetFilmRolls) || [])
+          setFilmRolls(await loadSiteScopedResource<FilmRollDTO[]>(cloudService, 'film-rolls', () => GetFilmRolls(cloudService)) || [])
         } catch {
           failed.push('胶卷')
         }

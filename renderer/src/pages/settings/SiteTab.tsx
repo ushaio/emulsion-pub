@@ -97,7 +97,7 @@ function MoSiteSection({ username, baseUrl }: {
 
   return (
     <div className="space-y-6">
-      <Section title="个人站点（MO 云）" description="管理 MO 云个人摄影主页与公开状态。">
+      <Section title="个人站点（MO云）" description="管理 MO云个人摄影主页与公开状态。">
         <div className="divide-y divide-border/40">
           <SettingRow
             title="公开主页"
@@ -138,7 +138,7 @@ function MoSiteSection({ username, baseUrl }: {
               siteUrl ? (
                 <span className="font-mono text-[11px] text-muted-foreground">{siteUrl}</span>
               ) : (
-                '登录官方账号后生成专属网址'
+                '登录 MO 账号后生成专属网址'
               )
             }
             action={
@@ -157,7 +157,7 @@ function MoSiteSection({ username, baseUrl }: {
 
           <SettingRow
             title="关联账号"
-            description={username ? `@${username}` : '未登录官方账号'}
+            description={username ? `@${username}` : '未登录 MO 账号'}
             action={
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Globe size={13} />
@@ -438,7 +438,7 @@ function MoAboutSection({ settings, saving, setSaving, onSaved }: {
             style={inputStyle}
             placeholder={'第一段简介…\n\n第二段简介…'} />
         </Field>
-        <Field label="联系邮箱" description="留空时使用官方账号邮箱">
+        <Field label="联系邮箱" description="留空时使用 MO 账号邮箱">
           <Input type="email" value={form.contactEmail} maxLength={200}
             onChange={event => setForm({ ...form, contactEmail: event.target.value })}
             className={inputClass} style={inputStyle} placeholder="hi@example.com" />
@@ -474,7 +474,7 @@ export function SiteTab({ config, updateConfig }: {
 
   return (
     <div className="space-y-6">
-      <Section title="自部署站点信息" description="当前自部署环境的全局配置与服务地址。">
+      <Section title="站点信息" description="当前站点环境的全局配置与服务地址。">
         <div className="space-y-4">
           <Field label="站点标题" description="来自服务端 .env 中的 SITE_TITLE">
             <Input type="text" value={config.site_title || ''} disabled
@@ -486,7 +486,7 @@ export function SiteTab({ config, updateConfig }: {
               className={`${inputClass} cursor-not-allowed opacity-60`}
               style={inputStyle} />
           </Field>
-          <Field label="官方内容站地址" description="用于同步官方模板、AI 技能与参考图">
+          <Field label="MO 内容站地址" description="用于同步 MO 模板、AI 技能与参考图">
             <Input type="url" value={config.official_site_url || 'https://mo.shaio.top'} onChange={event => { localStorage.setItem('mo-gallery-official-site-url', event.target.value); updateConfig('official_site_url', event.target.value) }}
               className={inputClass} style={inputStyle} placeholder="https://mo.shaio.top" />
           </Field>

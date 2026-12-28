@@ -3,25 +3,22 @@ import { useNavigate } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { t } from '@/lib/i18n'
 import { useAuth } from '@/contexts/AuthContext'
-import { CLOUD_SERVICE_FALLBACK_PATH, useCloudService } from '@/store/cloud-service'
+import { CLOUD_SERVICE_FALLBACK_PATH } from '@/store/cloud-service'
 import { useConnectSiteDialog } from '@/store/connect-site-dialog'
 import { usePreferences } from '@/store/preferences'
 
 /**
- * MO云 模式下直接访问自部署站点专属页面时的友好落地引导。
+ * 站点未连接（默认后端回落到 MO云）时直接访问自部署站点专属页面的友好落地引导。
  */
 export function CloudServiceSiteOnlyNotice() {
   const language = usePreferences((state) => state.language)
-  const setService = useCloudService((state) => state.setService)
   const { isAuthenticated: siteConnected } = useAuth()
   const navigate = useNavigate()
   const openConnectDialog = useConnectSiteDialog((state) => state.openDialog)
 
-  // 「切换回自部署站点」的前提是有站点会话：没有会话时切过去也只是一个不存在的
-  // 后端（有效云服务仍兜在 MO云），所以改成就地打开连接站点弹窗。偏好先记下来，
-  // 站点接回来后有效云服务会自动回到自部署。
+  // 两朵云可同时连接：这里只打开连接站点弹窗，不再改任何互斥偏好；连上后
+  // 站点优先的默认后端会自动回到自部署，该专属页面随即可用。
   const handleSwitchToSelf = () => {
-    void setService('self')
     if (siteConnected) return
     openConnectDialog()
   }

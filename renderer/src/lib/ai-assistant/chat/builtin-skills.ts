@@ -24,6 +24,13 @@ import { LIBRARY_LIST_TOOL, LIBRARY_SEARCH_TOOL } from '@/lib/ai-assistant/tools
 import { CURRENT_DATETIME_TOOL } from '@/lib/ai-assistant/tools/datetime'
 import { DECIDE_TOOL } from '@/lib/ai-assistant/tools/decision'
 import { OPS_ADD_LINK_TOOL, OPS_READ_RADAR_TOOL } from '@/lib/ai-assistant/tools/ops'
+import {
+  SOCIAL_DELETE_ACCOUNT_TOOL,
+  SOCIAL_LIST_ACCOUNTS_TOOL,
+  SOCIAL_LIST_PLATFORMS_TOOL,
+  SOCIAL_LOGIN_ACCOUNT_TOOL,
+  SOCIAL_SAVE_ACCOUNT_TOOL,
+} from '@/lib/ai-assistant/tools/social-accounts'
 import { PAGE_READ_CONTEXT_TOOL } from '@/lib/ai-assistant/tools/page'
 import { RUN_COMMAND_TOOL } from '@/lib/ai-assistant/tools/run-command'
 import { WEB_SEARCH_TOOL } from '@/lib/ai-assistant/tools/web-search'
@@ -79,6 +86,11 @@ const TOOL_SUMMARIES: Record<string, string> = {
   [DECIDE_TOOL]: '把一份材料交给决策服务，拿回带概率的结论（判断成立概率 / 从选项分类 / 有序等级打分）',
   [OPS_READ_RADAR_TOOL]: '读「运营工作台 · 热点雷达」当前这批素材（标题/链接/摘要/分析结论/是否精选，只在运营页才会出现）',
   [OPS_ADD_LINK_TOOL]: '按链接往这批素材里加一条（桌面端抓正文、挑配图，再由模型写标题与摘要；已有的不动）',
+  [SOCIAL_LIST_PLATFORMS_TOOL]: '列出社媒平台清单：slug、名称、接入方式，以及账号 ID / 主页地址该填什么（只读）',
+  [SOCIAL_LIST_ACCOUNTS_TOOL]: '列出「社媒平台 · 账号管理」里的账号清单（平台 / 名称 / 别名 / 分组 / 账号 ID / 主页 / 备注）；可选按平台或关键词筛选，也可附带检测登录态（只读）',
+  [SOCIAL_SAVE_ACCOUNT_TOOL]: '在「社媒平台 · 账号管理」里新建或修改一条账号记录（只存资料，不建立登录态；写入前按权限档位确认）',
+  [SOCIAL_DELETE_ACCOUNT_TOOL]: '按 id 删除一条社媒账号记录，并清掉它在本机的登录态（不删平台上的账号；删除前按权限档位确认）',
+  [SOCIAL_LOGIN_ACCOUNT_TOOL]: '真实登录并新增一个社媒账号：在当前 AI 对话里显示登录卡片（扫码 / 验证码 / 密码都在卡片里的平台登录页完成），用户确认账号后创建（自带确认环节）',
   [ZINE_READ_SPREAD_TOOL]: '读当前打开的影集跨页（版本号、页面、图文槽位、可用素材；只读）',
   [ZINE_OPERATIONS_GUIDE_TOOL]: '返回影集支持的操作词汇表（写操作前先读）',
   [ZINE_SUBMIT_OPERATIONS_TOOL]: '提交一批影集操作（宿主校验后落成可整批撤销的改动集）',
@@ -318,6 +330,32 @@ export const BUILTIN_AGENT_SKILLS: BuiltinAgentSkill[] = [
       'Adding: when the user pastes a link or says 把这篇加进来, call ops_add_link with that url. It keeps the existing batch (it is not a new collection run) and the desktop side fetches the page, reads the body, picks images and writes the title plus a Markdown summary. The result is JSON with ok/reason — report the actual outcome. When ok is false, read `reason` and tell the user what blocked it (login wall, JS-only page, duplicate) instead of retrying the same link silently.',
       '',
       'Markdown is rendered: item summaries in the radar are shown through a Markdown renderer, so when you write a summary yourself use `- ` lists and **bold** for key numbers and conclusions. Skip headings and tables — cards are small.',
+    ].join('\n'),
+  },
+  {
+    id: 'social-accounts',
+    name: 'Social accounts',
+    description: '社媒平台 · 账号管理：查平台与账号清单、登记 / 修改 / 删除账号、检查登录态',
+    // 只收明确指向「社媒账号清单」的词；单独的平台名（小红书 / 公众号）不收，
+    // 免得普通起标题、写文案的闲聊也被拽进账号管理。
+    keywords: [
+      '社媒', '社媒账号', '社媒平台', '账号管理', '运营账号', '账号清单', '账号列表',
+      '掉线', '登录态', '登录状态', '加个账号', '添加账号', '新建账号', '登记账号', '删除账号', '删掉账号',
+      '我要登录', '登录账号', '扫码登录', '登录接入',
+      'social account', 'social accounts',
+    ],
+    instructions: [
+      '## Scenario: social platform accounts',
+      '',
+      'The app keeps the user\'s social platform accounts (社媒平台 · 账号管理): the accounts content is to be published to, with platform, name, local alias, group, handle, profile URL and note. The tool list shows only what really exists this turn.',
+      '',
+      'How to work:',
+      '1. Read first: call social_list_accounts (use platform / query to narrow). Pass includeLoginStatus true only when the user asks about login state — it reads each account\'s persisted cookies and may take several seconds. Use social_list_platforms for the platform slugs and what the account ID field expects.',
+      '2. Report real rows only: name an account by its name and platform. For login state, report the loginStatus value as returned (logged_in / logged_out / no_login / unknown); unknown means it could not be confirmed, not that it is logged out. Never invent an account, an id or a count you have not read back from a tool.',
+      '3. Creating a record only: resolve the platform slug with social_list_platforms first, then call social_save_account with platform and displayName (plus handle / profileUrl / group / note only when the user gave them). bindMethod stays manual — that records profile metadata without any login state, so say so.',
+      '4. Signing in / adding an account (我要登录 / 登录账号 / 添加账号 / 登录接入 / 扫码登录 / 验证码登录 / 绑定账号): call social_login_account — it opens the「添加社媒账号」card inside this conversation (inline in the message stream) and returns IMMEDIATELY; your turn ends there. The card replaces the 社媒平台 page interaction with the same flow: pick a platform (omit platform to let the user pick in the card; pass the platform slug when the user already named it), then 登录接入 (the platform\'s real login page embedded in the card → scan / sign in → account confirmation form → 「确认创建」) or 手动登记 (short form). The card stays waiting for the user with NO timeout and needs no further tool call. End your reply with one short sentence pointing the user to the card. Do NOT use ask_user_question to ask which platform / entry method, do NOT call social_login_account again while the card is open, and never ask the user to type passwords or QR codes in the chat.',
+      '5. Updating: pass the exact id from social_list_accounts; only the fields you pass change. Deleting: ask the user to confirm which account they mean, then pass its exact id to social_delete_account — it removes the local record and local login state, never the platform account itself.',
+      '6. Writes follow the Agent permission mode: the app may show an approval card before saving (social_login_account relies on the login card\'s own 「确认创建」 step instead); read the JSON result and report the actual outcome (ok, or the reason it failed) instead of claiming success.',
     ].join('\n'),
   },
   {

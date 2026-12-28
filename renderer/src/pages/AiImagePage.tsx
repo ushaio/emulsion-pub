@@ -769,7 +769,7 @@ export function AiImagePage() {
                     ),
                     disabled: channel === 'cloud',
                     title: channel === 'cloud'
-                      ? 'MO云 通道暂不支持局部重绘'
+                      ? 'MO云通道暂不支持局部重绘'
                       : '涂抹目标图的一部分，只重新生成涂到的地方',
                   },
                 ]}
@@ -787,7 +787,7 @@ export function AiImagePage() {
               </p>
               {channel === 'cloud' && (
                 <p className="mt-1 text-[11px]" style={{ color: 'var(--muted-foreground)' }}>
-                  局部重绘要把蒙版直接透传给图像服务，目前仅自部署（本地 AI）通道支持。
+                  局部重绘要把蒙版直接透传给图像服务，目前仅站点云（本地 AI）通道支持。
                 </p>
               )}
             </div>
@@ -951,7 +951,7 @@ export function AiImagePage() {
                   className="flex h-9 items-center rounded-md border px-3 text-xs"
                   style={{ borderColor: 'var(--border)', color: 'var(--muted-foreground)' }}
                 >
-                  MO云 AI 服务（模型由站点管理员配置）
+                  MO云 AI 服务（模型由 MO云后台配置）
                 </div>
               )}
               {mode === 'repaint' && repaintModelOptions.length > 0 && repaintModelOptions.length < models.options.length && (

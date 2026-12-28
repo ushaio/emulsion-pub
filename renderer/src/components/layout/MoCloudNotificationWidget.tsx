@@ -12,7 +12,6 @@ import { useOfficialAuth } from '@/contexts/OfficialAuthContext'
 import { claimCloudQuota, getCloudActivities, reportCloudActivityViewed, type CloudActivity } from '@/lib/official/cloud'
 import { loadOfficialSession } from '@/lib/official/cloud-session'
 import { topLayerZClass } from '@/lib/ui/overlay-layers'
-import { useCloudService } from '@/store/cloud-service'
 import { usePreferences } from '@/store/preferences'
 
 const DISMISSED_KEY = 'mo-cloud-dismissed-notifications'
@@ -45,7 +44,6 @@ function dismissedFor(username: string): string[] {
 
 export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotificationWidgetProps) {
   const language = usePreferences((state) => state.language)
-  const service = useCloudService((state) => state.service)
   const { user: officialUser, isAuthenticated } = useOfficialAuth()
   const navigate = useNavigate()
   const [activities, setActivities] = useState<CloudActivity[]>([])
@@ -54,7 +52,7 @@ export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotific
   const [failed, setFailed] = useState(false)
   const [detailId, setDetailId] = useState<string | null>(null)
 
-  const visible = service === 'mo' && isAuthenticated && Boolean(officialUser?.username)
+  const visible = isAuthenticated && Boolean(officialUser?.username)
   const username = officialUser?.username ?? ''
   const label = language === 'zh' ? '通知' : 'Notifications'
 
@@ -180,7 +178,7 @@ export function MoCloudNotificationWidget({ open, onOpenChange }: MoCloudNotific
             <Button type="button" variant="ghost" size="icon-xs" className="text-muted-foreground" onClick={() => onOpenChange(false)} aria-label="Close"><X /></Button>
           </div>
           <ScrollArea className="mt-2 max-h-[300px]" contentClassName="flex flex-col gap-1">
-            {!visible ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '连接 MO 云后可查看云活动通知' : 'Connect MO Cloud to see cloud notifications'}</p> : loading ? <div className="flex items-center gap-2 px-1 py-4 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" /> {language === 'zh' ? '正在加载通知' : 'Loading notifications'}</div> : failed ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂时无法获取通知' : 'Notifications are unavailable'}</p> : activities.length === 0 ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂无通知' : 'No notifications'}</p> : activities.map((activity) => {
+            {!visible ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '连接 MO云后可查看云活动通知' : 'Connect MO Cloud to see cloud notifications'}</p> : loading ? <div className="flex items-center gap-2 px-1 py-4 text-xs text-muted-foreground"><Loader2 size={13} className="animate-spin" /> {language === 'zh' ? '正在加载通知' : 'Loading notifications'}</div> : failed ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂时无法获取通知' : 'Notifications are unavailable'}</p> : activities.length === 0 ? <p className="px-1 py-3 text-xs text-muted-foreground">{language === 'zh' ? '暂无通知' : 'No notifications'}</p> : activities.map((activity) => {
               const ActivityIcon = activityIcon(activity.kind)
               return (
                 <Button
@@ -299,7 +297,7 @@ function NotificationDetailDialog({
                   ? (language === 'zh' ? '领取空间' : 'Claim space')
                   : action.type === 'open-cloud-library'
                     ? (language === 'zh' ? '打开图库' : 'Open library')
-                    : (language === 'zh' ? '打开官网' : 'Open site')}
+                    : (language === 'zh' ? '打开 MO云' : 'Open MO Cloud')}
               </Button>
             )}
           </DialogFooter>

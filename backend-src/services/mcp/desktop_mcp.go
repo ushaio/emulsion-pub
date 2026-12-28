@@ -91,6 +91,27 @@ const (
 	// 不在生图模式就直接拒绝，本轮已经画过一张也不再放行。参考图同样来自那里。
 	DesktopMCPGenerateImage = "generate_image"
 
+	// DesktopMCPSocialListPlatforms 列出「社媒平台 · 账号管理」认识的平台（slug、名称、
+	// 接入方式、账号 ID / 主页占位），只读。新建账号前先查一遍，才能用对 slug 与字段格式。
+	DesktopMCPSocialListPlatforms = "social_list_platforms"
+
+	// DesktopMCPSocialListAccounts 列出用户的社媒账号清单（只读）；可选按平台 / 关键词
+	// 筛选，includeLoginStatus 时附带检测各账号的登录态（不打开窗口）。
+	DesktopMCPSocialListAccounts = "social_list_accounts"
+
+	// DesktopMCPSocialSaveAccount 新建或修改一条社媒账号记录（只存人可读资料，不建立
+	// 登录态）；跟着 Agent 业务权限档位走，confirm 档先弹审批卡。
+	DesktopMCPSocialSaveAccount = "social_save_account"
+
+	// DesktopMCPSocialDeleteAccount 按 id 删除一条社媒账号记录，并清掉本机登录态（不删
+	// 平台上的账号）；跟着 Agent 业务权限档位走。
+	DesktopMCPSocialDeleteAccount = "social_delete_account"
+
+	// DesktopMCPSocialLoginAccount 真实登录并新增一个社媒账号：在 AI 对话里显示登录卡片
+	// （平台登录页嵌在卡片里，扫码 / 验证码 / 密码都在卡片中完成），用户确认后才创建。
+	// 卡片自带确认环节（user-confirmed），只读档拒绝。
+	DesktopMCPSocialLoginAccount = "social_login_account"
+
 	// DesktopMCPServerName 是暴露给各 CLI 的 server 名（Claude Code 会拼成
 	// mcp__desktop__<tool>）。
 	DesktopMCPServerName = "desktop"

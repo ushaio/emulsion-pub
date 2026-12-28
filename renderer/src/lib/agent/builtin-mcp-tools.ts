@@ -24,8 +24,13 @@ const BUILTIN_MCP_TOOL_SUMMARIES: Record<string, string> = {
   library_list: '列出用户登记过的资源库，以及当前打开的是哪一个。',
   get_current_datetime: '读取用户本机的当前日期、时间、星期与时区。',
   run_command: '在文章工作区里跑一条 shell 命令；每次调用都要用户在审批条上点允许。',
-  ask_user_question: '弹一张提问卡向用户提问，最多五个问题，等他答完再继续。',
+  ask_user_question: '在 AI 回复里内联显示一张提问卡片向用户提问，最多五个问题，等他点选或填完再继续。',
   generate_image: '生成一张图片并作为独立消息放进对话；只在生图模式下生效，每轮最多一张。',
+  social_list_platforms: '列出社媒平台清单：slug、名称、接入方式，以及账号 ID / 主页地址的填写格式。',
+  social_list_accounts: '列出「社媒平台 · 账号管理」里的账号清单；可按平台或关键词筛选，并可附带检测登录态。',
+  social_save_account: '新建或修改一条社媒账号记录（只存资料、不建立登录态；写入前按权限档位确认）。',
+  social_delete_account: '按 id 删除一条社媒账号记录，并清掉它在本机的登录态（不删平台上的账号；删除前按权限档位确认）。',
+  social_login_account: '真实登录并新增一个社媒账号：在对话内显示登录卡片（平台登录页嵌在卡片里，扫码 / 验证码 / 密码都在卡片中完成），用户确认账号后创建。',
 
   // editor：写文档时的读写与草稿
   editor_status: '列出应用里当前挂载的编辑器，以及各自的可用能力。',

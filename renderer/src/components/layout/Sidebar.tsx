@@ -512,8 +512,8 @@ export function Sidebar() {
             onClose={userMenu.close}
             className={`absolute ${sidebarPopoverZClass} mb-2 ${
               sidebarCollapsed
-                ? 'bottom-0 left-full ml-2 w-[272px]'
-                : 'bottom-full left-2 w-[272px]'
+                ? 'bottom-0 left-full ml-2 w-[320px]'
+                : 'bottom-full left-2 w-[320px]'
             }`}
           />
         )}

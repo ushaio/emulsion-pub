@@ -110,6 +110,18 @@ function SiteOnlyRoute({ path, children }: { path: string; children: ReactNode }
 }
 
 /**
+ * 旧书签 / 菜单窗口 / 自动化导航里的云端快捷地址：按站点优先的默认云服务落到
+ * 对应的资源库来源（站点已连接 → 自部署云端；否则 → MO云）。
+ */
+function LegacyCloudRedirect({ view }: { view?: 'albums' | 'film-rolls' }) {
+  const cloudService = useCloudService((state) => state.service)
+  const params = new URLSearchParams()
+  params.set('source', cloudService === 'mo' ? 'mo-cloud' : 'cloud')
+  if (view) params.set('view', view)
+  return <Navigate to={`/library?${params.toString()}`} replace />
+}
+
+/**
  * 概览入口按云服务分流：页面组件统一为 HomePage（对齐自部署设计），
  * 数据差异收敛在云服务分派层（lib/api/desktop-library 的 GetOverview——
  * self 走站点代理、MO 走官网 /api/site/overview 折算）。MO 模式不要求
@@ -176,12 +188,7 @@ function AppRoutes({ registerAutomation = true }: { registerAutomation?: boolean
   const navigate = useNavigate()
   const [setupState, setSetupState] = useState<SetupState | null>(null)
 
-  // 云服务取值存在 Go 配置里，启动时读回一次；读不到就按自部署站点放行。
-  useEffect(() => {
-    void useCloudService.getState().hydrate()
-  }, [])
-
-  // 两朵云的登录态 → 有效云服务（判定规则见 store/cloud-service.ts）。挂在这里：
+  // 两朵云的登录态 → 站点优先的默认云服务（判定规则见 store/cloud-service.ts）。挂在这里：
   // AppRoutes 位于官方账号门禁之内，两个 AuthContext 都已就位；全应用只挂这一次。
   useCloudServiceAvailability()
 
@@ -266,10 +273,10 @@ function AppRoutes({ registerAutomation = true }: { registerAutomation?: boolean
         <Route path="home" element={<HomeRoute />} />
         <Route path="overview" element={<Navigate to="/home" replace />} />
         <Route path="library" element={<ResourceLibrary />} />
-        <Route path="photos" element={<AuthenticatedRoute><Navigate to="/library?source=cloud" replace /></AuthenticatedRoute>} />
+        <Route path="photos" element={<LegacyCloudRedirect />} />
         <Route path="local-library" element={<Navigate to="/library?source=local" replace />} />
-        <Route path="albums" element={<AuthenticatedRoute><Navigate to="/library?source=cloud&view=albums" replace /></AuthenticatedRoute>} />
-        <Route path="film-rolls" element={<AuthenticatedRoute><Navigate to="/library?source=cloud&view=film-rolls" replace /></AuthenticatedRoute>} />
+        <Route path="albums" element={<LegacyCloudRedirect view="albums" />} />
+        <Route path="film-rolls" element={<LegacyCloudRedirect view="film-rolls" />} />
 
         {/* 照片日志离线可用（草稿为本地文章），仅叙事子页签依赖云端 */}
       <Route path="photo-journal" element={<PhotoJournalPage />} />
